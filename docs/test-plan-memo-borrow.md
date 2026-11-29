@@ -1,6 +1,6 @@
 # Test plan — self-contained memories (MeMo borrow)
 
-## Scanner (`engine/src/test/kotlin/dev/svod/engine/security/SelfContainmentScannerTest.kt`)
+## Scanner (`engine/src/test/kotlin/dev/svod/engine/memory/SelfContainmentScannerTest.kt`)
 
 - C1 `relative-time`: "Deployed it yesterday" → one finding, line 1, phrase `yesterday`; Bulgarian "Пуснахме го вчера" → `вчера`; "миналата седмица" (two words) matched.
 - C2 date anchor: "Also today (2026-04-27) the flag moved" and "днес, 29.11.2026, ..." → no `relative-time`.
@@ -19,7 +19,8 @@
 - R3 check off (default `SvodConfig().memory.selfContainmentCheck == false`), same content → no flag, no field.
 - R4 duplicate restatement of a flagged memory → `deduped`, no second write.
 - R5 audit line contains `self-containment: relative-time`.
-- R6 `extract_memories` path: covered by construction (it calls `rememberUnguarded`); not separately tested unless a fake extractor is already available in tests.
+- R6 `extract_memories` with a fake extractor proposing "They moved the runner yesterday" → that memory carries `selfContainment` and `needsReview`.
+- R7 `SvodConfig.load` reads `memory.selfContainmentCheck: true`.
 
 ## MCP descriptions
 
@@ -28,5 +29,5 @@
 
 ## Regression
 
-- Full suite green (`./gradlew test`, JDK 21 via `-Psvod.jdk=21` where JDK 20 is absent).
+- Full suite green (`./gradlew test`, JDK 20, see CONTRIBUTING).
 - Negative check: drop `|| selfFindings.isNotEmpty()` locally → R1 fails; remove the date anchor → C2 fails.

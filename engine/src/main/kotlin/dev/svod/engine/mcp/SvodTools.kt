@@ -74,7 +74,7 @@ class SvodTools(
      */
     private val personalDataScanner: dev.svod.engine.security.PersonalDataScanner = dev.svod.engine.security.PersonalDataScanner.OFF,
     /** `memory.selfContainmentCheck`: a remembered memory that leans on its conversation gets `needs-review: true`. */
-    private val selfContainmentScanner: dev.svod.engine.security.SelfContainmentScanner = dev.svod.engine.security.SelfContainmentScanner.OFF,
+    private val selfContainmentScanner: dev.svod.engine.memory.SelfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner.OFF,
 ) {
     /** Classifies an incoming memory against existing memory of the same type/subject. */
     private val classifier = FactClassifier(engine, index, adjudicator)
@@ -1096,7 +1096,7 @@ class SvodTools(
     private fun personalAuditDetail(personal: List<dev.svod.engine.security.PersonalDataScanner.Finding>): String =
         if (personal.isEmpty()) "" else "; personal data: " + personal.map { it.rule }.distinct().joinToString(", ")
 
-    private fun selfContainmentAuditDetail(findings: List<dev.svod.engine.security.SelfContainmentScanner.Finding>): String =
+    private fun selfContainmentAuditDetail(findings: List<dev.svod.engine.memory.SelfContainmentScanner.Finding>): String =
         if (findings.isEmpty()) "" else "; self-containment: " + findings.map { it.rule }.distinct().joinToString(", ")
 
     private fun outcomeResult(

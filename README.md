@@ -177,6 +177,9 @@ enforced *before* the engine is touched.
   `POST /api/v1/memory/review`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
   `false`). Each agent's MCP instructions and tool descriptions say what applies to it, and
   `GET /api/v1/settings` reports the engine-wide default as `memory.requireReview`.
+- `"memory": { "selfContainmentCheck": true }` (default `false`) stores a remembered memory that only makes
+  sense inside its conversation (relative time, "as discussed above", a leading pronoun) with
+  `needs-review: true` and returns `selfContainment` findings plus a `hint` to rewrite it.
 - `extract_memories` is **opt-in**: given a finished conversation transcript, a configured local
   model (`"memory": { "extractionProvider": "ollama", "extractionModel": … }`, endpoint defaulting to
   the embedder's Ollama endpoint) proposes candidate memories, and each goes through the `remember`

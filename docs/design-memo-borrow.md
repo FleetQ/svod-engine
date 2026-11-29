@@ -1,6 +1,6 @@
 # Design — self-contained memories and the MeMo borrow
 
-**Status:** approved scope (sprint, operator delegated the choice of ideas from the research).
+**Status:** approved scope.
 **Research:** "MeMo: Memory as a Model", arXiv 2605.15156 (v2, 2026-05-20).
 
 ## What MeMo is, and what we take
@@ -25,9 +25,9 @@ paper only measures it together with the trained model; it needs an eval on real
 
 **Who needs this and what do they do today?** Agents call `remember` at the end of a task, while the
 conversation is still in their context. What reads clearly then is unreadable later: "they fixed it",
-"as discussed above", "uncommitted today". Measured on a live personal vault on 2026-11-29 (420
-memory notes): 18 lines use a relative time word (about half with no date anchoring them) and 7 refer
-to "this session" / "above". Nothing in the write path catches it; the only defence is prose in agent
+"as discussed above", "uncommitted today". On a real memory vault of ~400 notes, about 4% of the
+notes use a relative time word or refer to "this session" / "above", roughly half of them with nothing
+anchoring them. Nothing in the write path catches it; the only defence is prose in agent
 instructions.
 
 **Narrowest MVP?** A deterministic scan of the content at `remember` time. Findings come back in the

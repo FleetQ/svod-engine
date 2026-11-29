@@ -16,7 +16,7 @@ independently of the engine; each entry notes the contract version it ships.
   content starts with it/they/he/she, this/that before a verb, то/той/тя/те/това). Fenced code, inline code and
   quoted text are skipped. Deterministic, no model call. The `remember` description now asks for memories that
   read on their own; the `search` description suggests searching each part of a multi-part question. Borrowed
-  from MeMo (arXiv 2605.15156), see `docs/design-memo-borrow.md`. No contract change.
+  from MeMo (arXiv 2605.15156), see `docs/design-memo-borrow.md`. Contract: the `needs-review` description is widened (no schema change).
 - A vault-wide change feed for agents and clients to catch up on what changed: MCP read tool `recent_changes`
   (`since`, `before`, `max`, `vault`) and App API `GET /api/v1/changes?since=&before=&max=&vault=`. Commits come
   newest first, from HEAD back to `since` (a commit id, e.g. the `head` of the previous call, or an ISO-8601

@@ -1,4 +1,4 @@
-package dev.svod.engine.security
+package dev.svod.engine.memory
 
 /**
  * Finds wording in a memory that only makes sense inside the conversation that wrote it, so `remember`
@@ -28,7 +28,7 @@ class SelfContainmentScanner(val enabled: Boolean) {
             if (FENCE.containsMatchIn(raw)) { inFence = !inFence; firstLineSeen = true; return@forEachIndexed }
             if (inFence) return@forEachIndexed
             val line = blankSpans(raw)
-            if (!firstLineSeen && line.isNotBlank()) {
+            if (!firstLineSeen && raw.isNotBlank()) {
                 firstLineSeen = true
                 LEADING_PRONOUN.find(line)?.let { findings += Finding("leading-pronoun", n, it.groupValues[1]) }
             }
@@ -53,8 +53,9 @@ class SelfContainmentScanner(val enabled: Boolean) {
         private val SKIPPED_SPANS = listOf(
             Regex("`[^`\\n]*`"),
             Regex("\"[^\"\\n]*\""),
-            Regex("“[^”\\n]*”"),
+            // „…“ first: its closing “ is the opening mark of “…”.
             Regex("„[^“”\\n]*[“”]"),
+            Regex("“[^”\\n]*”"),
             Regex("«[^»\\n]*»"),
         )
 

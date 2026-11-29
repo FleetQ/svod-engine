@@ -125,7 +125,7 @@ class SvodNode private constructor(
                         requireReview = config.memory.requireReview,
                         extractor = extractor, maxTranscriptChars = extractionConfig.maxTranscriptChars,
                         personalDataScanner = dev.svod.engine.security.PersonalDataScanner(config.personalDataScanning),
-                        selfContainmentScanner = dev.svod.engine.security.SelfContainmentScanner(config.memory.selfContainmentCheck),
+                        selfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner(config.memory.selfContainmentCheck),
                     )
                 }
                 for (vc in vaults.contexts()) toolsByVault[vc.id] = toolsFor(vc)

@@ -305,7 +305,8 @@ paths:
         purely informational to this endpoint (they do not affect filtering or visibility):
         `contradicts` (path of a memory this one contradicts — both sides are kept),
         `supersedes` (path of the memory this one replaces; the predecessor carries `superseded_by`),
-        and `needs-review: true` (classification could not be settled; awaiting a human).
+        and `needs-review: true` (classification could not be settled, or with `memory.selfContainmentCheck` the content
+        leans on its conversation; awaiting a human).
       operationId: search
       parameters:
         - { name: q, in: query, required: false, schema: { type: string }, description: "Query text; optional when a filter is given." }

@@ -7,7 +7,7 @@ import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.NoneEmbedder
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.memory.MemoryReview
-import dev.svod.engine.security.SelfContainmentScanner
+import dev.svod.engine.memory.SelfContainmentScanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -104,6 +104,9 @@ class SelfContainmentReviewTest {
             assertFalse(fx.doc(r.str("path")!!).needsReview)
         }
         assertFalse(SvodConfig().memory.selfContainmentCheck, "the setting is opt-in")
+        val on = Files.createTempFile("svod-config-", ".json")
+        Files.writeString(on, """{"vaultPath":"/tmp/v","memory":{"selfContainmentCheck":true}}""")
+        assertTrue(SvodConfig.load(on).memory.selfContainmentCheck)
     }
 
     @Test

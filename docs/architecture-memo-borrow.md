@@ -18,7 +18,7 @@ DUPLICATE (exact or classified) stays a no-op: nothing is written, so nothing is
 
 ## Components
 
-### `dev.svod.engine.security.SelfContainmentScanner`
+### `dev.svod.engine.memory.SelfContainmentScanner`
 
 Sibling of `PersonalDataScanner`, same shape: `class SelfContainmentScanner(val enabled: Boolean)`,
 `fun scan(content: String): List<Finding>`, `companion val OFF`.
@@ -29,14 +29,15 @@ they are not sensitive and tell the agent exactly what to rewrite.
 
 Pre-processing per line (line numbers stay the content's own):
 - lines inside a ``` or ~~~ fence are skipped;
-- inline code spans (`` `…` ``) and quoted spans (`"…"`, `“…”`, `„…“`, `«…»`) are blanked.
+- inline code spans (`` `…` ``) and quoted spans (`"…"`, `„…“`, `“…”`, `«…»`, in that order) are blanked;
+- the first non-blank raw line is the "first line" for `leading-pronoun`, even if it is only quoted text.
 
 Rules (case-insensitive, Unicode word boundaries):
 
 | Rule | Matches | Not flagged |
 |---|---|---|
 | `relative-time` | EN: yesterday, today, tomorrow, tonight, last night, this morning/afternoon/evening, last/next week, earlier today, just now. BG: вчера, днес, утре, довечера, снощи, тази сутрин, тази вечер, миналата/следващата седмица, онзи ден, преди малко, току-що | a line that also has an absolute date (`\d{4}-\d{2}-\d{2}` or `\d{1,2}\.\d{1,2}\.\d{4}`) |
-| `context-reference` | EN: as mentioned/discussed/noted/described above/earlier/before, see above, mentioned above, this/that conversation/session/chat/thread, earlier in this conversation/session, the previous message/answer/reply/turn. BG: горното, по-горе, гореспоменат…, гореописан…, както казахме/обсъдихме/споменахме, този разговор, тази сесия, този чат, предишното съобщение | — |
+| `context-reference` | EN: as mentioned/discussed/noted/described above/earlier/before, see above, mentioned above, this/that conversation/session/chat/thread, earlier in this/the conversation/session/chat, the previous message/answer/reply/turn. BG: горното, по-горе, гореспоменат…, гореописан…, както казахме/обсъдихме/споменахме, този разговор, тази сесия, този чат, предишното съобщение | — |
 | `leading-pronoun` | first word of the content (after a leading `#`/`-`/`*`/`>` marker): it, they, he, she; this/that before is/was/will/would/should/fixed/fixes/broke/breaks/means/works/worked. BG: то, той, тя, те, това | any later line |
 
 At most one finding per rule per line (the first match).
@@ -70,12 +71,13 @@ Passes `SelfContainmentScanner(config.memory.selfContainmentCheck)`.
 
 ### Docs
 
-README hardening/memory row, CHANGELOG `Unreleased`, `docs/security-overview.md` not touched (this is
-not a security control).
+README memory row and memory section, CHANGELOG `Unreleased`, contract `needs-review` description
+widened (no schema change). `docs/security-overview.md` is not touched: this is a review aid, not a
+security control.
 
 ## Tasks
 - [x] T1 `SelfContainmentScanner` with the three rules, fences/code/quote skipping, date anchor, and its unit tests
 - [x] T2 `memory.selfContainmentCheck` config field (default false) and wiring in `SvodNode.toolsFor`
-- [x] T3 `remember` flags `needs-review`, returns `selfContainment` + `hint`, audit detail; tool-level tests (on/off, duplicate, UNCERTAIN combined, extract_memories path)
+- [x] T3 `remember` flags `needs-review`, returns `selfContainment` + `hint`, audit detail; tool-level tests (on/off, config parse, duplicate, extract_memories path)
 - [x] T4 `remember` and `search` MCP descriptions
 - [x] T5 README and CHANGELOG entries

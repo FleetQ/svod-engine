@@ -1,4 +1,4 @@
-package dev.svod.engine.security
+package dev.svod.engine.memory
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -66,6 +66,13 @@ class SelfContainmentScannerTest {
         assertTrue(rules("The error reads \"unavailable for this session\" until reconnect").isEmpty())
         assertTrue(rules("Съобщението е „опитайте утре“ при лимит").isEmpty())
         assertEquals(listOf(5), scanner.scan("Run:\n```\nls\n```\nRotated yesterday").map { it.line })
+        assertEquals(listOf("днес"), phrases("Пишеше „ок“ и после днес “ok”", "relative-time"), "both quote styles on one line")
+        assertTrue(rules("Пишеше „днес“ и после “ok”").isEmpty())
+    }
+
+    @Test
+    fun `a first line that is only quoted text still counts as the first line`() {
+        assertTrue(rules("\"Connection refused\"\nIt broke after the upgrade").isEmpty())
     }
 
     @Test
