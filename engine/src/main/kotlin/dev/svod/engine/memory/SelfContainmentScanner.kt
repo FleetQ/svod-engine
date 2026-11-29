@@ -59,7 +59,7 @@ class SelfContainmentScanner(val enabled: Boolean) {
             Regex("«[^»\\n]*»"),
         )
 
-        private val ABSOLUTE_DATE = Regex("\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}\\.\\d{1,2}\\.\\d{4}\\b")
+        private val ABSOLUTE_DATE = Regex("\\b\\d{4}-\\d{2}-\\d{2}(?=T|\\b)|\\b\\d{1,2}\\.\\d{1,2}\\.\\d{4}\\b")
 
         private fun words(vararg phrases: String): Regex =
             Regex("(?iU)\\b(?:" + phrases.joinToString("|") { it.replace(" ", "\\s+") } + ")\\b")
@@ -80,7 +80,8 @@ class SelfContainmentScanner(val enabled: Boolean) {
         )
 
         private val LEADING_PRONOUN = Regex(
-            "(?iU)^[\\s#>*-]*(it|they|he|she|то|той|тя|те|това|(?:this|that)(?=\\s+(?:is|was|will|would|should|fixed|fixes|broke|breaks|means|works|worked)\\b))\\b",
+            // English pronouns are case-sensitive so the acronym "IT" is not "it".
+            "(?U)^[\\s#>*-]*([Ii]t|[Tt]hey|[Hh]e|[Ss]he|(?i:то|той|тя|те|това)|(?:[Tt]his|[Tt]hat)(?=\\s+(?:is|was|will|would|should|fixed|fixes|broke|breaks|means|works|worked)\\b))\\b",
         )
     }
 }

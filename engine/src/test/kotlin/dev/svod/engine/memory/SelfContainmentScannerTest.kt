@@ -27,6 +27,7 @@ class SelfContainmentScannerTest {
     fun `a line with an absolute date is not flagged for relative time`() {
         assertTrue(rules("Also today (2026-04-27) the flag moved").isEmpty())
         assertTrue(rules("Днес, 29.11.2026, сменихме ключа").isEmpty())
+        assertTrue(rules("Deployed today at 2026-11-29T10:00Z").isEmpty(), "an ISO instant anchors the line")
         assertEquals(listOf(2), scanner.scan("Seen on 2026-04-27.\nStill broken today").map { it.line })
     }
 
@@ -53,6 +54,7 @@ class SelfContainmentScannerTest {
         assertEquals(listOf("It"), phrases("# It needs JDK 20", "leading-pronoun"))
         assertTrue(rules("This repo uses Gradle").isEmpty())
         assertTrue(rules("Italy hosts the mirror").isEmpty())
+        assertTrue(rules("IT support owns the runner").isEmpty(), "the acronym IT is not the pronoun it")
         assertTrue(rules("Tested on macOS 15").isEmpty())
         assertTrue(rules("Тестовете минават").isEmpty())
         assertTrue(rules("The engine needs JDK 20.\nIt is set in build.gradle.kts").isEmpty())

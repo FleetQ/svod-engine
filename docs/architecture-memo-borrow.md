@@ -36,9 +36,9 @@ Rules (case-insensitive, Unicode word boundaries):
 
 | Rule | Matches | Not flagged |
 |---|---|---|
-| `relative-time` | EN: yesterday, today, tomorrow, tonight, last night, this morning/afternoon/evening, last/next week, earlier today, just now. BG: вчера, днес, утре, довечера, снощи, тази сутрин, тази вечер, миналата/следващата седмица, онзи ден, преди малко, току-що | a line that also has an absolute date (`\d{4}-\d{2}-\d{2}` or `\d{1,2}\.\d{1,2}\.\d{4}`) |
+| `relative-time` | EN: yesterday, today, tomorrow, tonight, last night, this morning/afternoon/evening, last/next week, earlier today, just now. BG: вчера, днес, утре, довечера, снощи, тази сутрин, тази вечер, миналата/следващата седмица, онзи ден, преди малко, току-що | a line that also has an absolute date (`\d{4}-\d{2}-\d{2}`, also as the start of an ISO instant, or `\d{1,2}\.\d{1,2}\.\d{4}`) |
 | `context-reference` | EN: as mentioned/discussed/noted/described above/earlier/before, see above, mentioned above, this/that conversation/session/chat/thread, earlier in this/the conversation/session/chat, the previous message/answer/reply/turn. BG: горното, по-горе, гореспоменат…, гореописан…, както казахме/обсъдихме/споменахме, този разговор, тази сесия, този чат, предишното съобщение | — |
-| `leading-pronoun` | first word of the content (after a leading `#`/`-`/`*`/`>` marker): it, they, he, she; this/that before is/was/will/would/should/fixed/fixes/broke/breaks/means/works/worked. BG: то, той, тя, те, това | any later line |
+| `leading-pronoun` | first word of the content (after a leading `#`/`-`/`*`/`>` marker): it, they, he, she (English case-sensitive, so `IT` is not matched); this/that before is/was/will/would/should/fixed/fixes/broke/breaks/means/works/worked. BG: то, той, тя, те, това | any later line |
 
 At most one finding per rule per line (the first match).
 

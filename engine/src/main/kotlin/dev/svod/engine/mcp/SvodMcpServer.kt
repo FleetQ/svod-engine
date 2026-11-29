@@ -583,7 +583,7 @@ class SvodMcpServer(
                         "in the Svod app. Do not pass status='active' for a fact or policy: that skips the person's review. "
                 } else {
                     "Your memories are stored 'active' and are found by search at once, without a person's review; one " +
-                        "classified UNCERTAIN carries 'needs-review: true' and a CONTRADICTION keeps a 'contradicts' link to the other side. "
+                        "classified UNCERTAIN (or flagged by the self-containment check) carries 'needs-review: true' and a CONTRADICTION keeps a 'contradicts' link to the other side. "
                 }) +
                 "'extract_memories' (optional, needs a configured model) turns a finished conversation transcript into " +
                 "candidate memories, always stored 'provisional' until a person approves them. " +
@@ -599,7 +599,7 @@ class SvodMcpServer(
                     "(the review queue has no MCP tool). Do not pass status='active' for a fact or policy: that skips the person's review."
             } else {
                 "fact/policy are stored 'active' (memory review is off for you): found by search at once. One classified UNCERTAIN " +
-                    "also carries 'needs-review: true' so a person can look at it in the Svod app."
+                    "(or flagged by the self-containment check) also carries 'needs-review: true' so a person can look at it in the Svod app."
             }
         private val log = org.slf4j.LoggerFactory.getLogger(SvodMcpServer::class.java)
     }
