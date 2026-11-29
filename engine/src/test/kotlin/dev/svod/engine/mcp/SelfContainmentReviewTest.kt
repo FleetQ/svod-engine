@@ -106,7 +106,7 @@ class SelfContainmentReviewTest {
         assertFalse(SvodConfig().memory.selfContainmentCheck, "the setting is opt-in")
         val on = Files.createTempFile("svod-config-", ".json")
         Files.writeString(on, """{"vaultPath":"/tmp/v","memory":{"selfContainmentCheck":true}}""")
-        assertTrue(SvodConfig.load(on).memory.selfContainmentCheck)
+        try { assertTrue(SvodConfig.load(on).memory.selfContainmentCheck) } finally { Files.deleteIfExists(on) }
     }
 
     @Test
