@@ -188,6 +188,12 @@ data class SvodConfig(
         val extractionTimeoutSeconds: Int = 120,
         /** Longer transcripts are refused, not truncated. */
         val extractionMaxTranscriptChars: Int = 20000,
+        /**
+         * Opt-in: a `remember` whose content only makes sense inside the conversation that wrote it
+         * (relative time, "as discussed above", a leading pronoun) is stored with `needs-review: true`
+         * and the result lists the findings so the agent can rewrite it. Nothing is blocked.
+         */
+        val selfContainmentCheck: Boolean = false,
     )
     /**
      * [sessionIdleMinutes]: a 2025-11-25 (session-based) MCP session with no request for this long is

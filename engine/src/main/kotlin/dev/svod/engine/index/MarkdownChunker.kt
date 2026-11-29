@@ -21,7 +21,7 @@ data class ParsedDoc(
     val status: String?,
     val supersededBy: String?,
     val expiresAt: Long?,
-    /** `needs-review: true` — classification could not settle this memory; a person has to look at it. */
+    /** `needs-review: true` — classification could not settle this memory, or the self-containment check flagged it; a person has to look at it. */
     val needsReview: Boolean,
     /** `private: true` frontmatter — the whole note is kept out of the index (FTS + embeddings). */
     val private: Boolean,

@@ -7,6 +7,16 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Opt-in self-containment check for `remember` (`"memory": { "selfContainmentCheck": true }`, default off).
+  A memory whose content only makes sense inside the conversation that wrote it is stored with
+  `needs-review: true` (its status is kept) and the result lists `selfContainment` findings
+  (`rule (line N): 'phrase'`) and a `hint` to rewrite it and `remember` the rewrite with `supersedes`. Rules,
+  English and Bulgarian: `relative-time` (yesterday, today, днес, миналата седмица…; not on a line with an
+  absolute date), `context-reference` (as discussed above, this session, по-горе…) and `leading-pronoun` (the
+  content starts with it/they/he/she, this/that before a verb, то/той/тя/те/това). Fenced code, inline code and
+  quoted text are skipped. Deterministic, no model call. The `remember` description now asks for memories that
+  read on their own; the `search` description suggests searching each part of a multi-part question. Borrowed
+  from MeMo (arXiv 2605.15156), see `docs/design-memo-borrow.md`. Contract: the `needs-review` description is widened (no schema change).
 - A vault-wide change feed for agents and clients to catch up on what changed: MCP read tool `recent_changes`
   (`since`, `before`, `max`, `vault`) and App API `GET /api/v1/changes?since=&before=&max=&vault=`. Commits come
   newest first, from HEAD back to `since` (a commit id, e.g. the `head` of the previous call, or an ISO-8601
