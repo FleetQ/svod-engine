@@ -73,6 +73,8 @@ class SvodTools(
      * write, sync, import and the App API are never re-flagged.
      */
     private val personalDataScanner: dev.svod.engine.security.PersonalDataScanner = dev.svod.engine.security.PersonalDataScanner.OFF,
+    /** `memory.selfContainmentCheck`: a remembered memory that leans on its conversation gets `needs-review: true`. */
+    private val selfContainmentScanner: dev.svod.engine.memory.SelfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner.OFF,
 ) {
     /** Classifies an incoming memory against existing memory of the same type/subject. */
     private val classifier = FactClassifier(engine, index, adjudicator)
@@ -907,6 +909,7 @@ class SvodTools(
             listOfNotNull(content, subject, source).joinToString("\n"), engine.read(path)?.text,
         )
         val st = if (personal.isNotEmpty()) "provisional" else callerStatus ?: defaultStatusFor(t, agent)
+        val selfFindings = selfContainmentScanner.scan(content)
 
         // Plan off the actor, apply inside it. If a candidate moved in between, the apply is refused
         // as stale and we re-plan against live state exactly once rather than committing a decision
@@ -956,7 +959,7 @@ class SvodTools(
                 t, st, subject, confidence, source, content.trim(),
                 contradicts = related?.path?.takeIf { plan.classification == Classification.CONTRADICTION },
                 supersedes = related?.path?.takeIf { plan.classification == Classification.UPDATE },
-                needsReview = plan.classification == Classification.UNCERTAIN,
+                needsReview = plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty(),
                 expiresAt = expires,
             )
             val files = LinkedHashMap<String, String>()
@@ -973,7 +976,7 @@ class SvodTools(
                 is GuardedWrite.Applied -> {
                     audit.record(
                         agent.agentId, "remember", "ok", path, revision = outcome.revisions[path],
-                        detail = outcome.commit + personalAuditDetail(personal),
+                        detail = outcome.commit + personalAuditDetail(personal) + selfContainmentAuditDetail(selfFindings),
                     )
                     eventBus.publish(EventTypes.AGENT_ACTIVITY) { put("agentId", agent.agentId); put("tool", "remember"); put("path", path); put("commit", outcome.commit); putVault() }
                     eventBus.publish(EventTypes.COMMIT_CREATED) { put("commit", outcome.commit); put("path", path); put("author", agent.author.name); put("agentId", agent.agentId); putVault() }
@@ -988,8 +991,12 @@ class SvodTools(
                             put("contradicts", related.path)
                             put("message", "kept both memories; neither was overwritten")
                         }
-                        if (plan.classification == Classification.UNCERTAIN) put("needsReview", true)
+                        if (plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty()) put("needsReview", true)
                         if (personal.isNotEmpty()) putJsonArray("personalData") { personal.forEach { add(it.report()) } }
+                        if (selfFindings.isNotEmpty()) {
+                            putJsonArray("selfContainment") { selfFindings.forEach { add(it.report()) } }
+                            put("hint", SELF_CONTAINMENT_HINT.replace("<path>", path))
+                        }
                     }
                 }
                 is GuardedWrite.Blocked -> {
@@ -1089,6 +1096,9 @@ class SvodTools(
     private fun personalAuditDetail(personal: List<dev.svod.engine.security.PersonalDataScanner.Finding>): String =
         if (personal.isEmpty()) "" else "; personal data: " + personal.map { it.rule }.distinct().joinToString(", ")
 
+    private fun selfContainmentAuditDetail(findings: List<dev.svod.engine.memory.SelfContainmentScanner.Finding>): String =
+        if (findings.isEmpty()) "" else "; self-containment: " + findings.map { it.rule }.distinct().joinToString(", ")
+
     private fun outcomeResult(
         tool: String, agent: AgentIdentity, outcome: WriteOutcome, path: String, target: String? = null,
         personalData: List<dev.svod.engine.security.PersonalDataScanner.Finding> = emptyList(),
@@ -1159,6 +1169,10 @@ class SvodTools(
 
         /** Upper bound on `extract_memories`' maxMemories. */
         const val EXTRACT_MAX_MEMORIES = 20
+
+        const val SELF_CONTAINMENT_HINT =
+            "Write the memory so it reads without this conversation: name the thing instead of a pronoun, use an " +
+                "absolute date, drop references to 'above' or 'this session'. Then remember the rewrite with supersedes=<path>."
 
     }
 }

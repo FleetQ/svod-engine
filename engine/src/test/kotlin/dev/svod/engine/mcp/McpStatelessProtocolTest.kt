@@ -274,6 +274,8 @@ class McpStatelessProtocolTest {
                     val rememberProps = tools["remember"]!!.jsonObject["inputSchema"]!!.jsonObject["properties"]!!.jsonObject
                     assertEquals("string", rememberProps["expiresAt"]!!.jsonObject["type"]!!.jsonPrimitive.content)
                     assertTrue("grep" in description("search"), description("search"))
+                    assertTrue("search each part on its own" in description("search"), description("search"))
+                    assertTrue("'selfContainment'" in description("remember"), description("remember"))
                     assertTrue("tree" in description("list"), description("list"))
                 }
             } finally { server.stop() }

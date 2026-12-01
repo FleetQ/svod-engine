@@ -39,7 +39,9 @@ class ExtractMemoriesToolTest {
         }
     }
 
-    private class Fixture(val extractor: MemoryExtractor, maxTranscriptChars: Int = 20_000) : AutoCloseable {
+    private class Fixture(
+        val extractor: MemoryExtractor, maxTranscriptChars: Int = 20_000, selfContainmentCheck: Boolean = false,
+    ) : AutoCloseable {
         val root: Path = Files.createTempDirectory("svod-extract-")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val engine: SvodEngine = SvodEngine.open(root, scope, SecretScanner(enabled = true))
@@ -48,6 +50,7 @@ class ExtractMemoriesToolTest {
         val tools = SvodTools(
             engine, index, AuditLog(root.resolve(".svod").resolve("audit").resolve("audit.log")), RateLimiter.default(),
             requireReview = false, extractor = extractor, maxTranscriptChars = maxTranscriptChars,
+            selfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner(selfContainmentCheck),
         )
 
         init { engine.onCommit { index.onCommit(it) } }
@@ -215,6 +218,17 @@ class ExtractMemoriesToolTest {
             assertEquals("denied", r.status)
             assertEquals(0, fake.calls)
             assertFalse(fx.memoryNotes().isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `an extracted memory that leans on its conversation is flagged by the self-containment check`(): Unit = runBlocking {
+        val fake = FakeExtractor(listOf(ExtractedMemory("They moved the runner yesterday", "fact", "ci")))
+        Fixture(fake, selfContainmentCheck = true).use { fx ->
+            val r = fx.tools.extractMemories(fx.write, transcript, null)
+            val m = r.data["memories"]!!.jsonArray.single().jsonObject
+            assertEquals("true", m["needsReview"]?.jsonPrimitive?.content, m.toString())
+            assertEquals(2, m["selfContainment"]!!.jsonArray.size, m.toString())
         }
     }
 }

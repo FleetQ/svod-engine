@@ -9,6 +9,8 @@ import dev.svod.engine.lifecycle.Doctor
 import dev.svod.engine.lifecycle.EngineDiscovery
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
+import dev.svod.engine.mcp.AuditChainReport
+import dev.svod.engine.mcp.AuditLog
 import dev.svod.engine.memory.FolderDigest
 import dev.svod.engine.memory.RulesExport
 import dev.svod.engine.migrate.BasicMemoryImport
@@ -59,6 +61,9 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
+ * Audit check: `svod-engine audit-verify <config.json>` checks each vault's agent audit-log hash chain read-only
+ * and exits 1 at the first broken line (see [AuditLog.verify]).
+ *
  * `svod-engine --help` (`-h`) prints usage and `svod-engine --version` (`-V`) prints the engine
  * and App API contract versions; both exit before any config is read.
  */
@@ -101,6 +106,7 @@ fun main(args: Array<String>) {
         is Command.Eval -> return runEval(cmd.args)
         is Command.Digest -> return runDigest(cmd.args)
         is Command.ExportRules -> return runExportRules(cmd.args)
+        is Command.AuditVerify -> return runAuditVerify(cmd.args)
         is Command.Run -> cmd.configPath
     }
     val config = configPath
@@ -136,6 +142,7 @@ internal sealed interface Command {
     data class Eval(val args: List<String>) : Command
     data class Digest(val args: List<String>) : Command
     data class ExportRules(val args: List<String>) : Command
+    data class AuditVerify(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
 
@@ -157,6 +164,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "eval" -> Command.Eval(args.drop(1))
         first == "digest" -> Command.Digest(args.drop(1))
         first == "export-rules" -> Command.ExportRules(args.drop(1))
+        first == "audit-verify" -> Command.AuditVerify(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
     }
@@ -176,6 +184,8 @@ internal fun usageText(): String = """
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
+    |  svod-engine audit-verify <config.json>
+    |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
     |  svod-engine import <config.json> <obsidian-dir> [into]
     |      import an Obsidian vault into the configured vault, then exit (engine stopped)
     |  svod-engine import-basic-memory <config.json> <basic-memory-dir> [into]
@@ -347,6 +357,58 @@ private fun runExportRules(args: List<String>) {
         System.err.println("svod-engine export-rules: cannot read or write ${e.message}")
         exitProcess(2)
     }
+}
+
+/**
+ * `svod-engine audit-verify <config.json>`: read-only check of each vault's agent audit-log hash chain.
+ * Does not open the engine or take the vault lock, so it can run while the engine is up.
+ */
+private fun runAuditVerify(args: List<String>) {
+    if (args.size != 1 || args.any { it.startsWith("-") }) {
+        System.err.println("usage: svod-engine audit-verify <config.json>")
+        exitProcess(2)
+    }
+    val config = try {
+        SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine audit-verify: ${e.message}")
+        exitProcess(2)
+    } catch (e: IllegalStateException) {
+        System.err.println("svod-engine audit-verify: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine audit-verify: cannot read ${e.message}")
+        exitProcess(2)
+    }
+    val (lines, code) = auditVerifyReport(config)
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/**
+ * One line per configured vault and the exit code: 1 when any vault's chain is broken, else 2 when a
+ * vault's log could not be read (one unreadable log does not hide the other vaults' results), else 0.
+ */
+internal fun auditVerifyReport(config: SvodConfig): Pair<List<String>, Int> {
+    var broken = false
+    var unreadable = false
+    val lines = config.resolvedVaults().map { v ->
+        val r = try {
+            AuditLog.verify(AuditLog.fileFor(Paths.get(v.path)))
+        } catch (e: java.io.IOException) {
+            unreadable = true
+            return@map "vault ${v.id}: cannot read the audit log: ${e.message}"
+        }
+        when (r.status) {
+            AuditChainReport.Status.ABSENT -> "vault ${v.id}: no audit log"
+            AuditChainReport.Status.OK -> "vault ${v.id}: ok (${r.chained} chained, ${r.preChain} pre-chain)"
+            AuditChainReport.Status.BROKEN -> {
+                broken = true
+                "vault ${v.id}: BROKEN at line ${r.brokenLine}: ${r.reason}"
+            }
+        }
+    }
+    return lines to (if (broken) 1 else if (unreadable) 2 else 0)
 }
 
 private fun runImport(args: List<String>) {
