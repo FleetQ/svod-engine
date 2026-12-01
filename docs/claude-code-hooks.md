@@ -89,8 +89,10 @@ How this differs from claude-mem and similar memory plugins:
 
 ## State files
 
-- `${XDG_STATE_HOME:-~/.local/state}/svod/hooks/last-head-<vault or default>`: the `head` commit from
-  the last `SessionStart`. Delete it to see the 20 newest commits again.
+- `${XDG_STATE_HOME:-~/.local/state}/svod/hooks/last-head-<vault or default>-<engine host_port>`: the
+  `head` commit from the last `SessionStart`, kept per vault and engine. Delete it to see the 20 newest
+  commits again. If the engine no longer knows that commit (vault re-created or reset), the hook falls
+  back to the 20 newest commits and saves the new head.
 - `${TMPDIR:-/tmp}/svod-capture/<session_id>`: the transcript size (UTF-8 bytes) the engine last
   accepted for that session. It is written only when the POST succeeds (`curl -f`).
 
