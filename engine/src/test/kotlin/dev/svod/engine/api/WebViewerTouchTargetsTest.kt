@@ -1,0 +1,90 @@
+package dev.svod.engine.api
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/**
+ * On touch screens (pointer: coarse) the reference viewer's small controls (review and conflict
+ * actions, both Refresh buttons, the header Engine URL and API key fields, tag chips) must be at
+ * least 44px tall (WCAG 2.5.5 / 2.5.8). The desktop rules stay as they are. There is no browser in
+ * the test sandbox, so this checks the stylesheet text.
+ */
+class WebViewerTouchTargetsTest {
+
+    private fun viewerDir(): Path {
+        val projectDir = System.getProperty("svod.projectDir")
+        assertNotNull(projectDir, "the svod.projectDir system property must be set by engine/build.gradle.kts")
+        val dir = Paths.get(projectDir, "..", "examples", "web-viewer").normalize()
+        assertTrue(Files.isDirectory(dir), "the reference viewer folder must exist at $dir")
+        return dir
+    }
+
+    private fun css(): String = Files.readString(viewerDir().resolve("style.css"))
+
+    /** Start index and body of the `@media (pointer: coarse)` block that follows the tap-target comment. */
+    private fun touchBlock(css: String): Pair<Int, String> {
+        val marker = css.indexOf("44px tap targets")
+        assertTrue(marker >= 0, "style.css must have a commented touch tap-target block")
+        val start = css.indexOf("@media (pointer: coarse)", marker)
+        assertTrue(start >= 0, "the tap-target comment must be followed by an @media (pointer: coarse) block")
+        val open = css.indexOf('{', start)
+        var depth = 0
+        var i = open
+        while (i < css.length) {
+            when (css[i]) {
+                '{' -> depth++
+                '}' -> { depth--; if (depth == 0) break }
+            }
+            i++
+        }
+        assertTrue(depth == 0, "the @media (pointer: coarse) block must be closed")
+        return start to css.substring(open + 1, i)
+    }
+
+    /** Declarations of the rule in [block] whose selector list is exactly [selector]. */
+    private fun rule(block: String, selector: String): String {
+        val at = block.indexOf("$selector {")
+        assertTrue(at >= 0, "the touch block must have a rule for '$selector'")
+        val open = block.indexOf('{', at)
+        return block.substring(open + 1, block.indexOf('}', open))
+    }
+
+    @Test
+    fun `small buttons get 44px tap targets on touch screens`() {
+        val (_, block) = touchBlock(css())
+        val buttons = rule(block, ".review-actions button, .review-tools button, .conflict-actions button")
+        assertTrue(buttons.contains("min-height: 44px"), "review, refresh and conflict buttons are at least 44px tall")
+        assertTrue(buttons.contains("font-size: 14px"), "the touch buttons use the body text size")
+        val rows = rule(block, ".review-actions, .conflict-actions")
+        assertTrue(rows.contains("flex-wrap: wrap"), "the larger action buttons wrap on narrow phones")
+    }
+
+    @Test
+    fun `tag chips and header fields get 44px tap targets on touch screens`() {
+        val (_, block) = touchBlock(css())
+        val chip = rule(block, ".tag-chip")
+        assertTrue(chip.contains("min-height: 44px"), "tag chips are at least 44px tall")
+        assertTrue(rule(block, ".chips").contains("gap: 8px"), "neighbouring chips keep space between them")
+        val endpoint = rule(block, ".endpoint")
+        assertTrue(endpoint.contains("min-height: 44px"), "the Engine URL and API key fields are at least 44px tall")
+        assertTrue(endpoint.contains("font-size: 16px"), "16px stops iOS Safari zooming in on focus")
+    }
+
+    @Test
+    fun `the desktop layout is unchanged`() {
+        val css = css()
+        val (start, block) = touchBlock(css)
+        assertFalse(block.contains("!important"), "the touch block wins by source order, not !important")
+        assertTrue(css.indexOf(".c4 {") in 0 until start, "the touch block sits after every other rule")
+        for (desktop in listOf(
+            ".review-actions button, .review-tools button { margin: 0; padding: 4px 12px; font-size: 12px; }",
+            ".conflict-actions button { margin: 0; padding: 4px 12px; font-size: 12px; }",
+            "--header-h: 52px;",
+        )) assertTrue(css.contains(desktop), "the desktop rule '$desktop' stays as it was")
+    }
+}
