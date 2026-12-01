@@ -823,7 +823,7 @@ class SvodTools(
         val fmt = format?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "text" }
         val transcript = if (fmt == null) rawTranscript else {
             if (fmt !in TraceTranscripts.FORMATS) {
-                return@guarded ToolResult.badRequest("unknown format '${fmt.take(40)}'; use ${TraceTranscripts.formatList()}")
+                return@guarded ToolResult.badRequest("unknown format '${fmt.take(40)}'; use ${TraceTranscripts.formatList}")
             }
             val maxExport = maxTranscriptChars.toLong() * 10
             if (rawTranscript.length > maxExport) {
