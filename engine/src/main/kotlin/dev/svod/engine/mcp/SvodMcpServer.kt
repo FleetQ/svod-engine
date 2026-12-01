@@ -449,7 +449,8 @@ class SvodMcpServer(
                 "any model sees it. Not for scratch notes: write those under messy/. 'maxMemories' defaults to 10 (max 20). " +
                 "Without a configured model it returns an error and writes nothing. " +
                 "'format' may be 'langsmith' or 'braintrust' to pass a run export (JSON object, array or JSONL) instead of a " +
-                "plain transcript; it is converted to a transcript first.",
+                "plain transcript, or 'github-pr' to pass the JSON from " +
+                "`gh pr view <n> --json number,title,body,author,comments,reviews`; it is converted to a transcript first.",
             mapOf("transcript" to "string", "source" to "string", "maxMemories" to "integer", "format" to "string"),
             listOf("transcript"),
         ) { req ->

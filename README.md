@@ -189,6 +189,11 @@ enforced *before* the engine is touched.
   "not configured" and writes nothing. Pass `format: "langsmith"` or `format: "braintrust"` to hand
   it a run export (JSON object, array or JSONL) instead of a plain transcript: it is converted to a
   `role: text` transcript first, which gets the same secret check and provisional review.
+  `format: "github-pr"` takes the JSON of `gh pr view 123 --json number,title,body,author,comments,reviews`
+  as the `transcript` and turns the PR's title, description, comments and reviews into a transcript
+  labelled with each author's login and role. Svod makes no network call and needs no GitHub token;
+  bot, empty and minimized entries are dropped, and the results are still provisional and wait in
+  the Memory review queue.
 - `write` / `delete` / `move` take an optional `expectedRevision` for optimistic concurrency —
   a mismatch returns a structured `conflict` (with current content), not a protocol error.
 - `move` rewrites all backlinks atomically.

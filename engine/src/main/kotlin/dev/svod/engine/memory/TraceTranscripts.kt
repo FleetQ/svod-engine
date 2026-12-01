@@ -6,19 +6,29 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.time.Instant
+import java.time.OffsetDateTime
 
 /**
  * Turns a run exported from a tracing platform (LangSmith runs, Braintrust log rows) into the plain
  * `role: text` transcript `extract_memories` takes. The export may be one JSON object, a JSON array
  * of them, or JSONL (one object per line). Roles are normalised to user/assistant/system/tool.
  * Only plain text is kept: tool-call arguments, images and other non-text parts are dropped.
+ * `github-pr` reads the JSON of `gh pr view <n> --json number,title,body,author,comments,reviews`
+ * and gives the title, description, then human comments and reviews in time order, each labelled
+ * `<kind> by <login> (<ROLE>):`. Bot, empty, minimized and template-only entries are dropped.
  * Never throws; an export it cannot read is a [Result.failure] with a readable reason. Reasons
  * never quote the export, which has not been secret-scanned yet.
  */
 object TraceTranscripts {
 
     /** The export formats [toTranscript] reads. */
-    val FORMATS = listOf("langsmith", "braintrust")
+    val FORMATS = listOf("langsmith", "braintrust", "github-pr")
+
+    /** "text, a, b or c": the formats as a readable list for error messages. */
+    val formatList: String = (listOf("text") + FORMATS).let { all ->
+        all.dropLast(1).joinToString(", ") + " or " + all.last()
+    }
 
     private val json = Json { isLenient = true }
 
@@ -26,8 +36,13 @@ object TraceTranscripts {
 
     fun toTranscript(format: String, export: String): Result<String> = runCatching {
         val fmt = format.trim().lowercase()
-        if (fmt !in FORMATS) fail("unknown format '${format.trim().take(40)}'; use text, ${FORMATS.joinToString(" or ")}")
+        if (fmt !in FORMATS) fail("unknown format '${format.trim().take(40)}'; use $formatList")
         val records = parseRecords(export)
+        if (fmt == "github-pr") {
+            val lines = records.flatMap { githubPr(it) }
+            if (lines.isEmpty()) fail("no description, comments or reviews in the github-pr export")
+            return@runCatching lines.joinToString("\n")
+        }
         val emitted = mutableListOf<Msg>()
         for (record in records) {
             val messages = when (fmt) {
@@ -114,6 +129,79 @@ object TraceTranscripts {
         row["input"]?.let { out += anyAsMessages(it, "user") }
         row["output"]?.let { appendWithoutReplay(out, anyAsMessages(it, "assistant")) }
         return out
+    }
+
+    // ---- GitHub PR (`gh pr view <n> --json number,title,body,author,comments,reviews`) ----
+
+    private val AUTHOR_ROLES = setOf(
+        "OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "MANNEQUIN", "NONE",
+    )
+    private val REVIEW_STATES = setOf("APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED", "PENDING")
+    private val HTML_COMMENT = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+    private val LINE_BREAKS = Regex("\\s*[\\r\\n]+\\s*")
+
+    private data class PrEntry(val time: Instant?, val kind: String, val speaker: String, val body: String)
+
+    /** The PR's transcript lines, or none when it has nothing readable beyond its title. */
+    private fun githubPr(pr: JsonObject): List<String> {
+        val lines = mutableListOf<String>()
+        val title = str(pr, "title")?.replace(LINE_BREAKS, " ")?.trim().orEmpty()
+        val number = (pr["number"] as? JsonPrimitive)?.content?.toLongOrNull()
+        lines += if (number != null) "pull request #$number: $title".trimEnd() else "pull request: $title".trimEnd()
+
+        val author = pr["author"] as? JsonObject
+        val description = cleanBody(pr["body"])
+        if (description != null && !isBot(author)) {
+            lines += "description by ${speaker(author, pr["authorAssociation"])}: $description"
+        }
+
+        val entries = mutableListOf<PrEntry>()
+        (pr["comments"] as? JsonArray)?.forEach { c ->
+            val o = c as? JsonObject ?: return@forEach
+            if ((o["isMinimized"] as? JsonPrimitive)?.content == "true") return@forEach
+            val a = o["author"] as? JsonObject
+            val body = cleanBody(o["body"]) ?: return@forEach
+            if (isBot(a)) return@forEach
+            entries += PrEntry(instant(str(o, "createdAt")), "comment", speaker(a, o["authorAssociation"]), body)
+        }
+        (pr["reviews"] as? JsonArray)?.forEach { r ->
+            val o = r as? JsonObject ?: return@forEach
+            val a = o["author"] as? JsonObject
+            val body = cleanBody(o["body"]) ?: return@forEach
+            if (isBot(a)) return@forEach
+            val state = str(o, "state")?.trim()?.uppercase()?.takeIf { it in REVIEW_STATES }
+            val kind = if (state != null) "review $state" else "review"
+            entries += PrEntry(instant(str(o, "submittedAt") ?: str(o, "createdAt")), kind, speaker(a, o["authorAssociation"]), body)
+        }
+        entries.sortedWith(compareBy(nullsLast()) { it.time }).forEach { lines += "${it.kind} by ${it.speaker}: ${it.body}" }
+        return if (lines.size == 1) emptyList() else lines
+    }
+
+    private fun instant(raw: String?): Instant? =
+        raw?.let { runCatching { OffsetDateTime.parse(it.trim()).toInstant() }.getOrNull() }
+
+    /**
+     * The text of a body with HTML comments removed. Every line after the first is indented and
+     * blank lines are dropped, so a body cannot start a line that reads as another speaker's entry.
+     */
+    private fun cleanBody(e: JsonElement?): String? =
+        textOf(e)?.replace(HTML_COMMENT, "")?.lines()?.map { it.trimEnd() }?.filter { it.isNotBlank() }
+            ?.joinToString("\n  ")?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun isBot(author: JsonObject?): Boolean {
+        if (author == null) return false
+        if ((author["is_bot"] as? JsonPrimitive)?.content == "true") return true
+        val login = str(author, "login")?.trim()?.lowercase() ?: return false
+        // REST-style logins end in "[bot]"; gh prints GitHub App authors as "app/<name>".
+        return login.endsWith("[bot]") || login.startsWith("app/")
+    }
+
+    /** `login (ROLE)`: the login keeps only GitHub's own characters, the role only known values. */
+    private fun speaker(author: JsonObject?, association: JsonElement?): String {
+        val login = author?.let { str(it, "login") }.orEmpty().filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' }
+            .take(39).ifEmpty { "unknown" }
+        val role = (association as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.uppercase()?.takeIf { it in AUTHOR_ROLES }
+        return if (role != null) "$login ($role)" else login
     }
 
     // ---- shared message shapes ----

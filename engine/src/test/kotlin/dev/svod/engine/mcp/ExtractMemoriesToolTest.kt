@@ -211,6 +211,35 @@ class ExtractMemoriesToolTest {
     }
 
     @Test
+    fun `a GitHub PR export is converted and its memories stay provisional`(): Unit = runBlocking {
+        val fake = FakeExtractor(listOf(ExtractedMemory("Deploys happen on Tuesdays only.", "policy", "deploy")))
+        val export = """
+            {"number": 5, "title": "Deploy days", "author": {"login": "alice", "is_bot": false},
+             "body": "We deploy on Tuesdays only.",
+             "comments": [{"author": {"login": "bot[bot]"}, "body": "coverage 90%", "createdAt": "2026-01-01T00:00:00Z"}],
+             "reviews": [{"author": {"login": "bob"}, "authorAssociation": "MEMBER", "body": "agreed",
+                          "state": "APPROVED", "submittedAt": "2026-01-02T00:00:00Z"}]}
+        """.trimIndent()
+        Fixture(fake).use { fx ->
+            val r = fx.tools.extractMemories(fx.write, export, null, format = "github-pr")
+            assertEquals("ok", str(r, "status"), r.data.toString())
+            assertEquals(
+                "pull request #5: Deploy days\ndescription by alice: We deploy on Tuesdays only.\n" +
+                    "review APPROVED by bob (MEMBER): agreed",
+                fake.lastTranscript,
+            )
+            val m = r.data["memories"]!!.jsonArray.single().jsonObject
+            assertEquals("provisional", m["memoryStatus"]!!.jsonPrimitive.content)
+            val parsed = MarkdownChunker.parse(fx.engine.read(m["path"]!!.jsonPrimitive.content)!!.text)
+            assertEquals("provisional", parsed.status)
+            assertEquals("github-pr", parsed.frontmatter["source"])
+
+            val unknown = fx.tools.extractMemories(fx.write, export, null, format = "gitlab")
+            assertTrue("use text, langsmith, braintrust or github-pr" in str(unknown, "message")!!, unknown.data.toString())
+        }
+    }
+
+    @Test
     fun `a read-only agent is denied`(): Unit = runBlocking {
         val fake = FakeExtractor(listOf(ExtractedMemory("x", "fact")))
         Fixture(fake).use { fx ->
