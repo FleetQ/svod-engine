@@ -7,6 +7,16 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Opt-in self-containment check for `remember` (`"memory": { "selfContainmentCheck": true }`, default off).
+  A memory whose content only makes sense inside the conversation that wrote it is stored with
+  `needs-review: true` (its status is kept) and the result lists `selfContainment` findings
+  (`rule (line N): 'phrase'`) and a `hint` to rewrite it and `remember` the rewrite with `supersedes`. Rules,
+  English and Bulgarian: `relative-time` (yesterday, today, днес, миналата седмица…; not on a line with an
+  absolute date), `context-reference` (as discussed above, this session, по-горе…) and `leading-pronoun` (the
+  content starts with it/they/he/she, this/that before a verb, то/той/тя/те/това). Fenced code, inline code and
+  quoted text are skipped. Deterministic, no model call. The `remember` description now asks for memories that
+  read on their own; the `search` description suggests searching each part of a multi-part question. Borrowed
+  from MeMo (arXiv 2605.15156), see `docs/design-memo-borrow.md`. Contract: the `needs-review` description is widened (no schema change).
 - A vault-wide change feed for agents and clients to catch up on what changed: MCP read tool `recent_changes`
   (`since`, `before`, `max`, `vault`) and App API `GET /api/v1/changes?since=&before=&max=&vault=`. Commits come
   newest first, from HEAD back to `since` (a commit id, e.g. the `head` of the previous call, or an ISO-8601
@@ -30,6 +40,19 @@ independently of the engine; each entry notes the contract version it ships.
   entries dropped. `Stop` is meant to post only on the first capture or once the transcript has doubled. A test checks the routes and fields the scripts declare
   against the contract and the server routes, and that a live engine returns the required response fields and
   stores the capture fields. The scripts themselves are not run by the test. No contract change.
+- Seven new pre-commit secret-scan rules (with `secretScanning` on, a note write containing one is blocked
+  before commit): `openai-api-key`, `anthropic-api-key`, `stripe-live-key`, `github-fine-grained-token`,
+  `gitlab-token`, `npm-token` and `huggingface-token`. Stripe test keys and publishable keys are not blocked.
+  `docs/security-overview.md` now lists every rule id, kept in sync with the code by `SecurityOverviewDocsTest`.
+  No contract change.
+
+### Docs — Svod vs Hindsight
+
+- New `docs/compare-hindsight.md` compares Svod with Hindsight by Vectorize: what both share, where Svod differs,
+  where Hindsight is ahead, and dated sources. Hindsight facts that were not confirmed from a primary source are
+  marked ⚠️. README '## How it compares' links to it, and `CompareHindsightDocsConsistencyTest` checks its sections,
+  its MCP tool count against the live tools/list, its dated sources, and that every Hindsight cell in its comparison
+  table is marked ⚠️ with a date. No contract change.
 
 ## v1.35.0 — 2026-11-26 (App API contract 0.42.0, unchanged)
 
