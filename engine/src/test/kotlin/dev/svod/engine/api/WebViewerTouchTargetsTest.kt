@@ -26,13 +26,17 @@ class WebViewerTouchTargetsTest {
 
     private fun css(): String = Files.readString(viewerDir().resolve("style.css"))
 
-    /** Start index and body of the `@media (pointer: coarse)` block that follows the tap-target comment. */
-    private fun touchBlock(css: String): Pair<Int, String> {
+    /**
+     * Start index, body and closing-brace index of the `@media (pointer: coarse)` block that follows
+     * the tap-target comment.
+     */
+    private fun touchBlock(css: String): Triple<Int, String, Int> {
         val marker = css.indexOf("44px tap targets")
         assertTrue(marker >= 0, "style.css must have a commented touch tap-target block")
         val start = css.indexOf("@media (pointer: coarse)", marker)
         assertTrue(start >= 0, "the tap-target comment must be followed by an @media (pointer: coarse) block")
         val open = css.indexOf('{', start)
+        assertTrue(open >= 0, "the @media (pointer: coarse) block must open with '{'")
         var depth = 0
         var i = open
         while (i < css.length) {
@@ -43,14 +47,16 @@ class WebViewerTouchTargetsTest {
             i++
         }
         assertTrue(depth == 0, "the @media (pointer: coarse) block must be closed")
-        return start to css.substring(open + 1, i)
+        return Triple(start, css.substring(open + 1, i), i)
     }
 
     /** Declarations of the rule in [block] whose selector list is exactly [selector]. */
     private fun rule(block: String, selector: String): String {
-        val at = block.indexOf("$selector {")
-        assertTrue(at >= 0, "the touch block must have a rule for '$selector'")
-        val open = block.indexOf('{', at)
+        // The selector must start a rule (block start, or after `;`, `{`, `}` or a comment's `/`), so
+        // `.chips` does not match `.result .chips` and `.tag-chip` does not match `button.tag-chip`.
+        val match = Regex("(?:^|[;{}/])\\s*" + Regex.escape(selector) + "\\s*\\{").find(block)
+        assertNotNull(match, "the touch block must have a rule for '$selector'")
+        val open = match.range.last
         return block.substring(open + 1, block.indexOf('}', open))
     }
 
@@ -78,9 +84,9 @@ class WebViewerTouchTargetsTest {
     @Test
     fun `the desktop layout is unchanged`() {
         val css = css()
-        val (start, block) = touchBlock(css)
+        val (_, block, end) = touchBlock(css)
         assertFalse(block.contains("!important"), "the touch block wins by source order, not !important")
-        assertTrue(css.indexOf(".c4 {") in 0 until start, "the touch block sits after every other rule")
+        assertTrue(css.substring(end + 1).isBlank(), "the touch block sits after every other rule")
         for (desktop in listOf(
             ".review-actions button, .review-tools button { margin: 0; padding: 4px 12px; font-size: 12px; }",
             ".conflict-actions button { margin: 0; padding: 4px 12px; font-size: 12px; }",
