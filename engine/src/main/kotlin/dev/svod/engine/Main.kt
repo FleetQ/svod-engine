@@ -12,6 +12,7 @@ import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditChainReport
 import dev.svod.engine.mcp.AuditLog
 import dev.svod.engine.memory.FolderDigest
+import dev.svod.engine.memory.RulesExport
 import dev.svod.engine.migrate.BasicMemoryImport
 import dev.svod.engine.migrate.ClaudeMemoryImport
 import dev.svod.engine.migrate.NotionImport
@@ -55,6 +56,10 @@ import kotlin.system.exitProcess
  *
  * Folder digest: `svod-engine digest <config.json> [folder...]` writes a generated index.md and log.md into each
  * folder in one commit per folder, with the engine stopped (see [FolderDigest]).
+ *
+ * Rules export: `svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>` writes the vault's active policies,
+ * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
+ * engine stopped (see [RulesExport]).
  *
  * Audit check: `svod-engine audit-verify <config.json>` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
@@ -100,6 +105,7 @@ fun main(args: Array<String>) {
         is Command.Doctor -> return runDoctor(cmd.args)
         is Command.Eval -> return runEval(cmd.args)
         is Command.Digest -> return runDigest(cmd.args)
+        is Command.ExportRules -> return runExportRules(cmd.args)
         is Command.AuditVerify -> return runAuditVerify(cmd.args)
         is Command.Run -> cmd.configPath
     }
@@ -135,6 +141,7 @@ internal sealed interface Command {
     data class Doctor(val args: List<String>) : Command
     data class Eval(val args: List<String>) : Command
     data class Digest(val args: List<String>) : Command
+    data class ExportRules(val args: List<String>) : Command
     data class AuditVerify(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
@@ -156,6 +163,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "doctor" -> Command.Doctor(args.drop(1))
         first == "eval" -> Command.Eval(args.drop(1))
         first == "digest" -> Command.Digest(args.drop(1))
+        first == "export-rules" -> Command.ExportRules(args.drop(1))
         first == "audit-verify" -> Command.AuditVerify(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
@@ -174,6 +182,8 @@ internal fun usageText(): String = """
     |      score search quality (recall@k, nDCG@10, MRR) on your vault against a golden set, then exit (engine stopped; never writes notes)
     |  svod-engine digest <config.json> [folder...]
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
+    |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
+    |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
     |  svod-engine audit-verify <config.json>
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
     |  svod-engine import <config.json> <obsidian-dir> [into]
@@ -312,6 +322,45 @@ private fun runDigest(args: List<String>) {
         exitProcess(2)
     } catch (e: java.io.IOException) {
         System.err.println("svod-engine digest: cannot read ${e.message}")
+        exitProcess(2)
+    }
+}
+
+/**
+ * Opens the config's default vault ([SvodConfig.vault], which honours `vaults` over `vaultPath`) and exports its
+ * rules into [target]. The inside-the-vault guard uses the root the engine actually opened.
+ */
+internal fun exportRules(config: SvodConfig, target: Path): RulesExport.Result {
+    val vault = config.vault()
+    // SvodEngine.open creates and git-inits a missing root; a mistyped or unmounted vault would then export
+    // zero rules and blank the managed section of an existing file.
+    require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    // No configured vault may receive the file, not only the default one being exported.
+    config.resolvedVaults().forEach { RulesExport.requireOutside(target, Paths.get(it.path)) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    return SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        runBlocking { RulesExport.export(engine, engine.root, target) }
+    }
+}
+
+/** `svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>`: managed rules section; engine stopped. */
+private fun runExportRules(args: List<String>) {
+    if (args.size != 2 || args.any { it.startsWith("-") }) {
+        System.err.println("usage: svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>")
+        exitProcess(2)
+    }
+    try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        val r = exportRules(config, Paths.get(args[1]))
+        println("export-rules: ${r.rules} rules → ${r.target} (${if (r.changed) "written" else "unchanged"})")
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine export-rules: ${e.message} — stop the engine first (export-rules runs with the engine stopped)")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine export-rules: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine export-rules: cannot read or write ${e.message}")
         exitProcess(2)
     }
 }
