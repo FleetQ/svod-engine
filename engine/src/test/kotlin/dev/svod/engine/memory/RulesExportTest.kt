@@ -117,6 +117,32 @@ class RulesExportTest {
     }
 
     @Test
+    fun `a dangling symlink is written through, not replaced`() = runBlocking {
+        write("rules/p.md", note("policy", "P", "x"))
+        val real = outDir.resolve("AGENTS.md")
+        val link = Files.createSymbolicLink(outDir.resolve("CLAUDE.md"), real.fileName)
+        assertTrue(RulesExport.export(engine, fx.root, link, now).changed)
+        assertTrue(Files.isSymbolicLink(link))
+        assertTrue("### P" in Files.readString(real))
+    }
+
+    @Test
+    fun `a dangling symlink into the vault is refused`() = runBlocking {
+        write("rules/p.md", note("policy", "P", "x"))
+        val link = Files.createSymbolicLink(outDir.resolve("AGENTS.md"), fx.root.resolve("NEW.md"))
+        assertFailsWith<IllegalArgumentException> { RulesExport.export(engine, fx.root, link, now) }
+        assertFalse(Files.exists(fx.root.resolve("NEW.md")))
+    }
+
+    @Test
+    fun `a comment in fenced code is not the title`() = runBlocking {
+        write("rules/deploy.md", note("procedure", null, "```bash\n# install deps\nnpm ci\n```\n# Deploy\nsteps"))
+        val out = renderNow()
+        assertTrue("### Deploy\n" in out, out)
+        assertFalse("### install deps" in out, out)
+    }
+
+    @Test
     fun `a symlinked target pointing into the vault is refused`() = runBlocking {
         write("rules/p.md", note("policy", "P", "x"))
         write("AGENTS.md", "vault file\n")

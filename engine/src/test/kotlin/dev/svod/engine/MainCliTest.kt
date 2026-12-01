@@ -135,6 +135,30 @@ class MainCliTest {
     }
 
     @Test
+    fun `export-rules refuses a missing vault and a target inside any configured vault`() {
+        val real = seedVault()
+        val other = seedVault()
+        val out = Files.createTempDirectory("svod-cli-out-")
+        val target = out.resolve("AGENTS.md")
+        Files.writeString(target, "intro\n")
+
+        val missing = SvodConfig(vaultPath = out.resolve("no-such-vault").toString())
+        assertFailsWith<IllegalArgumentException> { exportRules(missing, target) }
+        assertFalse(Files.exists(out.resolve("no-such-vault")))
+        assertEquals("intro\n", Files.readString(target))
+
+        val two = SvodConfig(
+            defaultVault = "main",
+            vaults = listOf(
+                SvodConfig.VaultSettings(id = "main", path = real.toString()),
+                SvodConfig.VaultSettings(id = "other", path = other.toString()),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> { exportRules(two, other.resolve("AGENTS.md")) }
+        assertFalse(Files.exists(other.resolve("AGENTS.md")))
+    }
+
+    @Test
     fun `version names the engine and the contract`() {
         assertEquals(
             "svod-engine ${SvodNode.ENGINE_VERSION} (App API contract ${ApiCompatibility.CURRENT_CONTRACT_VERSION})",

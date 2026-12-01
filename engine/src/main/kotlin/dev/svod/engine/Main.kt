@@ -331,8 +331,14 @@ private fun runDigest(args: List<String>) {
  * rules into [target]. The inside-the-vault guard uses the root the engine actually opened.
  */
 internal fun exportRules(config: SvodConfig, target: Path): RulesExport.Result {
+    val vault = config.vault()
+    // SvodEngine.open creates and git-inits a missing root; a mistyped or unmounted vault would then export
+    // zero rules and blank the managed section of an existing file.
+    require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    // No configured vault may receive the file, not only the default one being exported.
+    config.resolvedVaults().forEach { RulesExport.requireOutside(target, Paths.get(it.path)) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    return SvodEngine.open(config.vault(), scope, SecretScanner(config.secretScanning)).use { engine ->
+    return SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         runBlocking { RulesExport.export(engine, engine.root, target) }
     }
 }

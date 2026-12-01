@@ -43,12 +43,29 @@ object RulesExport {
             // Title and body both come from private-stripped text, so a <private> span never reaches the file.
             val body = MarkdownChunker.stripPrivateSpans(doc.body)
             val title = doc.title?.let { MarkdownChunker.stripPrivateSpans(it) }?.trim()?.takeIf { it.isNotEmpty() }
-                ?: body.lineSequence().firstOrNull { it.startsWith("# ") }?.removePrefix("# ")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: headingOf(body)
                 ?: path.substringAfterLast('/').removeSuffix(".md")
             val commit = engine.history(path, 1).firstOrNull()?.commit
             out.add(Rule(path, type, title, commit, body.trim()))
         }
         return out.sortedWith(compareBy<Rule>({ RULE_TYPES.indexOf(it.type) }, { it.path }))
+    }
+
+    private val FENCE = Regex("^(`{3,}|~{3,})")
+
+    /** Text of the first `# ` heading outside fenced code (a `# comment` in a shell block is not a title). */
+    private fun headingOf(body: String): String? {
+        var fence: String? = null
+        for (line in body.lineSequence()) {
+            val marker = FENCE.find(line.trim())?.value
+            if (fence == null) {
+                if (marker != null) fence = marker
+                else if (line.startsWith("# ")) return line.removePrefix("# ").trim().takeIf { it.isNotEmpty() }
+            } else if (marker != null && marker[0] == fence[0] && marker.length >= fence.length) {
+                fence = null
+            }
+        }
+        return null
     }
 
     /** The managed section, from [BEGIN] to [END] (no trailing newline). */
@@ -109,19 +126,14 @@ object RulesExport {
         nowEpoch: Long = System.currentTimeMillis() / 1000,
     ): Result {
         val abs = target.toAbsolutePath().normalize()
-        val root = vaultRoot.toAbsolutePath().normalize()
-        val realRoot = runCatching { root.toRealPath() }.getOrDefault(root)
-        // Vault files are written only through the single writer.
-        require(!abs.startsWith(root) && !abs.startsWith(realRoot) && !realParent(abs).startsWith(realRoot)) {
-            "target $target is inside the vault; export-rules writes only outside it"
-        }
+        // Write through a symlink (CLAUDE.md -> AGENTS.md) instead of replacing it, also when it dangles
+        // because the file it names does not exist yet.
+        val dest = followLinks(target.toAbsolutePath())
+        requireOutside(target, vaultRoot)
         val rules = collect(engine, nowEpoch)
-        val existing = if (Files.exists(abs)) Files.readString(abs, UTF_8) else null
+        val existing = if (Files.exists(dest)) readText(dest) else null
         val next = splice(existing, render(rules), abs.toString())
         if (next == existing) return Result(false, rules.size, abs)
-        // Write through a symlink (CLAUDE.md -> AGENTS.md) instead of replacing it; the guard above already
-        // checked the resolved path.
-        val dest = if (existing != null) abs.toRealPath() else abs
         val dir = dest.parent
         Files.createDirectories(dir)
         val posix = Files.getFileStore(dir).supportsFileAttributeView(PosixFileAttributeView::class.java)
@@ -138,6 +150,40 @@ object RulesExport {
             Files.deleteIfExists(tmp)
         }
         return Result(true, rules.size, abs)
+    }
+
+    /**
+     * Refuses a [target] inside [vaultRoot], checking both the path as given and where its symlinks lead (even
+     * a dangling one): vault files are written only through the single writer.
+     */
+    fun requireOutside(target: Path, vaultRoot: Path) {
+        val root = vaultRoot.toAbsolutePath().normalize()
+        val realRoot = runCatching { root.toRealPath() }.getOrDefault(root)
+        val given = target.toAbsolutePath()
+        for (p in listOf(given, followLinks(given))) {
+            val norm = p.normalize()
+            require(!norm.startsWith(root) && !norm.startsWith(realRoot) && !realParent(p).startsWith(realRoot)) {
+                "target $target is inside the vault $vaultRoot; export-rules writes only outside it"
+            }
+        }
+    }
+
+    /** [p] with every symlink at its leaf followed, whether or not the final target exists. */
+    private fun followLinks(p: Path): Path {
+        var cur = p
+        repeat(MAX_LINK_HOPS) {
+            if (!Files.isSymbolicLink(cur)) return cur
+            cur = cur.resolveSibling(Files.readSymbolicLink(cur))
+        }
+        throw IllegalArgumentException("too many levels of symbolic links: $p")
+    }
+
+    private const val MAX_LINK_HOPS = 40
+
+    private fun readText(p: Path): String = try {
+        Files.readString(p, UTF_8)
+    } catch (e: java.nio.charset.CharacterCodingException) {
+        throw IllegalArgumentException("$p is not UTF-8 text; export-rules leaves it unchanged")
     }
 
     /** [p] with its nearest existing ancestor resolved through symlinks. */

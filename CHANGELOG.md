@@ -38,9 +38,10 @@ independently of the engine; each entry notes the contract version it ships.
   no revoked, provisional, superseded or expired notes, no `private: true` notes or `<private>` spans, nothing
   under `messy/` or a dot-folder. Each rule cites its vault path and last commit. The output carries no
   timestamp, the file is rewritten only when its content changes, text outside the markers is kept
-  byte-for-byte, and malformed markers or a target inside the (default, `vaults`-aware) vault are refused.
+  byte-for-byte, and malformed markers, a missing vault or a target inside any configured vault are refused.
   Markers quoted inside a note are HTML-escaped so they never break the section; titles come from
-  private-stripped text too. The write is atomic, keeps the file's mode and goes through a symlinked target.
+  private-stripped text too. The write is atomic, keeps the file's mode and goes through a symlinked target
+  (also one that dangles because the file it names does not exist yet).
   No contract change.
 - Seven new pre-commit secret-scan rules (with `secretScanning` on, a note write containing one is blocked
   before commit): `openai-api-key`, `anthropic-api-key`, `stripe-live-key`, `github-fine-grained-token`,
