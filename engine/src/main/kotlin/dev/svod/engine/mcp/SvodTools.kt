@@ -813,7 +813,8 @@ class SvodTools(
      * candidates and each goes through the same gate as [remember]. Every candidate is stored
      * `provisional` whatever `requireReview` says — a model-extracted memory is never trusted without a
      * person's review. A transcript with secrets is refused before any model sees it.
-     * A [format] of `langsmith` or `braintrust` reads [rawTranscript] as a run export and converts it
+     * A [format] of `langsmith` or `braintrust` reads [rawTranscript] as a run export, and `github-pr` as
+     * the JSON of `gh pr view --json number,title,body,author,comments,reviews`, and converts it
      * first ([TraceTranscripts]); the converted text then takes the same path.
      */
     suspend fun extractMemories(
@@ -822,7 +823,7 @@ class SvodTools(
         val fmt = format?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "text" }
         val transcript = if (fmt == null) rawTranscript else {
             if (fmt !in TraceTranscripts.FORMATS) {
-                return@guarded ToolResult.badRequest("unknown format '${fmt.take(40)}'; use text, ${TraceTranscripts.FORMATS.joinToString(" or ")}")
+                return@guarded ToolResult.badRequest("unknown format '${fmt.take(40)}'; use ${TraceTranscripts.formatList()}")
             }
             val maxExport = maxTranscriptChars.toLong() * 10
             if (rawTranscript.length > maxExport) {
