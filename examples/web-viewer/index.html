@@ -100,6 +100,20 @@
         <li class="empty">Loading...</li>
       </ol>
     </section>
+
+    <section class="trash-pane" id="trash" data-svod-trash>
+      <div class="pane-head">
+        <h2>Trash</h2>
+        <span class="review-tools">
+          <span id="trashCount" class="muted"></span>
+          <button type="button" id="trashRefresh" class="ghost">Refresh</button>
+        </span>
+      </div>
+      <p id="trashMsg" class="muted review-msg" role="status"></p>
+      <ol id="trashList" class="trash" aria-busy="true">
+        <li class="empty">Loading...</li>
+      </ol>
+    </section>
   </main>
 
   <div id="offline" class="offline hidden">
