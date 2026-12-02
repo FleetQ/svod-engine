@@ -114,6 +114,41 @@
         <li class="empty">Loading...</li>
       </ol>
     </section>
+
+    <section class="audit-pane" id="audit" data-svod-audit>
+      <div class="pane-head">
+        <h2>Audit log</h2>
+        <span class="review-tools">
+          <span id="auditCount" class="muted"></span>
+          <button type="button" id="auditRefresh" class="ghost">Refresh</button>
+        </span>
+      </div>
+      <form id="auditFilters" class="audit-filters" autocomplete="off">
+        <input id="auditAgent" type="text" placeholder="agent" spellcheck="false" aria-label="Agent" />
+        <select id="auditOutcome" aria-label="Outcome">
+          <option value="" selected>any outcome</option>
+          <option value="ok">ok</option>
+          <option value="blocked">blocked</option>
+          <option value="denied">denied</option>
+          <option value="rate_limited">rate_limited</option>
+          <option value="conflict">conflict</option>
+          <option value="not_found">not_found</option>
+          <option value="deduped">deduped</option>
+          <option value="bad_request">bad_request</option>
+          <option value="internal_error">internal_error</option>
+          <option value="not_configured">not_configured</option>
+        </select>
+        <input id="auditSince" type="datetime-local" aria-label="Since" />
+        <button type="submit">Filter</button>
+      </form>
+      <p id="auditMsg" class="muted review-msg" role="status"></p>
+      <ol id="auditList" class="audit" aria-busy="true">
+        <li class="empty">Loading...</li>
+      </ol>
+      <span class="review-tools audit-more">
+        <button type="button" id="auditMore" class="ghost" hidden>Older entries</button>
+      </span>
+    </section>
   </main>
 
   <div id="offline" class="offline hidden">

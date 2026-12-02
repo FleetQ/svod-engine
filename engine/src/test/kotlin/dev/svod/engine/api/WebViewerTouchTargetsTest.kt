@@ -82,6 +82,14 @@ class WebViewerTouchTargetsTest {
     }
 
     @Test
+    fun `audit filters get 44px tap targets on touch screens`() {
+        val (_, block) = touchBlock(css())
+        val filters = rule(block, ".audit-filters input, .audit-filters select, .audit-filters button")
+        assertTrue(filters.contains("min-height: 44px"), "the audit filter fields and button are at least 44px tall")
+        assertTrue(filters.contains("font-size: 16px"), "16px stops iOS Safari zooming in on focus")
+    }
+
+    @Test
     fun `the desktop layout is unchanged`() {
         val css = css()
         val (_, block, end) = touchBlock(css)
