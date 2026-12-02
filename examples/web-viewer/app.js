@@ -675,6 +675,136 @@
     resolveConflict(path, resolution, resolution === "content" && edit ? edit.value : null, false);
   });
 
+  // ── trash ─────────────────────────────────────────────────────────────
+  // GET /api/v1/trash lists soft-deleted notes as a tree (every path keeps its .trash/ prefix); a row is
+  // put back with POST /api/v1/file/restore. The viewer never purges: nothing deleted here is lost.
+  const trashList = $("trashList");
+  const trashMsg = $("trashMsg");
+
+  const trashBusy = new Set(); // trash paths with a restore request in flight
+
+  let trashSeq = 0;
+  let trashTimer = null;
+
+  // An API delete/restore/purge sends commit.created with `tool`; an MCP delete puts `tool: "delete"` on
+  // agent.activity only (its commit.created has no tool), but both carry the new .trash/ path.
+  const TRASH_TOOLS = new Set(["delete", "restore", "purge"]);
+  function touchesTrash(ev) {
+    const d = ev.data || {};
+    return TRASH_TOOLS.has(d.tool) || String(d.path || "").startsWith(".trash/");
+  }
+
+  function scheduleTrash() {
+    clearTimeout(trashTimer);
+    trashTimer = setTimeout(loadTrash, 500);
+  }
+
+  async function loadTrash() {
+    clearTimeout(trashTimer);
+    const seq = ++trashSeq;
+    try {
+      const r = await api(`${base}/api/v1/trash`, { cache: "no-store" });
+      if (r.status === 401) {
+        if (seq === trashSeq) showLocked();
+        return;
+      }
+      if (!r.ok) {
+        const msg = await errorText(r, "trash list failed");
+        if (seq === trashSeq) { trashMsg.textContent = msg; $("trashCount").textContent = ""; }
+        return;
+      }
+      const j = await r.json();
+      if (seq === trashSeq) renderTrash(j);
+    } catch (err) {
+      if (seq === trashSeq) trashMsg.textContent = "trash list failed: " + err;
+    }
+  }
+
+  function trashFiles(node, out = []) {
+    if (!node) return out;
+    if (node.type === "file") out.push(node);
+    for (const c of node.children || []) trashFiles(c, out);
+    return out;
+  }
+
+  function renderTrash(j) {
+    // Newest delete first; entries whose delete date history does not record go last, by path.
+    const items = trashFiles(j).sort((a, b) => {
+      if (a.deletedAt && b.deletedAt) return Date.parse(b.deletedAt) - Date.parse(a.deletedAt);
+      if (a.deletedAt) return -1;
+      if (b.deletedAt) return 1;
+      return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+    });
+    $("trashCount").textContent = `${items.length} in trash`;
+    trashList.removeAttribute("aria-busy");
+    trashList.innerHTML = "";
+    if (!items.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "Trash is empty. Deleted notes land here and can be restored.";
+      trashList.append(li);
+      return;
+    }
+    for (const t of items) {
+      const li = document.createElement("li");
+      li.className = "trash-item";
+      li.dataset.path = t.path;
+      li.dataset.to = t.originalPath || "";
+      li.innerHTML =
+        `<div class="result-head"><span class="path">${esc(t.originalPath || t.path)}</span></div>` +
+        `<div class="muted mono">${esc(t.path)}</div>` +
+        // The trash spans days, so show the date as well as the time.
+        (t.deletedAt ? `<div class="muted">${esc("deleted " + new Date(t.deletedAt).toLocaleString())}</div>` : "") +
+        `<div class="trash-actions"><button type="button" data-trash-action="restore">Restore</button></div>`;
+      // A reload mid-restore (another delete's event) redraws the row: keep its button disabled.
+      if (trashBusy.has(t.path)) li.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      trashList.append(li);
+    }
+  }
+
+  async function restoreTrash(trashPath, to) {
+    const row = [...trashList.querySelectorAll(".trash-item")].find((li) => li.dataset.path === trashPath);
+    (row ? row.querySelectorAll("button") : []).forEach((b) => { b.disabled = true; });
+    trashBusy.add(trashPath);
+    trashMsg.textContent = `restoring ${to || trashPath}…`;
+    const engine = base;
+    try {
+      // Send `to`: a delete whose trash name was taken got a unique one, so the default could differ.
+      const r = await api(`${engine}/api/v1/file/restore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(to ? { trashPath, to } : { trashPath }),
+      });
+      trashBusy.delete(trashPath);
+      // The engine was switched mid-request: this answer belongs to the previous one's pane.
+      if (base !== engine) return;
+      if (r.ok) {
+        const j = await r.json();
+        trashMsg.textContent = `${j.path} restored`;
+      } else if (r.status === 409) {
+        trashMsg.textContent = `a note already exists at ${to || trashPath.replace(/^\.trash\//, "")}; move or rename it first, then restore`;
+      } else if (r.status === 404) {
+        trashMsg.textContent = `${trashPath} was already restored or removed`;
+      } else if (r.status === 401 || r.status === 403) {
+        trashMsg.textContent = "This engine needs a writer or admin to restore notes.";
+      } else {
+        trashMsg.textContent = await errorText(r, "restore failed");
+      }
+    } catch (err) {
+      trashBusy.delete(trashPath);
+      if (base !== engine) return;
+      trashMsg.textContent = "restore failed: " + err;
+    }
+    await loadTrash();
+  }
+
+  trashList.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-trash-action]");
+    if (!btn) return;
+    const li = btn.closest(".trash-item");
+    restoreTrash(li.dataset.path, li.dataset.to);
+  });
+
   function onEvent(ev) {
     const tool = (ev.data || {}).tool;
     switch (ev.type) {
@@ -687,9 +817,12 @@
         if (tool === "memory.review" || tool === "remember") scheduleReview();
         // Sync's own conflict events carry no path (addItem drops them), so reload the pane on any.
         if (ev.type === "conflict" || (ev.type === "commit.created" && tool === "resolve")) scheduleConflicts();
+        if (touchesTrash(ev)) scheduleTrash();
         break;
       case "sync.finished":
         scheduleConflicts();
+        // A pull publishes no commit.created: a delete or restore made on another device lands here.
+        scheduleTrash();
         break;
       case "index.updated":
         refreshIndexInfo();
@@ -747,17 +880,20 @@
     return b;
   }
 
-  // Drop both lists' rows and counts. A list reply still in flight (for the previous engine or key)
+  // Drop the review, conflict and trash lists' rows and counts. A list reply still in flight (for the previous engine or key)
   // must not draw rows back over what replaces them.
   function resetLists() {
     reviewSeq++;
     conflictSeq++;
+    trashSeq++;
     clearTimeout(reviewTimer);
     clearTimeout(conflictTimer);
+    clearTimeout(trashTimer);
     reviewItems.clear();
     conflictItems.clear();
     $("reviewCount").textContent = "";
     $("conflictCount").textContent = "";
+    $("trashCount").textContent = "";
   }
 
   function showLocked() {
@@ -768,7 +904,7 @@
     statusEl.textContent = apiKey ? "key rejected" : "API key needed";
     statusEl.className = "status off";
     resetLists();
-    for (const list of [reviewList, conflictList]) {
+    for (const list of [reviewList, conflictList, trashList]) {
       list.removeAttribute("aria-busy");
       setPlaceholder(list, text + " ").append(keyButton());
     }
@@ -780,7 +916,7 @@
 
   function showLoading() {
     resetLists();
-    for (const list of [reviewList, conflictList]) {
+    for (const list of [reviewList, conflictList, trashList]) {
       setPlaceholder(list, "Loading...");
       list.setAttribute("aria-busy", "true");
     }
@@ -804,6 +940,7 @@
       refreshIndexInfo();
       loadReview();
       loadConflicts();
+      loadTrash();
       connectWs();
     } catch (e) {
       setConnected(false);
@@ -825,6 +962,7 @@
     conflictMsg.textContent = ""; // the open merge editor and its draft belong to the previous engine
     openConflict = null;
     conflictDrafts.clear();
+    trashMsg.textContent = "";
     // Its rows too: a resolve clicked on one would be sent to the new engine. A list request still
     // in flight to the old engine must not draw them back.
     showLoading();
@@ -846,6 +984,7 @@
   $("searchForm").addEventListener("submit", runSearch);
   $("reviewRefresh").addEventListener("click", () => { reviewMsg.textContent = ""; loadReview(); });
   $("conflictRefresh").addEventListener("click", () => { conflictMsg.textContent = ""; loadConflicts(); });
+  $("trashRefresh").addEventListener("click", () => { trashMsg.textContent = ""; loadTrash(); });
   $("searchMode").addEventListener("change", () => {
     if ($("searchQuery").value.trim()) runSearch();
   });

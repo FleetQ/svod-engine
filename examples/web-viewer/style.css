@@ -102,23 +102,23 @@ body {
   gap: 1px; background: var(--line);
   height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h));
 }
-.search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
-/* Wide screens: the review queue gets its own column on the right, sync conflicts a full-width row below. */
+.search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+/* Wide screens: the review queue gets its own column on the right, sync conflicts and the trash full-width rows below. */
 @media (min-width: 1500px) {
   .grid { grid-template-columns: minmax(280px, 1fr) minmax(300px, 1fr) minmax(380px, 1.3fr) minmax(320px, 1fr);
     grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane, .review-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .conflicts-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
+  .conflicts-pane, .trash-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
 }
-/* Medium screens: the three panes stay side by side; the review queue and sync conflicts get full-width rows below. */
+/* Medium screens: the three panes stay side by side; the review queue, sync conflicts and the trash get full-width rows below. */
 @media (min-width: 1101px) and (max-width: 1499px) {
   .grid { grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .review-pane, .conflicts-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
+  .review-pane, .conflicts-pane, .trash-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
 }
 @media (max-width: 1100px) {
   .grid { grid-template-columns: 1fr; height: auto; }
-  .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane { max-height: 80vh; max-height: 80dvh; }
+  .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane { max-height: 80vh; max-height: 80dvh; }
   .conflicts .merge3 { grid-template-columns: 1fr; } /* beats the 3-column rule below */
 }
 /* Phones: drop the tagline and let the URL field shrink so the status pill stays on screen. */
@@ -297,6 +297,18 @@ button:disabled { opacity: 0.5; cursor: default; }
 .conflict-actions { display: flex; gap: 6px; margin-top: 4px; }
 .conflict-actions button { margin: 0; padding: 4px 12px; font-size: 12px; }
 
+/* trash pane */
+.trash { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
+.trash .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
+.trash-item {
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 10px 8px; border-radius: 8px; border: 1px solid transparent;
+}
+.trash-item:hover { background: var(--panel); }
+.trash-item .mono { word-break: break-all; }
+.trash-actions { display: flex; gap: 6px; margin-top: 4px; }
+.trash-actions button { margin: 0; padding: 4px 12px; font-size: 12px; }
+
 @keyframes rise { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .item { animation: none; }
@@ -312,7 +324,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* Touch screens: 44px tap targets (WCAG 2.5.5 / 2.5.8); the desktop (fine pointer) layout is unchanged. */
 @media (pointer: coarse) {
   .review-actions button, .review-tools button, .conflict-actions button { min-height: 44px; padding: 10px 16px; font-size: 14px; }
+  .trash-actions button { min-height: 44px; padding: 10px 16px; font-size: 14px; }
   .review-actions, .conflict-actions { gap: 8px; flex-wrap: wrap; }
+  .trash-actions { gap: 8px; flex-wrap: wrap; }
   .tag-chip { min-height: 44px; padding: 6px 12px; font-size: 13px; display: inline-flex; align-items: center; }
   .chips { gap: 8px; }
   /* 16px also stops iOS Safari zooming in on focus; 44px fits the 52px header bar. */
