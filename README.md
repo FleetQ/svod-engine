@@ -489,7 +489,8 @@ nothing new leaves the file untouched, and text outside the markers is never cha
 `lint` checks the default vault without changing it and prints one line per finding: notes whose `expires_at`
 has passed, `contradicts` links whose target is missing or whose two notes are both still active, `status: active`
 notes whose file has had no commit for `--stale-days N` days (default 180), and broken `[[wikilinks]]`. It prints
-only paths, link targets and dates, never note text. It exits 0 when the vault is clean, 1 when there are
+only paths, link targets and dates, never note text; links inside `<private>` spans or in `private: true` notes
+are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
 findings and 2 on a usage or config error.
 
 From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.

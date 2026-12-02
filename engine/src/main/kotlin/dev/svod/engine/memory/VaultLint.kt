@@ -65,7 +65,11 @@ object VaultLint {
         }
 
         // Resolve over every note, as the link tool does (a link into messy/ works); report only linted sources.
-        for ((source, target) in LinkGraph.build(all).unresolvedEdges()) {
+        // Link targets are printed, so they come from private-stripped text, and a `private: true` note links nothing.
+        val linkText = all.mapValues { (_, raw) ->
+            if (MarkdownChunker.isPrivateNote(raw)) "" else MarkdownChunker.stripPrivateSpans(raw)
+        }
+        for ((source, target) in LinkGraph.build(linkText).unresolvedEdges()) {
             if (source !in notes) continue
             out += Finding(Kind.BROKEN_LINK, source, "[[$target]]")
         }

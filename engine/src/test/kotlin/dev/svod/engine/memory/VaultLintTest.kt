@@ -120,6 +120,19 @@ class VaultLintTest {
     }
 
     @Test
+    fun `broken links inside private spans or private notes are not printed`() = runBlocking {
+        write("a.md", note("type: fact\n", "public [[open-gap]] <private>[[Hidden Codename]]</private>"))
+        write("p.md", note("type: fact\nprivate: true\n", "[[Another Hidden Name]]"))
+        write("target.md", note("type: fact\n"))
+        write("b.md", note("type: fact\n", "[[target]]"))
+
+        val findings = lint()
+        assertEquals(listOf(Finding(Kind.BROKEN_LINK, "a.md", "[[open-gap]]")), findings)
+        val text = findings.joinToString("\n") { "${it.path} ${it.detail}" }
+        assertFalse("Hidden" in text, text)
+    }
+
+    @Test
     fun `lint writes nothing`() = runBlocking {
         write("exp.md", note("expires_at: ${now - 5}\n", "[[nowhere]]"))
         val before = engine.history("exp.md", 10).size
