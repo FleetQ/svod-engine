@@ -171,8 +171,9 @@ class ClaudeCodeHooksDocTest {
                 }
                 assertEquals(200, resp.statusCode(), "${u.method} ${u.path}: ${resp.body()}")
                 val live = keys(Json.parseToJsonElement(resp.body()))
-                // Optional fields are left out of the JSON when null, so only contract-required ones must show.
-                val missing = u.fields.filter { it !in sent && it !in live && it in respRequired }
+                // The seed fills every declared field except those the server omits when null (agent: no
+                // Svod-Agent trailer on a UI write); those must at least be optional in the contract.
+                val missing = u.fields.filter { it !in sent && it !in live && (it in respRequired || it !in ABSENT_WHEN_NULL) }
                 assertTrue(missing.isEmpty(), "${u.script}: ${u.method} ${u.path} answered without $missing: ${resp.body()}")
                 if (u.path == "/api/v1/memory/rulebook") {
                     val items = Json.parseToJsonElement(resp.body()).jsonObject["items"]!!.jsonArray
@@ -244,7 +245,10 @@ class ClaudeCodeHooksDocTest {
             "SessionEnd" to "svod-capture.sh",
         )
 
-        val HEADER = Regex("""(?m)^# svod-api: (GET|POST|PUT|PATCH|DELETE) (\S+) fields=(\S+)\s*$""")
+        /** Declared fields the seeded live responses leave out because they are null. */
+        val ABSENT_WHEN_NULL = setOf("agent")
+
+        val HEADER =Regex("""(?m)^# svod-api: (GET|POST|PUT|PATCH|DELETE) (\S+) fields=(\S+)\s*$""")
         val EXIT = Regex("""\bexit\s+(\S+)""")
         val SVOD_VAR = Regex("""\bSVOD_[A-Z0-9_]+""")
         /** A fenced code block, also one indented inside a list item. */
