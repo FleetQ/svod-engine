@@ -123,8 +123,8 @@ Set them in the shell that starts Claude Code, or in the `env` object of `settin
   into memories (`remember`, or a distiller) and review them; only active policies and preferences
   show up in the rule book.
 - **Rarely two notes for one session.** The note path carries `endedAt`, so two *first* captures of
-  the same session that land in different seconds (for example `Stop` and `PreCompact` racing) can
-  create two notes. Later captures rewrite one of them.
+  the same session with different `endedAt` values that race each other (for example `Stop` and
+  `PreCompact`) can create two notes. Later captures rewrite one of them.
 - A crash or a killed terminal (no `SessionEnd`) loses at most the part of the transcript since the
   last doubling or compaction.
 - The scripts need `bash`; there is no Windows PowerShell variant.
