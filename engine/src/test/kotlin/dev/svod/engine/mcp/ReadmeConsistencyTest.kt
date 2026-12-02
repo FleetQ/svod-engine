@@ -246,6 +246,15 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `How it compares links to the decision guide and the file exists`() {
+        assertTrue(
+            "](docs/choose-memory-tool.md)" in section("How it compares"),
+            "README '## How it compares' has no link to docs/choose-memory-tool.md",
+        )
+        assertTrue(Files.exists(repoRoot.resolve("docs/choose-memory-tool.md")), "docs/choose-memory-tool.md does not exist")
+    }
+
+    @Test
     fun `the Letta column history cell reflects Context Repositories`() {
         val table = comparisonTable()
         assertTrue(table.isNotEmpty(), "README '## How it compares' has no table")

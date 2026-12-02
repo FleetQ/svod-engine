@@ -1,0 +1,62 @@
+# Which agent memory tool fits you?
+
+This page is the entry point to Svod's comparison pages. Find the situation closest to yours,
+follow the link, and use the [README comparison table](../README.md#how-it-compares) for the
+side-by-side view.
+
+## Find your situation
+
+### You want hosted memory with zero ops
+
+Svod is self-host only; there is no hosted Svod product yet. If you do not want to run a
+service yourself, a managed store such as Mem0's hosted platform is less setup. See
+[Where Mem0 is ahead](compare-mem0.md#where-mem0-is-ahead) for what a hosted store gives you.
+
+### You self-host and need an audit trail
+
+Svod stores memory as Markdown in a git repository: every change is a commit, the commit author
+records which agent (or which person behind it) made it, and every MCP action, including denials
+and conflicts, lands in an append-only audit log. See
+[Svod vs Letta Context Repositories](compare-letta.md) for git-backed memory, and
+[ADR-0001](adr/0001-integrity-core.md) for the single-writer, atomic, git-backed core.
+
+### You want Markdown you can read and edit
+
+Svod notes are plain Markdown files you can open in any editor. See
+[Svod vs Basic Memory](compare-basic-memory.md) for two Markdown + MCP tools side by side, and
+[Svod vs Hindsight](compare-hindsight.md) for LLM-extracted facts versus memory you can read.
+
+### You already use Mem0
+
+Svod imports a Mem0 JSON export into a vault, one note per memory, through the local App API.
+There is no CLI subcommand for it yet. See
+[Importing an existing Mem0 export](compare-mem0.md#importing-an-existing-mem0-export).
+
+### Your team reviews what agents remember
+
+Memory review is chosen per agent (`requireReview`): an agent that opts in has its facts and
+policies wait in the Memory review queue until a person approves them. Agents can be bound to the
+person behind them, and vault grants carry roles. See
+[ADR-0018](adr/0018-memory-fact-classification.md) for typed memory and review, and
+[ADR-0020](adr/0020-team-sharing-users-and-roles.md) for users and roles.
+
+## When Svod is not the right pick
+
+- **You want a fully hosted SaaS with zero ops.** There is no hosted Svod product; Mem0, Letta
+  and Basic Memory all offer hosted tiers today (see each comparison page).
+- **You want memories extracted from conversations automatically.** Mem0 and Hindsight do this
+  by default. Svod's extraction is opt-in, needs a local model, and waits for a person to approve.
+- **You want an agent framework, not a memory store.** Letta's agents manage their own memory as
+  part of how they run; Svod leaves the agent loop to you.
+- **You only need vector similarity over documents.** If nobody will read or edit the memory, a
+  vector database with a RAG setup is simpler.
+- **You are deep in a framework's built-in memory SDK** and need neither an audit trail nor
+  history.
+
+## All comparison pages
+
+- [Svod vs Basic Memory](compare-basic-memory.md)
+- [Svod vs Hindsight](compare-hindsight.md)
+- [Svod vs Letta Context Repositories](compare-letta.md)
+- [Svod vs Mem0](compare-mem0.md)
+- [README comparison table](../README.md#how-it-compares)
