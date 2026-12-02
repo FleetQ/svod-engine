@@ -41,7 +41,8 @@ settles instead of a silent merge.
 ## Where they are ahead
 
 - **One-line install.** ⚠️ They are reported to install with a single npm or Docker command (as of
-  2026-11-29). Svod needs a JVM and its own setup steps.
+  2026-11-29). Svod has no npm or Docker one-liner: you download a self-contained app-image (bundled
+  runtime, no Java needed) or a native binary from its releases and write a config file.
 - **A plugin marketplace.** ⚠️ They are reported to be listed in a plugin marketplace for coding
   agents (as of 2026-11-29), which makes them easier to find and add. Svod has no marketplace
   listing today.
