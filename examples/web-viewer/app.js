@@ -805,6 +805,127 @@
     restoreTrash(li.dataset.path, li.dataset.to);
   });
 
+  // ── audit log ─────────────────────────────────────────────────────────
+  // GET /api/v1/audit is admin-only and read-only: newest first, filtered by agent, outcome and since,
+  // paged with the `before` cursor. Agent ids, paths, targets and details are agent-supplied, so rows
+  // are built with textContent only.
+  const auditList = $("auditList");
+  const auditMsg = $("auditMsg");
+  const auditMore = $("auditMore");
+
+  let auditSeq = 0;
+  let auditCursor = null; // nextBefore of the last page, null at the end
+  let auditShown = 0;
+
+  function auditPlaceholder(text) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = text;
+    auditList.replaceChildren(li);
+    return li;
+  }
+
+  async function loadAudit(append) {
+    const seq = ++auditSeq;
+    const parts = ["limit=50"];
+    const agent = $("auditAgent").value.trim();
+    const outcome = $("auditOutcome").value;
+    const since = $("auditSince").value;
+    if (agent) parts.push("agent=" + encodeURIComponent(agent));
+    if (outcome) parts.push("outcome=" + encodeURIComponent(outcome));
+    if (since) {
+      const d = new Date(since);
+      if (isNaN(d.getTime())) { auditMsg.textContent = "since is not a valid date"; return; }
+      parts.push("since=" + encodeURIComponent(d.toISOString()));
+    }
+    if (append && auditCursor != null) parts.push("before=" + encodeURIComponent(auditCursor));
+    auditMore.disabled = true;
+    try {
+      const r = await api(`${base}/api/v1/audit?${parts.join("&")}`, { cache: "no-store" });
+      if (seq !== auditSeq) return;
+      if (r.status === 401) { showLocked(); return; }
+      if (r.status === 403) {
+        // A non-admin key still works in the other panes: leave the status pill alone.
+        auditList.removeAttribute("aria-busy");
+        auditPlaceholder("Admin key needed. The audit log is for engine admins; enter an admin API key above. ")
+          .append(keyButton());
+        $("auditCount").textContent = "";
+        auditCursor = null;
+        auditMore.hidden = true;
+        return;
+      }
+      if (!r.ok) {
+        const msg = await errorText(r, "audit log failed");
+        if (seq === auditSeq) auditMsg.textContent = msg;
+        return;
+      }
+      const j = await r.json();
+      if (seq === auditSeq) renderAudit(j, append);
+    } catch (err) {
+      if (seq === auditSeq) auditMsg.textContent = "audit log failed: " + err;
+    } finally {
+      if (seq === auditSeq) auditMore.disabled = false;
+    }
+  }
+
+  function auditRow(e) {
+    const li = document.createElement("li");
+    li.className = "audit-item";
+    const when = document.createElement("span");
+    when.className = "when";
+    // The trail spans days, so show the date as well as the time.
+    when.textContent = typeof e.tsMs === "number" ? new Date(e.tsMs).toLocaleString() : String(e.ts || "");
+    if (e.ts) when.title = String(e.ts);
+    const agent = document.createElement("span");
+    agent.className = "agent " + colorFor(e.agentId);
+    agent.textContent = String(e.agentId ?? "");
+    const tool = document.createElement("span");
+    tool.className = "verb";
+    tool.textContent = String(e.tool ?? "");
+    const outcome = String(e.outcome ?? "");
+    const badge = document.createElement("span");
+    badge.className = "badge outcome outcome-" + outcome.toLowerCase().replace(/[^a-z_]/g, "");
+    badge.textContent = outcome;
+    const head = document.createElement("div");
+    head.className = "audit-head";
+    head.append(when, agent, tool, badge);
+    li.append(head);
+    const where = e.path || e.target;
+    if (where) {
+      const p = document.createElement("div");
+      p.className = "path";
+      p.textContent = e.path && e.target ? `${e.path} → ${e.target}` : String(where);
+      li.append(p);
+    }
+    if (e.detail) {
+      const d = document.createElement("div");
+      d.className = "muted detail";
+      d.textContent = String(e.detail);
+      li.append(d);
+    }
+    return li;
+  }
+
+  function renderAudit(j, append) {
+    const entries = j.entries || [];
+    const total = typeof j.total === "number" ? j.total : entries.length;
+    auditList.removeAttribute("aria-busy");
+    if (!append) { auditList.replaceChildren(); auditShown = 0; }
+    for (const e of entries) auditList.append(auditRow(e));
+    auditShown += entries.length;
+    if (!auditShown) auditPlaceholder("No audit entries match these filters.");
+    $("auditCount").textContent = `${auditShown} of ${total}`;
+    auditMsg.textContent = j.skipped > 0
+      ? `${j.skipped} unreadable line${j.skipped === 1 ? " was" : "s were"} skipped`
+      : "";
+    auditCursor = j.nextBefore != null ? j.nextBefore : null;
+    auditMore.hidden = auditCursor == null;
+  }
+
+  $("auditFilters").addEventListener("submit", (ev) => { ev.preventDefault(); auditMsg.textContent = ""; loadAudit(false); });
+  $("auditRefresh").addEventListener("click", () => { auditMsg.textContent = ""; loadAudit(false); });
+  auditMore.addEventListener("click", () => loadAudit(true));
+
   function onEvent(ev) {
     const tool = (ev.data || {}).tool;
     switch (ev.type) {
@@ -886,6 +1007,10 @@
     reviewSeq++;
     conflictSeq++;
     trashSeq++;
+    auditSeq++;
+    auditCursor = null;
+    auditShown = 0;
+    auditMore.hidden = true;
     clearTimeout(reviewTimer);
     clearTimeout(conflictTimer);
     clearTimeout(trashTimer);
@@ -894,6 +1019,7 @@
     $("reviewCount").textContent = "";
     $("conflictCount").textContent = "";
     $("trashCount").textContent = "";
+    $("auditCount").textContent = "";
   }
 
   function showLocked() {
@@ -904,7 +1030,7 @@
     statusEl.textContent = apiKey ? "key rejected" : "API key needed";
     statusEl.className = "status off";
     resetLists();
-    for (const list of [reviewList, conflictList, trashList]) {
+    for (const list of [reviewList, conflictList, trashList, auditList]) {
       list.removeAttribute("aria-busy");
       setPlaceholder(list, text + " ").append(keyButton());
     }
@@ -916,7 +1042,7 @@
 
   function showLoading() {
     resetLists();
-    for (const list of [reviewList, conflictList, trashList]) {
+    for (const list of [reviewList, conflictList, trashList, auditList]) {
       setPlaceholder(list, "Loading...");
       list.setAttribute("aria-busy", "true");
     }
@@ -940,6 +1066,7 @@
       refreshIndexInfo();
       loadReview();
       loadConflicts();
+      loadAudit(false);
       loadTrash();
       connectWs();
     } catch (e) {
@@ -963,6 +1090,7 @@
     openConflict = null;
     conflictDrafts.clear();
     trashMsg.textContent = "";
+    auditMsg.textContent = "";
     // Its rows too: a resolve clicked on one would be sent to the new engine. A list request still
     // in flight to the old engine must not draw them back.
     showLoading();

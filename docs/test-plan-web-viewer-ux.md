@@ -38,3 +38,18 @@ have it emit the trash events they name.
 Edge cases: an agent name that is empty or undefined (history rows with no agent) must still get a
 colour class; a search result's tag chip must still filter, not open the note, by click and by Enter;
 Enter on a search result and Space on a history commit open the note and the diff.
+
+## Audit log pane
+
+Manual checks against a running engine with a few agent writes in the audit trail (`GET /api/v1/audit`).
+`WebViewerAuditTest` checks the bundled files and the endpoint shape the pane reads.
+
+| # | Check | Pass when |
+|---|---|---|
+| A1 | Admin key (or the keyless local UI on a single-user engine) | the pane lists entries newest first, with time, agent, tool, outcome, path and detail; the count reads "N of total" |
+| A2 | Agent, outcome and since filters, then Filter | the list narrows to matching entries; "No audit entries match these filters." when none do |
+| A3 | "Older entries" | appends the next page; the button is disabled while a page loads and hides at the end of the trail |
+| A4 | Non-admin key | the pane says "Admin key needed"; the status pill is unchanged and the review and conflicts panes still load |
+| A5 | No key on a shared engine | the pane shows the same locked state as the other panes |
+| A6 | An entry whose agent id contains HTML (e.g. `<b>x</b>`) | it shows as text, not markup |
+| A7 | Audit rows and the blocked/denied/rate_limited badges, dark and light | pass the contrast check in row 6 |
