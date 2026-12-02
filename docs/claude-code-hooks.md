@@ -22,7 +22,7 @@ works differently:
   another agent, a teammate on a shared engine.
 - **A grow-only, quarantined capture.** Captured transcripts go to `messy/sessions/` with
   `type: session`. They are excluded from recall (search and `context_pack`) unconditionally. The
-  engine keeps one note per `sessionId` and rewrites it only when the transcript grew, so a late or
+  engine looks up the note for a `sessionId` and rewrites it only when the transcript grew, so a late or
   repeated delivery never shrinks it.
 - **The review queue feeds the rule book.** Nothing from a capture reaches the model by itself.
   Policies and preferences become part of the rule book only once they are active, that is after
@@ -110,7 +110,7 @@ Set them in the shell that starts Claude Code, or in the `env` object of `settin
 - Run `bash /path/to/svod-session-start.sh </dev/null` in a terminal: it prints the rule book, or
   nothing when the engine is not reachable.
 - After a session (or a `/compact`), look under `messy/sessions/` in the vault, or call
-  `GET /api/v1/memory/sessions`: there is one note per session id.
+  `GET /api/v1/memory/sessions`: the session id is in the note's frontmatter.
 
 ## Known limits
 
@@ -122,6 +122,9 @@ Set them in the shell that starts Claude Code, or in the `env` object of `settin
 - **Captured transcripts never appear in recall.** They are quarantined by design. Turn what matters
   into memories (`remember`, or a distiller) and review them; only active policies and preferences
   show up in the rule book.
+- **Rarely two notes for one session.** The note path carries `endedAt`, so two *first* captures of
+  the same session that land in different seconds (for example `Stop` and `PreCompact` racing) can
+  create two notes. Later captures rewrite one of them.
 - A crash or a killed terminal (no `SessionEnd`) loses at most the part of the transcript since the
   last doubling or compaction.
 - The scripts need `bash`; there is no Windows PowerShell variant.
