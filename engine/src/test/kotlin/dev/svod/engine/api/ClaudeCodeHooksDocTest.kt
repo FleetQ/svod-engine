@@ -111,13 +111,14 @@ class ClaudeCodeHooksDocTest {
             val declared = uses(name)
             assertTrue(declared.isNotEmpty(), "$name declares no '# svod-api:' header")
             assertEquals(expected, declared.map { "${it.method} ${it.path}" }.toSet(), "$name declares the wrong API calls")
+            // Comment lines (the headers, prose that names a route or says "ends with exit 0") are not code.
+            val code = text.lines().filterNot { it.trimStart().startsWith("#") }.joinToString("\n")
             declared.forEach { u ->
                 assertTrue(u.fields.isNotEmpty(), "$name: ${u.method} ${u.path} declares no fields")
-                val body = text.lines().filterNot { it.startsWith("# svod-api:") }.joinToString("\n")
-                assertTrue(body.contains(u.path), "$name declares ${u.path} but never calls it")
+                assertTrue(code.contains(u.path), "$name declares ${u.path} but never calls it")
             }
             // Hooks are best-effort: every way out of a script is a plain `exit 0`.
-            val exits = EXIT.findAll(text).map { it.groupValues[1] }.toList()
+            val exits = EXIT.findAll(code).map { it.groupValues[1] }.toList()
             assertTrue(exits.isNotEmpty(), "$name has no 'exit 0'")
             assertTrue(exits.all { it == "0" }, "$name exits with something other than 0: $exits")
         }
@@ -176,6 +177,16 @@ class ClaudeCodeHooksDocTest {
                 if (u.path == "/api/v1/memory/rulebook") {
                     val items = Json.parseToJsonElement(resp.body()).jsonObject["items"]!!.jsonArray
                     assertTrue(items.any { it.jsonObject["path"]!!.jsonPrimitive.content == "memory/policy/hooks.md" }, resp.body())
+                }
+                if (u.path == "/api/v1/changes") {
+                    // SessionStart passes the saved head as `since`, and falls back to the latest changes when
+                    // the engine answers 400 for a head it does not know.
+                    val head = Json.parseToJsonElement(resp.body()).jsonObject["head"]!!.jsonPrimitive.content
+                    val same = fx.get("${u.path}?max=5&since=$head")
+                    assertEquals(200, same.statusCode(), same.body())
+                    assertTrue(Json.parseToJsonElement(same.body()).jsonObject["changes"]!!.jsonArray.isEmpty(), same.body())
+                    val unknown = fx.get("${u.path}?max=5&since=${"0".repeat(40)}")
+                    assertEquals(400, unknown.statusCode(), "an unknown saved head must answer 400: ${unknown.body()}")
                 }
             }
         }

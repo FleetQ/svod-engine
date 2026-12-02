@@ -95,8 +95,11 @@ Set them in the shell that starts Claude Code, or in the `env` object of `settin
 ## State files
 
 - `${XDG_STATE_HOME:-~/.local/state}/svod/hooks/last-head-<vault or default>`: the `head` of the
-  last change feed shown. The next SessionStart passes it as `since`. Without it (first run) the hook
-  shows the 20 latest commits. Delete it to see those again.
+  last change feed shown. The next SessionStart passes it as `since` and shows at most the 20 newest
+  commits after it; when more landed in between, the older ones are not shown (the web viewer's
+  history or `GET /api/v1/changes` has them). Without it (first run), or when the engine does not
+  know that head (another engine, rewritten history), the hook shows the 20 latest commits. Delete it
+  to see those again. The file is kept per vault name, not per engine URL.
 - `${TMPDIR:-/tmp}/svod-capture/<session_id>`: the transcript size in bytes the engine last accepted
   for that session. `Stop` posts only on the first capture or once the transcript doubled;
   `PreCompact` and `SessionEnd` always post. It is written only when the request succeeds, so a
@@ -112,7 +115,7 @@ Set them in the shell that starts Claude Code, or in the `env` object of `settin
 ## Known limits
 
 - **Best-effort.** Every path in both scripts ends with `exit 0`. An engine that is down, a timeout
-  (3 s for SessionStart, 10 s for capture) or a bad key just means no context or no capture; nothing
+  (3 s per request for SessionStart, which makes up to three requests; 10 s for capture) or a bad key just means no context or no capture; nothing
   is reported in the session.
 - **A malformed last JSONL line.** jq parses the whole transcript file; if Claude Code is still
   writing the last line, jq fails and that event captures nothing. The next event retries.
