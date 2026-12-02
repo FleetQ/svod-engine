@@ -626,6 +626,8 @@ Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/
 
 Want LLM-extracted facts vs memory you can read? See [Svod vs Hindsight](docs/compare-hindsight.md).
 
+Comparing other git-backed Markdown memory servers? See [Svod vs Krimto, Perenna and Saga](docs/compare-git-markdown-memory.md).
+
 ---
 
 ## Products & repos

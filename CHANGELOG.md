@@ -57,6 +57,15 @@ independently of the engine; each entry notes the contract version it ships.
   its MCP tool count against the live tools/list, its dated sources, and that every Hindsight cell in its comparison
   table is marked ⚠️ with a date. No contract change.
 
+### Docs — Svod vs git-backed Markdown memory servers
+
+- New `docs/compare-git-markdown-memory.md` compares Svod with Krimto, Perenna and Saga, MCP servers that also keep
+  agent memory as Markdown in git: what they share, where Svod differs, where they are ahead, and dated sources.
+  Every fact about them comes from unconfirmed research notes and is marked ⚠️ with its date. README
+  '## How it compares' links to it, and `CompareGitMarkdownMemoryDocsConsistencyTest` checks its sections, its MCP
+  tool count against the live tools/list, its dated sources, a ⚠️ and a date on every competitor table cell, and that
+  it never claims Svod encrypts data itself. No contract change.
+
 ## v1.35.0 — 2026-11-26 (App API contract 0.42.0, unchanged)
 
 ### Added

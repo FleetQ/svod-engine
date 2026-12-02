@@ -246,6 +246,18 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `How it compares links to the git-backed Markdown memory page and the file exists`() {
+        assertTrue(
+            "](docs/compare-git-markdown-memory.md)" in section("How it compares"),
+            "README '## How it compares' has no link to docs/compare-git-markdown-memory.md",
+        )
+        assertTrue(
+            Files.exists(repoRoot.resolve("docs/compare-git-markdown-memory.md")),
+            "docs/compare-git-markdown-memory.md does not exist",
+        )
+    }
+
+    @Test
     fun `the Letta column history cell reflects Context Repositories`() {
         val table = comparisonTable()
         assertTrue(table.isNotEmpty(), "README '## How it compares' has no table")
