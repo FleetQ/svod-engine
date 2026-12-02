@@ -20,7 +20,13 @@ import java.nio.charset.StandardCharsets.UTF_8
  * - **YAML frontmatter** is merged at the key level (not line by line): a key changed on only
  *   one side takes that side; both sides to the same value is fine; tag-style lists union;
  *   a scalar changed differently on both sides is a real conflict.
- * - **The body** is merged with git's own 3-way line algorithm (jgit `MergeAlgorithm`).
+ * - **The body** is merged with git's own 3-way line algorithm (jgit `MergeAlgorithm`). Only when
+ *   that reports a conflict, the body is merged again section by section (sections split at ATX `#`
+ *   headings outside fenced code blocks): a section changed on one side takes that side, a section
+ *   changed on both sides is line-merged on its own, and new sections from both sides are kept
+ *   (ours first). Two machines that add or edit different sections at the same spot then merge
+ *   cleanly. Duplicate headings, a section deleted on one side and changed on the other, and
+ *   overlapping edits inside one section stay conflicts.
  *
  * Conflicts are *surfaced*, never auto-resolved: a `Conflict` carries base/ours/theirs so a
  * 3-way merge UI (or an agent) can resolve it. Clean merges are deterministic.
@@ -124,19 +130,113 @@ object FrontmatterMerge {
     // ---- body (line-level, git's algorithm) ----
 
     private fun mergeBody(base: String, ours: String, theirs: String, reasons: MutableList<String>): String? {
+        val merged = lineMerge(base, ours, theirs) ?: mergeSections(base, ours, theirs)
+        if (merged == null) reasons += "body has conflicting line edits"
+        return merged
+    }
+
+    /** git's 3-way line merge; null when it reports a conflict. */
+    private fun lineMerge(base: String, ours: String, theirs: String): String? {
         val result = MergeAlgorithm().merge(
             RawTextComparator.DEFAULT,
             RawText(base.toByteArray(UTF_8)),
             RawText(ours.toByteArray(UTF_8)),
             RawText(theirs.toByteArray(UTF_8)),
         )
-        if (result.containsConflicts()) {
-            reasons += "body has conflicting line edits"
-            return null
-        }
+        if (result.containsConflicts()) return null
         val out = ByteArrayOutputStream()
         MergeFormatter().formatMerge(out, result, "base", "ours", "theirs", UTF_8)
         return out.toString(UTF_8)
+    }
+
+    // ---- body (section-level retry after a line-merge conflict) ----
+
+    /** A body section: [key] is "" for the preamble, else the heading line with trailing whitespace trimmed. */
+    private data class Section(val key: String, val text: String)
+
+    private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
+
+    /** Splits a body at ATX headings outside fenced code blocks. Joining the texts gives back [body] exactly. */
+    private fun splitSections(body: String): List<Section> {
+        val sections = mutableListOf<Section>()
+        var key = ""
+        val current = StringBuilder()
+        var inFence = false
+        var start = 0
+        while (start < body.length) {
+            val nl = body.indexOf('\n', start)
+            val end = if (nl < 0) body.length else nl + 1
+            val line = body.substring(start, end)
+            val bare = line.trimEnd('\n', '\r')
+            val fenceMark = bare.trimStart()
+            if (fenceMark.startsWith("```") || fenceMark.startsWith("~~~")) {
+                inFence = !inFence
+            } else if (!inFence && HEADING.matches(bare)) {
+                sections += Section(key, current.toString())
+                current.setLength(0)
+                key = bare.trimEnd()
+            }
+            current.append(line)
+            start = end
+        }
+        sections += Section(key, current.toString())
+        check(sections.joinToString("") { it.text } == body) { "section split must round-trip the body" }
+        return sections
+    }
+
+    /**
+     * Merges [base]/[ours]/[theirs] section by section with the same three-way rule as the frontmatter.
+     * Returns null (keep the conflict) on duplicate headings, a section changed on both sides whose
+     * lines still conflict, or a section deleted on one side and changed on the other.
+     */
+    private fun mergeSections(base: String, ours: String, theirs: String): String? {
+        val bs = splitSections(base)
+        val os = splitSections(ours)
+        val ts = splitSections(theirs)
+        for (list in listOf(bs, os, ts)) {
+            if (list.map { it.key }.toSet().size != list.size) return null
+        }
+        val b = bs.associate { it.key to it.text }
+        val o = os.associate { it.key to it.text }
+        val t = ts.associate { it.key to it.text }
+
+        val merged = LinkedHashMap<String, String>()
+        for (key in LinkedHashSet(os.map { it.key } + ts.map { it.key } + bs.map { it.key })) {
+            val bv = b[key]
+            val ov = o[key]
+            val tv = t[key]
+            val chosen: String? = when {
+                ov == tv -> ov
+                ov == bv -> tv
+                tv == bv -> ov
+                ov == null || tv == null -> return null // deleted on one side, changed on the other
+                else -> lineMerge(bv ?: "", ov, tv) ?: return null
+            }
+            if (chosen != null) merged[key] = chosen
+        }
+
+        // Order: ours' order (minus dropped sections), then each section only theirs added, placed after
+        // the nearest earlier theirs section already in the output (past any sections only ours added).
+        val oursAdded = os.map { it.key }.filter { it !in b && it !in t }.toSet()
+        val order = os.map { it.key }.filter { it in merged }.toMutableList()
+        val theirsKeys = ts.map { it.key }
+        for ((i, key) in theirsKeys.withIndex()) {
+            if (key in order || key !in merged) continue
+            val anchor = (i - 1 downTo 0).map { theirsKeys[it] }.firstOrNull { it in order }
+            var at = if (anchor == null) 0 else order.indexOf(anchor) + 1
+            if (anchor == null && order.firstOrNull() == "") at = 1
+            while (at < order.size && order[at] in oursAdded) at++
+            order.add(at, key)
+        }
+
+        val out = StringBuilder()
+        for (key in order) {
+            val text = merged.getValue(key)
+            if (text.isEmpty()) continue
+            if (out.isNotEmpty() && !out.endsWith("\n")) out.append('\n')
+            out.append(text)
+        }
+        return out.toString()
     }
 
     /** A parsed note: optional frontmatter map + body. */

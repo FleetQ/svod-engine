@@ -31,7 +31,13 @@ happen on any host; only *merging* is centralized.)
 - **YAML frontmatter at the key level** (not line-based): a key changed on one side wins;
   both-same is fine; tag-style **lists union**; a scalar changed *differently* on both sides
   is a real conflict.
-- **The body** via git's own 3-way line algorithm (jgit `MergeAlgorithm`).
+- **The body** via git's own 3-way line algorithm (jgit `MergeAlgorithm`) first. Only when that
+  conflicts, the body is merged again **section by section** (split at ATX `#` headings, not inside
+  fenced code): a section changed on one side takes that side, one changed on both sides is
+  line-merged on its own, new sections from both sides are kept (ours first, theirs after the
+  section they follow). Two machines that add or edit different sections at the same spot merge
+  cleanly; duplicate headings, delete-vs-edit of a section and overlapping edits inside one section
+  are still surfaced as conflicts. Clean line merges are unchanged.
 Cyrillic/UTF-8 is emitted literally (`allowUnicode`). *(7 merge tests, incl. Cyrillic.)*
 
 ### 4. Conflicts surfaced, never auto-resolved

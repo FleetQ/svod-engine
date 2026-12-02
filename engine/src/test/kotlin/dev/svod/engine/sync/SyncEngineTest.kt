@@ -241,6 +241,28 @@ class SyncEngineTest {
     }
 
     @Test
+    fun `different new sections added to the same note on two machines merge without a conflict`(): Unit = runBlocking {
+        Cluster().use { c ->
+            c.bootstrap()
+            c.seedShared("note.md", "# Note\n## A\na\n")
+
+            val revA = c.engineA.read("note.md")!!.revision
+            c.engineA.write("note.md", "# Note\n## A\na\n## FromA\nfrom a\n", revA, T)
+            c.syncA.sync(c.remote)
+            val revB = c.engineB.read("note.md")!!.revision
+            c.engineB.write("note.md", "# Note\n## A\na\n## FromB\nfrom b\n", revB, T)
+
+            c.syncB.sync(c.remote); c.syncA.sync(c.remote)
+
+            val merged = c.engineA.read("note.md")!!.text
+            assertTrue("## FromA\nfrom a\n" in merged && "## FromB\nfrom b\n" in merged, "both sections kept: $merged")
+            assertTrue(merged.startsWith("# Note\n## A\na\n"), merged)
+            assertEquals(merged, c.engineB.read("note.md")!!.text, "both machines hold the merged note")
+            assertTrue(c.conflictsA.isEmpty() && c.conflictsB.isEmpty(), "no sync conflict")
+        }
+    }
+
+    @Test
     fun `truly conflicting edits are surfaced, local left untouched, then resolved and converge`() = runBlocking {
         Cluster().use { c ->
             c.bootstrap()

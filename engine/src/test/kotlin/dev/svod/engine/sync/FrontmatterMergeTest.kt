@@ -87,4 +87,81 @@ class FrontmatterMergeTest {
         val c = merged(FrontmatterMerge.merge(base, ours, theirs))
         kotlin.test.assertEquals("---\ntitle: Note\nday: 2026-09-01\nat: 2026-09-01T10:00:00Z\nzeta: 9\nalpha: 3\nbeta: new\n---\nbody\n", c)
     }
+
+    // ---- section-by-section retry when the line merge conflicts ----
+
+    private fun assertConflict(o: FrontmatterMerge.Outcome) =
+        assertTrue(o is FrontmatterMerge.Outcome.Conflict, "expected Conflict, got $o")
+
+    @Test
+    fun `both sides add a different new section at the end merge cleanly`() {
+        val base = "# N\n## A\na\n"
+        val ours = base + "## B\nb\n"
+        val theirs = base + "## C\nc\n"
+        val c = merged(FrontmatterMerge.merge(base, ours, theirs))
+        kotlin.test.assertEquals("# N\n## A\na\n## B\nb\n## C\nc\n", c)
+    }
+
+    @Test
+    fun `appending to a section while the other side inserts a new section right after it merges`() {
+        val base = "## A\na\n## B\nb\n"
+        val ours = "## A\na\na2\n## B\nb\n"
+        val theirs = "## A\na\n## New\nn\n## B\nb\n"
+        val c = merged(FrontmatterMerge.merge(base, ours, theirs))
+        kotlin.test.assertEquals("## A\na\na2\n## New\nn\n## B\nb\n", c)
+    }
+
+    @Test
+    fun `section merge keeps frontmatter merge and preamble`() {
+        val base = "---\ntags: [a]\n---\nintro line\n# N\n## A\na\n"
+        val ours = "---\ntags: [a, b]\n---\nintro line\n# N\n## A\na\n## B\nb\n"
+        val theirs = "---\ntags: [a, c]\n---\nintro line\n# N\n## A\na\n## C\nc\n"
+        val c = merged(FrontmatterMerge.merge(base, ours, theirs))
+        assertTrue(Regex("tags:\\s*\\n- a\\n- b\\n- c").containsMatchIn(c), "tag union: $c")
+        kotlin.test.assertEquals(1, Regex("intro line").findAll(c).count(), c)
+        assertTrue(c.endsWith("---\nintro line\n# N\n## A\na\n## B\nb\n## C\nc\n"), c)
+    }
+
+    @Test
+    fun `a new section on one side and an edit in another section on the other side merge`() {
+        val base = "## A\na\n## B\nb\n"
+        val ours = "## A\na\n## B\nb2\n## X\nx\n"
+        val theirs = "## A\na\n## B\nb\n## Y\ny\n"
+        val c = merged(FrontmatterMerge.merge(base, ours, theirs))
+        kotlin.test.assertEquals("## A\na\n## B\nb2\n## X\nx\n## Y\ny\n", c)
+    }
+
+    @Test
+    fun `same line edited differently inside one section still conflicts`() {
+        val base = "## A\nshared\n## B\nb\n"
+        val ours = "## A\nmine\n## B\nb\n## X\nx\n"
+        val theirs = "## A\ntheirs\n## B\nb\n## Y\ny\n"
+        assertConflict(FrontmatterMerge.merge(base, ours, theirs))
+    }
+
+    @Test
+    fun `a section deleted on one side and edited on the other conflicts`() {
+        val base = "## A\na\n## B\nb\n"
+        val ours = "## A\na\n"
+        val theirs = "## A\na\n## B\nb changed\n"
+        assertConflict(FrontmatterMerge.merge(base, ours, theirs))
+    }
+
+    @Test
+    fun `duplicate headings fall back to the line-merge conflict`() {
+        val base = "## A\nx\n## A\ny\n"
+        val ours = base + "## B\nb\n"
+        val theirs = base + "## C\nc\n"
+        assertConflict(FrontmatterMerge.merge(base, ours, theirs))
+    }
+
+    @Test
+    fun `heading-like lines inside a code block are not section boundaries`() {
+        val base = "## A\n```\n## not a heading\n```\n"
+        val ours = base + "## B\nb\n"
+        val theirs = "## A\n```\n## not a heading\nchanged\n```\n## C\nc\n"
+        // theirs edits inside the fence of A and appends C; ours appends B → A is one section changed only by theirs
+        val c = merged(FrontmatterMerge.merge(base, ours, theirs))
+        kotlin.test.assertEquals("## A\n```\n## not a heading\nchanged\n```\n## B\nb\n## C\nc\n", c)
+    }
 }
