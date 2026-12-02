@@ -469,6 +469,7 @@ svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your 
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
+svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes and broken wikilinks (engine stopped)
 ```
 
 `eval` reports recall@k, nDCG@10 and MRR per search mode for a golden set you write; see
@@ -484,6 +485,12 @@ instructions file outside the vault (AGENTS.md, CLAUDE.md), between `<!-- svod:r
 `<!-- svod:rules:end -->`. It filters like context_pack (no revoked, provisional, superseded, expired or private
 notes, nothing from `messy/`), cites each rule's path and last commit, and adds no timestamp: a re-run with
 nothing new leaves the file untouched, and text outside the markers is never changed.
+
+`lint` checks the default vault without changing it and prints one line per finding: notes whose `expires_at`
+has passed, `contradicts` links whose target is missing or whose two notes are both still active, `status: active`
+notes whose file has had no commit for `--stale-days N` days (default 180), and broken `[[wikilinks]]`. It prints
+only paths, link targets and dates, never note text. It exits 0 when the vault is clean, 1 when there are
+findings and 2 on a usage or config error.
 
 From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.
 

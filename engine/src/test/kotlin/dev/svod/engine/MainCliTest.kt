@@ -159,6 +159,53 @@ class MainCliTest {
     }
 
     @Test
+    fun `lint is parsed and listed in the usage`() {
+        assertEquals(
+            Command.Lint(listOf("c.json", "--stale-days", "30")),
+            parseCommand(arrayOf("lint", "c.json", "--stale-days", "30")),
+        )
+        val u = usageText()
+        assertTrue("svod-engine lint <config.json> [--stale-days N]" in u, u)
+    }
+
+    @Test
+    fun `lintReport uses the vaults entry and exits 1 on findings, 0 when clean`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val clean = seedVault()
+        val dirty = Files.createTempDirectory("svod-cli-lint-")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        SvodEngine.open(dirty, scope).use { engine ->
+            runBlocking {
+                val a = Author("a", "a@example.com")
+                assertTrue(engine.write("old.md", "---\nexpires_at: ${now - 60}\n---\nsee [[missing-note]]\n", null, a) is WriteOutcome.Success)
+            }
+        }
+        val stale = Files.createTempDirectory("svod-cli-stale-")
+
+        val (okLines, okCode) = lintReport(SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = clean.toString()))), 180, now)
+        assertEquals(0, okCode, okLines.joinToString("\n"))
+        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 broken links)", okLines.single())
+
+        val both = SvodConfig(
+            vaultPath = stale.toString(),
+            vaults = listOf(SvodConfig.VaultSettings(id = "main", path = dirty.toString())),
+        )
+        val (lines, code) = lintReport(both, 180, now)
+        assertEquals(1, code, lines.joinToString("\n"))
+        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 1 broken links)", lines.first())
+        assertTrue(lines.any { it.startsWith("  expired  old.md  ") }, lines.joinToString("\n"))
+        assertTrue(lines.any { it == "  broken-link  old.md  [[missing-note]]" }, lines.joinToString("\n"))
+    }
+
+    @Test
+    fun `lintReport refuses a missing vault without creating it`() {
+        val out = Files.createTempDirectory("svod-cli-out-")
+        val missing = SvodConfig(vaultPath = out.resolve("no-such-vault").toString())
+        assertFailsWith<IllegalArgumentException> { lintReport(missing, 180) }
+        assertFalse(Files.exists(out.resolve("no-such-vault")))
+    }
+
+    @Test
     fun `version names the engine and the contract`() {
         assertEquals(
             "svod-engine ${SvodNode.ENGINE_VERSION} (App API contract ${ApiCompatibility.CURRENT_CONTRACT_VERSION})",

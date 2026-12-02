@@ -1,0 +1,78 @@
+package dev.svod.engine.memory
+
+import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.graph.LinkGraph
+import dev.svod.engine.index.MarkdownChunker
+import dev.svod.engine.index.ParsedDoc
+import java.time.Instant
+
+/**
+ * `svod-engine lint`: a read-only health report of the default vault. It finds notes whose `expires_at` has passed,
+ * `contradicts` links whose target is missing or whose two notes are both still active, approved (`status: active`)
+ * notes with no commit for a number of days, and broken `[[wikilinks]]`.
+ *
+ * Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
+ * cannot reach the output. Notes under messy/ or a dot-folder are skipped, as in [RulesExport.collect].
+ */
+object VaultLint {
+
+    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, BROKEN_LINK }
+
+    data class Finding(val kind: Kind, val path: String, val detail: String)
+
+    private const val DAY_SECONDS = 86_400L
+
+    /** Findings sorted by kind, then path, then detail. */
+    suspend fun run(
+        engine: SvodEngine,
+        staleDays: Int,
+        nowEpoch: Long = System.currentTimeMillis() / 1000,
+    ): List<Finding> {
+        val notes = engine.readAllNotes()
+            .filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
+        val docs = notes.mapValues { MarkdownChunker.parse(it.value) }
+        val out = ArrayList<Finding>()
+
+        for ((path, doc) in docs) {
+            if (doc.expiresAt != null && doc.expiresAt <= nowEpoch && doc.status != "revoked" && doc.supersededBy == null) {
+                out += Finding(Kind.EXPIRED, path, "expired ${Instant.ofEpochSecond(doc.expiresAt)}")
+            }
+        }
+
+        for ((path, doc) in docs) {
+            val raw = doc.frontmatter["contradicts"]?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val target = when {
+                raw in docs -> raw
+                "$raw.md" in docs -> "$raw.md"
+                else -> null
+            }
+            if (target == null) {
+                out += Finding(Kind.DANGLING_CONTRADICTS, path, "contradicts $raw (missing)")
+                continue
+            }
+            if (target == path || !active(doc, nowEpoch) || !active(docs.getValue(target), nowEpoch)) continue
+            val (a, b) = if (path < target) path to target else target to path
+            out += Finding(Kind.UNRESOLVED_CONTRADICTION, a, "contradicts $b (both active)")
+        }
+
+        for ((path, doc) in docs) {
+            if (doc.status != "active") continue
+            val epoch = engine.history(path, 1).firstOrNull()?.epochSeconds ?: continue
+            val age = nowEpoch - epoch
+            if (age > staleDays.toLong() * DAY_SECONDS) {
+                out += Finding(Kind.STALE, path, "unchanged for ${age / DAY_SECONDS} days")
+            }
+        }
+
+        for ((source, target) in LinkGraph.build(notes).unresolvedEdges()) {
+            out += Finding(Kind.BROKEN_LINK, source, "[[$target]]")
+        }
+
+        return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))
+    }
+
+    /** Same rule as recall visibility: not provisional or revoked, not superseded, not expired. */
+    private fun active(doc: ParsedDoc, now: Long): Boolean =
+        doc.status != "provisional" && doc.status != "revoked" && doc.supersededBy == null &&
+            !(doc.expiresAt != null && doc.expiresAt <= now)
+}
