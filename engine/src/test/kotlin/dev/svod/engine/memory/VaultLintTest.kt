@@ -120,6 +120,29 @@ class VaultLintTest {
     }
 
     @Test
+    fun `attachment embeds and same-note heading links are not broken`() = runBlocking {
+        engine.writeBatch(listOf(dev.svod.engine.core.BatchEntry.Bytes("assets/diagram.png", byteArrayOf(1, 2, 3))), alice)
+        write("a.md", note("type: fact\n", "![[diagram.png]] [[assets/diagram.png]] [[#Section]]\n\n# Section\n"))
+        assertEquals(emptyList(), lint())
+    }
+
+    @Test
+    fun `a contradicts target under messy is not missing, and a list of targets is checked one by one`() = runBlocking {
+        write("messy/draft.md", note("type: fact\n"))
+        write("new.md", note("type: fact\n"))
+        write("a.md", note("contradicts: messy/draft.md\n"))
+        write("b.md", note("contradicts:\n  - new.md\n  - gone.md\n"))
+
+        assertEquals(
+            listOf(
+                Finding(Kind.DANGLING_CONTRADICTS, "b.md", "contradicts gone.md (missing)"),
+                Finding(Kind.UNRESOLVED_CONTRADICTION, "b.md", "contradicts new.md (both active)"),
+            ),
+            lint(),
+        )
+    }
+
+    @Test
     fun `broken links inside private spans or private notes are not printed`() = runBlocking {
         write("a.md", note("type: fact\n", "public [[open-gap]] <private>[[Hidden Codename]]</private>"))
         write("p.md", note("type: fact\nprivate: true\n", "[[Another Hidden Name]]"))

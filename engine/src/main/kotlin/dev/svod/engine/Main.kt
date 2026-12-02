@@ -393,8 +393,10 @@ internal fun lintReport(
     nowEpoch: Long = System.currentTimeMillis() / 1000,
 ): Pair<List<String>, Int> {
     val vault = config.vault()
-    // SvodEngine.open would create and git-init a mistyped or unmounted vault path.
+    // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
+    // existing directory that is not a vault yet.
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         runBlocking { VaultLint.run(engine, staleDays, nowEpoch) }
@@ -433,6 +435,10 @@ private fun runLint(argv: List<String>) {
         exitProcess(2)
     } catch (e: java.io.IOException) {
         System.err.println("svod-engine lint: cannot read ${e.message}")
+        exitProcess(2)
+    } catch (e: Exception) {
+        // An uncaught exception would exit the JVM with 1, the code that means "findings".
+        System.err.println("svod-engine lint: failed: $e")
         exitProcess(2)
     }
     lines.forEach(::println)

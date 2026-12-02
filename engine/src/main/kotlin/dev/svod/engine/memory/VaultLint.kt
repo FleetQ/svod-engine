@@ -40,19 +40,22 @@ object VaultLint {
         }
 
         for ((path, doc) in docs) {
-            val raw = doc.frontmatter["contradicts"]?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-            val target = when {
-                raw in docs -> raw
-                "$raw.md" in docs -> "$raw.md"
-                else -> null
+            for (raw in contradictsTargets(doc)) {
+                // A target under messy/ exists (it is not missing), it is just not linted.
+                val target = when {
+                    raw in all -> raw
+                    "$raw.md" in all -> "$raw.md"
+                    else -> null
+                }
+                if (target == null) {
+                    out += Finding(Kind.DANGLING_CONTRADICTS, path, "contradicts $raw (missing)")
+                    continue
+                }
+                val other = docs[target] ?: continue
+                if (target == path || !active(doc, nowEpoch) || !active(other, nowEpoch)) continue
+                val (a, b) = if (path < target) path to target else target to path
+                out += Finding(Kind.UNRESOLVED_CONTRADICTION, a, "contradicts $b (both active)")
             }
-            if (target == null) {
-                out += Finding(Kind.DANGLING_CONTRADICTS, path, "contradicts $raw (missing)")
-                continue
-            }
-            if (target == path || !active(doc, nowEpoch) || !active(docs.getValue(target), nowEpoch)) continue
-            val (a, b) = if (path < target) path to target else target to path
-            out += Finding(Kind.UNRESOLVED_CONTRADICTION, a, "contradicts $b (both active)")
         }
 
         for ((path, doc) in docs) {
@@ -64,18 +67,29 @@ object VaultLint {
             }
         }
 
-        // Resolve over every note, as the link tool does (a link into messy/ works); report only linted sources.
-        // Link targets are printed, so they come from private-stripped text, and a `private: true` note links nothing.
-        val linkText = all.mapValues { (_, raw) ->
-            if (MarkdownChunker.isPrivateNote(raw)) "" else MarkdownChunker.stripPrivateSpans(raw)
+        // Resolve over every vault file, as the link tool does (a link into messy/ or to an attachment such as
+        // `![[diagram.png]]` works); report only linted sources. Link targets are printed, so they come from
+        // private-stripped text, and a `private: true` note links nothing.
+        val linkText = engine.list().associateWith { "" } + all.mapValues { (path, raw) ->
+            val hidden = docs[path]?.private ?: MarkdownChunker.isPrivateNote(raw)
+            if (hidden) "" else MarkdownChunker.stripPrivateSpans(raw)
         }
         for ((source, target) in LinkGraph.build(linkText).unresolvedEdges()) {
             if (source !in notes) continue
+            // `[[#Heading]]` points into the note itself; there is no other note to miss.
+            if (target.substringBefore('#').substringBefore('|').isBlank()) continue
             out += Finding(Kind.BROKEN_LINK, source, "[[$target]]")
         }
 
         return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))
     }
+
+    /** The `contradicts` targets: one path, or a YAML list of paths. */
+    private fun contradictsTargets(doc: ParsedDoc): List<String> = when (val v = doc.frontmatter["contradicts"]) {
+        null -> emptyList()
+        is Collection<*> -> v.mapNotNull { it?.toString()?.trim() }
+        else -> listOf(v.toString().trim())
+    }.filter { it.isNotEmpty() }
 
     /** Same rule as recall visibility: not provisional or revoked, not superseded, not expired. */
     private fun active(doc: ParsedDoc, now: Long): Boolean =
