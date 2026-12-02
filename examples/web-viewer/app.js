@@ -681,6 +681,8 @@
   const trashList = $("trashList");
   const trashMsg = $("trashMsg");
 
+  const trashBusy = new Set(); // trash paths with a restore request in flight
+
   let trashSeq = 0;
   let trashTimer = null;
 
@@ -754,6 +756,8 @@
         // The trash spans days, so show the date as well as the time.
         (t.deletedAt ? `<div class="muted">${esc("deleted " + new Date(t.deletedAt).toLocaleString())}</div>` : "") +
         `<div class="trash-actions"><button type="button" data-trash-action="restore">Restore</button></div>`;
+      // A reload mid-restore (another delete's event) redraws the row: keep its button disabled.
+      if (trashBusy.has(t.path)) li.querySelectorAll("button").forEach((b) => { b.disabled = true; });
       trashList.append(li);
     }
   }
@@ -761,14 +765,19 @@
   async function restoreTrash(trashPath, to) {
     const row = [...trashList.querySelectorAll(".trash-item")].find((li) => li.dataset.path === trashPath);
     (row ? row.querySelectorAll("button") : []).forEach((b) => { b.disabled = true; });
+    trashBusy.add(trashPath);
     trashMsg.textContent = `restoring ${to || trashPath}…`;
+    const engine = base;
     try {
       // Send `to`: a delete whose trash name was taken got a unique one, so the default could differ.
-      const r = await api(`${base}/api/v1/file/restore`, {
+      const r = await api(`${engine}/api/v1/file/restore`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(to ? { trashPath, to } : { trashPath }),
       });
+      trashBusy.delete(trashPath);
+      // The engine was switched mid-request: this answer belongs to the previous one's pane.
+      if (base !== engine) return;
       if (r.ok) {
         const j = await r.json();
         trashMsg.textContent = `${j.path} restored`;
@@ -782,6 +791,8 @@
         trashMsg.textContent = await errorText(r, "restore failed");
       }
     } catch (err) {
+      trashBusy.delete(trashPath);
+      if (base !== engine) return;
       trashMsg.textContent = "restore failed: " + err;
     }
     await loadTrash();
@@ -810,6 +821,8 @@
         break;
       case "sync.finished":
         scheduleConflicts();
+        // A pull publishes no commit.created: a delete or restore made on another device lands here.
+        scheduleTrash();
         break;
       case "index.updated":
         refreshIndexInfo();
@@ -867,7 +880,7 @@
     return b;
   }
 
-  // Drop both lists' rows and counts. A list reply still in flight (for the previous engine or key)
+  // Drop the review, conflict and trash lists' rows and counts. A list reply still in flight (for the previous engine or key)
   // must not draw rows back over what replaces them.
   function resetLists() {
     reviewSeq++;

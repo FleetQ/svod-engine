@@ -7,10 +7,10 @@ import dev.svod.engine.events.EventBus
 import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.NoneEmbedder
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -80,7 +80,7 @@ class WebViewerTrashTest {
     private fun files(node: JsonElement): List<JsonObject> {
         val o = node.jsonObject
         if (o["type"]?.jsonPrimitive?.content == "file") return listOf(o)
-        return (o["children"] as? kotlinx.serialization.json.JsonArray)?.flatMap { files(it) } ?: emptyList()
+        return o["children"]?.jsonArray?.flatMap { files(it) } ?: emptyList()
     }
 
     @Test
@@ -125,12 +125,12 @@ class WebViewerTrashTest {
     fun `an MCP delete reaches the open pane`(): Unit = runBlocking {
         McpFixture().use { fx ->
             val rev = (fx.engine.write("notes/c.md", "gamma\n", null, author) as WriteOutcome.Success).revision
-            val events = async(Dispatchers.Default) {
+            // UNDISPATCHED: the collector subscribes (replay = 0) before the delete publishes, without a sleep.
+            val events = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
                 fx.eventBus.events
                     .filter { it.type == EventTypes.AGENT_ACTIVITY || it.type == EventTypes.COMMIT_CREATED }
                     .take(2).toList()
             }
-            delay(150) // let the collector subscribe (replay = 0)
             fx.tools.delete(fx.write, "notes/c.md", rev)
             val got = withTimeout(3_000) { events.await() }
             // An MCP delete names the tool on agent.activity only; both events carry the new .trash/ path.

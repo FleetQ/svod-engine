@@ -9,7 +9,8 @@ by calculation over all three panel colours (lowest 5.16:1), since the test even
 The viewer has no JS test suite. Checks run in headless Chrome (Playwright) against the static files,
 with `/ready`, `/api/v1/index/status`, `/api/v1/memory/review` (GET and POST), `/api/v1/file/diff`, `/api/v1/search`,
 `/api/v1/file`, `/api/v1/file/history`, `/api/v1/trash` (GET), `/api/v1/file/restore` (POST) mocked and a fake
-WebSocket that emits five events (write, conflict without commit, watcher commit, promote, delete).
+WebSocket that emits five events (write, conflict without commit, watcher commit, promote, delete); rows 9e and 9f
+have it emit the trash events they name.
 `WebViewerTest` and `WebViewerSearchTest` load these real files, so the engine suite must stay green.
 
 | # | Check | Pass when |
