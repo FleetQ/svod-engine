@@ -8,7 +8,7 @@ by calculation over all three panel colours (lowest 5.16:1), since the test even
 
 The viewer has no JS test suite. Checks run in headless Chrome (Playwright) against the static files,
 with `/ready`, `/api/v1/index/status`, `/api/v1/memory/review` (GET and POST), `/api/v1/file/diff`, `/api/v1/search`,
-`/api/v1/file`, `/api/v1/file/history` mocked and a fake
+`/api/v1/file`, `/api/v1/file/history`, `/api/v1/trash` (GET), `/api/v1/file/restore` (POST) mocked and a fake
 WebSocket that emits five events (write, conflict without commit, watcher commit, promote, delete).
 `WebViewerTest` and `WebViewerSearchTest` load these real files, so the engine suite must stay green.
 
@@ -27,6 +27,11 @@ WebSocket that emits five events (write, conflict without commit, watcher commit
 | 8 | Light colour scheme | body background is light |
 | 8b | Stylesheet | has a `prefers-reduced-motion` rule |
 | 8c | Opened diff | contains no `diff --git` / `index` line |
+| 9 | Trash pane with two trashed notes | each row shows the original path and "deleted ‹time›", newest delete first |
+| 9b | Restore on a trash row | the row is gone after the reload and the pane says "‹path› restored" |
+| 9c | Restore answered with 409 | the pane says a note "already exists" at the original path; the row stays |
+| 9d | Trash rows | pass the contrast check in row 6 |
+| 9e | Fake WebSocket emits a `commit.created` with tool `delete` | the trash pane reloads (one more `GET /api/v1/trash`) |
 
 Edge cases: an agent name that is empty or undefined (history rows with no agent) must still get a
 colour class; a search result's tag chip must still filter, not open the note, by click and by Enter;
