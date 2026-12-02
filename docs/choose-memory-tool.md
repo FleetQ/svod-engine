@@ -43,7 +43,8 @@ person behind them, and vault grants carry roles. See
 ## When Svod is not the right pick
 
 - **You want a fully hosted SaaS with zero ops.** There is no hosted Svod product; Mem0, Letta
-  and Basic Memory all offer hosted tiers today (see each comparison page).
+  and Basic Memory all offer hosted tiers today, and a hosted Hindsight cloud is reported (see
+  each comparison page).
 - **You want memories extracted from conversations automatically.** Mem0 and Hindsight do this
   by default. Svod's extraction is opt-in, needs a local model, and waits for a person to approve.
 - **You want an agent framework, not a memory store.** Letta's agents manage their own memory as

@@ -45,15 +45,30 @@ class ChooseMemoryToolDocsConsistencyTest {
     private fun isRelative(target: String) = !target.startsWith("http://") && !target.startsWith("https://") &&
         !target.startsWith("mailto:") && !target.startsWith("#")
 
-    /** GitHub-style heading anchors of a markdown file. */
-    private fun anchorsOf(file: Path): Set<String> = Files.readAllLines(file)
-        .filter { it.startsWith("#") }
-        .map { line ->
-            line.trimStart('#').trim().lowercase()
+    /**
+     * GitHub-style heading anchors of a markdown file: ATX headings outside fenced code blocks, so a `# comment`
+     * line in a shell snippet is not mistaken for a heading; repeated headings get GitHub's `-1`, `-2` suffixes.
+     */
+    private fun anchorsOf(file: Path): Set<String> {
+        var inFence = false
+        val seen = mutableMapOf<String, Int>()
+        val anchors = mutableSetOf<String>()
+        Files.readAllLines(file).forEach { line ->
+            if (line.trimStart().startsWith("```")) {
+                inFence = !inFence
+                return@forEach
+            }
+            if (inFence) return@forEach
+            val heading = HEADING.matchEntire(line) ?: return@forEach
+            val slug = heading.groupValues[1].trim().lowercase()
                 .filter { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' }
                 .replace(' ', '-')
+            val n = seen.getOrDefault(slug, 0)
+            seen[slug] = n + 1
+            anchors += if (n == 0) slug else "$slug-$n"
         }
-        .toSet()
+        return anchors
+    }
 
     private fun comparePages(): List<String> = Files.list(docsDir).use { stream ->
         stream.map { it.fileName.toString() }
@@ -68,6 +83,9 @@ class ChooseMemoryToolDocsConsistencyTest {
 
         val LINK = Regex("""\]\(([^)\s]+)\)""")
 
+        /** An ATX heading line; the group is its text without an optional closing `#` sequence. */
+        val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
+
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
     }
@@ -81,7 +99,7 @@ class ChooseMemoryToolDocsConsistencyTest {
     fun `the guide links every docs compare page`() {
         val pages = comparePages()
         assertTrue(pages.isNotEmpty(), "docs/ has no compare-*.md pages")
-        val missing = pages.filter { "](${it.removeSuffix(".md")}.md" !in page }
+        val missing = pages.filter { "]($it" !in page }
         assertTrue(missing.isEmpty(), "$PAGE does not link these comparison pages: $missing")
     }
 
@@ -130,7 +148,7 @@ class ChooseMemoryToolDocsConsistencyTest {
     @Test
     fun `the When Svod is not the right pick section is not empty`() {
         val bullets = section("When Svod is not the right pick").lines().drop(1).filter { it.startsWith("- ") }
-        assertTrue(bullets.size >= 2, "$PAGE '## When Svod is not the right pick' needs two '- ' bullets, found ${bullets.size}")
+        assertTrue(bullets.size >= 2, "$PAGE '## When Svod is not the right pick' needs at least two '- ' bullets, found ${bullets.size}")
         assertTrue(bullets.any { "hosted" in it.lowercase() }, "$PAGE '## When Svod is not the right pick' must name hosted")
     }
 
