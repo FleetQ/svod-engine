@@ -166,6 +166,15 @@ class FrontmatterMergeTest {
     }
 
     @Test
+    fun `malformed frontmatter on one side keeps the line-merge conflict`() {
+        val base = "---\nx: 1\n---\n# N\n## A\na\n"
+        val ours = "---\ntags: [a\n---\n# N\n## A\na\n## B\nb\n"
+        val theirs = "---\nx: 1\ny: 2\n---\n# N\n## A\na\n## C\nc\n"
+        assertConflict(FrontmatterMerge.merge(base, ours, theirs))
+        assertConflict(FrontmatterMerge.merge(base, theirs, ours))
+    }
+
+    @Test
     fun `duplicate headings fall back to the line-merge conflict`() {
         val base = "## A\nx\n## A\ny\n"
         val ours = base + "## B\nb\n"

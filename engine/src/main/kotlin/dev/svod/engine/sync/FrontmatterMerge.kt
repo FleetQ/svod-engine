@@ -27,7 +27,8 @@ import java.nio.charset.StandardCharsets.UTF_8
  *   (ours first). Two machines that add or edit different sections at the same spot then merge
  *   cleanly. Duplicate headings, a section deleted on one side and changed on the other, a base
  *   section missing from both sides (e.g. its heading renamed or demoted on one side while the other
- *   side deleted it), and overlapping edits inside one section stay conflicts.
+ *   side deleted it), and overlapping edits inside one section stay conflicts. A note whose
+ *   frontmatter fails to parse on any side gets no section retry (line merge only, as before).
  *
  * Conflicts are *surfaced*, never auto-resolved: a `Conflict` carries base/ours/theirs so a
  * 3-way merge UI (or an agent) can resolve it. Clean merges are deterministic.
@@ -50,7 +51,9 @@ object FrontmatterMerge {
 
         val reasons = mutableListOf<String>()
         val mergedFm = mergeFrontmatter(b.fm, o.fm, t.fm, reasons)
-        val mergedBody = mergeBody(b.body, o.body, t.body, reasons)
+        // Malformed frontmatter keeps today's whole-text handling: no section-level retry.
+        val sectionRetry = !(b.malformedFm || o.malformedFm || t.malformedFm)
+        val mergedBody = mergeBody(b.body, o.body, t.body, reasons, sectionRetry)
 
         if (reasons.isNotEmpty() || mergedBody == null) {
             return Outcome.Conflict(reasons.ifEmpty { listOf("body conflict") }, base ?: "", ours, theirs)
@@ -130,8 +133,14 @@ object FrontmatterMerge {
 
     // ---- body (line-level, git's algorithm) ----
 
-    private fun mergeBody(base: String, ours: String, theirs: String, reasons: MutableList<String>): String? {
-        val merged = lineMerge(base, ours, theirs) ?: mergeSections(base, ours, theirs)
+    private fun mergeBody(
+        base: String,
+        ours: String,
+        theirs: String,
+        reasons: MutableList<String>,
+        sectionRetry: Boolean,
+    ): String? {
+        val merged = lineMerge(base, ours, theirs) ?: if (sectionRetry) mergeSections(base, ours, theirs) else null
         if (merged == null) reasons += "body has conflicting line edits"
         return merged
     }
@@ -245,7 +254,7 @@ object FrontmatterMerge {
     }
 
     /** A parsed note: optional frontmatter map + body. */
-    private data class Doc(val fm: Map<String, Any?>?, val body: String) {
+    private data class Doc(val fm: Map<String, Any?>?, val body: String, val malformedFm: Boolean = false) {
         companion object {
             private val FENCE = Regex("^\\uFEFF?---\\r?\\n(.*?)\\r?\\n---\\r?\\n?", RegexOption.DOT_MATCHES_ALL)
 
@@ -255,7 +264,7 @@ object FrontmatterMerge {
                 val fm = try {
                     (yaml().load<Any?>(m.groupValues[1]) as? Map<String, Any?>) ?: emptyMap()
                 } catch (_: Exception) {
-                    return Doc(null, text) // malformed frontmatter → treat whole thing as body
+                    return Doc(null, text, malformedFm = true) // malformed frontmatter → treat whole thing as body
                 }
                 return Doc(fm, text.substring(m.range.last + 1))
             }

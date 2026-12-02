@@ -39,8 +39,8 @@ happen on any host; only *merging* is centralized.)
   cleanly; duplicate headings, delete-vs-edit of a section, a base section missing from both sides
   (deleted on both, or its heading renamed/demoted on one side and the section deleted on the other)
   and overlapping edits inside one section are still surfaced as conflicts. Clean line merges are
-  unchanged.
-Cyrillic/UTF-8 is emitted literally (`allowUnicode`). *(18 merge tests, incl. Cyrillic.)*
+  unchanged, and a note whose frontmatter fails to parse on any side gets no section retry.
+Cyrillic/UTF-8 is emitted literally (`allowUnicode`). *(19 merge tests, incl. Cyrillic.)*
 
 ### 4. Conflicts surfaced, never auto-resolved
 A true conflict is recorded in `ConflictStore` (path + base/ours/theirs + reasons) and exposed

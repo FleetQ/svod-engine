@@ -54,7 +54,8 @@ independently of the engine; each entry notes the contract version it ships.
   instead of opening a sync conflict. A section changed on both sides is line-merged on its own; duplicate
   headings, a section deleted on one side and changed on the other, a base section missing from both sides
   (deleted on both, or its heading renamed or demoted on one side while the other side deleted it) and
-  overlapping edits inside one section are still conflicts. Merges that are clean today are unchanged. Engine only, no contract change.
+  overlapping edits inside one section are still conflicts. Merges that are clean today are unchanged, and a
+  note whose frontmatter fails to parse on any side keeps the plain line merge. Engine only, no contract change.
 
 ### Docs — Svod vs Hindsight
 
