@@ -245,6 +245,11 @@ Claude Code — run:
 claude mcp add --transport http svod-memory http://127.0.0.1:7518/mcp --header "Authorization: Bearer friday-write-token"
 ```
 
+For Claude Code there are also ready-made hook scripts in `dist/hooks/`: on `SessionStart` one prints the
+active rule book and the vault changes since the last session, and on `Stop` / `PreCompact` / `SessionEnd`
+the other captures the session transcript into the recall quarantine. They use the App API only; see
+[Claude Code hooks for Svod](docs/claude-code-hooks.md) for the `settings.json` block and setup.
+
 Codex CLI — add to `~/.codex/config.toml`:
 
 ```toml

@@ -23,6 +23,13 @@ The engine reads one JSON config (first CLI arg). See `dev.svod.engine.lifecycle
 It is **validated at startup**; bad port, non-loopback host, unknown provider, or duplicate
 agent tokens fail fast with a clear message.
 
+## hooks/
+
+Claude Code hook scripts that talk to the App API: `svod-session-start.sh` (SessionStart: rule book and
+vault changes since the last session) and `svod-capture.sh` (Stop / PreCompact / SessionEnd: transcript
+capture). They need `bash`, `curl` and `jq` and are run as `bash <script>`. Setup, the `settings.json`
+block and the environment variables are in [docs/claude-code-hooks.md](../docs/claude-code-hooks.md).
+
 ## launchd lifecycle (macOS)
 
 `launchd/dev.svod.engine.plist` — a per-user agent. Edit the paths/`__USER_HOME__`, then:
