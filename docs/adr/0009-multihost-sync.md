@@ -36,9 +36,11 @@ happen on any host; only *merging* is centralized.)
   fenced code): a section changed on one side takes that side, one changed on both sides is
   line-merged on its own, new sections from both sides are kept (ours first, theirs after the
   section they follow). Two machines that add or edit different sections at the same spot merge
-  cleanly; duplicate headings, delete-vs-edit of a section and overlapping edits inside one section
-  are still surfaced as conflicts. Clean line merges are unchanged.
-Cyrillic/UTF-8 is emitted literally (`allowUnicode`). *(7 merge tests, incl. Cyrillic.)*
+  cleanly; duplicate headings, delete-vs-edit of a section, a base section missing from both sides
+  (deleted on both, or its heading renamed/demoted on one side and the section deleted on the other)
+  and overlapping edits inside one section are still surfaced as conflicts. Clean line merges are
+  unchanged.
+Cyrillic/UTF-8 is emitted literally (`allowUnicode`). *(18 merge tests, incl. Cyrillic.)*
 
 ### 4. Conflicts surfaced, never auto-resolved
 A true conflict is recorded in `ConflictStore` (path + base/ours/theirs + reasons) and exposed

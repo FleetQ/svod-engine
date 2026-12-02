@@ -52,8 +52,9 @@ independently of the engine; each entry notes the contract version it ships.
   body split at ATX `#` headings (not inside fenced code). Two machines that add different new sections at the
   end of a note, or append to one section while the other inserts a section right after it, now merge cleanly
   instead of opening a sync conflict. A section changed on both sides is line-merged on its own; duplicate
-  headings, a section deleted on one side and changed on the other, and overlapping edits inside one section
-  are still conflicts. Merges that are clean today are unchanged. Engine only, no contract change.
+  headings, a section deleted on one side and changed on the other, a base section missing from both sides
+  (deleted on both, or its heading renamed or demoted on one side while the other side deleted it) and
+  overlapping edits inside one section are still conflicts. Merges that are clean today are unchanged. Engine only, no contract change.
 
 ### Docs — Svod vs Hindsight
 

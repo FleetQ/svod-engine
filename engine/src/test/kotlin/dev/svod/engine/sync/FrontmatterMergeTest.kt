@@ -148,6 +148,24 @@ class FrontmatterMergeTest {
     }
 
     @Test
+    fun `a heading renamed on one side while the other side deletes the section conflicts`() {
+        val base = "## A\na\n## B\nb\n"
+        val ours = "## A\na\n## B renamed\nb\n"
+        val theirs = "## A\na\n"
+        assertConflict(FrontmatterMerge.merge(base, ours, theirs))
+        assertConflict(FrontmatterMerge.merge(base, theirs, ours))
+    }
+
+    @Test
+    fun `a heading demoted on one side while the other side deletes the section conflicts`() {
+        val base = "## A\na\n## B\nb\n"
+        val ours = "## A\na\nB\nb\n"
+        val theirs = "## A\na\n"
+        assertConflict(FrontmatterMerge.merge(base, ours, theirs))
+        assertConflict(FrontmatterMerge.merge(base, theirs, ours))
+    }
+
+    @Test
     fun `duplicate headings fall back to the line-merge conflict`() {
         val base = "## A\nx\n## A\ny\n"
         val ours = base + "## B\nb\n"

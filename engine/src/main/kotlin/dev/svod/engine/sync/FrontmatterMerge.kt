@@ -25,8 +25,9 @@ import java.nio.charset.StandardCharsets.UTF_8
  *   headings outside fenced code blocks): a section changed on one side takes that side, a section
  *   changed on both sides is line-merged on its own, and new sections from both sides are kept
  *   (ours first). Two machines that add or edit different sections at the same spot then merge
- *   cleanly. Duplicate headings, a section deleted on one side and changed on the other, and
- *   overlapping edits inside one section stay conflicts.
+ *   cleanly. Duplicate headings, a section deleted on one side and changed on the other, a base
+ *   section missing from both sides (e.g. its heading renamed or demoted on one side while the other
+ *   side deleted it), and overlapping edits inside one section stay conflicts.
  *
  * Conflicts are *surfaced*, never auto-resolved: a `Conflict` carries base/ours/theirs so a
  * 3-way merge UI (or an agent) can resolve it. Clean merges are deterministic.
@@ -187,7 +188,8 @@ object FrontmatterMerge {
     /**
      * Merges [base]/[ours]/[theirs] section by section with the same three-way rule as the frontmatter.
      * Returns null (keep the conflict) on duplicate headings, a section changed on both sides whose
-     * lines still conflict, or a section deleted on one side and changed on the other.
+     * lines still conflict, a section deleted on one side and changed on the other, or a base section
+     * missing from both sides (deleted on both, or renamed/demoted on one side and deleted on the other).
      */
     private fun mergeSections(base: String, ours: String, theirs: String): String? {
         val bs = splitSections(base)
@@ -199,6 +201,9 @@ object FrontmatterMerge {
         val b = bs.associate { it.key to it.text }
         val o = os.associate { it.key to it.text }
         val t = ts.associate { it.key to it.text }
+        // A base section missing from both sides may have been renamed, demoted or split on one side and
+        // deleted on the other; matching by key would then silently undo the deletion. Keep the conflict.
+        if (b.keys.any { it !in o && it !in t }) return null
 
         val merged = LinkedHashMap<String, String>()
         for (key in LinkedHashSet(os.map { it.key } + ts.map { it.key } + bs.map { it.key })) {
