@@ -816,17 +816,10 @@
   let auditSeq = 0;
   let auditCursor = null; // nextBefore of the last page, null at the end
   let auditShown = 0;
+  let auditQuery = ""; // the filters of the rows on screen: "Older entries" pages these, not unsubmitted edits
 
-  function auditPlaceholder(text) {
-    const li = document.createElement("li");
-    li.className = "empty";
-    li.textContent = text;
-    auditList.replaceChildren(li);
-    return li;
-  }
-
-  async function loadAudit(append) {
-    const seq = ++auditSeq;
+  // The filter fields as query parameters, or null (with a message) when `since` is not a date.
+  function auditFilterQuery() {
     const parts = ["limit=50"];
     const agent = $("auditAgent").value.trim();
     const outcome = $("auditOutcome").value;
@@ -835,34 +828,57 @@
     if (outcome) parts.push("outcome=" + encodeURIComponent(outcome));
     if (since) {
       const d = new Date(since);
-      if (isNaN(d.getTime())) { auditMsg.textContent = "since is not a valid date"; return; }
+      if (isNaN(d.getTime())) { auditMsg.textContent = "since is not a valid date"; return null; }
       parts.push("since=" + encodeURIComponent(d.toISOString()));
     }
-    if (append && auditCursor != null) parts.push("before=" + encodeURIComponent(auditCursor));
+    return parts.join("&");
+  }
+
+  // Drop the rows and the cursor: the list shows `text` instead (a lock or an error, never "nothing here").
+  function auditUnavailable(text) {
+    auditList.removeAttribute("aria-busy");
+    const li = setPlaceholder(auditList, text);
+    $("auditCount").textContent = "";
+    auditShown = 0;
+    auditCursor = null;
+    auditMore.hidden = true;
+    return li;
+  }
+
+  async function loadAudit(append) {
+    if (append && auditCursor == null) return;
+    const query = append ? auditQuery : auditFilterQuery();
+    if (query == null) return;
+    const seq = ++auditSeq;
+    const url = `${base}/api/v1/audit?${query}` + (append ? "&before=" + encodeURIComponent(auditCursor) : "");
     auditMore.disabled = true;
     try {
-      const r = await api(`${base}/api/v1/audit?${parts.join("&")}`, { cache: "no-store" });
+      const r = await api(url, { cache: "no-store" });
       if (seq !== auditSeq) return;
       if (r.status === 401) { showLocked(); return; }
       if (r.status === 403) {
         // A non-admin key still works in the other panes: leave the status pill alone.
-        auditList.removeAttribute("aria-busy");
-        auditPlaceholder("Admin key needed. The audit log is for engine admins; enter an admin API key above. ")
+        auditMsg.textContent = "";
+        auditUnavailable("Admin key needed. The audit log is for engine admins; enter an admin API key above. ")
           .append(keyButton());
-        $("auditCount").textContent = "";
-        auditCursor = null;
-        auditMore.hidden = true;
         return;
       }
       if (!r.ok) {
         const msg = await errorText(r, "audit log failed");
-        if (seq === auditSeq) auditMsg.textContent = msg;
+        if (seq !== auditSeq) return;
+        auditMsg.textContent = msg;
+        // A failed first page must not leave the list saying "Loading..." (or showing the previous filter's rows).
+        if (!append) auditUnavailable("The audit log could not be loaded.");
         return;
       }
       const j = await r.json();
-      if (seq === auditSeq) renderAudit(j, append);
+      if (seq !== auditSeq) return;
+      if (!append) auditQuery = query;
+      renderAudit(j, append);
     } catch (err) {
-      if (seq === auditSeq) auditMsg.textContent = "audit log failed: " + err;
+      if (seq !== auditSeq) return;
+      auditMsg.textContent = "audit log failed: " + err;
+      if (!append) auditUnavailable("The audit log could not be loaded.");
     } finally {
       if (seq === auditSeq) auditMore.disabled = false;
     }
@@ -913,7 +929,7 @@
     if (!append) { auditList.replaceChildren(); auditShown = 0; }
     for (const e of entries) auditList.append(auditRow(e));
     auditShown += entries.length;
-    if (!auditShown) auditPlaceholder("No audit entries match these filters.");
+    if (!auditShown) setPlaceholder(auditList, "No audit entries match these filters.");
     $("auditCount").textContent = `${auditShown} of ${total}`;
     auditMsg.textContent = j.skipped > 0
       ? `${j.skipped} unreadable line${j.skipped === 1 ? " was" : "s were"} skipped`
@@ -1001,7 +1017,7 @@
     return b;
   }
 
-  // Drop the review, conflict and trash lists' rows and counts. A list reply still in flight (for the previous engine or key)
+  // Drop the review, conflict, trash and audit lists' rows and counts. A list reply still in flight (for the previous engine or key)
   // must not draw rows back over what replaces them.
   function resetLists() {
     reviewSeq++;
