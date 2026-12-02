@@ -1,7 +1,7 @@
 # Svod vs git-backed Markdown memory servers (Krimto, Perenna, Saga)
 
-Krimto, Perenna and Saga are MCP servers that, like Svod, keep agent memory as Markdown files in
-a git repository. If you are choosing between them, this page sets out what they have in common,
+⚠️ Krimto, Perenna and Saga are reported to be MCP servers that, like Svod, keep agent memory as
+Markdown files in a git repository (as of 2026-11-29). If you are choosing between them, this page sets out what they have in common,
 where Svod differs, and where they are ahead. It aims to be fair: facts about Svod come from this
 repository. Every fact about Krimto, Perenna and Saga comes from research notes dated 2026-11-29
 and 2026-12-01 and was not confirmed against the projects' own pages (see
@@ -24,7 +24,7 @@ guessing.
 
 | | Svod | Krimto | Perenna | Saga |
 |---|---|---|---|---|
-| **Agent identity and roles** | A bearer token per agent; its `agentId` becomes the git commit author and its role (`WRITE` / `READ_ONLY`) decides which tools it is offered | ⚠️ Built-in user/team/org scopes; per-agent roles not checked (as of 2026-12-01) | ⚠️ Not checked (as of 2026-11-29) | ⚠️ Not checked (as of 2026-11-29) |
+| **Agent identity and roles** | A bearer token per agent; its `agentId` becomes the git commit author (or the person it is bound to, with a `Svod-Agent:` trailer) and its role (`WRITE` / `READ_ONLY`) decides which tools it is offered | ⚠️ Built-in user/team/org scopes; per-agent roles not checked (as of 2026-12-01) | ⚠️ Not checked (as of 2026-11-29) | ⚠️ Not checked (as of 2026-11-29) |
 | **Review of agent-written memory** | Opt-in per agent (`requireReview`): its facts and policies wait `provisional` in the Memory review queue until a person approves them | ⚠️ Not checked (as of 2026-12-01) | ⚠️ Not checked (as of 2026-11-29) | ⚠️ Not checked (as of 2026-11-29) |
 | **Agent audit log** | Append-only and hash-chained; `svod-engine audit-verify` checks the chain and exits 1 on tampering | ⚠️ Git history; a separate verifiable audit log not checked (as of 2026-12-01) | ⚠️ Git history; a separate verifiable audit log not checked (as of 2026-11-29) | ⚠️ Git history; a separate verifiable audit log not checked (as of 2026-11-29) |
 | **Sync conflicts** | Surfaced at `/api/v1/conflicts` with both versions kept, never silently merged; a person settles them in the web viewer's Sync conflicts pane | ⚠️ Not checked (as of 2026-12-01) | ⚠️ Not checked (as of 2026-11-29) | ⚠️ Not checked (as of 2026-11-29) |
@@ -33,10 +33,11 @@ guessing.
 | **Web viewer** | A reference web viewer (`examples/web-viewer`) for browsing, editing, review, sync conflicts and trash | ⚠️ Not checked (as of 2026-12-01) | ⚠️ Not checked (as of 2026-11-29) | ⚠️ Not checked (as of 2026-11-29) |
 | **Agent interface** | 23 MCP tools, usable from any MCP-capable agent | ⚠️ An MCP server; tool list not checked (as of 2026-12-01) | ⚠️ An MCP server; tool list not checked (as of 2026-11-29) | ⚠️ An MCP server; tool list not checked (as of 2026-11-29) |
 
-What this means in practice: all four keep memory you can open, read, diff and `git clone`.
-Svod adds the controls a shared deployment tends to need: who each agent is and what it may do,
-a person approving what agents write, an audit log you can verify, and conflicts a person
-settles instead of a silent merge.
+What this means in practice: Svod keeps memory you can open, read, diff and `git clone`, and ⚠️
+the other three are reported to as well (as of 2026-11-29). Svod also documents the controls a
+shared deployment tends to need: who each agent is and what it may do, a person approving what
+agents write, an audit log you can verify, and conflicts a person settles instead of a silent
+merge. Whether Krimto, Perenna and Saga offer the same controls was not checked.
 
 ## Where they are ahead
 
@@ -47,7 +48,8 @@ settles instead of a silent merge.
   agents (as of 2026-11-29), which makes them easier to find and add. Svod has no marketplace
   listing today.
 - **Built-in scopes.** ⚠️ Krimto is reported to have user, team and organisation memory scopes out
-  of the box (as of 2026-12-01). Svod separates memory by vault and by agent token instead.
+  of the box (as of 2026-12-01). Svod separates memory by vault and by agent token
+  instead, with per-vault grants for people when a vault is shared by a team.
 
 ## Sources and date
 
@@ -58,7 +60,8 @@ marked ⚠️. The notes did not give repository or site addresses that could be
 are linked here; look each project up by name and confirm the facts on its own pages before you
 rely on them. Features and licences change.
 
-- Model Context Protocol, which all four speak: <https://modelcontextprotocol.io>
+- Model Context Protocol, which Svod speaks and ⚠️ the other three are reported to speak (as of
+  2026-11-29): <https://modelcontextprotocol.io>
 - Svod facts: this repository's [README](../README.md) feature tour, its
   [security overview](security-overview.md) and its [LICENSE](../LICENSE)
 

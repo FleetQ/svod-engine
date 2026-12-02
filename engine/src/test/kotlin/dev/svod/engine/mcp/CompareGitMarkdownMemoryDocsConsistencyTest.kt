@@ -47,6 +47,10 @@ class CompareGitMarkdownMemoryDocsConsistencyTest {
 
         val URL = Regex("""https?://""")
 
+        val NEGATION = Regex("""\b(not|no)\b""")
+
+        val ENCRYPTION_POINTER = Regex("""\bhost\b|\bdisk\b|security-overview\.md""")
+
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
     }
@@ -103,14 +107,17 @@ class CompareGitMarkdownMemoryDocsConsistencyTest {
     fun `the page does not claim built-in encryption`() {
         val bad = page.lines().withIndex()
             .filter { (_, line) -> "encrypt" in line.lowercase() }
+            // A pointer to host/disk encryption alone is not enough ("Svod encrypts notes; host encryption is optional"
+            // would pass): the line must also say the engine does not do it.
             .filterNot { (_, line) ->
                 val l = line.lowercase()
-                "host" in l || "disk" in l || "security-overview.md" in l
+                NEGATION.containsMatchIn(l) && ENCRYPTION_POINTER.containsMatchIn(l)
             }
             .map { (i, line) -> "line ${i + 1}: '${line.trim()}'" }
         assertTrue(
             bad.isEmpty(),
-            "$PAGE lines about encryption must point to host/disk encryption or security-overview.md: $bad",
+            "$PAGE lines about encryption must say the engine does not encrypt and point to host/disk encryption " +
+                "or security-overview.md: $bad",
         )
     }
 }
