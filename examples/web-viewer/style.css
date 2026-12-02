@@ -102,23 +102,23 @@ body {
   gap: 1px; background: var(--line);
   height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h));
 }
-.search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+.search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane, .audit-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
 /* Wide screens: the review queue gets its own column on the right, sync conflicts and the trash full-width rows below. */
 @media (min-width: 1500px) {
   .grid { grid-template-columns: minmax(280px, 1fr) minmax(300px, 1fr) minmax(380px, 1.3fr) minmax(320px, 1fr);
     grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane, .review-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .conflicts-pane, .trash-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
+  .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
 }
 /* Medium screens: the three panes stay side by side; the review queue, sync conflicts and the trash get full-width rows below. */
 @media (min-width: 1101px) and (max-width: 1499px) {
   .grid { grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .review-pane, .conflicts-pane, .trash-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
+  .review-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
 }
 @media (max-width: 1100px) {
   .grid { grid-template-columns: 1fr; height: auto; }
-  .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane { max-height: 80vh; max-height: 80dvh; }
+  .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
   .conflicts .merge3 { grid-template-columns: 1fr; } /* beats the 3-column rule below */
 }
 /* Phones: drop the tagline and let the URL field shrink so the status pill stays on screen. */
@@ -309,6 +309,33 @@ button:disabled { opacity: 0.5; cursor: default; }
 .trash-actions { display: flex; gap: 6px; margin-top: 4px; }
 .trash-actions button { margin: 0; padding: 4px 12px; font-size: 12px; }
 
+/* audit log pane (read-only) */
+.audit-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 4px; align-items: center; }
+.audit-filters input, .audit-filters select {
+  flex: 1 1 140px; min-width: 0; padding: 6px 9px; border-radius: 7px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
+  font-family: var(--ui); font-size: 13px;
+}
+.audit-filters select { flex: 0 1 auto; color: var(--ink-dim); }
+.audit-filters input::placeholder { color: var(--ink-faint); opacity: 1; }
+.audit-filters input:focus, .audit-filters select:focus { border-color: var(--accent); }
+.audit-filters button { margin: 0; }
+.audit { list-style: none; margin: 0; padding: 4px 8px 8px; overflow: auto; }
+.audit .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
+.audit-item { display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: 8px; }
+.audit-item:hover { background: var(--panel); }
+/* Wraps on narrow screens: the date-time and agent-supplied ids would otherwise push the row past the pane. */
+.audit-head { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: baseline; }
+.audit-head .agent { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.audit-head .verb { flex: 1 1 auto; }
+.audit-item .detail { overflow-wrap: anywhere; }
+.badge.outcome { color: var(--ink-dim); }
+.badge.outcome-blocked, .badge.outcome-denied, .badge.outcome-rate_limited {
+  color: var(--accent); border-color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.badge.outcome-internal_error { color: var(--bad); border-color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.audit-more { padding: 0 16px 16px; }
+
 @keyframes rise { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .item { animation: none; }
@@ -327,6 +354,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   .trash-actions button { min-height: 44px; padding: 10px 16px; font-size: 14px; }
   .review-actions, .conflict-actions { gap: 8px; flex-wrap: wrap; }
   .trash-actions { gap: 8px; flex-wrap: wrap; }
+  .audit-filters input, .audit-filters select, .audit-filters button { min-height: 44px; font-size: 16px; }
+  .audit-filters { gap: 8px; }
   .tag-chip { min-height: 44px; padding: 6px 12px; font-size: 13px; display: inline-flex; align-items: center; }
   .chips { gap: 8px; }
   /* 16px also stops iOS Safari zooming in on focus; 44px fits the 52px header bar. */
