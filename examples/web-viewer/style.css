@@ -324,7 +324,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .audit .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
 .audit-item { display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: 8px; }
 .audit-item:hover { background: var(--panel); }
-.audit-head { display: grid; grid-template-columns: auto auto 1fr auto; gap: 10px; align-items: baseline; }
+/* Wraps on narrow screens: the date-time and agent-supplied ids would otherwise push the row past the pane. */
+.audit-head { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: baseline; }
+.audit-head .agent { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.audit-head .verb { flex: 1 1 auto; }
 .audit-item .detail { overflow-wrap: anywhere; }
 .badge.outcome { color: var(--ink-dim); }
 .badge.outcome-blocked, .badge.outcome-denied, .badge.outcome-rate_limited {
@@ -352,6 +355,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   .review-actions, .conflict-actions { gap: 8px; flex-wrap: wrap; }
   .trash-actions { gap: 8px; flex-wrap: wrap; }
   .audit-filters input, .audit-filters select, .audit-filters button { min-height: 44px; font-size: 16px; }
+  .audit-filters { gap: 8px; }
   .tag-chip { min-height: 44px; padding: 6px 12px; font-size: 13px; display: inline-flex; align-items: center; }
   .chips { gap: 8px; }
   /* 16px also stops iOS Safari zooming in on focus; 44px fits the 52px header bar. */
