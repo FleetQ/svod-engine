@@ -110,6 +110,16 @@ class VaultLintTest {
     }
 
     @Test
+    fun `links into messy resolve like the link tool, and messy notes make a basename ambiguous`() = runBlocking {
+        write("messy/idea.md", note("type: fact\n"))
+        write("a.md", note("type: fact\n", "[[messy/idea]] and [[idea]]"))
+        assertEquals(emptyList(), lint())
+
+        write("notes/idea.md", note("type: fact\n"))
+        assertEquals(listOf(Finding(Kind.BROKEN_LINK, "a.md", "[[idea]]")), lint())
+    }
+
+    @Test
     fun `lint writes nothing`() = runBlocking {
         write("exp.md", note("expires_at: ${now - 5}\n", "[[nowhere]]"))
         val before = engine.history("exp.md", 10).size

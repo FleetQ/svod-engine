@@ -28,8 +28,8 @@ object VaultLint {
         staleDays: Int,
         nowEpoch: Long = System.currentTimeMillis() / 1000,
     ): List<Finding> {
-        val notes = engine.readAllNotes()
-            .filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
+        val all = engine.readAllNotes()
+        val notes = all.filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
         val docs = notes.mapValues { MarkdownChunker.parse(it.value) }
         val out = ArrayList<Finding>()
 
@@ -64,7 +64,9 @@ object VaultLint {
             }
         }
 
-        for ((source, target) in LinkGraph.build(notes).unresolvedEdges()) {
+        // Resolve over every note, as the link tool does (a link into messy/ works); report only linted sources.
+        for ((source, target) in LinkGraph.build(all).unresolvedEdges()) {
+            if (source !in notes) continue
             out += Finding(Kind.BROKEN_LINK, source, "[[$target]]")
         }
 
