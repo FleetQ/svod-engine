@@ -9,7 +9,15 @@ import dev.svod.engine.index.NoneEmbedder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import dev.svod.engine.events.EventTypes
+import dev.svod.engine.mcp.McpFixture
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -111,6 +119,31 @@ class WebViewerTrashTest {
         for (s in listOf("node.type === \"file\"", "node.children", ".originalPath", ".deletedAt", "Date.parse(b.deletedAt)")) {
             assertTrue(js.contains(s), "app.js must read $s")
         }
+    }
+
+    @Test
+    fun `an MCP delete reaches the open pane`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            val rev = (fx.engine.write("notes/c.md", "gamma\n", null, author) as WriteOutcome.Success).revision
+            val events = async(Dispatchers.Default) {
+                fx.eventBus.events
+                    .filter { it.type == EventTypes.AGENT_ACTIVITY || it.type == EventTypes.COMMIT_CREATED }
+                    .take(2).toList()
+            }
+            delay(150) // let the collector subscribe (replay = 0)
+            fx.tools.delete(fx.write, "notes/c.md", rev)
+            val got = withTimeout(3_000) { events.await() }
+            // An MCP delete names the tool on agent.activity only; both events carry the new .trash/ path.
+            val activity = got.single { it.type == EventTypes.AGENT_ACTIVITY }.data
+            assertEquals("delete", activity["tool"]!!.jsonPrimitive.content)
+            for (ev in got) assertTrue(ev.data["path"]!!.jsonPrimitive.content.startsWith(".trash/"), "${ev.type}: ${ev.data}")
+        }
+        // So the pane reloads on a trash tool or a .trash/ path in any event, not only on commit.created with a tool.
+        val js = Files.readString(viewer.resolve("app.js"))
+        for (s in listOf("touchesTrash(ev)", "TRASH_TOOLS.has(d.tool)", "startsWith(\".trash/\")", "\"delete\", \"restore\", \"purge\"")) {
+            assertTrue(js.contains(s), "app.js must contain $s")
+        }
+        assertFalse(js.contains("ev.type === \"commit.created\" && (tool === \"delete\""), "the trash reload must not need commit.created")
     }
 
     @Test

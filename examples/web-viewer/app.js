@@ -684,6 +684,14 @@
   let trashSeq = 0;
   let trashTimer = null;
 
+  // An API delete/restore/purge sends commit.created with `tool`; an MCP delete puts `tool: "delete"` on
+  // agent.activity only (its commit.created has no tool), but both carry the new .trash/ path.
+  const TRASH_TOOLS = new Set(["delete", "restore", "purge"]);
+  function touchesTrash(ev) {
+    const d = ev.data || {};
+    return TRASH_TOOLS.has(d.tool) || String(d.path || "").startsWith(".trash/");
+  }
+
   function scheduleTrash() {
     clearTimeout(trashTimer);
     trashTimer = setTimeout(loadTrash, 500);
@@ -743,7 +751,8 @@
       li.innerHTML =
         `<div class="result-head"><span class="path">${esc(t.originalPath || t.path)}</span></div>` +
         `<div class="muted mono">${esc(t.path)}</div>` +
-        (t.deletedAt ? `<div class="muted">${esc("deleted " + fmtTime(t.deletedAt))}</div>` : "") +
+        // The trash spans days, so show the date as well as the time.
+        (t.deletedAt ? `<div class="muted">${esc("deleted " + new Date(t.deletedAt).toLocaleString())}</div>` : "") +
         `<div class="trash-actions"><button type="button" data-trash-action="restore">Restore</button></div>`;
       trashList.append(li);
     }
@@ -797,7 +806,7 @@
         if (tool === "memory.review" || tool === "remember") scheduleReview();
         // Sync's own conflict events carry no path (addItem drops them), so reload the pane on any.
         if (ev.type === "conflict" || (ev.type === "commit.created" && tool === "resolve")) scheduleConflicts();
-        if (ev.type === "commit.created" && (tool === "delete" || tool === "restore" || tool === "purge")) scheduleTrash();
+        if (touchesTrash(ev)) scheduleTrash();
         break;
       case "sync.finished":
         scheduleConflicts();
