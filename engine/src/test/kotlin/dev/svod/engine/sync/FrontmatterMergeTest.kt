@@ -191,4 +191,27 @@ class FrontmatterMergeTest {
         val c = merged(FrontmatterMerge.merge(base, ours, theirs))
         kotlin.test.assertEquals("## A\n```\n## not a heading\nchanged\n```\n## B\nb\n## C\nc\n", c)
     }
+
+    @Test
+    fun `a tilde line inside a backtick fence does not close it`() {
+        val base = "## A\n```\n~~~\n## X\n```\n"
+        val ours = base + "## B\nb\n"
+        val theirs = base + "## C\nc\n"
+        // "## X" sits inside the code block; were it a section, B and C would land inside the fence
+        val c = merged(FrontmatterMerge.merge(base, ours, theirs))
+        kotlin.test.assertEquals("## A\n```\n~~~\n## X\n```\n## B\nb\n## C\nc\n", c)
+    }
+
+    @Test
+    fun `unrelated notes created at one path on both sides still conflict`() {
+        assertConflict(FrontmatterMerge.merge(null, "# Shopping\nmilk\n", "# Ideas\nfoo\n"))
+    }
+
+    @Test
+    fun `sections reordered on theirs side keep the conflict instead of losing the reorder`() {
+        val base = "## A\na\n## B\nb\n"
+        val ours = "## A\na\n## B\nb\n## X\nx\n"
+        val theirs = "## B\nb\n## A\na\n## Y\ny\n"
+        assertConflict(FrontmatterMerge.merge(base, ours, theirs))
+    }
 }

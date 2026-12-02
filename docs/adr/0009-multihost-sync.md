@@ -37,10 +37,11 @@ happen on any host; only *merging* is centralized.)
   line-merged on its own, new sections from both sides are kept (ours first, theirs after the
   section they follow). Two machines that add or edit different sections at the same spot merge
   cleanly; duplicate headings, delete-vs-edit of a section, a base section missing from both sides
-  (deleted on both, or its heading renamed/demoted on one side and the section deleted on the other)
-  and overlapping edits inside one section are still surfaced as conflicts. Clean line merges are
-  unchanged, and a note whose frontmatter fails to parse on any side gets no section retry.
-Cyrillic/UTF-8 is emitted literally (`allowUnicode`). *(19 merge tests, incl. Cyrillic.)*
+  (deleted on both, or its heading renamed/demoted on one side and the section deleted on the other),
+  sections reordered on the incoming side, and overlapping edits inside one section are still
+  surfaced as conflicts. Clean line merges are unchanged, and a note whose frontmatter fails to parse
+  on any side, or one created on both machines with no common base (add/add), gets no section retry.
+Cyrillic/UTF-8 is emitted literally (`allowUnicode`). *(22 merge tests, incl. Cyrillic.)*
 
 ### 4. Conflicts surfaced, never auto-resolved
 A true conflict is recorded in `ConflictStore` (path + base/ours/theirs + reasons) and exposed
