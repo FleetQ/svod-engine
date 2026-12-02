@@ -48,6 +48,15 @@ independently of the engine; each entry notes the contract version it ships.
   `gitlab-token`, `npm-token` and `huggingface-token`. Stripe test keys and publishable keys are not blocked.
   `docs/security-overview.md` now lists every rule id, kept in sync with the code by `SecurityOverviewDocsTest`.
   No contract change.
+- Sync merges notes section by section when the line merge conflicts: `FrontmatterMerge` retries a conflicting
+  body split at ATX `#` headings (not inside fenced code). Two machines that add different new sections at the
+  end of a note, or append to one section while the other inserts a section right after it, now merge cleanly
+  instead of opening a sync conflict. A section changed on both sides is line-merged on its own; duplicate
+  headings, a section deleted on one side and changed on the other, a base section missing from both sides
+  (deleted on both, or its heading renamed or demoted on one side while the other side deleted it), sections
+  reordered on the incoming side and overlapping edits inside one section are still conflicts. Merges that are
+  clean today are unchanged, and a note whose frontmatter fails to parse on any side, or that was created on
+  both machines with no common base (add/add), keeps the plain line merge. Engine only, no contract change.
 
 ### Docs — Svod vs Hindsight
 

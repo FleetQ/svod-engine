@@ -231,7 +231,9 @@ not a running, unlocked host.
   Engine admins can read the trail over the App API at `GET /api/v1/audit?vault=...`: read-only
   (the route never creates, writes or truncates the file), newest first, filterable by agent,
   outcome and since, and paged. Non-admins get 403. Entries carry scanner rule names and commit
-  ids, never secret values.
+  ids, never secret values. The reference web viewer's "Audit log" pane shows the same trail
+  read-only to admin keys (and to the keyless local UI on a single-user engine); a non-admin key
+  sees an "admin key needed" message there instead.
 - **Hash chain.** Each agent audit entry carries `prevHash` (the previous entry's `hash`, or 64
   zeros for the first chained entry) and `hash` (SHA-256 of the entry with `prevHash` set and
   `hash` left out), so the lines form a chain. `svod-engine audit-verify <config.json>` checks

@@ -13,6 +13,7 @@ import dev.svod.engine.mcp.AuditChainReport
 import dev.svod.engine.mcp.AuditLog
 import dev.svod.engine.memory.FolderDigest
 import dev.svod.engine.memory.RulesExport
+import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.migrate.BasicMemoryImport
 import dev.svod.engine.migrate.ClaudeMemoryImport
 import dev.svod.engine.migrate.NotionImport
@@ -61,6 +62,10 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
+ * Vault lint: `svod-engine lint <config.json> [--stale-days N]` reports expired notes, dangling or unresolved
+ * contradictions, approved notes unchanged for N days (default 180) and broken wikilinks in the default vault without
+ * writing anything; exits 1 when anything is found, with the engine stopped (see [VaultLint]).
+ *
  * Audit check: `svod-engine audit-verify <config.json>` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
  *
@@ -106,6 +111,7 @@ fun main(args: Array<String>) {
         is Command.Eval -> return runEval(cmd.args)
         is Command.Digest -> return runDigest(cmd.args)
         is Command.ExportRules -> return runExportRules(cmd.args)
+        is Command.Lint -> return runLint(cmd.args)
         is Command.AuditVerify -> return runAuditVerify(cmd.args)
         is Command.Run -> cmd.configPath
     }
@@ -142,6 +148,7 @@ internal sealed interface Command {
     data class Eval(val args: List<String>) : Command
     data class Digest(val args: List<String>) : Command
     data class ExportRules(val args: List<String>) : Command
+    data class Lint(val args: List<String>) : Command
     data class AuditVerify(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
@@ -164,6 +171,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "eval" -> Command.Eval(args.drop(1))
         first == "digest" -> Command.Digest(args.drop(1))
         first == "export-rules" -> Command.ExportRules(args.drop(1))
+        first == "lint" -> Command.Lint(args.drop(1))
         first == "audit-verify" -> Command.AuditVerify(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
@@ -184,6 +192,8 @@ internal fun usageText(): String = """
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
+    |  svod-engine lint <config.json> [--stale-days N]
+    |      report expired notes, open contradictions, approved notes unchanged for N days (default 180) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
     |  svod-engine audit-verify <config.json>
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
     |  svod-engine import <config.json> <obsidian-dir> [into]
@@ -363,6 +373,76 @@ private fun runExportRules(args: List<String>) {
         System.err.println("svod-engine export-rules: cannot read or write ${e.message}")
         exitProcess(2)
     }
+}
+
+private val LINT_LABELS = mapOf(
+    VaultLint.Kind.EXPIRED to "expired",
+    VaultLint.Kind.DANGLING_CONTRADICTS to "dangling-contradicts",
+    VaultLint.Kind.UNRESOLVED_CONTRADICTION to "contradiction",
+    VaultLint.Kind.STALE to "stale",
+    VaultLint.Kind.BROKEN_LINK to "broken-link",
+)
+
+/**
+ * Lints the config's default vault ([SvodConfig.vault]) and returns the report lines and the exit code: 1 when there
+ * are findings, else 0. Writes nothing to the vault.
+ */
+internal fun lintReport(
+    config: SvodConfig,
+    staleDays: Int,
+    nowEpoch: Long = System.currentTimeMillis() / 1000,
+): Pair<List<String>, Int> {
+    val vault = config.vault()
+    // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
+    // existing directory that is not a vault yet.
+    require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        runBlocking { VaultLint.run(engine, staleDays, nowEpoch) }
+    }
+    fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
+    val lines = ArrayList<String>()
+    lines += "lint: ${findings.size} findings (${count(VaultLint.Kind.EXPIRED)} expired, " +
+        "${count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION)} contradictions, " +
+        "${count(VaultLint.Kind.STALE)} stale, ${count(VaultLint.Kind.BROKEN_LINK)} broken links)"
+    findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
+    return lines to if (findings.isEmpty()) 0 else 1
+}
+
+/** `svod-engine lint <config.json> [--stale-days N]`: read-only vault health report; engine stopped. */
+private fun runLint(argv: List<String>) {
+    val usage = "usage: svod-engine lint <config.json> [--stale-days N]"
+    val flag = argv.indexOf("--stale-days")
+    val staleDays = if (flag < 0) 180 else argv.getOrNull(flag + 1)?.toIntOrNull()?.takeIf { it > 0 }
+    val args = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
+    if (staleDays == null || args.size != 1 || args.any { it.startsWith("-") }) {
+        if (flag >= 0 && staleDays == null) System.err.println("svod-engine lint: --stale-days needs a positive whole number")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        lintReport(config, staleDays)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine lint: ${e.message} — stop the engine first (lint runs with the engine stopped)")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine lint: ${e.message}")
+        exitProcess(2)
+    } catch (e: IllegalStateException) {
+        System.err.println("svod-engine lint: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine lint: cannot read ${e.message}")
+        exitProcess(2)
+    } catch (e: Exception) {
+        // An uncaught exception would exit the JVM with 1, the code that means "findings".
+        System.err.println("svod-engine lint: failed: $e")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
 }
 
 /**

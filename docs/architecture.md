@@ -157,7 +157,7 @@ Replicated engines converging over git, with a designated merge authority for de
 | Type | Responsibility |
 |---|---|
 | `SyncEngine` | fetch → reconcile → push; authority merges proposals, replicas propose + fast-forward. |
-| `FrontmatterMerge` | structured 3-way: YAML frontmatter key-level (tag union) + body via jgit `MergeAlgorithm`. |
+| `FrontmatterMerge` | structured 3-way: YAML frontmatter key-level (tag union) + body via jgit `MergeAlgorithm`, retried section by section (ATX headings) when the line merge conflicts; real overlaps stay conflicts. |
 | `SyncGit` | read-only/network jgit handle (fetch/push/ancestry/tree reads), separate from the writer. |
 | `ConflictStore` | surfaced, unresolved conflicts → `GET /api/v1/conflicts`; never auto-resolved. |
 | `SvodEngine.applyMerge` / `fastForwardTo` | actor-serialized merge-commit + FF (single-writer preserved). |
