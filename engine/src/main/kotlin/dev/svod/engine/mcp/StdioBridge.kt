@@ -76,10 +76,16 @@ class StdioBridge(
     }
 
     private fun handleRequest(msg: JsonObject, method: String, id: JsonElement) {
-        if (method == "initialize") initParams = msg["params"]
+        if (method == "initialize") {
+            // A new handshake opens a new session; sending the old id would get 404 and a replayed initialize.
+            initParams = msg["params"]
+            sessionId = null
+        }
         val answer: JsonElement = try {
+            val sentSession = sessionId != null
             var r = post(msg)
-            if (r.status == 404) {
+            // Only a request that carried a session id can have lost it; a 404 without one is a wrong URL.
+            if (r.status == 404 && sentSession) {
                 log("404 for $method — session lost, re-initializing")
                 reinitialize()
                 r = post(msg)
@@ -96,10 +102,7 @@ class StdioBridge(
             val why = e.message ?: e::class.simpleName ?: "I/O error"
             log("$method id=$id failed: $why")
             rpcError(id, why)
-        } catch (e: IllegalStateException) {
-            log("$method id=$id failed: ${e.message}")
-            rpcError(id, e.message ?: "failed")
-        } catch (e: IllegalArgumentException) { // e.g. a malformed --url
+        } catch (e: IllegalArgumentException) { // e.g. a token with characters not allowed in a header
             log("$method id=$id failed: ${e.message}")
             rpcError(id, e.message ?: "failed")
         }
@@ -112,6 +115,8 @@ class StdioBridge(
         try {
             post(msg)
         } catch (e: IOException) {
+            log("notification $method dropped: ${e.message}")
+        } catch (e: IllegalArgumentException) {
             log("notification $method dropped: ${e.message}")
         }
     }
@@ -134,7 +139,7 @@ class StdioBridge(
             put("params", params)
         }
         val r = post(init)
-        if (r.status != 200 || sessionId == null) throw IllegalStateException("re-initialize failed: HTTP ${r.status}")
+        if (r.status != 200 || sessionId == null) throw IOException("re-initialize failed: HTTP ${r.status}")
         runCatching {
             post(buildJsonObject { put("jsonrpc", "2.0"); put("method", "notifications/initialized") })
         }
@@ -163,8 +168,12 @@ class StdioBridge(
         }
         val text = res.body().orEmpty()
         if (text.isBlank()) return Reply(res.statusCode(), null)
-        val payload = text.lineSequence().firstOrNull { it.startsWith("data: ") }?.removePrefix("data: ") ?: text
-        val body = runCatching { json.parseToJsonElement(payload) }.getOrNull()?.takeIf { it is JsonObject }
+        // An SSE stream may carry notifications before the response: answer with the event that has an
+        // id and no method. `data:` may or may not be followed by a space.
+        val events = text.lineSequence().filter { it.startsWith("data:") }
+            .map { it.removePrefix("data:").removePrefix(" ") }.toList().ifEmpty { listOf(text) }
+        val parsed = events.mapNotNull { runCatching { json.parseToJsonElement(it) }.getOrNull() as? JsonObject }
+        val body = parsed.firstOrNull { "id" in it && "method" !in it } ?: parsed.firstOrNull()
         return Reply(res.statusCode(), body)
     }
 

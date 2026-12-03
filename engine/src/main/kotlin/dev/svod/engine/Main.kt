@@ -294,10 +294,15 @@ private fun runStdio(argv: List<String>) {
         System.err.println("usage: svod-engine stdio [--url <mcp-url>]")
         exitProcess(2)
     }
-    val url = if (flag >= 0) argv[flag + 1]
-    else System.getenv("SVOD_MCP_URL")?.takeIf { it.isNotBlank() } ?: "http://127.0.0.1:7518/mcp"
-    val token = System.getenv("SVOD_TOKEN")
-    if (token.isNullOrBlank()) {
+    val url = (if (flag >= 0) argv[flag + 1] else System.getenv("SVOD_MCP_URL")?.takeIf { it.isNotBlank() })
+        ?.trim() ?: "http://127.0.0.1:7518/mcp"
+    val scheme = runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.host != null }?.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") {
+        System.err.println("svod-engine stdio: the MCP URL must be an http(s) URL such as http://127.0.0.1:7518/mcp, was '$url'")
+        exitProcess(2)
+    }
+    val token = System.getenv("SVOD_TOKEN")?.trim()
+    if (token.isNullOrEmpty()) {
         System.err.println("svod-engine stdio: SVOD_TOKEN is not set; put the agent token in the client's env for this server")
         exitProcess(2)
     }
