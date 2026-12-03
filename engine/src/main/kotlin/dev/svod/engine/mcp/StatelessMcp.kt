@@ -8,6 +8,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -154,6 +155,7 @@ internal suspend fun dispatchStateless(
     serverName: String,
     serverVersion: String,
     instructions: String? = null,
+    prompts: List<PromptDef> = emptyList(),
 ): JsonObject? {
     val method = body.rpcMethod()
     val id = body.rpcId()
@@ -168,7 +170,10 @@ internal suspend fun dispatchStateless(
         "server/discover" -> jsonRpcResult(id, buildJsonObject {
             put("protocolVersion", meta.protocolVersion?.takeIf { it in McpProtocol.SUPPORTED } ?: McpProtocol.V2026_07_28)
             putJsonObject("serverInfo") { put("name", serverName); put("version", serverVersion) }
-            putJsonObject("capabilities") { putJsonObject("tools") { put("listChanged", false) } }
+            putJsonObject("capabilities") {
+                putJsonObject("tools") { put("listChanged", false) }
+                putJsonObject("prompts") { put("listChanged", false) }
+            }
             instructions?.let { put("instructions", it) }
         })
 
@@ -188,6 +193,23 @@ internal suspend fun dispatchStateless(
             val request = CallToolRequest(CallToolRequestParams(name = name, arguments = args))
             val result = tool.handler(request)
             jsonRpcResult(id, McpJson.encodeToJsonElement(CallToolResult.serializer(), result) as JsonObject)
+        }
+
+        "prompts/list" -> jsonRpcResult(id, buildJsonObject {
+            putJsonArray("prompts") { prompts.forEach { add(it.toJson()) } }
+        })
+
+        "prompts/get" -> {
+            val params = body["params"] as? JsonObject
+            val name = (params?.get("name") as? JsonPrimitive)?.contentOrNull
+                ?: return jsonRpcError(id, -32602, "Invalid params: no prompt name")
+            // A prompt hidden from this agent fails exactly like one that does not exist.
+            val prompt = prompts.firstOrNull { it.name == name }
+                ?: return jsonRpcError(id, -32602, "Unknown prompt: $name")
+            val args = (params["arguments"] as? JsonObject).orEmpty()
+                .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
+                .toMap()
+            jsonRpcResult(id, prompt.getResultJson(args))
         }
 
         "ping" -> jsonRpcResult(id, buildJsonObject { })

@@ -49,6 +49,29 @@ internal fun fetchAdvertisedToolNames(): List<String> = runBlocking {
     }
 }
 
+/** The prompt names a WRITE agent sees over a stateless prompts/list on a fresh in-process MCP server. */
+internal fun fetchAdvertisedPromptNames(): List<String> = runBlocking {
+    McpFixture().use { fx ->
+        val server = SvodMcpServer(fx.tools, fx.registry).start(0)
+        try {
+            HttpClient(ClientCIO).use { http ->
+                val meta = """"_meta":{"${McpProtocol.META_PROTOCOL_VERSION}":"${McpProtocol.V2026_07_28}",""" +
+                    """"${McpProtocol.META_CLIENT_INFO}":{"name":"readme-test","version":"1.0.0"},""" +
+                    """"${McpProtocol.META_CLIENT_CAPABILITIES}":{}}"""
+                val res = http.post("http://127.0.0.1:${server.port}/mcp") {
+                    header(HttpHeaders.Authorization, "Bearer ${WRITE_AGENT.token}")
+                    header(McpProtocol.HEADER_PROTOCOL_VERSION, McpProtocol.V2026_07_28)
+                    header(McpProtocol.HEADER_METHOD, "prompts/list")
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"jsonrpc":"2.0","id":1,"method":"prompts/list","params":{$meta}}""")
+                }
+                Json.parseToJsonElement(res.bodyAsText()).jsonObject["result"]!!.jsonObject["prompts"]!!.jsonArray
+                    .map { it.jsonObject["name"]!!.jsonPrimitive.content }
+            }
+        } finally { server.stop() }
+    }
+}
+
 /** A temp vault wired up with engine + (BM25-only) index + audit + tools, for MCP tests. */
 class McpFixture(
     rateLimiter: RateLimiter = RateLimiter.default(),

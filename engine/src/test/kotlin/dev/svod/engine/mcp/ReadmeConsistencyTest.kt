@@ -78,6 +78,9 @@ class ReadmeConsistencyTest {
 
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
+
+        /** The prompt names a WRITE agent sees over a stateless prompts/list, fetched once per test class. */
+        val ADVERTISED_PROMPTS: List<String> by lazy { fetchAdvertisedPromptNames() }
     }
 
     @Test
@@ -114,6 +117,24 @@ class ReadmeConsistencyTest {
         assertEquals(
             advertised.sorted(), listed.sorted(),
             "README tool names differ from tools/list: missing ${advertised - listed}, extra ${listed - advertised}",
+        )
+    }
+
+    @Test
+    fun `the agent interface section lists exactly the advertised prompt names`() {
+        val lines = section("The agent interface").lines()
+        val i = lines.indexOfFirst { it.startsWith("**Prompts:**") }
+        assertTrue(i >= 0, "'## The agent interface' has no line starting with **Prompts:**")
+        val block = buildList {
+            add(lines[i].removePrefix("**Prompts:**"))
+            var j = i + 1
+            while (j < lines.size && lines[j].isNotBlank() && !lines[j].startsWith("**")) { add(lines[j]); j++ }
+        }.joinToString(" ")
+        val listed = Regex("`([a-z0-9_]+)`").findAll(block).map { it.groupValues[1] }.toSet()
+        val advertised = ADVERTISED_PROMPTS.toSet()
+        assertEquals(
+            advertised.sorted(), listed.sorted(),
+            "README prompt names differ from prompts/list: missing ${advertised - listed}, extra ${listed - advertised}",
         )
     }
 
