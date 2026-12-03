@@ -5,6 +5,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -91,15 +93,48 @@ object ConfigInit {
         prettyJson.encodeToString(
             JsonObject.serializer(),
             buildJsonObject {
-                putJsonObject(root) {
-                    putJsonObject(SERVER_NAME) {
-                        if (type != null) put("type", type)
-                        put(urlKey, mcpUrl(config))
-                        putJsonObject("headers") { put("Authorization", "Bearer $token") }
-                    }
-                }
+                putJsonObject(root) { put(SERVER_NAME, serverEntry(urlKey, config, token, type)) }
             },
         )
+
+    /** The inner server object `{ [type], <urlKey>: url, headers: { Authorization } }`, shared by snippets and links. */
+    private fun serverEntry(urlKey: String, config: SvodConfig, token: String, type: String? = null): JsonObject =
+        buildJsonObject {
+            if (type != null) put("type", type)
+            put(urlKey, mcpUrl(config))
+            putJsonObject("headers") { put("Authorization", "Bearer $token") }
+        }
+
+    /**
+     * Cursor's one-click install link: the `mcpServers` server entry as compact JSON, Base64- and then
+     * URL-encoded. It uses Cursor's own `cursor://` scheme on purpose: the web-redirect form
+     * (cursor.com/install-mcp) would send the bearer token through a third-party server in a query string.
+     */
+    fun cursorInstallLink(config: SvodConfig, token: String): String {
+        val json = Json.encodeToString(JsonObject.serializer(), serverEntry("url", config, token))
+        val b64 = Base64.getEncoder().encodeToString(json.toByteArray(StandardCharsets.UTF_8))
+        return "cursor://anysphere.cursor-deeplink/mcp/install?name=$SERVER_NAME&config=" +
+            URLEncoder.encode(b64, StandardCharsets.UTF_8)
+    }
+
+    /**
+     * VS Code's one-click install link: `{name, type: http, url, headers}` as URL-encoded compact JSON,
+     * spaces as `%20`. It uses VS Code's own `vscode:` scheme on purpose: the web-redirect form
+     * (vscode.dev/redirect) would send the bearer token through a third-party server in a query string.
+     */
+    fun vscodeInstallLink(config: SvodConfig, token: String): String {
+        val obj = buildJsonObject {
+            put("name", SERVER_NAME)
+            for ((k, v) in serverEntry("url", config, token, type = "http")) put(k, v)
+        }
+        val json = Json.encodeToString(JsonObject.serializer(), obj)
+        return "vscode:mcp/install?" + URLEncoder.encode(json, StandardCharsets.UTF_8).replace("+", "%20")
+    }
+
+    /** The one-click install links `init` prints and the README shows: a `Cursor:` and a `VS Code:` line. */
+    fun installLinksText(config: SvodConfig, token: String): String =
+        "Cursor: ${cursorInstallLink(config, token)}\n" +
+            "VS Code: ${vscodeInstallLink(config, token)}"
 
     /** The Claude Desktop / Cursor `mcpServers` entry. */
     fun mcpServersJson(config: SvodConfig, token: String): String = serverJson("mcpServers", "url", config, token)
@@ -158,7 +193,10 @@ object ConfigInit {
         ClientSnippet("Gemini CLI", "add to ~/.gemini/settings.json", "json", geminiJson(config, token)),
     )
 
-    /** Everything a new user pastes to connect an agent: client configs, CLI line, system prompt. */
+    /**
+     * Everything a new user pastes to connect an agent: client configs, CLI line, the Cursor and
+     * VS Code one-click install links ([installLinksText]), system prompt.
+     */
     fun clientSetup(config: SvodConfig, token: String): String = buildString {
         for (s in clientSnippets(config, token)) {
             appendLine("${s.client} — ${s.where}:")
@@ -166,6 +204,10 @@ object ConfigInit {
             appendLine(if (s.lang == "sh") s.body.lines().joinToString("\n") { "  $it" } else s.body)
             appendLine()
         }
+        appendLine("One-click install (open in a browser or terminal that hands links to your IDE):")
+        appendLine()
+        appendLine(installLinksText(config, token))
+        appendLine()
         appendLine("System prompt for your agent:")
         appendLine()
         appendLine(SYSTEM_PROMPT)

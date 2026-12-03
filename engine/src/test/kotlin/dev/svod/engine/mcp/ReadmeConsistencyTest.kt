@@ -69,6 +69,38 @@ class ReadmeConsistencyTest {
         assertEquals(expected, subsectionCodeBlocks("Connecting an LLM agent"))
     }
 
+    /** The bodies of the ```text fences under `### <heading>`, with the same bounds as [subsectionCodeBlocks]. */
+    private fun subsectionTextBlocks(heading: String): List<String> {
+        val lines = readme.lines()
+        val start = lines.indexOfFirst { it.trim() == "### $heading" }
+        assertTrue(start >= 0, "README has no '### $heading' subsection")
+        val end = (start + 1 until lines.size).firstOrNull {
+            lines[it].startsWith("### ") || lines[it].startsWith("#### ") || lines[it].startsWith("## ")
+        } ?: lines.size
+        val blocks = mutableListOf<String>()
+        var i = start + 1
+        while (i < end) {
+            if (lines[i].startsWith("```") && lines[i].length > 3) {
+                val lang = lines[i].removePrefix("```").trim()
+                val close = (i + 1 until end).firstOrNull { lines[it].trimEnd() == "```" }
+                    ?: error("unclosed ```$lang fence at README line ${i + 1}")
+                if (lang == "text") blocks += lines.subList(i + 1, close).joinToString("\n")
+                i = close + 1
+            } else {
+                i++
+            }
+        }
+        return blocks
+    }
+
+    @Test
+    fun `the Connecting an LLM agent install links equal the init output`() {
+        val dir = Files.createTempDirectory("svod-readme")
+        val config = dev.svod.engine.lifecycle.ConfigInit.generate(dir, "none", "friday-write-token")
+        val expected = dev.svod.engine.lifecycle.ConfigInit.installLinksText(config, "friday-write-token").trimEnd()
+        assertEquals(listOf(expected), subsectionTextBlocks("Connecting an LLM agent"))
+    }
+
     private companion object {
         /** A Markdown table cell boundary: a `|` not escaped as `\|`. */
         val UNESCAPED_PIPE = Regex("""(?<!\\)\|""")

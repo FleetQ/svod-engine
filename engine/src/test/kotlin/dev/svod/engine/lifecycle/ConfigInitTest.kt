@@ -1,9 +1,13 @@
 package dev.svod.engine.lifecycle
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.Base64
 import java.nio.file.attribute.PosixFileAttributeView
 import java.nio.file.attribute.PosixFilePermission
 import kotlin.test.Test
@@ -123,6 +127,48 @@ class ConfigInitTest {
             assertTrue(text.contains(s.body), "body for ${s.client}")
             assertTrue(s.body.contains(result.token), "token in ${s.client}")
         }
+
+        val heading = "One-click install (open in a browser or terminal that hands links to your IDE):"
+        assertTrue(text.contains(heading), text)
+        val afterHeading = text.substringAfter(heading)
+        assertTrue(afterHeading.contains("Cursor: " + ConfigInit.cursorInstallLink(result.config, result.token)), text)
+        assertTrue(afterHeading.contains("VS Code: " + ConfigInit.vscodeInstallLink(result.config, result.token)), text)
+        assertTrue(afterHeading.contains(ConfigInit.installLinksText(result.config, result.token)), text)
+        assertTrue(text.indexOf(heading) < text.indexOf("System prompt for your agent:"), "links come before the system prompt")
+    }
+
+    /** The query parameters of [link] (after `?`), split on `&` and `=` but not URL-decoded. */
+    private fun rawQuery(link: String): Map<String, String> =
+        link.substringAfter('?').split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
+
+    @Test
+    fun `cursor install link decodes to the mcpServers entry`() {
+        val config = sample()
+        val link = ConfigInit.cursorInstallLink(config, "tok-123")
+        assertTrue(link.startsWith("cursor://anysphere.cursor-deeplink/mcp/install?"), link)
+        val query = rawQuery(link)
+        assertEquals("svod-memory", URLDecoder.decode(query["name"]!!, StandardCharsets.UTF_8))
+        val decoded = String(Base64.getDecoder().decode(URLDecoder.decode(query["config"]!!, StandardCharsets.UTF_8)), StandardCharsets.UTF_8)
+        assertEquals(
+            server(ConfigInit.mcpServersJson(config, "tok-123"), "mcpServers"),
+            Json.parseToJsonElement(decoded).jsonObject,
+        )
+    }
+
+    @Test
+    fun `vscode install link decodes to the vscode servers entry plus name`() {
+        val config = sample()
+        val link = ConfigInit.vscodeInstallLink(config, "tok-123")
+        assertTrue(link.startsWith("vscode:mcp/install?"), link)
+        assertFalse('+' in link, link)
+        assertFalse(' ' in link, link)
+        val decoded = Json.parseToJsonElement(URLDecoder.decode(link.substringAfter('?'), StandardCharsets.UTF_8)).jsonObject
+        assertEquals("svod-memory", decoded["name"]!!.jsonPrimitive.content)
+        assertEquals(
+            server(ConfigInit.vscodeJson(config, "tok-123"), "servers"),
+            JsonObject(decoded - "name"),
+        )
+        assertEquals("Bearer tok-123", decoded["headers"]!!.jsonObject["Authorization"]!!.jsonPrimitive.content)
     }
 
     private fun sample(): SvodConfig = ConfigInit.generate(Files.createTempDirectory("svod-init"), "none", "tok-123")
