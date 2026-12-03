@@ -284,6 +284,8 @@ Windsurf — add to `~/.codeium/windsurf/mcp_config.json`:
 }
 ```
 
+For Gemini CLI there is also a one-command extension install; see "Find Svod in MCP directories" below.
+
 Gemini CLI — add to `~/.gemini/settings.json`:
 
 ```json
@@ -664,8 +666,24 @@ The manifest describes the local endpoint `http://127.0.0.1:7518/mcp` (streamabl
 and are never stored in the manifest. Binaries are on the
 [Releases page](https://github.com/FleetQ/svod-engine/releases/latest).
 
-When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json` too —
-`McpDirectoryManifestTest` fails until they match.
+**Gemini CLI extension.** [`gemini-extension.json`](gemini-extension.json) at the repo root makes
+the repo installable as a Gemini CLI extension:
+
+```sh
+export SVOD_AGENT_TOKEN=<agent token>
+gemini extensions install https://github.com/FleetQ/svod-engine
+```
+
+The extension connects to `http://127.0.0.1:7518/mcp` and loads [`GEMINI.md`](GEMINI.md) (the
+ready-to-paste system prompt) as context. The `Authorization` header is `Bearer ${SVOD_AGENT_TOKEN}`:
+the token is read from the environment and never stored in the extension, so `SVOD_AGENT_TOKEN` must be
+set in every shell that runs `gemini` (e.g. export it from your shell profile), not only at install time.
+If your Gemini CLI does not fill in the variable, use the `~/.gemini/settings.json` snippet under
+"Connecting an LLM agent" instead.
+
+When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json` and in
+`gemini-extension.json` too — `McpDirectoryManifestTest` and `GeminiExtensionManifestTest` fail
+until they match.
 
 ## Layout
 
