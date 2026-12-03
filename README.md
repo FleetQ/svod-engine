@@ -300,7 +300,8 @@ Gemini CLI — add to `~/.gemini/settings.json`:
 ```
 
 `init` also prints one-click install links for Cursor and VS Code, filled in with your real token.
-Open one in a browser or terminal that hands `cursor://` / `vscode:` links to the IDE:
+Hand one to the IDE with your OS link opener, quoted (`open '<link>'` on macOS, `xdg-open '<link>'` on Linux):
+unquoted, a shell cuts the Cursor link at `&`, and a browser address bar may send the token to its search provider.
 
 ```text
 Cursor: cursor://anysphere.cursor-deeplink/mcp/install?name=svod-memory&config=eyJ1cmwiOiJodHRwOi8vMTI3LjAuMC4xOjc1MTgvbWNwIiwiaGVhZGVycyI6eyJBdXRob3JpemF0aW9uIjoiQmVhcmVyIGZyaWRheS13cml0ZS10b2tlbiJ9fQ%3D%3D

@@ -7,9 +7,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.util.Base64
 import java.nio.file.attribute.PosixFileAttributeView
 import java.nio.file.attribute.PosixFilePermission
+import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -128,7 +128,7 @@ class ConfigInitTest {
             assertTrue(s.body.contains(result.token), "token in ${s.client}")
         }
 
-        val heading = "One-click install (open in a browser or terminal that hands links to your IDE):"
+        val heading = ConfigInit.INSTALL_LINKS_HEADING
         assertTrue(text.contains(heading), text)
         val afterHeading = text.substringAfter(heading)
         assertTrue(afterHeading.contains("Cursor: " + ConfigInit.cursorInstallLink(result.config, result.token)), text)

@@ -131,6 +131,14 @@ object ConfigInit {
         return "vscode:mcp/install?" + URLEncoder.encode(json, StandardCharsets.UTF_8).replace("+", "%20")
     }
 
+    /**
+     * The line `init` prints above [installLinksText]. It points at the OS link opener, quoted: an unquoted
+     * link in a shell is cut at `&`, and a browser address bar may send the token to its search provider.
+     */
+    const val INSTALL_LINKS_HEADING =
+        "One-click install (they carry your token; open one quoted with your OS link opener, " +
+            "e.g. open '<link>' on macOS or xdg-open '<link>' on Linux, not in a browser address bar):"
+
     /** The one-click install links `init` prints and the README shows: a `Cursor:` and a `VS Code:` line. */
     fun installLinksText(config: SvodConfig, token: String): String =
         "Cursor: ${cursorInstallLink(config, token)}\n" +
@@ -204,7 +212,7 @@ object ConfigInit {
             appendLine(if (s.lang == "sh") s.body.lines().joinToString("\n") { "  $it" } else s.body)
             appendLine()
         }
-        appendLine("One-click install (open in a browser or terminal that hands links to your IDE):")
+        appendLine(INSTALL_LINKS_HEADING)
         appendLine()
         appendLine(installLinksText(config, token))
         appendLine()

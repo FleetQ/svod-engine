@@ -33,7 +33,15 @@ class ReadmeConsistencyTest {
      * The fenced json/toml/sh blocks under `### <heading>`, up to the next `###`/`####` heading, each as
      * (lead-in line before the fence with backticks removed, fence language, body).
      */
-    private fun subsectionCodeBlocks(heading: String): List<Triple<String, String, String>> {
+    private fun subsectionCodeBlocks(heading: String): List<Triple<String, String, String>> =
+        subsectionFences(heading).filter { it.second in setOf("json", "toml", "sh") }
+
+    /** The bodies of the ```text fences under `### <heading>`, with the same bounds as [subsectionCodeBlocks]. */
+    private fun subsectionTextBlocks(heading: String): List<String> =
+        subsectionFences(heading).filter { it.second == "text" }.map { it.third }
+
+    /** Every fenced block under `### <heading>`, up to the next heading, as (lead-in line, fence language, body). */
+    private fun subsectionFences(heading: String): List<Triple<String, String, String>> {
         val lines = readme.lines()
         val start = lines.indexOfFirst { it.trim() == "### $heading" }
         assertTrue(start >= 0, "README has no '### $heading' subsection")
@@ -48,10 +56,8 @@ class ReadmeConsistencyTest {
                 val lang = open.removePrefix("```").trim()
                 val close = (i + 1 until end).firstOrNull { lines[it].trimEnd() == "```" }
                     ?: error("unclosed ```$lang fence at README line ${i + 1}")
-                if (lang in setOf("json", "toml", "sh")) {
-                    val label = (i - 1 downTo start + 1).map { lines[it] }.firstOrNull { it.isNotBlank() }.orEmpty()
-                    blocks += Triple(label.replace("`", "").trim(), lang, lines.subList(i + 1, close).joinToString("\n"))
-                }
+                val label = (i - 1 downTo start + 1).map { lines[it] }.firstOrNull { it.isNotBlank() }.orEmpty()
+                blocks += Triple(label.replace("`", "").trim(), lang, lines.subList(i + 1, close).joinToString("\n"))
                 i = close + 1
             } else {
                 i++
@@ -67,30 +73,6 @@ class ReadmeConsistencyTest {
         val expected = dev.svod.engine.lifecycle.ConfigInit.clientSnippets(config, "friday-write-token")
             .map { Triple("${it.client} — ${it.where}:", it.lang, it.body.trimEnd()) }
         assertEquals(expected, subsectionCodeBlocks("Connecting an LLM agent"))
-    }
-
-    /** The bodies of the ```text fences under `### <heading>`, with the same bounds as [subsectionCodeBlocks]. */
-    private fun subsectionTextBlocks(heading: String): List<String> {
-        val lines = readme.lines()
-        val start = lines.indexOfFirst { it.trim() == "### $heading" }
-        assertTrue(start >= 0, "README has no '### $heading' subsection")
-        val end = (start + 1 until lines.size).firstOrNull {
-            lines[it].startsWith("### ") || lines[it].startsWith("#### ") || lines[it].startsWith("## ")
-        } ?: lines.size
-        val blocks = mutableListOf<String>()
-        var i = start + 1
-        while (i < end) {
-            if (lines[i].startsWith("```") && lines[i].length > 3) {
-                val lang = lines[i].removePrefix("```").trim()
-                val close = (i + 1 until end).firstOrNull { lines[it].trimEnd() == "```" }
-                    ?: error("unclosed ```$lang fence at README line ${i + 1}")
-                if (lang == "text") blocks += lines.subList(i + 1, close).joinToString("\n")
-                i = close + 1
-            } else {
-                i++
-            }
-        }
-        return blocks
     }
 
     @Test
