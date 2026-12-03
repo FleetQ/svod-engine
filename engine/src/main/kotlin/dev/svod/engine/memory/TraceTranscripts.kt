@@ -18,8 +18,9 @@ import java.time.OffsetDateTime
  * and gives the title, description, then human comments and reviews in time order, each labelled
  * `<kind> by <login> (<ROLE>):`. Bot, empty, minimized and template-only entries are dropped.
  * `claude-code` reads the contents of a Claude Code session file (JSONL) and keeps only user
- * prompts and assistant text; tool calls and results, thinking, sidechain (subagent), meta, summary
- * and system lines are dropped, and streamed chunks of one assistant message are merged.
+ * prompts and assistant text; tool calls and results, thinking, sidechain (subagent), meta,
+ * compact-summary, summary, system and local command output lines are dropped, and streamed chunks
+ * of one assistant message are merged.
  * Never throws; an export it cannot read is a [Result.failure] with a readable reason. Reasons
  * never quote the export, which has not been secret-scanned yet.
  */
@@ -144,9 +145,11 @@ object TraceTranscripts {
 
     /**
      * User prompts and assistant text, in order. Tool calls, tool results, thinking, sidechain
-     * (subagent), meta, summary and system lines are dropped. Streamed chunks of one assistant
-     * message (same `message.id`) become one entry. Every line after the first is indented, so a
-     * message cannot start a line that reads as another speaker's entry.
+     * (subagent), meta, compact-summary, summary and system lines are dropped, and so are the
+     * outputs of local `!` / slash commands and interruption markers Claude Code writes as user
+     * lines. Streamed chunks of one assistant message (same `message.id`) become one entry. Every
+     * line after the first is indented, so a message cannot start a line that reads as another
+     * speaker's entry.
      */
     private fun claudeCode(records: List<JsonObject>): List<Msg> {
         val out = mutableListOf<Msg>()
@@ -154,13 +157,12 @@ object TraceTranscripts {
         for (record in records) {
             val type = str(record, "type")
             if (type != "user" && type != "assistant") continue
-            if ((record["isSidechain"] as? JsonPrimitive)?.content == "true") continue
-            if ((record["isMeta"] as? JsonPrimitive)?.content == "true") continue
+            if (CLAUDE_CODE_SKIP_FLAGS.any { flag(record, it) }) continue
             val message = record["message"] as? JsonObject ?: continue
             val role = (str(message, "role") ?: type).trim().lowercase()
             if (role != "user" && role != "assistant") continue
-            val text = textOf(message["content"])?.lines()?.map { it.trimEnd() }?.filter { it.isNotBlank() }
-                ?.joinToString("\n  ")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val text = indented(textOf(message["content"])) ?: continue
+            if (role == "user" && CLAUDE_CODE_SYNTHETIC_USER.any { text.startsWith(it) }) continue
             val id = if (role == "assistant") str(message, "id") else null
             if (id != null && id == lastAssistantId && out.lastOrNull()?.role == "assistant") {
                 out[out.size - 1] = Msg("assistant", out.last().text + "\n  " + text)
@@ -171,6 +173,14 @@ object TraceTranscripts {
         }
         return out
     }
+
+    /** Lines that are not the live conversation: subagents, injected meta, and the `/compact` summary of earlier turns. */
+    private val CLAUDE_CODE_SKIP_FLAGS = listOf("isSidechain", "isMeta", "isCompactSummary", "isVisibleInTranscriptOnly")
+
+    /** User lines Claude Code writes itself: local command output and interruption markers, not prompts. */
+    private val CLAUDE_CODE_SYNTHETIC_USER = listOf(
+        "<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>", "<bash-stderr>", "[Request interrupted by user",
+    )
 
     // ---- GitHub PR (`gh pr view <n> --json number,title,body,author,comments,reviews`) ----
 
@@ -225,9 +235,7 @@ object TraceTranscripts {
      * The text of a body with HTML comments removed. Every line after the first is indented and
      * blank lines are dropped, so a body cannot start a line that reads as another speaker's entry.
      */
-    private fun cleanBody(e: JsonElement?): String? =
-        textOf(e)?.replace(HTML_COMMENT, "")?.lines()?.map { it.trimEnd() }?.filter { it.isNotBlank() }
-            ?.joinToString("\n  ")?.trim()?.takeIf { it.isNotEmpty() }
+    private fun cleanBody(e: JsonElement?): String? = indented(textOf(e)?.replace(HTML_COMMENT, ""))
 
     private fun isBot(author: JsonObject?): Boolean {
         if (author == null) return false
@@ -289,6 +297,15 @@ object TraceTranscripts {
         val content = o["content"] ?: data?.get("content") ?: o["text"]
         return textOf(content)?.let { Msg(normaliseRole(role, defaultRole), it) }
     }
+
+    /**
+     * [text] with blank lines dropped and every line after the first indented, so it cannot start a
+     * line that reads as another speaker's entry; null when nothing is left.
+     */
+    private fun indented(text: String?): String? =
+        text?.lines()?.map { it.trimEnd() }?.filter { it.isNotBlank() }?.joinToString("\n  ")?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun flag(o: JsonObject, key: String): Boolean = (o[key] as? JsonPrimitive)?.content == "true"
 
     private fun str(o: JsonObject, key: String): String? =
         (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
