@@ -3,7 +3,9 @@ package dev.svod.engine.lifecycle
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
@@ -101,8 +103,29 @@ object ConfigInit {
             },
         )
 
-    /** The Claude Desktop / Cursor `mcpServers` entry. */
+    /** The Cursor `mcpServers` entry. */
     fun mcpServersJson(config: SvodConfig, token: String): String = serverJson("mcpServers", "url", config, token)
+
+    /**
+     * The Claude Desktop `claude_desktop_config.json` entry: it starts a local command, so it runs
+     * `svod-engine stdio`, which forwards to the engine's /mcp with the token from its env.
+     */
+    fun claudeDesktopJson(config: SvodConfig, token: String): String =
+        prettyJson.encodeToString(
+            JsonObject.serializer(),
+            buildJsonObject {
+                putJsonObject("mcpServers") {
+                    putJsonObject(SERVER_NAME) {
+                        put("command", "svod-engine")
+                        putJsonArray("args") { add("stdio") }
+                        putJsonObject("env") {
+                            put("SVOD_TOKEN", token)
+                            put("SVOD_MCP_URL", mcpUrl(config))
+                        }
+                    }
+                }
+            },
+        )
 
     /** One client's ready-to-paste setup: [where] names the config file or command, [lang] the code-fence language. */
     data class ClientSnippet(val client: String, val where: String, val lang: String, val body: String)
@@ -145,7 +168,8 @@ object ConfigInit {
 
     /** Every supported client's setup, in the order `init` prints them and the README shows them. */
     fun clientSnippets(config: SvodConfig, token: String): List<ClientSnippet> = listOf(
-        ClientSnippet("Claude Desktop / Cursor", "add to the MCP config", "json", mcpServersJson(config, token)),
+        ClientSnippet("Claude Desktop", "add to claude_desktop_config.json", "json", claudeDesktopJson(config, token)),
+        ClientSnippet("Cursor", "add to ~/.cursor/mcp.json", "json", mcpServersJson(config, token)),
         ClientSnippet("Claude Code", "run", "sh", claudeCodeLine(config, token)),
         ClientSnippet("Codex CLI", "add to ~/.codex/config.toml", "toml", codexToml(config, token)),
         ClientSnippet(

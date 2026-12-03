@@ -11,6 +11,7 @@ import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditChainReport
 import dev.svod.engine.mcp.AuditLog
+import dev.svod.engine.mcp.StdioBridge
 import dev.svod.engine.memory.FolderDigest
 import dev.svod.engine.memory.RulesExport
 import dev.svod.engine.memory.VaultLint
@@ -69,6 +70,11 @@ import kotlin.system.exitProcess
  * Audit check: `svod-engine audit-verify <config.json>` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
  *
+ * Stdio bridge: `svod-engine stdio [--url <mcp-url>]` connects an MCP client that only starts local commands
+ * (Claude Desktop) to a running engine: JSON-RPC lines on stdin/stdout are forwarded to the streamable-HTTP
+ * endpoint (`--url`, else SVOD_MCP_URL, else http://127.0.0.1:7518/mcp) with the bearer token from SVOD_TOKEN.
+ * It loads no config, starts no node and prints nothing but protocol messages on stdout (see [StdioBridge]).
+ *
  * `svod-engine --help` (`-h`) prints usage and `svod-engine --version` (`-V`) prints the engine
  * and App API contract versions; both exit before any config is read.
  */
@@ -113,6 +119,7 @@ fun main(args: Array<String>) {
         is Command.ExportRules -> return runExportRules(cmd.args)
         is Command.Lint -> return runLint(cmd.args)
         is Command.AuditVerify -> return runAuditVerify(cmd.args)
+        is Command.Stdio -> return runStdio(cmd.args)
         is Command.Run -> cmd.configPath
     }
     val config = configPath
@@ -150,6 +157,7 @@ internal sealed interface Command {
     data class ExportRules(val args: List<String>) : Command
     data class Lint(val args: List<String>) : Command
     data class AuditVerify(val args: List<String>) : Command
+    data class Stdio(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
 
@@ -173,6 +181,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "export-rules" -> Command.ExportRules(args.drop(1))
         first == "lint" -> Command.Lint(args.drop(1))
         first == "audit-verify" -> Command.AuditVerify(args.drop(1))
+        first == "stdio" -> Command.Stdio(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
     }
@@ -196,6 +205,8 @@ internal fun usageText(): String = """
     |      report expired notes, open contradictions, approved notes unchanged for N days (default 180) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
     |  svod-engine audit-verify <config.json>
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
+    |  svod-engine stdio [--url <mcp-url>]
+    |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
     |  svod-engine import <config.json> <obsidian-dir> [into]
     |      import an Obsidian vault into the configured vault, then exit (engine stopped)
     |  svod-engine import-basic-memory <config.json> <basic-memory-dir> [into]
@@ -270,6 +281,40 @@ private fun runInit(argv: List<String>) {
     println("  the agent token below is a secret; it is kept in that file (owner-only where supported)")
     println()
     println(ConfigInit.clientSetup(result.config, result.token))
+}
+
+/**
+ * `svod-engine stdio [--url <mcp-url>]`: bridge stdin/stdout to a running engine's /mcp. Loads no config and
+ * prints no banner: stdout carries only JSON-RPC, every diagnostic goes to stderr.
+ */
+private fun runStdio(argv: List<String>) {
+    val flag = argv.indexOf("--url")
+    val rest = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
+    if ((flag >= 0 && flag + 1 >= argv.size) || rest.isNotEmpty()) {
+        System.err.println("usage: svod-engine stdio [--url <mcp-url>]")
+        exitProcess(2)
+    }
+    val url = if (flag >= 0) argv[flag + 1]
+    else System.getenv("SVOD_MCP_URL")?.takeIf { it.isNotBlank() } ?: "http://127.0.0.1:7518/mcp"
+    val token = System.getenv("SVOD_TOKEN")
+    if (token.isNullOrBlank()) {
+        System.err.println("svod-engine stdio: SVOD_TOKEN is not set; put the agent token in the client's env for this server")
+        exitProcess(2)
+    }
+    val timeoutMs = System.getenv("SVOD_BRIDGE_TIMEOUT_MS")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        it.toLongOrNull()?.takeIf { ms -> ms > 0 } ?: run {
+            System.err.println("svod-engine stdio: SVOD_BRIDGE_TIMEOUT_MS must be a positive number of milliseconds, was '$it'")
+            exitProcess(2)
+        }
+    } ?: 60_000L
+    StdioBridge(
+        url = url,
+        token = token,
+        input = System.`in`.bufferedReader(Charsets.UTF_8),
+        out = java.io.OutputStreamWriter(System.out, Charsets.UTF_8),
+        err = System.err,
+        timeout = java.time.Duration.ofMillis(timeoutMs),
+    ).run()
 }
 
 /** `svod-engine doctor [config.json]`: read-only setup check; exits 1 when any check fails. */

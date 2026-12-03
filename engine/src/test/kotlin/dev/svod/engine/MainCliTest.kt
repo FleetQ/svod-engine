@@ -229,6 +229,17 @@ class MainCliTest {
     }
 
     @Test
+    fun `stdio is parsed with or without a url and listed in the usage`() {
+        assertEquals(Command.Stdio(emptyList()), parseCommand(arrayOf("stdio")))
+        assertEquals(
+            Command.Stdio(listOf("--url", "http://h:1/mcp")),
+            parseCommand(arrayOf("stdio", "--url", "http://h:1/mcp")),
+        )
+        val u = usageText()
+        assertTrue("svod-engine stdio [--url <mcp-url>]" in u, u)
+    }
+
+    @Test
     fun `audit-verify is parsed and listed in the usage`() {
         assertEquals(Command.AuditVerify(listOf("c.json")), parseCommand(arrayOf("audit-verify", "c.json")))
         val u = usageText()

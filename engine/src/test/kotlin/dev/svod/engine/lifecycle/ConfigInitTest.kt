@@ -1,6 +1,7 @@
 package dev.svod.engine.lifecycle
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Files
@@ -115,7 +116,7 @@ class ConfigInitTest {
 
         val snippets = ConfigInit.clientSnippets(result.config, result.token)
         assertEquals(
-            listOf("Claude Desktop / Cursor", "Claude Code", "Codex CLI", "VS Code / GitHub Copilot", "Windsurf", "Gemini CLI"),
+            listOf("Claude Desktop", "Cursor", "Claude Code", "Codex CLI", "VS Code / GitHub Copilot", "Windsurf", "Gemini CLI"),
             snippets.map { it.client },
         )
         for (s in snippets) {
@@ -144,6 +145,27 @@ class ConfigInitTest {
         val control = ConfigInit.codexToml(sample(), "x\ny\u0001")
         assertEquals(3, control.lines().size, control)
         assertTrue(control.contains("\"Bearer x\\ny\\u0001\""), control)
+    }
+
+    @Test
+    fun `claude desktop snippet starts the stdio bridge with the token in env`() {
+        val json = ConfigInit.claudeDesktopJson(sample(), "tok-123")
+        val s = server(json, "mcpServers")
+        assertEquals("svod-engine", s["command"]!!.jsonPrimitive.content)
+        assertEquals(listOf("stdio"), s["args"]!!.jsonArray.map { it.jsonPrimitive.content })
+        val env = s["env"]!!.jsonObject
+        assertEquals("tok-123", env["SVOD_TOKEN"]!!.jsonPrimitive.content)
+        assertEquals("http://127.0.0.1:7518/mcp", env["SVOD_MCP_URL"]!!.jsonPrimitive.content)
+        assertFalse("url" in s)
+        assertFalse("headers" in s)
+
+        val snippets = ConfigInit.clientSnippets(sample(), "tok-123")
+        val desktop = snippets.single { it.client == "Claude Desktop" }
+        assertEquals("add to claude_desktop_config.json", desktop.where)
+        assertEquals(json, desktop.body)
+        val cursor = snippets.single { it.client == "Cursor" }
+        assertEquals("add to ~/.cursor/mcp.json", cursor.where)
+        assertEquals(ConfigInit.mcpServersJson(sample(), "tok-123"), cursor.body)
     }
 
     @Test

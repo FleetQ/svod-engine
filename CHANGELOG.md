@@ -7,6 +7,13 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine stdio [--url <mcp-url>]`: a built-in bridge for MCP clients that only start local commands
+  (Claude Desktop). It forwards newline-delimited JSON-RPC on stdin/stdout to a running engine's streamable-HTTP
+  `/mcp` (`--url`, else `SVOD_MCP_URL`, else `http://127.0.0.1:7518/mcp`) with the bearer token from `SVOD_TOKEN`,
+  keeps the `Mcp-Session-Id`, re-initializes once when the session is gone (404) and answers a JSON-RPC error
+  (`-32001`) instead of hanging when the engine is unreachable, times out (`SVOD_BRIDGE_TIMEOUT_MS`, default
+  60000) or rejects the call. No Node, npx or mcp-remote needed. `init` and the README now give Claude Desktop its
+  own `command`/`args`/`env` block, separate from Cursor's `url`/`headers` block.
 - Opt-in self-containment check for `remember` (`"memory": { "selfContainmentCheck": true }`, default off).
   A memory whose content only makes sense inside the conversation that wrote it is stored with
   `needs-review: true` (its status is kept) and the result lists `selfContainment` findings
