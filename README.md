@@ -193,7 +193,11 @@ enforced *before* the engine is touched.
   as the `transcript` and turns the PR's title, description, comments and reviews into a transcript
   labelled with each author's login and role. Svod makes no network call and needs no GitHub token;
   bot, empty and minimized entries are dropped, and the results are still provisional and wait in
-  the Memory review queue.
+  the Memory review queue. `format: "claude-code"` takes the contents of a Claude Code session file
+  (`~/.claude/projects/<project>/<session>.jsonl`) as the `transcript` and keeps only the user's
+  prompts and the assistant's text: tool calls, tool results, thinking, subagent (sidechain),
+  `/compact` summary, local command output and summary lines are dropped. Svod reads no files itself and makes no network call; the results stay
+  provisional in the Memory review queue.
 - `write` / `delete` / `move` take an optional `expectedRevision` for optimistic concurrency —
   a mismatch returns a structured `conflict` (with current content), not a protocol error.
 - `move` rewrites all backlinks atomically.
@@ -283,6 +287,8 @@ Windsurf — add to `~/.codeium/windsurf/mcp_config.json`:
     }
 }
 ```
+
+For Gemini CLI there is also a one-command extension install; see "Find Svod in MCP directories" below.
 
 Gemini CLI — add to `~/.gemini/settings.json`:
 
@@ -653,6 +659,8 @@ Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/
 
 Want LLM-extracted facts vs memory you can read? See [Svod vs Hindsight](docs/compare-hindsight.md).
 
+Want a person to approve what agents remember? See [Svod vs Memmo and agent-memory-mcp](docs/compare-reviewed-memory.md).
+
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
 ---
@@ -681,8 +689,24 @@ The manifest describes the local endpoint `http://127.0.0.1:7518/mcp` (streamabl
 and are never stored in the manifest. Binaries are on the
 [Releases page](https://github.com/FleetQ/svod-engine/releases/latest).
 
-When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json` too —
-`McpDirectoryManifestTest` fails until they match.
+**Gemini CLI extension.** [`gemini-extension.json`](gemini-extension.json) at the repo root makes
+the repo installable as a Gemini CLI extension:
+
+```sh
+export SVOD_AGENT_TOKEN=<agent token>
+gemini extensions install https://github.com/FleetQ/svod-engine
+```
+
+The extension connects to `http://127.0.0.1:7518/mcp` and loads [`GEMINI.md`](GEMINI.md) (the
+ready-to-paste system prompt) as context. The `Authorization` header is `Bearer ${SVOD_AGENT_TOKEN}`:
+the token is read from the environment and never stored in the extension, so `SVOD_AGENT_TOKEN` must be
+set in every shell that runs `gemini` (e.g. export it from your shell profile), not only at install time.
+If your Gemini CLI does not fill in the variable, use the `~/.gemini/settings.json` snippet under
+"Connecting an LLM agent" instead.
+
+When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json` and in
+`gemini-extension.json` too — `McpDirectoryManifestTest` and `GeminiExtensionManifestTest` fail
+until they match.
 
 ## Layout
 
