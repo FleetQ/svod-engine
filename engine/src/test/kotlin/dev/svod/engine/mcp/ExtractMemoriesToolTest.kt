@@ -235,7 +235,43 @@ class ExtractMemoriesToolTest {
             assertEquals("github-pr", parsed.frontmatter["source"])
 
             val unknown = fx.tools.extractMemories(fx.write, export, null, format = "gitlab")
-            assertTrue("use text, langsmith, braintrust or github-pr" in str(unknown, "message")!!, unknown.data.toString())
+            assertTrue("use text, langsmith, braintrust, github-pr or claude-code" in str(unknown, "message")!!, unknown.data.toString())
+        }
+    }
+
+    @Test
+    fun `a Claude Code session is converted and its memories stay provisional`(): Unit = runBlocking {
+        val fake = FakeExtractor(listOf(ExtractedMemory("Deploys happen on Tuesdays only.", "policy", "deploy")))
+        val session = listOf(
+            """{"type": "summary", "summary": "Deploys"}""",
+            """{"type": "user", "message": {"role": "user", "content": "we deploy on Tuesdays only"}}""",
+            """{"type": "assistant", "message": {"id": "m1", "role": "assistant", "content": [{"type": "text", "text": "noted"}, {"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}]}}""",
+            """{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}""",
+        ).joinToString("\n")
+        Fixture(fake).use { fx ->
+            val r = fx.tools.extractMemories(fx.write, session, null, format = "claude-code")
+            assertEquals("ok", str(r, "status"), r.data.toString())
+            assertEquals("user: we deploy on Tuesdays only\nassistant: noted", fake.lastTranscript)
+            val m = r.data["memories"]!!.jsonArray.single().jsonObject
+            assertEquals("provisional", m["memoryStatus"]!!.jsonPrimitive.content)
+            val parsed = MarkdownChunker.parse(fx.engine.read(m["path"]!!.jsonPrimitive.content)!!.text)
+            assertEquals("provisional", parsed.status)
+            assertEquals("claude-code", parsed.frontmatter["source"])
+        }
+    }
+
+    @Test
+    fun `a Claude Code session with a secret is refused before the model`(): Unit = runBlocking {
+        val fake = FakeExtractor(listOf(ExtractedMemory("x", "fact")))
+        val session = listOf(
+            """{"type": "user", "message": {"role": "user", "content": "show the key"}}""",
+            """{"type": "assistant", "message": {"id": "m1", "role": "assistant", "content": [{"type": "text", "text": "here it is\nthe id is ${"AKIA" + "EXAMPLEKEY000000"}"}]}}""",
+        ).joinToString("\n")
+        Fixture(fake).use { fx ->
+            val r = fx.tools.extractMemories(fx.write, session, null, format = "claude-code")
+            assertEquals("blocked", r.status, r.data.toString())
+            assertEquals(0, fake.calls, "the model never saw the secret")
+            assertEquals(emptyList(), fx.memoryNotes())
         }
     }
 
