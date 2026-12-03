@@ -1,8 +1,9 @@
 # Svod vs human-reviewed agent memory (Memmo, agent-memory-mcp)
 
 Some agent memory tools let a person approve what an agent wants to remember before it counts.
-Svod does this too. This page compares Svod with two other tools built around that idea: Memmo, a
-hosted service, and agent-memory-mcp, an open-source MCP server by ipiton. It aims to be fair.
+Svod does this too. This page compares Svod with two other tools built around that idea: ⚠️ Memmo,
+reported to be a hosted service (as of 2026-11-28), and ⚠️ agent-memory-mcp, reported to be an MCP
+server published on GitHub by ipiton (as of 2026-12-01; its licence is not checked). It aims to be fair.
 Facts about Svod come from this repository. The facts about Memmo come from research notes of
 2026-11-28, and the facts about agent-memory-mcp from research notes of 2026-12-01. None of them
 were confirmed against the vendors' own pages yet (see [Sources and date](#sources-and-date)), so
@@ -24,7 +25,7 @@ each one is marked ⚠️ together with the date it was reported.
 
 | | Svod | Memmo | agent-memory-mcp |
 |---|---|---|---|
-| **Review granularity** | Chosen per agent: `requireReview` on each agent in the config (`SvodConfig`, `Agent`) | ⚠️ A review step for proposed memories (as of 2026-11-28); per-agent settings not checked | ⚠️ A review queue (as of 2026-12-01); per-agent settings not checked |
+| **Review granularity** | Chosen per agent: `requireReview` on each agent in the config (`SvodConfig.AgentSettings`), falling back to the engine-wide `memory.requireReview` (off by default) | ⚠️ A review step for proposed memories (as of 2026-11-28); per-agent settings not checked | ⚠️ A review queue (as of 2026-12-01); per-agent settings not checked |
 | **History** | Every change is a git commit whose author is the agent (or the person bound to it, with a `Svod-Agent` trailer) | ⚠️ Not checked (as of 2026-11-28) | ⚠️ Not checked (as of 2026-12-01) |
 | **Audit** | Every MCP action, including denials and conflicts, goes to a hash-chained, append-only audit log (`mcp/AuditLog.kt`) | ⚠️ Not checked (as of 2026-11-28) | ⚠️ Not checked (as of 2026-12-01) |
 | **Proposals from PRs** | `extract_memories` with the `github-pr` format; every proposal waits for a person | ⚠️ Proposes memories from sessions and merged PRs (as of 2026-11-28) | ⚠️ Not checked (as of 2026-12-01) |

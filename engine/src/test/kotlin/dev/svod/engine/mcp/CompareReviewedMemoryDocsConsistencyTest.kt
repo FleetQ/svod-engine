@@ -4,12 +4,13 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
  * Keeps docs/compare-reviewed-memory.md honest: its sections, its MCP tool count (the live tools/list), its App API
  * contract version, a non-empty "where the others fit better" section, linked, dated sources, and a ⚠️ plus a date
- * on every competitor table cell.
+ * on every competitor table cell and every bullet that names a competitor.
  */
 class CompareReviewedMemoryDocsConsistencyTest {
 
@@ -52,7 +53,7 @@ class CompareReviewedMemoryDocsConsistencyTest {
 
     @Test
     fun `the page exists and has the expected sections`() {
-        assertTrue(page.lines().first().trim() == TITLE, "$PAGE must start with '$TITLE'")
+        assertEquals(TITLE, page.lines().first().trim(), "$PAGE must start with '$TITLE'")
         SECTIONS.forEach { section(it) }
     }
 
@@ -81,6 +82,25 @@ class CompareReviewedMemoryDocsConsistencyTest {
     fun `the Where the others fit better section is not empty`() {
         val bullets = section("Where the others fit better").lines().drop(1).count { it.startsWith("- ") }
         assertTrue(bullets >= 2, "$PAGE '## Where the others fit better' needs at least two '- ' bullets, found $bullets")
+    }
+
+    @Test
+    fun `every competitor claim in the prose bullets is marked and dated`() {
+        // A bullet is its '- ' line plus the indented lines that continue it.
+        val bad = listOf("What they share", "Where the others fit better").flatMap { heading ->
+            val bullets = mutableListOf<StringBuilder>()
+            section(heading).lines().drop(1).forEach { line ->
+                when {
+                    line.startsWith("- ") -> bullets += StringBuilder(line)
+                    line.startsWith("  ") && bullets.isNotEmpty() -> bullets.last().append(' ').append(line.trim())
+                }
+            }
+            bullets.map { it.toString() }
+                .filter { "Memmo" in it || "agent-memory-mcp" in it }
+                .filter { "⚠️" !in it || !DATE.containsMatchIn(it) }
+                .map { "'## $heading': $it" }
+        }
+        assertTrue(bad.isEmpty(), "$PAGE bullets about Memmo or agent-memory-mcp must be marked ⚠️ with a YYYY-MM-DD date: $bad")
     }
 
     @Test
