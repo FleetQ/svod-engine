@@ -246,6 +246,18 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `How it compares links to the reviewed-memory page and the file exists`() {
+        assertTrue(
+            "](docs/compare-reviewed-memory.md)" in section("How it compares"),
+            "README '## How it compares' has no link to docs/compare-reviewed-memory.md",
+        )
+        assertTrue(
+            Files.exists(repoRoot.resolve("docs/compare-reviewed-memory.md")),
+            "docs/compare-reviewed-memory.md does not exist",
+        )
+    }
+
+    @Test
     fun `How it compares links to the decision guide and the file exists`() {
         assertTrue(
             "](docs/choose-memory-tool.md)" in section("How it compares"),

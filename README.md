@@ -634,6 +634,8 @@ Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/
 
 Want LLM-extracted facts vs memory you can read? See [Svod vs Hindsight](docs/compare-hindsight.md).
 
+Other tools also let a person approve agent memories? See [Svod vs Memmo and agent-memory-mcp](docs/compare-reviewed-memory.md).
+
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
 ---
