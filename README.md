@@ -674,8 +674,10 @@ gemini extensions install https://github.com/FleetQ/svod-engine
 
 The extension connects to `http://127.0.0.1:7518/mcp` and loads [`GEMINI.md`](GEMINI.md) (the
 ready-to-paste system prompt) as context. The `Authorization` header is `Bearer ${SVOD_AGENT_TOKEN}`:
-the token is read from the environment and never stored in the extension. If your Gemini CLI does not
-fill in the variable, use the `~/.gemini/settings.json` snippet under "Connecting an LLM agent" instead.
+the token is read from the environment and never stored in the extension, so `SVOD_AGENT_TOKEN` must be
+set in every shell that runs `gemini` (e.g. export it from your shell profile), not only at install time.
+If your Gemini CLI does not fill in the variable, use the `~/.gemini/settings.json` snippet under
+"Connecting an LLM agent" instead.
 
 When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json` and in
 `gemini-extension.json` too — `McpDirectoryManifestTest` and `GeminiExtensionManifestTest` fail

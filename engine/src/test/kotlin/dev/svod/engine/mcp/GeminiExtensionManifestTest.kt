@@ -51,11 +51,12 @@ class GeminiExtensionManifestTest {
 
     @Test
     fun `gemini-extension json exists and its version equals the engine version`() {
+        val ext = extension()
         assertEquals(
-            SvodNode.ENGINE_VERSION, extension().str("version"),
+            SvodNode.ENGINE_VERSION, ext.str("version"),
             "gemini-extension.json version must equal SvodNode.ENGINE_VERSION — bump it when bumping the engine version",
         )
-        assertEquals("svod", extension().str("name"))
+        assertEquals("svod", ext.str("name"))
     }
 
     @Test
