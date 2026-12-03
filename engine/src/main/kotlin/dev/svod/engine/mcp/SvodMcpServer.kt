@@ -396,7 +396,7 @@ class SvodMcpServer(
 
     /** The prompts offered to [agent]: only those whose named tools are all in its [tools] catalogue. */
     private fun buildPrompts(agent: AgentIdentity, tools: List<ToolDef>): List<PromptDef> =
-        promptsFor(agent, agent.reviewsMemory(requireReview), tools.map { it.name }.toSet())
+        promptsFor(agent.reviewsMemory(requireReview), tools.map { it.name }.toSet())
 
     /** The tool catalogue bound to [agent]; each call selects its target vault (default = the agent's). */
     private fun buildTools(agent: AgentIdentity): List<ToolDef> {

@@ -143,6 +143,16 @@ class McpPromptsTest {
         val text = http.promptText(port, WRITE_AGENT.token, "recall", """{"since":"  abc\nde  ","topic":"$long"}""")
         assertTrue("\"abc de\"" in text, text)
         assertTrue("x".repeat(200) in text && "x".repeat(201) !in text, text)
+
+        // tabs and Unicode line separators collapse too; a quote stays inside the quoted value
+        val quoted = http.promptText(port, WRITE_AGENT.token, "recall", """{"since":"a\tb c","topic":"say \"hi\""}""")
+        assertTrue("since=\"a b c\"" in quoted, quoted)
+        assertTrue("query=\"say \\\"hi\\\"\"" in quoted, quoted)
+
+        // the cap never leaves half of a surrogate pair behind
+        val emoji = http.promptText(port, WRITE_AGENT.token, "recall", """{"topic":"${"x".repeat(199)}😀"}""")
+        assertFalse(emoji.any { it.isSurrogate() }, emoji)
+        assertTrue("x".repeat(199) + "\"" in emoji, emoji)
     }
 
     @Test

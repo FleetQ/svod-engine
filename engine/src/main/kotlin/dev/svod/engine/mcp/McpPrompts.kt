@@ -48,9 +48,18 @@ internal class PromptDef(
 
 private const val MAX_ARG_CHARS = 200
 
-/** A cleaned argument value (trimmed, one line, capped), or null when absent or blank. */
-private fun Map<String, String>.arg(key: String): String? =
-    this[key]?.replace(Regex("[\\r\\n]+"), " ")?.trim()?.take(MAX_ARG_CHARS)?.trim()?.takeIf { it.isNotEmpty() }
+/** Control characters (C0/C1, so also `\r`, `\n`, `\t`, NEL) and Unicode line/paragraph separators. */
+private val LINE_BREAKS = Regex("[\\p{Cc}\\u2028\\u2029]+")
+
+/**
+ * A cleaned argument value (trimmed, one line, capped, `\` and `"` escaped so it stays one quoted
+ * value in the text), or null when absent or blank. The cap never splits a surrogate pair.
+ */
+private fun Map<String, String>.arg(key: String): String? {
+    val cleaned = this[key]?.replace(LINE_BREAKS, " ")?.trim() ?: return null
+    val capped = cleaned.take(MAX_ARG_CHARS).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
+    return capped.trim().takeIf { it.isNotEmpty() }?.replace("\\", "\\\\")?.replace("\"", "\\\"")
+}
 
 private val SINCE_ARG = PromptArg(
     "since",
@@ -59,11 +68,11 @@ private val SINCE_ARG = PromptArg(
 private val TOPIC_ARG = PromptArg("topic", "Optional subject to focus on.")
 
 /**
- * The prompts offered to [agent]: `recall` (session start) and `save` (session wrap-up). A prompt is
- * kept only when every tool it names is in [advertisedTools], so a READ_ONLY agent or one with a
- * `tools` allowlist is never told to call a tool it cannot reach.
+ * The prompts offered to an agent: `recall` (session start) and `save` (session wrap-up). A prompt is
+ * kept only when every tool it names is in [advertisedTools] (the agent's catalogue), so a READ_ONLY
+ * agent or one with a `tools` allowlist is never told to call a tool it cannot reach.
  */
-internal fun promptsFor(agent: AgentIdentity, requireReview: Boolean, advertisedTools: Set<String>): List<PromptDef> {
+internal fun promptsFor(requireReview: Boolean, advertisedTools: Set<String>): List<PromptDef> {
     val recall = PromptDef(
         name = "recall",
         description = "Session start: catch up on recent vault changes and load the active rule book (policies and preferences).",
