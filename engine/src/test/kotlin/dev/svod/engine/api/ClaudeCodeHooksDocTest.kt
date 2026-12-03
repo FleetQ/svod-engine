@@ -39,10 +39,12 @@ class ClaudeCodeHooksDocTest {
 
     private data class ApiUse(val script: String, val method: String, val path: String, val fields: List<String>)
 
-    private fun script(name: String): String {
+    private val scriptTexts = mutableMapOf<String, String>()
+
+    private fun script(name: String): String = scriptTexts.getOrPut(name) {
         val p = repoRoot.resolve(name)
         assertTrue(Files.isRegularFile(p), "$name does not exist")
-        return Files.readString(p)
+        Files.readString(p)
     }
 
     private fun uses(name: String): List<ApiUse> = script(name).lines().mapNotNull { line ->
@@ -53,8 +55,8 @@ class ClaudeCodeHooksDocTest {
 
     private fun allUses(): List<ApiUse> = SCRIPTS.flatMap { uses(it) }
 
-    /** The script text without its `# svod-api:` header lines. */
-    private fun body(name: String): String = script(name).lines().filterNot { HEADER.matches(it.trim()) }.joinToString("\n")
+    /** The script's code: every line except comments (the shebang and the `# svod-api:` headers included). */
+    private fun body(name: String): String = script(name).lines().filterNot { it.trim().startsWith("#") }.joinToString("\n")
 
     private val openApi: OpenAPI by lazy {
         OpenAPIV3Parser().read(repoRoot.resolve("contract/openapi.yaml").toString()) ?: error("contract/openapi.yaml did not parse")
@@ -126,7 +128,8 @@ class ClaudeCodeHooksDocTest {
                 assertTrue(unused.isEmpty(), "$name declares fields it never uses for ${u.method} ${u.path}: $unused")
             }
             // Best-effort hooks: every way out of the script reports success to Claude Code.
-            val exits = Regex("""\bexit\s+(\S+)""").findAll(text).map { it.groupValues[1] }.toList()
+            // Bare `exit` (status of the last command) captures "" and fails, as does any other status.
+            val exits = Regex("""\bexit\b[ \t]*([^\s;)]*)""").findAll(code).map { it.groupValues[1] }.toList()
             assertTrue(exits.isNotEmpty() && exits.all { it == "0" }, "$name must only ever 'exit 0', found: $exits")
             val last = text.lines().last { it.isNotBlank() }.trim()
             assertEquals("exit 0", last, "$name must end with 'exit 0'")
@@ -139,7 +142,7 @@ class ClaudeCodeHooksDocTest {
 
         // The transcript is read from the JSONL file by jq itself: never through argv or a raw-input pipe.
         val capture = body(CAPTURE)
-        assertTrue(!Regex("""jq\s+[^\n|]*-R""").containsMatchIn(capture), "$CAPTURE must not feed the transcript through 'jq -R'")
+        assertTrue(!Regex("""jq\s+[^\n|]*\s(-[A-Za-z]*R|--raw-input)""").containsMatchIn(capture), "$CAPTURE must not feed the transcript through 'jq -R'")
         assertTrue(capture.contains("isCompactSummary"), "$CAPTURE must drop isCompactSummary entries")
         assertTrue(capture.contains("utf8bytelength"), "$CAPTURE must size the transcript with utf8bytelength")
         assertTrue(capture.contains("--max-time"), "$CAPTURE must bound curl with --max-time")
@@ -228,7 +231,7 @@ class ClaudeCodeHooksDocTest {
         val guide = Files.readString(guidePath)
         for (event in EVENTS.keys) assertTrue(guide.contains(event), "$GUIDE does not name the $event hook event")
 
-        val block = Regex("""```json\s*\n(.*?)\n```""", RegexOption.DOT_MATCHES_ALL).findAll(guide)
+        val block = Regex("""```json\s*\n(.*?)\n[ \t]*```""", RegexOption.DOT_MATCHES_ALL).findAll(guide)
             .map { it.groupValues[1] }
             .firstOrNull { it.contains("\"hooks\"") }
         assertTrue(block != null, "$GUIDE has no ```json settings block with \"hooks\"")

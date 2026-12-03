@@ -18,7 +18,8 @@ the rules and ends with a record.
 Tools such as claude-mem also capture sessions from hooks and inject memory at session start. Svod's
 hooks differ in where the data goes and how it becomes memory:
 
-- **Git history.** Every capture is a commit in your vault, with the author and time. The session-start
+- **Git history.** Every capture that stores a larger transcript is a commit in your vault, with the
+  author and time. The session-start
   hook reads that same history (`/changes`), so a new session sees what other agents and people changed
   since the last one, not only its own past sessions.
 - **A grow-only, quarantined capture.** Transcripts land under `messy/sessions/` as one note per
@@ -57,24 +58,24 @@ hooks differ in where the data goes and how it becomes memory:
 2. Register them in `~/.claude/settings.json` (or a project's `.claude/settings.json`). Replace
    `/path/to` with the folder from step 1; merge the `hooks` object into any you already have:
 
-```json
-{
-    "hooks": {
-        "SessionStart": [
-            { "hooks": [ { "type": "command", "command": "bash /path/to/svod-session-start.sh" } ] }
-        ],
-        "Stop": [
-            { "hooks": [ { "type": "command", "command": "bash /path/to/svod-capture.sh" } ] }
-        ],
-        "PreCompact": [
-            { "hooks": [ { "type": "command", "command": "bash /path/to/svod-capture.sh" } ] }
-        ],
-        "SessionEnd": [
-            { "hooks": [ { "type": "command", "command": "bash /path/to/svod-capture.sh" } ] }
-        ]
-    }
-}
-```
+   ```json
+   {
+       "hooks": {
+           "SessionStart": [
+               { "hooks": [ { "type": "command", "command": "bash /path/to/svod-session-start.sh" } ] }
+           ],
+           "Stop": [
+               { "hooks": [ { "type": "command", "command": "bash /path/to/svod-capture.sh" } ] }
+           ],
+           "PreCompact": [
+               { "hooks": [ { "type": "command", "command": "bash /path/to/svod-capture.sh" } ] }
+           ],
+           "SessionEnd": [
+               { "hooks": [ { "type": "command", "command": "bash /path/to/svod-capture.sh" } ] }
+           ]
+       }
+   }
+   ```
 
    The scripts are called through `bash`, so they do not need the executable bit.
 
@@ -105,13 +106,13 @@ Set them in the shell that starts Claude Code, or in the `env` object of `settin
    newest 20 commits.
 3. Saves the response `head` for the next session.
 
-Every curl call has `--max-time 3`. When the engine is down, the hook prints nothing.
+Every curl call in this script has `--max-time 3`. When the engine is down, the hook prints nothing.
 
 **`svod-capture.sh`** reads `session_id`, `transcript_path`, `cwd` and `hook_event_name` from stdin.
 jq reads the transcript JSONL file directly and builds the request body: `sessionId`, `project` (the
 last folder of `cwd`), `transcript` (user and assistant text, tool calls as `[tool: name]`,
 `isCompactSummary` entries dropped), and `startedAt` / `endedAt` (epoch millis from the entry
-timestamps). The transcript never passes through argv.
+timestamps). The transcript never passes through argv. The post is bounded by `--max-time 10`.
 
 - `PreCompact` and `SessionEnd` always post.
 - `Stop` posts on the first capture of a session, then only once the transcript is at least twice the
@@ -122,7 +123,7 @@ timestamps). The transcript never passes through argv.
 | File | Written by | Holds |
 |---|---|---|
 | `${XDG_STATE_HOME:-~/.local/state}/svod/hooks/last-head-<vault or default>` | session start | The vault head seen by the last session; the next one asks for changes since it. Delete it to see the newest 20 again. |
-| `${TMPDIR:-/tmp}/svod-capture/<session_id>` | capture | The transcript size (UTF-8 bytes) the engine last accepted, written only when curl succeeded. |
+| `${TMPDIR:-/tmp}/svod-capture/<session_id>` | capture | The transcript size (UTF-8 bytes) last posted, written only when curl succeeded (a `deduped` answer included). |
 
 ## Verify
 
