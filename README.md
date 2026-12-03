@@ -193,7 +193,11 @@ enforced *before* the engine is touched.
   as the `transcript` and turns the PR's title, description, comments and reviews into a transcript
   labelled with each author's login and role. Svod makes no network call and needs no GitHub token;
   bot, empty and minimized entries are dropped, and the results are still provisional and wait in
-  the Memory review queue.
+  the Memory review queue. `format: "claude-code"` takes the contents of a Claude Code session file
+  (`~/.claude/projects/<project>/<session>.jsonl`) as the `transcript` and keeps only the user's
+  prompts and the assistant's text: tool calls, tool results, thinking, subagent (sidechain),
+  `/compact` summary, local command output and summary lines are dropped. Svod reads no files itself and makes no network call; the results stay
+  provisional in the Memory review queue.
 - `write` / `delete` / `move` take an optional `expectedRevision` for optimistic concurrency —
   a mismatch returns a structured `conflict` (with current content), not a protocol error.
 - `move` rewrites all backlinks atomically.

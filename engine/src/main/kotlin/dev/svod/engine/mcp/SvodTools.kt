@@ -814,7 +814,8 @@ class SvodTools(
      * `provisional` whatever `requireReview` says — a model-extracted memory is never trusted without a
      * person's review. A transcript with secrets is refused before any model sees it.
      * A [format] of `langsmith` or `braintrust` reads [rawTranscript] as a run export, and `github-pr` as
-     * the JSON of `gh pr view --json number,title,body,author,comments,reviews`, and converts it
+     * the JSON of `gh pr view --json number,title,body,author,comments,reviews`, and `claude-code` as the
+     * contents of a Claude Code session file (prompts and assistant text only), and converts it
      * first ([TraceTranscripts]); the converted text then takes the same path.
      */
     suspend fun extractMemories(
