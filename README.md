@@ -570,9 +570,11 @@ report they print one JSON object on one line:
 ```
 
 Every report has `command`, `exitCode`, `summary` and `findings[]` with `check`, `level` (`ok`, `warn` or
-`fail`), `path` (null when a check has no file), `message` and `fix` (null when there is nothing to fix);
-`audit-verify` findings also have `vault`. The exit codes do not change: 0 clean, 1 findings or failures,
-2 usage or read errors, which stay text on stderr with no JSON. For example, in a nightly job:
+`fail`), `path` (the note for `lint`, the audit log for `audit-verify`, always null for `doctor`), `message`
+and `fix` (null when there is nothing to fix); `audit-verify` findings also have `vault`. The exit codes do
+not change: 0 clean, 1 findings or failures, 2 usage or read errors, which stay text on stderr with no JSON.
+The one exception is `audit-verify` when a vault's audit log cannot be read: it still prints the JSON report
+(that vault's finding is `fail`) and exits 2. For example, in a nightly job:
 
 ```bash
 svod-engine lint ~/svod/config.json --json | jq -r '.findings[] | "\(.check) \(.path): \(.fix)"'

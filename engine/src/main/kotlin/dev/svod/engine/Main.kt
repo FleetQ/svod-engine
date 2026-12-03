@@ -61,7 +61,8 @@ import kotlin.system.exitProcess
  *
  * `--json` on doctor, lint and audit-verify prints one JSON object
  * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}` instead of the text; exit codes stay
- * the same, and usage or read errors stay text on stderr.
+ * the same, and usage or read errors stay text on stderr (except an unreadable audit log, which audit-verify reports
+ * as a `fail` finding in the JSON and exits 2).
  *
  * Retrieval eval: `svod-engine eval <config.json> <golden.jsonl>` scores search (recall@k, nDCG@10, MRR) on the
  * configured vault against a golden set, with the engine stopped and without writing notes (see [VaultEval]).
@@ -402,14 +403,14 @@ private val LINT_LABELS = mapOf(
     VaultLint.Kind.BROKEN_LINK to "broken-link",
 )
 
-/** One-line fix per lint kind, used by the `--json` report. */
-private val LINT_FIXES = mapOf(
-    VaultLint.Kind.EXPIRED to "renew expires_at or delete the note",
-    VaultLint.Kind.DANGLING_CONTRADICTS to "fix or remove the contradicts link",
-    VaultLint.Kind.UNRESOLVED_CONTRADICTION to "resolve the contradiction and supersede one note",
-    VaultLint.Kind.STALE to "review the note and re-approve it or archive it",
-    VaultLint.Kind.BROKEN_LINK to "create the target note or fix the wikilink",
-)
+/** One-line fix per lint kind, used by the `--json` report; exhaustive, so a new kind cannot be left without one. */
+private fun lintFix(kind: VaultLint.Kind): String = when (kind) {
+    VaultLint.Kind.EXPIRED -> "renew expires_at or delete the note"
+    VaultLint.Kind.DANGLING_CONTRADICTS -> "fix or remove the contradicts link"
+    VaultLint.Kind.UNRESOLVED_CONTRADICTION -> "resolve the contradiction and supersede one note"
+    VaultLint.Kind.STALE -> "review the note and re-approve it or archive it"
+    VaultLint.Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
+}
 
 /**
  * Lints the config's default vault ([SvodConfig.vault]) and returns the report lines and the exit code: 1 when there
@@ -432,6 +433,10 @@ internal fun lintReport(
         runBlocking { VaultLint.run(engine, staleDays, nowEpoch) }
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
+    val expired = count(VaultLint.Kind.EXPIRED)
+    val contradictions = count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION)
+    val stale = count(VaultLint.Kind.STALE)
+    val brokenLinks = count(VaultLint.Kind.BROKEN_LINK)
     val code = if (findings.isEmpty()) 0 else 1
     if (json) {
         val obj = buildJsonObject {
@@ -439,10 +444,10 @@ internal fun lintReport(
             put("exitCode", code)
             putJsonObject("summary") {
                 put("total", findings.size)
-                put("expired", count(VaultLint.Kind.EXPIRED))
-                put("contradictions", count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION))
-                put("stale", count(VaultLint.Kind.STALE))
-                put("brokenLinks", count(VaultLint.Kind.BROKEN_LINK))
+                put("expired", expired)
+                put("contradictions", contradictions)
+                put("stale", stale)
+                put("brokenLinks", brokenLinks)
                 put("staleDays", staleDays)
             }
             putJsonArray("findings") {
@@ -452,7 +457,7 @@ internal fun lintReport(
                         put("level", "fail")
                         put("path", f.path)
                         put("message", f.detail)
-                        put("fix", LINT_FIXES.getValue(f.kind))
+                        put("fix", lintFix(f.kind))
                     }
                 }
             }
@@ -460,9 +465,8 @@ internal fun lintReport(
         return listOf(obj.toString()) to code
     }
     val lines = ArrayList<String>()
-    lines += "lint: ${findings.size} findings (${count(VaultLint.Kind.EXPIRED)} expired, " +
-        "${count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION)} contradictions, " +
-        "${count(VaultLint.Kind.STALE)} stale, ${count(VaultLint.Kind.BROKEN_LINK)} broken links)"
+    lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
+        "$stale stale, $brokenLinks broken links)"
     findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
 }
@@ -541,39 +545,35 @@ internal fun auditVerifyReport(config: SvodConfig, json: Boolean = false): Pair<
     val findings = ArrayList<JsonObject>()
     val lines = config.resolvedVaults().map { v ->
         val file = AuditLog.fileFor(Paths.get(v.path))
-        fun finding(level: String, message: String, fix: String?) = buildJsonObject {
-            put("check", "audit-chain")
-            put("vault", v.id)
-            put("level", level)
-            put("path", file.toString())
-            put("message", message)
-            put("fix", fix)
-        }
-        val r = try {
-            AuditLog.verify(file)
+        // (level, message, fix): the text line is "vault <id>: <message>", the JSON finding carries the same message.
+        val (level, message, fix) = try {
+            val r = AuditLog.verify(file)
+            when (r.status) {
+                AuditChainReport.Status.ABSENT -> Triple("ok", "no audit log", null)
+                AuditChainReport.Status.OK -> Triple("ok", "ok (${r.chained} chained, ${r.preChain} pre-chain)", null)
+                AuditChainReport.Status.BROKEN -> {
+                    broken++
+                    Triple(
+                        "fail", "BROKEN at line ${r.brokenLine}: ${r.reason}",
+                        "restore the audit log from a backup and investigate the edit",
+                    )
+                }
+            }
         } catch (e: java.io.IOException) {
             unreadable++
-            findings += finding("fail", "cannot read the audit log: ${e.message}", "make the audit log readable")
-            return@map "vault ${v.id}: cannot read the audit log: ${e.message}"
+            Triple("fail", "cannot read the audit log: ${e.message}", "make the audit log readable")
         }
-        when (r.status) {
-            AuditChainReport.Status.ABSENT -> {
-                findings += finding("ok", "no audit log", null)
-                "vault ${v.id}: no audit log"
-            }
-            AuditChainReport.Status.OK -> {
-                findings += finding("ok", "ok (${r.chained} chained, ${r.preChain} pre-chain)", null)
-                "vault ${v.id}: ok (${r.chained} chained, ${r.preChain} pre-chain)"
-            }
-            AuditChainReport.Status.BROKEN -> {
-                broken++
-                findings += finding(
-                    "fail", "BROKEN at line ${r.brokenLine}: ${r.reason}",
-                    "restore the audit log from a backup and investigate the edit",
-                )
-                "vault ${v.id}: BROKEN at line ${r.brokenLine}: ${r.reason}"
+        if (json) {
+            findings += buildJsonObject {
+                put("check", "audit-chain")
+                put("vault", v.id)
+                put("level", level)
+                put("path", file.toString())
+                put("message", message)
+                put("fix", fix)
             }
         }
+        "vault ${v.id}: $message"
     }
     val code = if (broken > 0) 1 else if (unreadable > 0) 2 else 0
     if (!json) return lines to code
@@ -581,8 +581,8 @@ internal fun auditVerifyReport(config: SvodConfig, json: Boolean = false): Pair<
         put("command", "audit-verify")
         put("exitCode", code)
         putJsonObject("summary") {
-            put("vaults", findings.size)
-            put("ok", findings.size - broken - unreadable)
+            put("vaults", lines.size)
+            put("ok", lines.size - broken - unreadable)
             put("broken", broken)
             put("unreadable", unreadable)
         }
