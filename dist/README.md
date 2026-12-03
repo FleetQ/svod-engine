@@ -105,3 +105,11 @@ CLI; service defaults to `svod`), or a literal. Prefer `env:`/`keychain:` over l
 version ⇒ compatible; a major bump is refused (needs a coordinated client migration);
 downgrades are refused. Packaging the engine as a self-contained app image
 (`jpackage` + `jlink`) is the next iteration.
+
+## hooks/
+
+Claude Code hook scripts that talk to the App API with curl and jq:
+`svod-session-start.sh` (SessionStart: rule book plus vault changes since the last session) and
+`svod-capture.sh` (Stop, PreCompact, SessionEnd: transcript capture). Run them as `bash <script>`;
+setup, settings.json and environment variables are in
+[docs/claude-code-hooks.md](../docs/claude-code-hooks.md).

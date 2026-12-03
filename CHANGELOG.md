@@ -7,6 +7,13 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Ready-made Claude Code hook scripts in `dist/hooks/` with a setup guide (`docs/claude-code-hooks.md`, linked
+  from the README). `svod-session-start.sh` (SessionStart) prints the confirmed rule book
+  (`GET /api/v1/memory/rulebook`) and the vault changes since the last session (`GET /api/v1/changes`, saving the
+  `head` between sessions). `svod-capture.sh` (Stop, PreCompact, SessionEnd) posts the compacted transcript to
+  `POST /api/v1/memory/capture`; Stop posts again only once the transcript has doubled. Both need bash, curl and
+  jq and are best-effort. A test ties the routes and fields the scripts declare to the contract, the server and a
+  live engine. No contract change.
 - Opt-in self-containment check for `remember` (`"memory": { "selfContainmentCheck": true }`, default off).
   A memory whose content only makes sense inside the conversation that wrote it is stored with
   `needs-review: true` (its status is kept) and the result lists `selfContainment` findings
