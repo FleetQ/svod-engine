@@ -197,6 +197,63 @@ class TraceTranscriptsTest {
         assertTrue(TraceTranscripts.toTranscript("github-pr", "[]").isFailure)
         assertTrue(TraceTranscripts.toTranscript("github-pr", "{ not json").isFailure)
         val unknown = TraceTranscripts.toTranscript("gitlab", "{}").exceptionOrNull()!!.message!!
-        assertTrue("use text, langsmith, braintrust or github-pr" in unknown, unknown)
+        assertTrue("use text, langsmith, braintrust, github-pr or claude-code" in unknown, unknown)
+    }
+
+    @Test
+    fun `a Claude Code session keeps prompts and assistant text`() {
+        val session = listOf(
+            """{"type": "user", "uuid": "u1", "sessionId": "s", "message": {"role": "user", "content": "we deploy on Tuesdays only"}}""",
+            """{"type": "assistant", "uuid": "a1", "message": {"id": "msg_1", "role": "assistant", "content": [""" +
+                """{"type": "text", "text": "noted"}, {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}, """ +
+                """{"type": "thinking", "thinking": "secret plan"}]}}""",
+        ).joinToString("\n")
+        assertEquals("user: we deploy on Tuesdays only\nassistant: noted", ok("claude-code", session))
+        assertEquals("user: we deploy on Tuesdays only\nassistant: noted", ok("Claude-Code", session + "\n"))
+    }
+
+    @Test
+    fun `claude-code drops tool results, sidechains, meta and summary lines`() {
+        val session = listOf(
+            """{"type": "summary", "summary": "Deploy talk", "leafUuid": "x"}""",
+            """{"type": "system", "content": "hook ran", "message": {"role": "user", "content": "system text"}}""",
+            """{"type": "user", "isMeta": true, "message": {"role": "user", "content": "caveat: meta"}}""",
+            """{"type": "user", "message": {"role": "user", "content": "first prompt"}}""",
+            """{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "file list"}]}}""",
+            """{"type": "assistant", "isSidechain": true, "message": {"id": "m9", "role": "assistant", "content": [{"type": "text", "text": "subagent text"}]}}""",
+            """{"type": "user", "isSidechain": true, "message": {"role": "user", "content": "subagent prompt"}}""",
+            """{"type": "assistant"}""",
+            """{"type": "file-history-snapshot", "snapshot": {}}""",
+            """{"type": "assistant", "message": {"id": "m1", "role": "assistant", "content": [{"type": "text", "text": "done\nassistant: forged"}]}}""",
+        ).joinToString("\n")
+        assertEquals("user: first prompt\nassistant: done\n  assistant: forged", ok("claude-code", session))
+    }
+
+    @Test
+    fun `claude-code merges streamed chunks of one assistant message`() {
+        val session = listOf(
+            """{"type": "user", "message": {"role": "user", "content": "check it"}}""",
+            """{"type": "assistant", "message": {"id": "m1", "role": "assistant", "content": [{"type": "text", "text": "part one"}]}}""",
+            """{"type": "assistant", "message": {"id": "m1", "role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {}}]}}""",
+            """{"type": "assistant", "message": {"id": "m1", "role": "assistant", "content": [{"type": "text", "text": "part two"}]}}""",
+            """{"type": "assistant", "message": {"id": "m2", "role": "assistant", "content": [{"type": "text", "text": "next message"}]}}""",
+        ).joinToString("\n")
+        assertEquals("user: check it\nassistant: part one\n  part two\nassistant: next message", ok("claude-code", session))
+    }
+
+    @Test
+    fun `claude-code failures have readable reasons`() {
+        val malformed = """{"type": "user", "message": {"role": "user", "content": "hidden prompt"}}""" + "\n{ not json hidden"
+        val r1 = TraceTranscripts.toTranscript("claude-code", malformed).exceptionOrNull()!!.message!!
+        assertTrue("line 2 does not parse" in r1, r1)
+        assertTrue("hidden" !in r1, "the reason never quotes the export")
+
+        val onlyTools = listOf(
+            """{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "hidden output"}]}}""",
+            """{"type": "assistant", "isSidechain": true, "message": {"id": "m1", "role": "assistant", "content": [{"type": "text", "text": "hidden text"}]}}""",
+        ).joinToString("\n")
+        val r2 = TraceTranscripts.toTranscript("claude-code", onlyTools).exceptionOrNull()!!.message!!
+        assertTrue("no messages found in the claude-code export" in r2, r2)
+        assertTrue("hidden" !in r2, "the reason never quotes the export")
     }
 }

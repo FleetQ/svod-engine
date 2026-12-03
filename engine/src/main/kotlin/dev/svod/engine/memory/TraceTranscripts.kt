@@ -17,13 +17,16 @@ import java.time.OffsetDateTime
  * `github-pr` reads the JSON of `gh pr view <n> --json number,title,body,author,comments,reviews`
  * and gives the title, description, then human comments and reviews in time order, each labelled
  * `<kind> by <login> (<ROLE>):`. Bot, empty, minimized and template-only entries are dropped.
+ * `claude-code` reads the contents of a Claude Code session file (JSONL) and keeps only user
+ * prompts and assistant text; tool calls and results, thinking, sidechain (subagent), meta, summary
+ * and system lines are dropped, and streamed chunks of one assistant message are merged.
  * Never throws; an export it cannot read is a [Result.failure] with a readable reason. Reasons
  * never quote the export, which has not been secret-scanned yet.
  */
 object TraceTranscripts {
 
     /** The export formats [toTranscript] reads. */
-    val FORMATS = listOf("langsmith", "braintrust", "github-pr")
+    val FORMATS = listOf("langsmith", "braintrust", "github-pr", "claude-code")
 
     /** "text, a, b or c": the formats as a readable list for error messages. */
     val formatList: String = (listOf("text") + FORMATS).let { all ->
@@ -42,6 +45,12 @@ object TraceTranscripts {
             val lines = records.flatMap { githubPr(it) }
             if (lines.isEmpty()) fail("no description, comments or reviews in the github-pr export")
             return@runCatching lines.joinToString("\n")
+        }
+        if (fmt == "claude-code") {
+            // Session lines are the conversation itself, not replayed history: no appendWithoutReplay.
+            val messages = claudeCode(records)
+            if (messages.isEmpty()) fail("no messages found in the claude-code export")
+            return@runCatching messages.joinToString("\n") { "${it.role}: ${it.text}" }
         }
         val emitted = mutableListOf<Msg>()
         for (record in records) {
@@ -128,6 +137,38 @@ object TraceTranscripts {
         val out = mutableListOf<Msg>()
         row["input"]?.let { out += anyAsMessages(it, "user") }
         row["output"]?.let { appendWithoutReplay(out, anyAsMessages(it, "assistant")) }
+        return out
+    }
+
+    // ---- Claude Code session (~/.claude/projects/<project>/<session>.jsonl) ----
+
+    /**
+     * User prompts and assistant text, in order. Tool calls, tool results, thinking, sidechain
+     * (subagent), meta, summary and system lines are dropped. Streamed chunks of one assistant
+     * message (same `message.id`) become one entry. Every line after the first is indented, so a
+     * message cannot start a line that reads as another speaker's entry.
+     */
+    private fun claudeCode(records: List<JsonObject>): List<Msg> {
+        val out = mutableListOf<Msg>()
+        var lastAssistantId: String? = null
+        for (record in records) {
+            val type = str(record, "type")
+            if (type != "user" && type != "assistant") continue
+            if ((record["isSidechain"] as? JsonPrimitive)?.content == "true") continue
+            if ((record["isMeta"] as? JsonPrimitive)?.content == "true") continue
+            val message = record["message"] as? JsonObject ?: continue
+            val role = (str(message, "role") ?: type).trim().lowercase()
+            if (role != "user" && role != "assistant") continue
+            val text = textOf(message["content"])?.lines()?.map { it.trimEnd() }?.filter { it.isNotBlank() }
+                ?.joinToString("\n  ")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val id = if (role == "assistant") str(message, "id") else null
+            if (id != null && id == lastAssistantId && out.lastOrNull()?.role == "assistant") {
+                out[out.size - 1] = Msg("assistant", out.last().text + "\n  " + text)
+            } else {
+                out += Msg(role, text)
+            }
+            lastAssistantId = id
+        }
         return out
     }
 
