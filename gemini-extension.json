@@ -1,0 +1,14 @@
+{
+    "name": "svod",
+    "version": "1.35.0",
+    "description": "Auditable git-backed memory for AI agents: plain Markdown, every write an attributed git commit",
+    "contextFileName": "GEMINI.md",
+    "mcpServers": {
+        "svod-memory": {
+            "httpUrl": "http://127.0.0.1:7518/mcp",
+            "headers": {
+                "Authorization": "Bearer ${SVOD_AGENT_TOKEN}"
+            }
+        }
+    }
+}
