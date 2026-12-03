@@ -2,6 +2,10 @@ package dev.svod.engine.lifecycle
 
 import dev.svod.engine.index.ModelManager
 import dev.svod.engine.lifecycle.Doctor.Status
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.net.InetAddress
@@ -247,5 +251,34 @@ class DoctorTest {
         val (loaded, ok) = Doctor.checkConfigFile(good)
         assertEquals("/tmp/v", loaded?.vaultPath)
         assertTrue(ok.all { it.status == Status.OK }, ok.toString())
+    }
+
+    @Test
+    fun `formatJson renders every check and matches exitCode`() {
+        val checks = listOf(
+            Doctor.Check(Status.OK, "config", "valid"),
+            Doctor.Check(Status.WARN, "agents", "no agents configured", "add one to agents[]"),
+            Doctor.Check(Status.FAIL, "ports", "mcpPort 7518 in use", "stop the process using it"),
+        )
+        val out = Doctor.formatJson(checks)
+        assertFalse('\n' in out, out)
+        val obj = kotlinx.serialization.json.Json.parseToJsonElement(out).jsonObject
+        assertEquals("doctor", obj["command"]!!.jsonPrimitive.content)
+        assertEquals(Doctor.exitCode(checks), obj["exitCode"]!!.jsonPrimitive.int)
+        assertEquals(1, obj["exitCode"]!!.jsonPrimitive.int)
+        val summary = obj["summary"]!!.jsonObject
+        assertEquals(1, summary["ok"]!!.jsonPrimitive.int)
+        assertEquals(1, summary["warn"]!!.jsonPrimitive.int)
+        assertEquals(1, summary["fail"]!!.jsonPrimitive.int)
+        val findings = obj["findings"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("config", "agents", "ports"), findings.map { it["check"]!!.jsonPrimitive.content })
+        assertEquals(listOf("ok", "warn", "fail"), findings.map { it["level"]!!.jsonPrimitive.content })
+        assertEquals("mcpPort 7518 in use", findings[2]["message"]!!.jsonPrimitive.content)
+        assertEquals("stop the process using it", findings[2]["fix"]!!.jsonPrimitive.content)
+        assertEquals(kotlinx.serialization.json.JsonNull, findings[0]["fix"])
+        assertEquals(kotlinx.serialization.json.JsonNull, findings[0]["path"])
+
+        val clean = Doctor.formatJson(listOf(Doctor.Check(Status.OK, "config", "valid")))
+        assertEquals(0, kotlinx.serialization.json.Json.parseToJsonElement(clean).jsonObject["exitCode"]!!.jsonPrimitive.int)
     }
 }

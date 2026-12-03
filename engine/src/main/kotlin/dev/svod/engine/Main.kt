@@ -23,6 +23,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -48,9 +55,13 @@ import kotlin.system.exitProcess
  * (default `~/svod`, one WRITE agent with a random token; never overwrites) and prints the MCP
  * client snippets and system prompt, then exits.
  *
- * Setup check: `svod-engine doctor [config.json]` checks the config, secret refs, vault folders,
+ * Setup check: `svod-engine doctor [config.json] [--json]` checks the config, secret refs, vault folders,
  * ports and the embedder model without changing anything, prints one line per check and exits 1
  * when any check fails.
+ *
+ * `--json` on doctor, lint and audit-verify prints one JSON object
+ * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}` instead of the text; exit codes stay
+ * the same, and usage or read errors stay text on stderr.
  *
  * Retrieval eval: `svod-engine eval <config.json> <golden.jsonl>` scores search (recall@k, nDCG@10, MRR) on the
  * configured vault against a golden set, with the engine stopped and without writing notes (see [VaultEval]).
@@ -62,11 +73,11 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
- * Vault lint: `svod-engine lint <config.json> [--stale-days N]` reports expired notes, dangling or unresolved
+ * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--json]` reports expired notes, dangling or unresolved
  * contradictions, approved notes unchanged for N days (default 180) and broken wikilinks in the default vault without
  * writing anything; exits 1 when anything is found, with the engine stopped (see [VaultLint]).
  *
- * Audit check: `svod-engine audit-verify <config.json>` checks each vault's agent audit-log hash chain read-only
+ * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
  *
  * `svod-engine --help` (`-h`) prints usage and `svod-engine --version` (`-V`) prints the engine
@@ -184,18 +195,21 @@ internal fun usageText(): String = """
     |      start the engine (default vault ~/svod-vault when no config is given)
     |  svod-engine init [dir] [--embedder none|onnx-local]
     |      write a new config.json in dir (default ~/svod) and print how to connect an agent
-    |  svod-engine doctor [config.json]
+    |  svod-engine doctor [config.json] [--json]
     |      check the setup (config, secrets, vault, ports, model) without changing anything; exits 1 on any failure
+    |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine eval <config.json> <golden.jsonl>
     |      score search quality (recall@k, nDCG@10, MRR) on your vault against a golden set, then exit (engine stopped; never writes notes)
     |  svod-engine digest <config.json> [folder...]
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
-    |  svod-engine lint <config.json> [--stale-days N]
+    |  svod-engine lint <config.json> [--stale-days N] [--json]
     |      report expired notes, open contradictions, approved notes unchanged for N days (default 180) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
-    |  svod-engine audit-verify <config.json>
+    |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
+    |  svod-engine audit-verify <config.json> [--json]
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
+    |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine import <config.json> <obsidian-dir> [into]
     |      import an Obsidian vault into the configured vault, then exit (engine stopped)
     |  svod-engine import-basic-memory <config.json> <basic-memory-dir> [into]
@@ -272,10 +286,15 @@ private fun runInit(argv: List<String>) {
     println(ConfigInit.clientSetup(result.config, result.token))
 }
 
-/** `svod-engine doctor [config.json]`: read-only setup check; exits 1 when any check fails. */
-private fun runDoctor(args: List<String>) {
+/** Removes every `--json` from [args]; the first value says whether one was present. */
+internal fun splitJsonFlag(args: List<String>): Pair<Boolean, List<String>> =
+    ("--json" in args) to args.filter { it != "--json" }
+
+/** `svod-engine doctor [config.json] [--json]`: read-only setup check; exits 1 when any check fails. */
+private fun runDoctor(argv: List<String>) {
+    val (json, args) = splitJsonFlag(argv)
     if (args.size > 1 || args.any { it.startsWith("-") }) {
-        System.err.println("usage: svod-engine doctor [config.json]")
+        System.err.println("usage: svod-engine doctor [config.json] [--json]")
         exitProcess(2)
     }
     val checks = if (args.isEmpty()) {
@@ -284,7 +303,7 @@ private fun runDoctor(args: List<String>) {
         val (config, fileChecks) = Doctor.checkConfigFile(Paths.get(args[0]))
         if (config == null) fileChecks else fileChecks + Doctor.run(config)
     }
-    Doctor.format(checks).forEach(::println)
+    if (json) println(Doctor.formatJson(checks)) else Doctor.format(checks).forEach(::println)
     exitProcess(Doctor.exitCode(checks))
 }
 
@@ -383,14 +402,25 @@ private val LINT_LABELS = mapOf(
     VaultLint.Kind.BROKEN_LINK to "broken-link",
 )
 
+/** One-line fix per lint kind, used by the `--json` report. */
+private val LINT_FIXES = mapOf(
+    VaultLint.Kind.EXPIRED to "renew expires_at or delete the note",
+    VaultLint.Kind.DANGLING_CONTRADICTS to "fix or remove the contradicts link",
+    VaultLint.Kind.UNRESOLVED_CONTRADICTION to "resolve the contradiction and supersede one note",
+    VaultLint.Kind.STALE to "review the note and re-approve it or archive it",
+    VaultLint.Kind.BROKEN_LINK to "create the target note or fix the wikilink",
+)
+
 /**
  * Lints the config's default vault ([SvodConfig.vault]) and returns the report lines and the exit code: 1 when there
- * are findings, else 0. Writes nothing to the vault.
+ * are findings, else 0. Writes nothing to the vault. With [json] the lines are one JSON object
+ * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}`; the exit code is the same.
  */
 internal fun lintReport(
     config: SvodConfig,
     staleDays: Int,
     nowEpoch: Long = System.currentTimeMillis() / 1000,
+    json: Boolean = false,
 ): Pair<List<String>, Int> {
     val vault = config.vault()
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
@@ -402,17 +432,45 @@ internal fun lintReport(
         runBlocking { VaultLint.run(engine, staleDays, nowEpoch) }
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
+    val code = if (findings.isEmpty()) 0 else 1
+    if (json) {
+        val obj = buildJsonObject {
+            put("command", "lint")
+            put("exitCode", code)
+            putJsonObject("summary") {
+                put("total", findings.size)
+                put("expired", count(VaultLint.Kind.EXPIRED))
+                put("contradictions", count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION))
+                put("stale", count(VaultLint.Kind.STALE))
+                put("brokenLinks", count(VaultLint.Kind.BROKEN_LINK))
+                put("staleDays", staleDays)
+            }
+            putJsonArray("findings") {
+                findings.forEach { f ->
+                    addJsonObject {
+                        put("check", LINT_LABELS.getValue(f.kind))
+                        put("level", "fail")
+                        put("path", f.path)
+                        put("message", f.detail)
+                        put("fix", LINT_FIXES.getValue(f.kind))
+                    }
+                }
+            }
+        }
+        return listOf(obj.toString()) to code
+    }
     val lines = ArrayList<String>()
     lines += "lint: ${findings.size} findings (${count(VaultLint.Kind.EXPIRED)} expired, " +
         "${count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION)} contradictions, " +
         "${count(VaultLint.Kind.STALE)} stale, ${count(VaultLint.Kind.BROKEN_LINK)} broken links)"
     findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
-    return lines to if (findings.isEmpty()) 0 else 1
+    return lines to code
 }
 
-/** `svod-engine lint <config.json> [--stale-days N]`: read-only vault health report; engine stopped. */
-private fun runLint(argv: List<String>) {
-    val usage = "usage: svod-engine lint <config.json> [--stale-days N]"
+/** `svod-engine lint <config.json> [--stale-days N] [--json]`: read-only vault health report; engine stopped. */
+private fun runLint(rawArgs: List<String>) {
+    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--json]"
+    val (json, argv) = splitJsonFlag(rawArgs)
     val flag = argv.indexOf("--stale-days")
     val staleDays = if (flag < 0) 180 else argv.getOrNull(flag + 1)?.toIntOrNull()?.takeIf { it > 0 }
     val args = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
@@ -423,7 +481,7 @@ private fun runLint(argv: List<String>) {
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        lintReport(config, staleDays)
+        lintReport(config, staleDays, json = json)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine lint: ${e.message} — stop the engine first (lint runs with the engine stopped)")
         exitProcess(2)
@@ -446,12 +504,13 @@ private fun runLint(argv: List<String>) {
 }
 
 /**
- * `svod-engine audit-verify <config.json>`: read-only check of each vault's agent audit-log hash chain.
+ * `svod-engine audit-verify <config.json> [--json]`: read-only check of each vault's agent audit-log hash chain.
  * Does not open the engine or take the vault lock, so it can run while the engine is up.
  */
-private fun runAuditVerify(args: List<String>) {
+private fun runAuditVerify(argv: List<String>) {
+    val (json, args) = splitJsonFlag(argv)
     if (args.size != 1 || args.any { it.startsWith("-") }) {
-        System.err.println("usage: svod-engine audit-verify <config.json>")
+        System.err.println("usage: svod-engine audit-verify <config.json> [--json]")
         exitProcess(2)
     }
     val config = try {
@@ -466,7 +525,7 @@ private fun runAuditVerify(args: List<String>) {
         System.err.println("svod-engine audit-verify: cannot read ${e.message}")
         exitProcess(2)
     }
-    val (lines, code) = auditVerifyReport(config)
+    val (lines, code) = auditVerifyReport(config, json)
     lines.forEach(::println)
     exitProcess(code)
 }
@@ -474,27 +533,62 @@ private fun runAuditVerify(args: List<String>) {
 /**
  * One line per configured vault and the exit code: 1 when any vault's chain is broken, else 2 when a
  * vault's log could not be read (one unreadable log does not hide the other vaults' results), else 0.
+ * With [json] the lines are one JSON object with one finding per vault; the exit code is the same.
  */
-internal fun auditVerifyReport(config: SvodConfig): Pair<List<String>, Int> {
-    var broken = false
-    var unreadable = false
+internal fun auditVerifyReport(config: SvodConfig, json: Boolean = false): Pair<List<String>, Int> {
+    var broken = 0
+    var unreadable = 0
+    val findings = ArrayList<JsonObject>()
     val lines = config.resolvedVaults().map { v ->
+        val file = AuditLog.fileFor(Paths.get(v.path))
+        fun finding(level: String, message: String, fix: String?) = buildJsonObject {
+            put("check", "audit-chain")
+            put("vault", v.id)
+            put("level", level)
+            put("path", file.toString())
+            put("message", message)
+            put("fix", fix)
+        }
         val r = try {
-            AuditLog.verify(AuditLog.fileFor(Paths.get(v.path)))
+            AuditLog.verify(file)
         } catch (e: java.io.IOException) {
-            unreadable = true
+            unreadable++
+            findings += finding("fail", "cannot read the audit log: ${e.message}", "make the audit log readable")
             return@map "vault ${v.id}: cannot read the audit log: ${e.message}"
         }
         when (r.status) {
-            AuditChainReport.Status.ABSENT -> "vault ${v.id}: no audit log"
-            AuditChainReport.Status.OK -> "vault ${v.id}: ok (${r.chained} chained, ${r.preChain} pre-chain)"
+            AuditChainReport.Status.ABSENT -> {
+                findings += finding("ok", "no audit log", null)
+                "vault ${v.id}: no audit log"
+            }
+            AuditChainReport.Status.OK -> {
+                findings += finding("ok", "ok (${r.chained} chained, ${r.preChain} pre-chain)", null)
+                "vault ${v.id}: ok (${r.chained} chained, ${r.preChain} pre-chain)"
+            }
             AuditChainReport.Status.BROKEN -> {
-                broken = true
+                broken++
+                findings += finding(
+                    "fail", "BROKEN at line ${r.brokenLine}: ${r.reason}",
+                    "restore the audit log from a backup and investigate the edit",
+                )
                 "vault ${v.id}: BROKEN at line ${r.brokenLine}: ${r.reason}"
             }
         }
     }
-    return lines to (if (broken) 1 else if (unreadable) 2 else 0)
+    val code = if (broken > 0) 1 else if (unreadable > 0) 2 else 0
+    if (!json) return lines to code
+    val obj = buildJsonObject {
+        put("command", "audit-verify")
+        put("exitCode", code)
+        putJsonObject("summary") {
+            put("vaults", findings.size)
+            put("ok", findings.size - broken - unreadable)
+            put("broken", broken)
+            put("unreadable", unreadable)
+        }
+        put("findings", JsonArray(findings))
+    }
+    return listOf(obj.toString()) to code
 }
 
 private fun runImport(args: List<String>) {

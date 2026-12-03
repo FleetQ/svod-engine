@@ -561,6 +561,23 @@ the model cache, and it never prints a secret, only the ref and who owns it. Eac
 - **engine / ports**: `appApiPort` and `mcpPort` are free, and whether an engine is already running.
 - **embedder**: with `onnx-local`, whether the model is already downloaded (it is fetched on first start).
 
+For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-verify`. Instead of the text
+report they print one JSON object on one line:
+
+```json
+{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"brokenLinks":1,"staleDays":180},
+ "findings":[{"check":"broken-link","level":"fail","path":"old.md","message":"[[missing-note]]","fix":"create the target note or fix the wikilink"}]}
+```
+
+Every report has `command`, `exitCode`, `summary` and `findings[]` with `check`, `level` (`ok`, `warn` or
+`fail`), `path` (null when a check has no file), `message` and `fix` (null when there is nothing to fix);
+`audit-verify` findings also have `vault`. The exit codes do not change: 0 clean, 1 findings or failures,
+2 usage or read errors, which stay text on stderr with no JSON. For example, in a nightly job:
+
+```bash
+svod-engine lint ~/svod/config.json --json | jq -r '.findings[] | "\(.check) \(.path): \(.fix)"'
+```
+
 ---
 
 ## Example scenarios
