@@ -1,0 +1,48 @@
+# Svod
+
+> Auditable, git-backed memory for AI agents: memory you can read, git diff, and restore.
+
+Svod is a local, headless knowledge base that gives one or many AI agents a shared, durable memory.
+The store of record is plain Markdown + YAML in a git repo, so there is no lock-in. Every agent write
+is an atomic, attributed git commit you can diff, blame and roll back. Agents connect over MCP; UIs use
+a local HTTP/WebSocket App API. Search is hybrid (keyword BM25 + semantic vectors, fused with RRF).
+One serialized writer and optimistic concurrency mean a stale write is rejected with a conflict, never
+silently overwritten. Svod is an alternative to opaque agent-memory stores (Mem0 / Letta / Zep), not a
+note-taking app and not a vector database. Licensed Apache-2.0. Current engine version: v1.35.0.
+
+## MCP tools
+
+MCP (23 tools). The per-agent bearer token authenticates the agent and becomes the git commit author;
+its role (`WRITE` / `READ_ONLY`) gates every call.
+
+- Read tools: `read` `list` `tree` `grep` `search` `context_pack` `history` `recent_changes` `diff` `get_revision` `blame` `link` `graph_query` `graph_communities` `graph_community` `graph_status`
+- Write tools: `write` `edit` `delete` `move` `promote` `remember` `extract_memories`
+
+## Install and connect
+
+- Download a prebuilt binary for macOS, Linux or Windows from https://github.com/FleetQ/svod-engine/releases/latest
+- Run `SvodEngine init ~/svod` to write `~/svod/config.json` with a random agent token, then start the
+  engine with that config as its only argument (`SvodEngine ~/svod/config.json`).
+- MCP endpoint: http://127.0.0.1:7518/mcp (streamable HTTP, header `Authorization: Bearer <agent token>`).
+  The App API for UIs listens on 127.0.0.1:7517.
+- Claude Code: `claude mcp add --transport http svod-memory http://127.0.0.1:7518/mcp --header "Authorization: Bearer <agent token>"`
+- Gemini CLI extension: `gemini extensions install https://github.com/FleetQ/svod-engine` (reads the token from `SVOD_AGENT_TOKEN`).
+
+## Docs
+
+- [README](README.md): overview, feature tour, full MCP and App API reference, quickstart
+- [Security overview](docs/security-overview.md): threat model and controls for security reviews
+- [Security policy](SECURITY.md): how to report a vulnerability
+- [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
+- [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
+- [MCP Registry manifest](server.json): server.json for MCP directories
+- [License](LICENSE): Apache-2.0
+
+## Comparisons
+
+- [Choosing an agent memory tool](docs/choose-memory-tool.md): decision guide
+- [Svod vs Mem0](docs/compare-mem0.md): comparison
+- [Svod vs Letta](docs/compare-letta.md): comparison
+- [Svod vs Basic Memory](docs/compare-basic-memory.md): comparison
+- [Svod vs Hindsight](docs/compare-hindsight.md): comparison
+- [Svod vs human-reviewed agent memory tools](docs/compare-reviewed-memory.md): comparison

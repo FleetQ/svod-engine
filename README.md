@@ -724,9 +724,12 @@ set in every shell that runs `gemini` (e.g. export it from your shell profile), 
 If your Gemini CLI does not fill in the variable, use the `~/.gemini/settings.json` snippet under
 "Connecting an LLM agent" instead.
 
+[`llms.txt`](llms.txt) at the repo root is a short summary for AI assistants and crawlers: what
+Svod is, the MCP tools, how to install and connect, and links to the comparison and security pages.
+
 When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json` and in
 `gemini-extension.json` too — `McpDirectoryManifestTest` and `GeminiExtensionManifestTest` fail
-until they match.
+until they match. Also update the version in `llms.txt`, which `LlmsTxtConsistencyTest` checks.
 
 ## Layout
 
