@@ -237,7 +237,32 @@ with one of the bearer tokens from your config's `agents` list. For copy-paste f
 `svod-engine init` (see [Quickstart](#quickstart)) prints every one of the blocks below, filled in with your
 own endpoint and the new agent's token (shown here as `friday-write-token`).
 
-Claude Desktop / Cursor — add to the MCP config:
+Claude Desktop — add to `claude_desktop_config.json`:
+
+```json
+{
+    "mcpServers": {
+        "svod-memory": {
+            "command": "svod-engine",
+            "args": [
+                "stdio"
+            ],
+            "env": {
+                "SVOD_TOKEN": "friday-write-token",
+                "SVOD_MCP_URL": "http://127.0.0.1:7518/mcp"
+            }
+        }
+    }
+}
+```
+
+Claude Desktop starts local commands, so this entry runs `svod-engine stdio`, a small bridge that forwards
+its stdin/stdout to the engine's MCP endpoint (no Node or `mcp-remote` needed). The engine must already be
+running; the token stays in `env`, off the command line. If the engine restarts, the bridge opens a new
+session and retries once; a request the engine does not answer becomes an error instead of a hang. If
+Claude Desktop cannot find `svod-engine`, put its absolute path in `command`.
+
+Cursor — add to `~/.cursor/mcp.json`:
 
 ```json
 {
@@ -522,7 +547,7 @@ findings and 2 on a usage or config error.
 From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.
 
 `init` creates one `WRITE` agent with a random token (kept in the owner-only config file) and prints a
-ready-to-paste MCP setup for Claude Desktop / Cursor, Claude Code (`claude mcp add`), Codex CLI,
+ready-to-paste MCP setup for Claude Desktop (through `svod-engine stdio`), Cursor, Claude Code (`claude mcp add`), Codex CLI,
 VS Code / GitHub Copilot, Windsurf and Gemini CLI, plus the system prompt.
 
 Or write the config by hand:

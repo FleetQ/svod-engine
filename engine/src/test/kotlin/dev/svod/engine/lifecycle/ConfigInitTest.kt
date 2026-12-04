@@ -2,6 +2,7 @@ package dev.svod.engine.lifecycle
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URLDecoder
@@ -119,7 +120,7 @@ class ConfigInitTest {
 
         val snippets = ConfigInit.clientSnippets(result.config, result.token)
         assertEquals(
-            listOf("Claude Desktop / Cursor", "Claude Code", "Codex CLI", "VS Code / GitHub Copilot", "Windsurf", "Gemini CLI"),
+            listOf("Claude Desktop", "Cursor", "Claude Code", "Codex CLI", "VS Code / GitHub Copilot", "Windsurf", "Gemini CLI"),
             snippets.map { it.client },
         )
         for (s in snippets) {
@@ -198,6 +199,25 @@ class ConfigInitTest {
         assertEquals("http", s["type"]!!.jsonPrimitive.content)
         assertEquals("http://127.0.0.1:7518/mcp", s["url"]!!.jsonPrimitive.content)
         assertEquals("Bearer tok-123", s["headers"]!!.jsonObject["Authorization"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `claude desktop snippet starts the stdio bridge with the token in env`() {
+        val s = server(ConfigInit.claudeDesktopJson(sample(), "tok-123"), "mcpServers")
+        assertEquals("svod-engine", s["command"]!!.jsonPrimitive.content)
+        assertEquals(listOf("stdio"), s["args"]!!.jsonArray.map { it.jsonPrimitive.content })
+        val env = s["env"]!!.jsonObject
+        assertEquals("tok-123", env["SVOD_TOKEN"]!!.jsonPrimitive.content)
+        assertEquals("http://127.0.0.1:7518/mcp", env["SVOD_MCP_URL"]!!.jsonPrimitive.content)
+        assertFalse("url" in s)
+        assertFalse("headers" in s)
+        assertFalse(s["args"].toString().contains("tok-123"), "the token must not be on the command line")
+
+        val snippets = ConfigInit.clientSnippets(sample(), "tok-123").associateBy { it.client }
+        assertEquals(ConfigInit.claudeDesktopJson(sample(), "tok-123"), snippets.getValue("Claude Desktop").body)
+        assertEquals("add to claude_desktop_config.json", snippets.getValue("Claude Desktop").where)
+        assertEquals(ConfigInit.mcpServersJson(sample(), "tok-123"), snippets.getValue("Cursor").body)
+        assertEquals("add to ~/.cursor/mcp.json", snippets.getValue("Cursor").where)
     }
 
     @Test
