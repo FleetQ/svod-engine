@@ -39,7 +39,11 @@ import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
 import io.modelcontextprotocol.kotlin.sdk.server.StreamableHttpServerTransport
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
+import io.modelcontextprotocol.kotlin.sdk.types.GetPromptResult
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
+import io.modelcontextprotocol.kotlin.sdk.types.PromptArgument
+import io.modelcontextprotocol.kotlin.sdk.types.PromptMessage
+import io.modelcontextprotocol.kotlin.sdk.types.Role
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.types.McpJson
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
@@ -266,7 +270,8 @@ class SvodMcpServer(
         }
 
         val tools = buildTools(agent)
-        val responses = messages.mapNotNull { dispatchStateless(it, tools, SERVER_NAME, SERVER_VERSION, instructionsFor(agent)) }
+        val prompts = buildPrompts(agent, tools)
+        val responses = messages.mapNotNull { dispatchStateless(it, tools, SERVER_NAME, SERVER_VERSION, instructionsFor(agent), prompts) }
         when {
             responses.isEmpty() -> call.respond(HttpStatusCode.Accepted)
             parsed is JsonArray -> respondJson(call, HttpStatusCode.OK, JsonArray(responses))
@@ -361,14 +366,37 @@ class SvodMcpServer(
     private fun buildServer(agent: AgentIdentity): Server {
         val server = Server(
             Implementation(name = SERVER_NAME, version = SERVER_VERSION),
-            ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools(listChanged = false))),
+            ServerOptions(
+                capabilities = ServerCapabilities(
+                    tools = ServerCapabilities.Tools(listChanged = false),
+                    prompts = ServerCapabilities.Prompts(listChanged = false),
+                ),
+            ),
             instructions = instructionsFor(agent),
         )
-        buildTools(agent).forEach { tool ->
+        val tools = buildTools(agent)
+        tools.forEach { tool ->
             server.addTool(tool.name, tool.description, tool.schema()) { req -> tool.handler(req) }
+        }
+        // Hidden prompts are never registered, so the SDK's own unknown-prompt error covers them.
+        buildPrompts(agent, tools).forEach { prompt ->
+            server.addPrompt(
+                prompt.name,
+                prompt.description,
+                prompt.arguments.map { PromptArgument(name = it.name, description = it.description, required = it.required) },
+            ) { req ->
+                GetPromptResult(
+                    description = prompt.description,
+                    messages = listOf(PromptMessage(Role.User, TextContent(prompt.render(req.params.arguments.orEmpty())))),
+                )
+            }
         }
         return server
     }
+
+    /** The prompts offered to [agent]: only those whose named tools are all in its [tools] catalogue. */
+    private fun buildPrompts(agent: AgentIdentity, tools: List<ToolDef>): List<PromptDef> =
+        promptsFor(agent.reviewsMemory(requireReview), tools.map { it.name }.toSet())
 
     /** The tool catalogue bound to [agent]; each call selects its target vault (default = the agent's). */
     private fun buildTools(agent: AgentIdentity): List<ToolDef> {
@@ -596,7 +624,7 @@ class SvodMcpServer(
         /** The instructions of an engine with the default `memory.requireReview=true`. */
         internal val INSTRUCTIONS = instructions(requireReview = true)
 
-        private fun rememberReviewText(requireReview: Boolean): String =
+        internal fun rememberReviewText(requireReview: Boolean): String =
             if (requireReview) {
                 "fact/policy default to 'provisional': hidden from search and context_pack until a person approves them in the Svod app " +
                     "(the review queue has no MCP tool). Do not pass status='active' for a fact or policy: that skips the person's review."
