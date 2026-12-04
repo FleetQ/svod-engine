@@ -478,7 +478,9 @@ class SvodMcpServer(
                 "Without a configured model it returns an error and writes nothing. " +
                 "'format' may be 'langsmith' or 'braintrust' to pass a run export (JSON object, array or JSONL) instead of a " +
                 "plain transcript, or 'github-pr' to pass the JSON from " +
-                "`gh pr view <n> --json number,title,body,author,comments,reviews`; it is converted to a transcript first.",
+                "`gh pr view <n> --json number,title,body,author,comments,reviews`, or 'claude-code' to pass the contents of " +
+                "a Claude Code session file (~/.claude/projects/<project>/<session>.jsonl); only prompts and assistant text " +
+                "are kept; it is converted to a transcript first.",
             mapOf("transcript" to "string", "source" to "string", "maxMemories" to "integer", "format" to "string"),
             listOf("transcript"),
         ) { req ->

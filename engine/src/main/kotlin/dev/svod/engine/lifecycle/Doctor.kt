@@ -4,10 +4,16 @@ import dev.svod.engine.index.ModelManager
 import dev.svod.engine.security.Secrets
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -85,6 +91,32 @@ object Doctor {
         "${checks.count { it.status == Status.OK }} ok, ${checks.count { it.status == Status.WARN }} warn, " +
             "${checks.count { it.status == Status.FAIL }} fail"
         )
+
+    /**
+     * The `--json` form of [format]: one compact line
+     * `{command, exitCode, summary:{ok,warn,fail}, findings:[{check, level, path, message, fix}]}`.
+     * Built by hand (no reflection) so the native image needs no serializer metadata.
+     */
+    fun formatJson(checks: List<Check>): String = buildJsonObject {
+        put("command", "doctor")
+        put("exitCode", exitCode(checks))
+        putJsonObject("summary") {
+            put("ok", checks.count { it.status == Status.OK })
+            put("warn", checks.count { it.status == Status.WARN })
+            put("fail", checks.count { it.status == Status.FAIL })
+        }
+        putJsonArray("findings") {
+            checks.forEach { c ->
+                addJsonObject {
+                    put("check", c.name)
+                    put("level", c.status.name.lowercase())
+                    put("path", JsonNull)
+                    put("message", c.message)
+                    put("fix", c.fix)
+                }
+            }
+        }
+    }.toString()
 
     fun exitCode(checks: List<Check>): Int = if (checks.any { it.status == Status.FAIL }) 1 else 0
 

@@ -15,6 +15,11 @@ independently of the engine; each entry notes the contract version it ships.
   A prompt is offered only when every tool it names is offered to the agent (READ_ONLY role and `tools`
   allowlist), so a READ_ONLY agent gets `recall` only; a hidden prompt fails like an unknown one. Prompts are
   static text and never touch a vault. MCP only: the App API contract is unchanged.
+- Gemini CLI extension: `gemini extensions install https://github.com/FleetQ/svod-engine`.
+  `gemini-extension.json` points at the local engine (`http://127.0.0.1:7518/mcp`) and takes the agent
+  token from the `SVOD_AGENT_TOKEN` environment variable, so no token is stored; `GEMINI.md` carries the
+  ready-to-paste system prompt. `GeminiExtensionManifestTest` keeps both in line with the engine version,
+  `server.json` and the system prompt. The App API contract does not change.
 - Opt-in self-containment check for `remember` (`"memory": { "selfContainmentCheck": true }`, default off).
   A memory whose content only makes sense inside the conversation that wrote it is stored with
   `needs-review: true` (its status is kept) and the result lists `selfContainment` findings
