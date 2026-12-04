@@ -17,13 +17,17 @@ import java.time.OffsetDateTime
  * `github-pr` reads the JSON of `gh pr view <n> --json number,title,body,author,comments,reviews`
  * and gives the title, description, then human comments and reviews in time order, each labelled
  * `<kind> by <login> (<ROLE>):`. Bot, empty, minimized and template-only entries are dropped.
+ * `claude-code` reads the contents of a Claude Code session file (JSONL) and keeps only user
+ * prompts and assistant text; tool calls and results, thinking, sidechain (subagent), meta,
+ * compact-summary, summary, system and local command output lines are dropped, and streamed chunks
+ * of one assistant message are merged.
  * Never throws; an export it cannot read is a [Result.failure] with a readable reason. Reasons
  * never quote the export, which has not been secret-scanned yet.
  */
 object TraceTranscripts {
 
     /** The export formats [toTranscript] reads. */
-    val FORMATS = listOf("langsmith", "braintrust", "github-pr")
+    val FORMATS = listOf("langsmith", "braintrust", "github-pr", "claude-code")
 
     /** "text, a, b or c": the formats as a readable list for error messages. */
     val formatList: String = (listOf("text") + FORMATS).let { all ->
@@ -42,6 +46,12 @@ object TraceTranscripts {
             val lines = records.flatMap { githubPr(it) }
             if (lines.isEmpty()) fail("no description, comments or reviews in the github-pr export")
             return@runCatching lines.joinToString("\n")
+        }
+        if (fmt == "claude-code") {
+            // Session lines are the conversation itself, not replayed history: no appendWithoutReplay.
+            val messages = claudeCode(records)
+            if (messages.isEmpty()) fail("no messages found in the claude-code export")
+            return@runCatching messages.joinToString("\n") { "${it.role}: ${it.text}" }
         }
         val emitted = mutableListOf<Msg>()
         for (record in records) {
@@ -131,6 +141,47 @@ object TraceTranscripts {
         return out
     }
 
+    // ---- Claude Code session (~/.claude/projects/<project>/<session>.jsonl) ----
+
+    /**
+     * User prompts and assistant text, in order. Tool calls, tool results, thinking, sidechain
+     * (subagent), meta, compact-summary, summary and system lines are dropped, and so are the
+     * outputs of local `!` / slash commands and interruption markers Claude Code writes as user
+     * lines. Streamed chunks of one assistant message (same `message.id`) become one entry. Every
+     * line after the first is indented, so a message cannot start a line that reads as another
+     * speaker's entry.
+     */
+    private fun claudeCode(records: List<JsonObject>): List<Msg> {
+        val out = mutableListOf<Msg>()
+        var lastAssistantId: String? = null
+        for (record in records) {
+            val type = str(record, "type")
+            if (type != "user" && type != "assistant") continue
+            if (CLAUDE_CODE_SKIP_FLAGS.any { flag(record, it) }) continue
+            val message = record["message"] as? JsonObject ?: continue
+            val role = (str(message, "role") ?: type).trim().lowercase()
+            if (role != "user" && role != "assistant") continue
+            val text = indented(textOf(message["content"])) ?: continue
+            if (role == "user" && CLAUDE_CODE_SYNTHETIC_USER.any { text.startsWith(it) }) continue
+            val id = if (role == "assistant") str(message, "id") else null
+            if (id != null && id == lastAssistantId && out.lastOrNull()?.role == "assistant") {
+                out[out.size - 1] = Msg("assistant", out.last().text + "\n  " + text)
+            } else {
+                out += Msg(role, text)
+            }
+            lastAssistantId = id
+        }
+        return out
+    }
+
+    /** Lines that are not the live conversation: subagents, injected meta, and the `/compact` summary of earlier turns. */
+    private val CLAUDE_CODE_SKIP_FLAGS = listOf("isSidechain", "isMeta", "isCompactSummary", "isVisibleInTranscriptOnly")
+
+    /** User lines Claude Code writes itself: local command output and interruption markers, not prompts. */
+    private val CLAUDE_CODE_SYNTHETIC_USER = listOf(
+        "<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>", "<bash-stderr>", "[Request interrupted by user",
+    )
+
     // ---- GitHub PR (`gh pr view <n> --json number,title,body,author,comments,reviews`) ----
 
     private val AUTHOR_ROLES = setOf(
@@ -184,9 +235,7 @@ object TraceTranscripts {
      * The text of a body with HTML comments removed. Every line after the first is indented and
      * blank lines are dropped, so a body cannot start a line that reads as another speaker's entry.
      */
-    private fun cleanBody(e: JsonElement?): String? =
-        textOf(e)?.replace(HTML_COMMENT, "")?.lines()?.map { it.trimEnd() }?.filter { it.isNotBlank() }
-            ?.joinToString("\n  ")?.trim()?.takeIf { it.isNotEmpty() }
+    private fun cleanBody(e: JsonElement?): String? = indented(textOf(e)?.replace(HTML_COMMENT, ""))
 
     private fun isBot(author: JsonObject?): Boolean {
         if (author == null) return false
@@ -248,6 +297,15 @@ object TraceTranscripts {
         val content = o["content"] ?: data?.get("content") ?: o["text"]
         return textOf(content)?.let { Msg(normaliseRole(role, defaultRole), it) }
     }
+
+    /**
+     * [text] with blank lines dropped and every line after the first indented, so it cannot start a
+     * line that reads as another speaker's entry; null when nothing is left.
+     */
+    private fun indented(text: String?): String? =
+        text?.lines()?.map { it.trimEnd() }?.filter { it.isNotBlank() }?.joinToString("\n  ")?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun flag(o: JsonObject, key: String): Boolean = (o[key] as? JsonPrimitive)?.content == "true"
 
     private fun str(o: JsonObject, key: String): String? =
         (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }

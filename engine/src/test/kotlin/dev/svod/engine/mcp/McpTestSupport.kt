@@ -27,7 +27,13 @@ val WRITE_AGENT = AgentRegistry.AgentSpec("write-token", "scribe", AgentRole.WRI
 val READ_AGENT = AgentRegistry.AgentSpec("read-token", "reader", AgentRole.READ_ONLY, name = "Reader", email = "reader@agents.test")
 
 /** The tool names a WRITE agent sees over a stateless tools/list on a fresh in-process MCP server. */
-internal fun fetchAdvertisedToolNames(): List<String> = runBlocking {
+internal fun fetchAdvertisedToolNames(): List<String> = fetchAdvertisedNames("tools/list", "tools")
+
+/** The prompt names a WRITE agent sees over a stateless prompts/list on a fresh in-process MCP server. */
+internal fun fetchAdvertisedPromptNames(): List<String> = fetchAdvertisedNames("prompts/list", "prompts")
+
+/** The `name` of every entry of `result.<key>` a WRITE agent gets for a stateless [method] on a fresh in-process MCP server. */
+private fun fetchAdvertisedNames(method: String, key: String): List<String> = runBlocking {
     McpFixture().use { fx ->
         val server = SvodMcpServer(fx.tools, fx.registry).start(0)
         try {
@@ -38,11 +44,11 @@ internal fun fetchAdvertisedToolNames(): List<String> = runBlocking {
                 val res = http.post("http://127.0.0.1:${server.port}/mcp") {
                     header(HttpHeaders.Authorization, "Bearer ${WRITE_AGENT.token}")
                     header(McpProtocol.HEADER_PROTOCOL_VERSION, McpProtocol.V2026_07_28)
-                    header(McpProtocol.HEADER_METHOD, "tools/list")
+                    header(McpProtocol.HEADER_METHOD, method)
                     contentType(ContentType.Application.Json)
-                    setBody("""{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{$meta}}""")
+                    setBody("""{"jsonrpc":"2.0","id":1,"method":"$method","params":{$meta}}""")
                 }
-                Json.parseToJsonElement(res.bodyAsText()).jsonObject["result"]!!.jsonObject["tools"]!!.jsonArray
+                Json.parseToJsonElement(res.bodyAsText()).jsonObject["result"]!!.jsonObject[key]!!.jsonArray
                     .map { it.jsonObject["name"]!!.jsonPrimitive.content }
             }
         } finally { server.stop() }

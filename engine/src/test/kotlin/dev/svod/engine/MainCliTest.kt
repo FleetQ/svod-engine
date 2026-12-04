@@ -11,6 +11,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Paths
 import kotlin.test.Test
@@ -74,7 +79,7 @@ class MainCliTest {
         assertEquals(Command.Doctor(emptyList()), parseCommand(arrayOf("doctor")))
         assertEquals(Command.Doctor(listOf("/x/cfg.json")), parseCommand(arrayOf("doctor", "/x/cfg.json")))
         val u = usageText()
-        assertTrue("svod-engine doctor [config.json]" in u, u)
+        assertTrue("svod-engine doctor [config.json] [--json]" in u, u)
     }
 
     @Test
@@ -165,7 +170,64 @@ class MainCliTest {
             parseCommand(arrayOf("lint", "c.json", "--stale-days", "30")),
         )
         val u = usageText()
-        assertTrue("svod-engine lint <config.json> [--stale-days N]" in u, u)
+        assertTrue("svod-engine lint <config.json> [--stale-days N] [--json]" in u, u)
+    }
+
+    @Test
+    fun `jsonFlag strips --json anywhere in the args`() {
+        assertEquals(
+            true to listOf("c.json", "--stale-days", "30"),
+            splitJsonFlag(listOf("c.json", "--json", "--stale-days", "30")),
+        )
+        assertEquals(true to listOf("c.json"), splitJsonFlag(listOf("--json", "c.json")))
+        assertEquals(false to listOf("c.json", "--stale-days", "30"), splitJsonFlag(listOf("c.json", "--stale-days", "30")))
+        assertEquals(false to emptyList<String>(), splitJsonFlag(emptyList()))
+    }
+
+    @Test
+    fun `lintReport json lists findings with check, level, path, fix and keeps the exit code`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val clean = seedVault()
+        val dirty = Files.createTempDirectory("svod-cli-lint-json-")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        SvodEngine.open(dirty, scope).use { engine ->
+            runBlocking {
+                val a = Author("a", "a@example.com")
+                assertTrue(engine.write("old.md", "---\nexpires_at: ${now - 60}\n---\nsee [[missing-note]]\n", null, a) is WriteOutcome.Success)
+            }
+        }
+
+        val (okLines, okCode) = lintReport(SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = clean.toString()))), 180, now, json = true)
+        assertEquals(0, okCode)
+        val ok = Json.parseToJsonElement(okLines.single()).jsonObject
+        assertEquals("lint", ok["command"]!!.jsonPrimitive.content)
+        assertEquals(0, ok["exitCode"]!!.jsonPrimitive.int)
+        assertEquals(0, ok["summary"]!!.jsonObject["total"]!!.jsonPrimitive.int)
+        assertEquals(180, ok["summary"]!!.jsonObject["staleDays"]!!.jsonPrimitive.int)
+        assertTrue(ok["findings"]!!.jsonArray.isEmpty())
+
+        val dirtyConfig = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = dirty.toString())))
+        val (lines, code) = lintReport(dirtyConfig, 180, now, json = true)
+        assertEquals(1, code, lines.joinToString("\n"))
+        val obj = Json.parseToJsonElement(lines.single()).jsonObject
+        assertEquals(1, obj["exitCode"]!!.jsonPrimitive.int)
+        val summary = obj["summary"]!!.jsonObject
+        assertEquals(2, summary["total"]!!.jsonPrimitive.int)
+        assertEquals(1, summary["expired"]!!.jsonPrimitive.int)
+        assertEquals(1, summary["brokenLinks"]!!.jsonPrimitive.int)
+        val findings = obj["findings"]!!.jsonArray.map { it.jsonObject }
+        val broken = findings.single { it["check"]!!.jsonPrimitive.content == "broken-link" }
+        assertEquals("fail", broken["level"]!!.jsonPrimitive.content)
+        assertEquals("old.md", broken["path"]!!.jsonPrimitive.content)
+        assertEquals("[[missing-note]]", broken["message"]!!.jsonPrimitive.content)
+        assertTrue("wikilink" in broken["fix"]!!.jsonPrimitive.content, broken.toString())
+        val expired = findings.single { it["check"]!!.jsonPrimitive.content == "expired" }
+        assertTrue("expires_at" in expired["fix"]!!.jsonPrimitive.content, expired.toString())
+
+        // The text report is unchanged when json is off.
+        val (textLines, textCode) = lintReport(dirtyConfig, 180, now)
+        assertEquals(1, textCode)
+        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 1 broken links)", textLines.first())
     }
 
     @Test
@@ -243,7 +305,50 @@ class MainCliTest {
     fun `audit-verify is parsed and listed in the usage`() {
         assertEquals(Command.AuditVerify(listOf("c.json")), parseCommand(arrayOf("audit-verify", "c.json")))
         val u = usageText()
-        assertTrue("svod-engine audit-verify <config.json>" in u, u)
+        assertTrue("svod-engine audit-verify <config.json> [--json]" in u, u)
+    }
+
+    @Test
+    fun `auditVerifyReport json gives one entry per vault and the same exit codes`() {
+        val tmp = Files.createTempDirectory("svod-audit-verify-json-")
+        try {
+            val good = tmp.resolve("good")
+            val none = tmp.resolve("none")
+            val bad = tmp.resolve("bad")
+            listOf(good, none, bad).forEach { Files.createDirectories(it) }
+            AuditLog(AuditLog.fileFor(good)).apply { record("a", "write", "ok", "n.md"); record("a", "edit", "ok", "n.md") }
+            val badFile = AuditLog.fileFor(bad)
+            AuditLog(badFile).apply { record("a", "write", "ok", "x.md"); record("a", "edit", "ok", "x.md") }
+            Files.writeString(badFile, Files.readString(badFile).replace("x.md", "y.md"))
+
+            val okOnly = SvodConfig(
+                vaults = listOf(SvodConfig.VaultSettings("g", good.toString()), SvodConfig.VaultSettings("n", none.toString())),
+            )
+            val (lines, code) = auditVerifyReport(okOnly, json = true)
+            assertEquals(0, code, lines.joinToString("\n"))
+            val obj = Json.parseToJsonElement(lines.single()).jsonObject
+            assertEquals("audit-verify", obj["command"]!!.jsonPrimitive.content)
+            assertEquals(0, obj["exitCode"]!!.jsonPrimitive.int)
+            val findings = obj["findings"]!!.jsonArray.map { it.jsonObject }
+            assertEquals(listOf("g", "n"), findings.map { it["vault"]!!.jsonPrimitive.content })
+            assertTrue(findings.all { it["check"]!!.jsonPrimitive.content == "audit-chain" })
+            assertTrue(findings.all { it["level"]!!.jsonPrimitive.content == "ok" }, findings.toString())
+            assertEquals(AuditLog.fileFor(good).toString(), findings[0]["path"]!!.jsonPrimitive.content)
+            assertEquals(2, obj["summary"]!!.jsonObject["vaults"]!!.jsonPrimitive.int)
+            assertFalse(Files.exists(AuditLog.fileFor(none)), "audit-verify must not create a log")
+
+            val withBad = okOnly.copy(vaults = okOnly.vaults + SvodConfig.VaultSettings("b", bad.toString()))
+            val (badLines, badCode) = auditVerifyReport(withBad, json = true)
+            assertEquals(1, badCode, badLines.joinToString("\n"))
+            val badObj = Json.parseToJsonElement(badLines.single()).jsonObject
+            assertEquals(1, badObj["exitCode"]!!.jsonPrimitive.int)
+            assertEquals(1, badObj["summary"]!!.jsonObject["broken"]!!.jsonPrimitive.int)
+            val b = badObj["findings"]!!.jsonArray.map { it.jsonObject }.single { it["vault"]!!.jsonPrimitive.content == "b" }
+            assertEquals("fail", b["level"]!!.jsonPrimitive.content)
+            assertTrue("backup" in b["fix"]!!.jsonPrimitive.content, b.toString())
+        } finally {
+            tmp.toFile().deleteRecursively()
+        }
     }
 
     @Test

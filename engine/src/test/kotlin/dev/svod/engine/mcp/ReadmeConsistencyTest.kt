@@ -33,7 +33,15 @@ class ReadmeConsistencyTest {
      * The fenced json/toml/sh blocks under `### <heading>`, up to the next `###`/`####` heading, each as
      * (lead-in line before the fence with backticks removed, fence language, body).
      */
-    private fun subsectionCodeBlocks(heading: String): List<Triple<String, String, String>> {
+    private fun subsectionCodeBlocks(heading: String): List<Triple<String, String, String>> =
+        subsectionFences(heading).filter { it.second in setOf("json", "toml", "sh") }
+
+    /** The bodies of the ```text fences under `### <heading>`, with the same bounds as [subsectionCodeBlocks]. */
+    private fun subsectionTextBlocks(heading: String): List<String> =
+        subsectionFences(heading).filter { it.second == "text" }.map { it.third }
+
+    /** Every fenced block under `### <heading>`, up to the next heading, as (lead-in line, fence language, body). */
+    private fun subsectionFences(heading: String): List<Triple<String, String, String>> {
         val lines = readme.lines()
         val start = lines.indexOfFirst { it.trim() == "### $heading" }
         assertTrue(start >= 0, "README has no '### $heading' subsection")
@@ -48,10 +56,8 @@ class ReadmeConsistencyTest {
                 val lang = open.removePrefix("```").trim()
                 val close = (i + 1 until end).firstOrNull { lines[it].trimEnd() == "```" }
                     ?: error("unclosed ```$lang fence at README line ${i + 1}")
-                if (lang in setOf("json", "toml", "sh")) {
-                    val label = (i - 1 downTo start + 1).map { lines[it] }.firstOrNull { it.isNotBlank() }.orEmpty()
-                    blocks += Triple(label.replace("`", "").trim(), lang, lines.subList(i + 1, close).joinToString("\n"))
-                }
+                val label = (i - 1 downTo start + 1).map { lines[it] }.firstOrNull { it.isNotBlank() }.orEmpty()
+                blocks += Triple(label.replace("`", "").trim(), lang, lines.subList(i + 1, close).joinToString("\n"))
                 i = close + 1
             } else {
                 i++
@@ -69,6 +75,14 @@ class ReadmeConsistencyTest {
         assertEquals(expected, subsectionCodeBlocks("Connecting an LLM agent"))
     }
 
+    @Test
+    fun `the Connecting an LLM agent install links equal the init output`() {
+        val dir = Files.createTempDirectory("svod-readme")
+        val config = dev.svod.engine.lifecycle.ConfigInit.generate(dir, "none", "friday-write-token")
+        val expected = dev.svod.engine.lifecycle.ConfigInit.installLinksText(config, "friday-write-token").trimEnd()
+        assertEquals(listOf(expected), subsectionTextBlocks("Connecting an LLM agent"))
+    }
+
     private companion object {
         /** A Markdown table cell boundary: a `|` not escaped as `\|`. */
         val UNESCAPED_PIPE = Regex("""(?<!\\)\|""")
@@ -78,6 +92,9 @@ class ReadmeConsistencyTest {
 
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
+
+        /** The prompt names a WRITE agent sees over a stateless prompts/list, fetched once per test class. */
+        val ADVERTISED_PROMPTS: List<String> by lazy { fetchAdvertisedPromptNames() }
     }
 
     @Test
@@ -93,27 +110,39 @@ class ReadmeConsistencyTest {
         assertTrue(wrong.isEmpty(), "README tool counts must be $count (tools/list): $wrong")
     }
 
+    /**
+     * The backticked names on the '## The agent interface' line starting with [label]; the list may wrap
+     * onto continuation lines until the next blank or bold label line.
+     */
+    private fun interfaceNamesOn(label: String): Set<String> {
+        val lines = section("The agent interface").lines()
+        val i = lines.indexOfFirst { it.startsWith(label) }
+        assertTrue(i >= 0, "'## The agent interface' has no line starting with $label")
+        val block = buildList {
+            add(lines[i].removePrefix(label))
+            var j = i + 1
+            while (j < lines.size && lines[j].isNotBlank() && !lines[j].startsWith("**")) { add(lines[j]); j++ }
+        }.joinToString(" ")
+        return Regex("`([a-z0-9_]+)`").findAll(block).map { it.groupValues[1] }.toSet()
+    }
+
     @Test
     fun `the agent interface section lists exactly the advertised tool names`() {
-        val text = section("The agent interface")
-        fun namesOn(label: String): Set<String> {
-            val line = text.lines().firstOrNull { it.startsWith(label) }
-            assertTrue(line != null, "'## The agent interface' has no line starting with $label")
-            // the list may wrap onto continuation lines until the next blank or bold label line
-            val lines = text.lines()
-            val i = lines.indexOf(line)
-            val block = buildList {
-                add(line.removePrefix(label))
-                var j = i + 1
-                while (j < lines.size && lines[j].isNotBlank() && !lines[j].startsWith("**")) { add(lines[j]); j++ }
-            }.joinToString(" ")
-            return Regex("`([a-z0-9_]+)`").findAll(block).map { it.groupValues[1] }.toSet()
-        }
-        val listed = namesOn("**Read (any role):**") + namesOn("**Write (WRITE role):**")
+        val listed = interfaceNamesOn("**Read (any role):**") + interfaceNamesOn("**Write (WRITE role):**")
         val advertised = advertisedTools().toSet()
         assertEquals(
             advertised.sorted(), listed.sorted(),
             "README tool names differ from tools/list: missing ${advertised - listed}, extra ${listed - advertised}",
+        )
+    }
+
+    @Test
+    fun `the agent interface section lists exactly the advertised prompt names`() {
+        val listed = interfaceNamesOn("**Prompts:**")
+        val advertised = ADVERTISED_PROMPTS.toSet()
+        assertEquals(
+            advertised.sorted(), listed.sorted(),
+            "README prompt names differ from prompts/list: missing ${advertised - listed}, extra ${listed - advertised}",
         )
     }
 
@@ -243,6 +272,18 @@ class ReadmeConsistencyTest {
             "README '## How it compares' has no link to docs/compare-hindsight.md",
         )
         assertTrue(Files.exists(repoRoot.resolve("docs/compare-hindsight.md")), "docs/compare-hindsight.md does not exist")
+    }
+
+    @Test
+    fun `How it compares links to the reviewed-memory page and the file exists`() {
+        assertTrue(
+            "](docs/compare-reviewed-memory.md)" in section("How it compares"),
+            "README '## How it compares' has no link to docs/compare-reviewed-memory.md",
+        )
+        assertTrue(
+            Files.exists(repoRoot.resolve("docs/compare-reviewed-memory.md")),
+            "docs/compare-reviewed-memory.md does not exist",
+        )
     }
 
     @Test
