@@ -13,7 +13,8 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps the repo-root `llms.txt` (the short summary for AI assistants and crawlers) in line with the
- * engine version, the live tools/list, the default MCP endpoint, the licence and the files it links.
+ * engine version, the live tools/list (and its read/write split), the default MCP and App API addresses,
+ * the licence and the files it links.
  */
 class LlmsTxtConsistencyTest {
 
@@ -61,7 +62,7 @@ class LlmsTxtConsistencyTest {
     @Test
     fun `llms txt states the current engine version`() {
         val text = llms()
-        val matches = Regex("""(?:version |\bv)(\d+\.\d+\.\d+)""").findAll(text).toList()
+        val matches = Regex("""(?:\bversion:?\s+v?|\bv)(\d+\.\d+\.\d+)""", RegexOption.IGNORE_CASE).findAll(text).toList()
         assertTrue(matches.isNotEmpty(), "llms.txt states no engine version")
         val wrong = matches.filter { it.groupValues[1] != SvodNode.ENGINE_VERSION }
             .map { "line ${lineNo(text, it.range.first)}: '${it.value}'" }
@@ -71,12 +72,16 @@ class LlmsTxtConsistencyTest {
     @Test
     fun `llms txt lists exactly the advertised MCP tool names`() {
         val text = llms()
-        val listed = namesOn(text, "- Read tools:") + namesOn(text, "- Write tools:")
         val advertised = ADVERTISED_TOOLS.toSet()
-        assertEquals(
-            advertised.sorted(), listed.sorted(),
-            "llms.txt tool names differ from tools/list: missing ${advertised - listed}, extra ${listed - advertised}",
-        )
+        // A READ_ONLY agent is offered exactly the READER tools, so that is what "Read tools" must list.
+        val readers = advertised.filter { GrantResolver.REQUIRED[it] == GrantRole.READER }.toSet()
+        listOf("- Read tools:" to readers, "- Write tools:" to advertised - readers).forEach { (label, expected) ->
+            val listed = namesOn(text, label)
+            assertEquals(
+                expected.sorted(), listed.sorted(),
+                "llms.txt '$label' differs from tools/list: missing ${expected - listed}, extra ${listed - expected}",
+            )
+        }
         val count = ADVERTISED_TOOLS.size
         val counts = Regex("""(\d+)(?:[\s-]+MCP)?[\s-]+tools\b""", RegexOption.IGNORE_CASE).findAll(text).toList()
         val wrong = counts.filter { it.groupValues[1].toInt() != count }
@@ -87,8 +92,11 @@ class LlmsTxtConsistencyTest {
     @Test
     fun `llms txt names the default MCP endpoint and stores no token`() {
         val text = llms()
-        val url = ConfigInit.mcpUrl(SvodConfig())
+        val defaults = SvodConfig()
+        val url = ConfigInit.mcpUrl(defaults)
         assertTrue(url in text, "llms.txt does not name the default MCP endpoint $url")
+        val appApi = "${defaults.host}:${defaults.appApiPort}"
+        assertTrue(appApi in text, "llms.txt does not name the default App API address $appApi")
         assertFalse("friday-" in text, "llms.txt must not contain a sample token")
         val bearers = Regex("""Bearer (\S[^"`\n]*)""").findAll(text).map { it.groupValues[1].trim() }.toList()
         val bad = bearers.filterNot { Regex("""^<[^<>]+>$""").matches(it) }
@@ -106,7 +114,8 @@ class LlmsTxtConsistencyTest {
                 target.startsWith("http://") || target.startsWith("https://") -> return@mapNotNull null
                 else -> target
             }.substringBefore('#')
-            if (relative.isEmpty() || !Files.exists(repoRoot.resolve(relative).normalize())) target else null
+            val resolved = repoRoot.resolve(relative).normalize()
+            if (relative.isEmpty() || !resolved.startsWith(repoRoot.normalize()) || !Files.isRegularFile(resolved)) target else null
         }
         assertTrue(missing.isEmpty(), "llms.txt links to files that do not exist in the repo: $missing")
     }
