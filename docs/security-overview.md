@@ -301,6 +301,10 @@ The engine makes no outbound connections except these:
     configured for each vault and for `backup`
     ([`sync/SyncGit.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncGit.kt),
     [`sync/SyncBootstrap.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncBootstrap.kt)).
+- **Stdio bridge.** `svod-engine stdio` (started by an MCP client such as Claude Desktop) does not run an
+  engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
+  in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)
+  ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)).
 - **Endpoint checks.** `SvodConfig.validate()` does not restrict the embedder, reranker, summary
   or extraction endpoints to loopback, and it does not require HTTPS for them. Ollama endpoints
   are plain `http://` by default, so pointing one at another host sends note text unencrypted

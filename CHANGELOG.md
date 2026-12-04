@@ -7,6 +7,14 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine stdio [--url <mcp-url>]`: a built-in stdio bridge for MCP clients that only start local
+  commands (Claude Desktop). It forwards newline-delimited JSON-RPC on stdin/stdout to a running engine's
+  `/mcp` endpoint (`--url`, else `SVOD_MCP_URL`, else `http://127.0.0.1:7518/mcp`) with the bearer token from
+  `SVOD_TOKEN`, keeps the `Mcp-Session-Id`, re-initializes and retries once when the engine answers 404, and
+  turns a timeout (`SVOD_BRIDGE_TIMEOUT_MS`, default 60000) or an unreachable engine into a JSON-RPC error
+  instead of a hang. No Node, npx or `mcp-remote` is needed. `svod-engine init` and the README now give
+  Claude Desktop its own `command`/`args`/`env` block, separate from Cursor's `url` + `headers` block. The App
+  API contract does not change.
 - MCP prompts: the server advertises the `prompts` capability and serves `prompts/list` and `prompts/get` on
   both wire formats (2025-11-25 sessions and stateless 2026-07-28). `recall` is a session-start text: call
   `recent_changes` from `since`, load the rule book with `context_pack` enumerate=true type=policy and
