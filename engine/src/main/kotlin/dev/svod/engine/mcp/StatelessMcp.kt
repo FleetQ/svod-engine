@@ -42,7 +42,7 @@ object McpProtocol {
     const val HEADER_SESSION_ID = "Mcp-Session-Id"
 
     /**
-     * SEP-2549 cache hints for `tools/list`. The catalogue is not the same for every agent: a
+     * SEP-2549 cache hints for `tools/list` (and `prompts/list`, filtered by the same catalogue). The catalogue is not the same for every agent: a
      * READ_ONLY agent is offered only the reader tools (GrantResolver.advertised), and tool
      * descriptions depend on the agent's requireReview setting. `cacheScope: "client"` says one
      * cached copy must never be shared across tokens. The TTL is an hour, so a client that cached
@@ -195,8 +195,11 @@ internal suspend fun dispatchStateless(
             jsonRpcResult(id, McpJson.encodeToJsonElement(CallToolResult.serializer(), result) as JsonObject)
         }
 
+        // Filtered per agent like tools/list (READ_ONLY role, `tools` allowlist), so the same cache hints apply.
         "prompts/list" -> jsonRpcResult(id, buildJsonObject {
             putJsonArray("prompts") { prompts.forEach { add(it.toJson()) } }
+            put("ttlMs", McpProtocol.TOOLS_TTL_MS)
+            put("cacheScope", McpProtocol.TOOLS_CACHE_SCOPE)
         })
 
         "prompts/get" -> {

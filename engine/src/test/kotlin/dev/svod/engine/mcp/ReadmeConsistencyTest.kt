@@ -110,23 +110,25 @@ class ReadmeConsistencyTest {
         assertTrue(wrong.isEmpty(), "README tool counts must be $count (tools/list): $wrong")
     }
 
+    /**
+     * The backticked names on the '## The agent interface' line starting with [label]; the list may wrap
+     * onto continuation lines until the next blank or bold label line.
+     */
+    private fun interfaceNamesOn(label: String): Set<String> {
+        val lines = section("The agent interface").lines()
+        val i = lines.indexOfFirst { it.startsWith(label) }
+        assertTrue(i >= 0, "'## The agent interface' has no line starting with $label")
+        val block = buildList {
+            add(lines[i].removePrefix(label))
+            var j = i + 1
+            while (j < lines.size && lines[j].isNotBlank() && !lines[j].startsWith("**")) { add(lines[j]); j++ }
+        }.joinToString(" ")
+        return Regex("`([a-z0-9_]+)`").findAll(block).map { it.groupValues[1] }.toSet()
+    }
+
     @Test
     fun `the agent interface section lists exactly the advertised tool names`() {
-        val text = section("The agent interface")
-        fun namesOn(label: String): Set<String> {
-            val line = text.lines().firstOrNull { it.startsWith(label) }
-            assertTrue(line != null, "'## The agent interface' has no line starting with $label")
-            // the list may wrap onto continuation lines until the next blank or bold label line
-            val lines = text.lines()
-            val i = lines.indexOf(line)
-            val block = buildList {
-                add(line.removePrefix(label))
-                var j = i + 1
-                while (j < lines.size && lines[j].isNotBlank() && !lines[j].startsWith("**")) { add(lines[j]); j++ }
-            }.joinToString(" ")
-            return Regex("`([a-z0-9_]+)`").findAll(block).map { it.groupValues[1] }.toSet()
-        }
-        val listed = namesOn("**Read (any role):**") + namesOn("**Write (WRITE role):**")
+        val listed = interfaceNamesOn("**Read (any role):**") + interfaceNamesOn("**Write (WRITE role):**")
         val advertised = advertisedTools().toSet()
         assertEquals(
             advertised.sorted(), listed.sorted(),
@@ -136,15 +138,7 @@ class ReadmeConsistencyTest {
 
     @Test
     fun `the agent interface section lists exactly the advertised prompt names`() {
-        val lines = section("The agent interface").lines()
-        val i = lines.indexOfFirst { it.startsWith("**Prompts:**") }
-        assertTrue(i >= 0, "'## The agent interface' has no line starting with **Prompts:**")
-        val block = buildList {
-            add(lines[i].removePrefix("**Prompts:**"))
-            var j = i + 1
-            while (j < lines.size && lines[j].isNotBlank() && !lines[j].startsWith("**")) { add(lines[j]); j++ }
-        }.joinToString(" ")
-        val listed = Regex("`([a-z0-9_]+)`").findAll(block).map { it.groupValues[1] }.toSet()
+        val listed = interfaceNamesOn("**Prompts:**")
         val advertised = ADVERTISED_PROMPTS.toSet()
         assertEquals(
             advertised.sorted(), listed.sorted(),

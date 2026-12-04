@@ -113,7 +113,10 @@ class McpPromptsTest {
 
     @Test
     fun `prompts list offers recall and save with optional since and topic`() = withServer { port, http ->
-        val prompts = http.rpc(port, WRITE_AGENT.token, "prompts/list")["result"]!!.jsonObject["prompts"]!!.jsonArray.map { it.jsonObject }
+        val result = http.rpc(port, WRITE_AGENT.token, "prompts/list")["result"]!!.jsonObject
+        // the list differs per agent (role, allowlist), so a cached copy must never be shared across tokens
+        assertEquals(McpProtocol.TOOLS_CACHE_SCOPE, result["cacheScope"]!!.jsonPrimitive.content)
+        val prompts = result["prompts"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("recall", "save"), prompts.map { it["name"]!!.jsonPrimitive.content })
         prompts.forEach { p ->
             assertTrue(p["description"]!!.jsonPrimitive.content.isNotBlank())
