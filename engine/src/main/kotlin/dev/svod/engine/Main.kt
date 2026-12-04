@@ -309,16 +309,26 @@ private fun runStdio(argv: List<String>) {
         System.err.println(usage)
         exitProcess(2)
     }
-    val url = (if (flag >= 0) argv[flag + 1] else null)
+    val url = ((if (flag >= 0) argv[flag + 1] else null)
         ?: System.getenv("SVOD_MCP_URL")?.takeIf { it.isNotBlank() }
-        ?: "http://127.0.0.1:7518/mcp"
-    val token = System.getenv("SVOD_TOKEN")
-    if (token.isNullOrBlank()) {
+        ?: ConfigInit.mcpUrl(SvodConfig())).trim()
+    // A malformed URL would otherwise only fail inside the first request, after the client is waiting.
+    val uri = runCatching { java.net.URI(url) }.getOrNull()
+    if (uri == null || uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrEmpty()) {
+        System.err.println("svod-engine stdio: '$url' is not an http(s) URL; pass the engine's MCP endpoint, e.g. http://127.0.0.1:7518/mcp")
+        exitProcess(2)
+    }
+    // Trimmed: a pasted token with a trailing newline is not a valid Authorization header value.
+    val token = System.getenv("SVOD_TOKEN")?.trim()
+    if (token.isNullOrEmpty()) {
         System.err.println("svod-engine stdio: SVOD_TOKEN is not set; put an agent token from the config in the client's env")
         exitProcess(2)
     }
     val timeoutMs = System.getenv("SVOD_BRIDGE_TIMEOUT_MS")?.trim()?.toLongOrNull()?.takeIf { it > 0 } ?: 60_000L
+    // stdout carries only JSON-RPC: anything else that prints (logback's console appender writes to
+    // System.out) goes to stderr instead of corrupting the stream.
     val out = java.io.OutputStreamWriter(System.out, Charsets.UTF_8)
+    System.setOut(System.err)
     val input = System.`in`.bufferedReader(Charsets.UTF_8)
     dev.svod.engine.mcp.StdioBridge(url, token, input, out, System.err, java.time.Duration.ofMillis(timeoutMs)).run()
 }

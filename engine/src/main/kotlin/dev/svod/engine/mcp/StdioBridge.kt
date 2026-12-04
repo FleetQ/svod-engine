@@ -4,7 +4,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -73,17 +75,29 @@ class StdioBridge(
     private fun handleRequest(msg: JsonObject) {
         val id = msg["id"] ?: JsonNull
         val method = msg["method"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
-        if (method == "initialize") initParams = msg["params"]
+        if (method == "initialize") {
+            initParams = msg["params"]
+            // A new handshake opens a new session: sent with the old id it would be refused or
+            // answered as "already initialized".
+            sessionId = null
+        }
         val answer: JsonElement = try {
+            val sentSession = sessionId
             var r = post(msg)
-            if (r.status == 404) {
+            // Only a request that carried a session id can have lost it; a 404 without one means
+            // the URL is wrong, and re-initializing would only hide that.
+            if (r.status == 404 && sentSession != null) {
                 log("404 for $method — session lost, re-initializing")
                 reinitialize()
                 r = post(msg)
             }
+            val json = r.json
             when {
-                r.json != null -> r.json
-                r.status >= 400 -> rpcError(id, "HTTP ${r.status} from engine")
+                // Forward only an answer the client can match to its request; an error body
+                // without an id (e.g. a transport-level 400) would leave the client waiting.
+                json is JsonObject && (json["id"] ?: JsonNull) != JsonNull -> json
+                json != null || r.status >= 400 ->
+                    rpcError(id, "HTTP ${r.status} from engine" + (engineMessage(json)?.let { ": $it" } ?: ""))
                 else -> rpcError(id, "empty response (HTTP ${r.status})")
             }
         } catch (e: HttpTimeoutException) {
@@ -93,9 +107,18 @@ class StdioBridge(
             val why = e.message ?: e.javaClass.simpleName
             log("$method id=$id failed: $why")
             rpcError(id, why)
+        } catch (e: IllegalArgumentException) {
+            // A request the HTTP client refuses to build (bad URL or header value) must still get an answer.
+            val why = e.message ?: e.javaClass.simpleName
+            log("$method id=$id failed: $why")
+            rpcError(id, why)
         }
         send(answer)
     }
+
+    /** The `error.message` of a JSON-RPC error body, if [json] is one. */
+    private fun engineMessage(json: JsonElement?): String? =
+        (((json as? JsonObject)?.get("error") as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull
 
     private fun handleNotification(msg: JsonObject) {
         try {
@@ -154,14 +177,7 @@ class StdioBridge(
         return Reply(res.statusCode(), json)
     }
 
-    private fun rpcError(id: JsonElement, message: String): JsonObject = buildJsonObject {
-        put("jsonrpc", "2.0")
-        put("id", id)
-        putJsonObject("error") {
-            put("code", -32001)
-            put("message", "svod-bridge: $message")
-        }
-    }
+    private fun rpcError(id: JsonElement, message: String): JsonObject = jsonRpcError(id, -32001, "svod-bridge: $message")
 
     private fun send(obj: JsonElement) {
         out.write(obj.toString())
