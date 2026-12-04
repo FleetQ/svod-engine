@@ -309,11 +309,12 @@ private fun runStdio(argv: List<String>) {
         System.err.println("usage: svod-engine stdio [--url <mcp-url>]")
         exitProcess(2)
     }
+    val defaultUrl = "http://127.0.0.1:7518/mcp"
     val url = (if (flag >= 0) argv[flag + 1] else System.getenv("SVOD_MCP_URL")?.takeIf { it.isNotBlank() })
-        ?.trim() ?: "http://127.0.0.1:7518/mcp"
+        ?.trim() ?: defaultUrl
     val scheme = runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.host != null }?.scheme?.lowercase()
     if (scheme != "http" && scheme != "https") {
-        System.err.println("svod-engine stdio: the MCP URL must be an http(s) URL such as http://127.0.0.1:7518/mcp, was '$url'")
+        System.err.println("svod-engine stdio: the MCP URL must be an http(s) URL such as $defaultUrl, was '$url'")
         exitProcess(2)
     }
     val token = System.getenv("SVOD_TOKEN")?.trim()

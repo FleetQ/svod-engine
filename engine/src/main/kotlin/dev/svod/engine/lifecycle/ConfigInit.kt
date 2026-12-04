@@ -92,11 +92,13 @@ object ConfigInit {
      * The clients differ only in the root key, the URL key name and whether they want `type`.
      */
     private fun serverJson(root: String, urlKey: String, config: SvodConfig, token: String, type: String? = null): String =
+        rootJson(root, serverEntry(urlKey, config, token, type))
+
+    /** `{ <root>: { svod-memory: <entry> } }`, pretty-printed. */
+    private fun rootJson(root: String, entry: JsonObject): String =
         prettyJson.encodeToString(
             JsonObject.serializer(),
-            buildJsonObject {
-                putJsonObject(root) { put(SERVER_NAME, serverEntry(urlKey, config, token, type)) }
-            },
+            buildJsonObject { putJsonObject(root) { put(SERVER_NAME, entry) } },
         )
 
     /** The inner server object `{ [type], <urlKey>: url, headers: { Authorization } }`, shared by snippets and links. */
@@ -154,18 +156,14 @@ object ConfigInit {
      * `svod-engine stdio`, which forwards to the engine's /mcp with the token from its env.
      */
     fun claudeDesktopJson(config: SvodConfig, token: String): String =
-        prettyJson.encodeToString(
-            JsonObject.serializer(),
+        rootJson(
+            "mcpServers",
             buildJsonObject {
-                putJsonObject("mcpServers") {
-                    putJsonObject(SERVER_NAME) {
-                        put("command", "svod-engine")
-                        putJsonArray("args") { add("stdio") }
-                        putJsonObject("env") {
-                            put("SVOD_TOKEN", token)
-                            put("SVOD_MCP_URL", mcpUrl(config))
-                        }
-                    }
+                put("command", "svod-engine")
+                putJsonArray("args") { add("stdio") }
+                putJsonObject("env") {
+                    put("SVOD_TOKEN", token)
+                    put("SVOD_MCP_URL", mcpUrl(config))
                 }
             },
         )

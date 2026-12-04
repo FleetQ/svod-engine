@@ -25,7 +25,7 @@ import java.time.Duration
  *
  * Every request is POSTed with `Authorization: Bearer <token>` and the session id once known, and
  * always gets exactly one answer line: the engine's JSON-RPC response, or a `-32001` error when the
- * engine is unreachable, times out after [timeout] or answers an HTTP error without JSON. A 404 means
+ * engine is unreachable, times out after [timeout] or answers without a JSON-RPC response. A 404 means
  * the session is gone (engine restarted, idle eviction): the bridge re-initializes with the client's
  * own `initialize` params and retries once. Notifications are forwarded and never answered.
  *
@@ -51,7 +51,7 @@ class StdioBridge(
         .connectTimeout(timeout)
         .build()
 
-    private class Reply(val status: Int, val body: JsonElement?)
+    private class Reply(val status: Int, val body: JsonObject?)
 
     /** Reads lines until EOF, answering each request on [out]. */
     fun run() {
@@ -90,9 +90,14 @@ class StdioBridge(
                 reinitialize()
                 r = post(msg)
             }
+            val body = r.body
             when {
-                r.body != null -> r.body
+                // Only a JSON-RPC response answers the client; it carries the client's id even when the
+                // engine could not echo one (a parse error answers with id null), or the client would wait forever.
+                body != null && "method" !in body && ("result" in body || "error" in body) ->
+                    if (body["id"] == id) body else JsonObject(body + ("id" to id))
                 r.status >= 400 -> rpcError(id, "HTTP ${r.status} from engine")
+                body != null -> rpcError(id, "no JSON-RPC response from engine (HTTP ${r.status})")
                 else -> rpcError(id, "empty response (HTTP ${r.status})")
             }
         } catch (_: HttpTimeoutException) {
@@ -113,7 +118,8 @@ class StdioBridge(
 
     private fun handleNotification(msg: JsonObject, method: String) {
         try {
-            post(msg)
+            val r = post(msg)
+            if (r.status >= 400) log("notification $method dropped: HTTP ${r.status} from engine")
         } catch (e: IOException) {
             log("notification $method dropped: ${e.message}")
         } catch (e: IllegalArgumentException) {
