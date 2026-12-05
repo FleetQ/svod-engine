@@ -376,6 +376,24 @@ class MemoryClassificationTest {
     }
 
     @Test
+    fun `procedure - an active write still picks its predecessor by overlap among every live version`() = runBlocking {
+        ClassifyFixture(adjudicator = null, requireReview = false).use { fx ->
+            val first = fx.tools.remember(fx.write, PROC_V1, "procedure", "deploy-api", null, null, null, null, null)
+            fx.index.waitIdle()
+            val pending = fx.tools.remember(fx.write, PROC_V2, "procedure", "deploy-api", null, null, "provisional", null, null)
+            fx.index.waitIdle()
+            val pendingPath = str(pending, "path")!!
+
+            // Closest to the pending version; an active write keeps choosing by overlap, as before.
+            val third = fx.tools.remember(fx.write, PROC_V2 + "\n5. Check the health endpoint", "procedure", "deploy-api", null, null, null, null, null)
+            assertEquals("UPDATE", str(third, "classification"))
+            assertEquals(pendingPath, str(third, "superseded"))
+            assertEquals("revoked", fm(fx, pendingPath).status)
+            assertEquals("active", fm(fx, str(first, "path")!!).status)
+        }
+    }
+
+    @Test
     fun `procedure - context_pack enumerate type=procedure returns only the active version in full`() = runBlocking {
         ClassifyFixture(adjudicator = null, requireReview = false).use { fx ->
             fx.tools.remember(fx.write, PROC_V1, "procedure", "deploy-api", null, null, null, null, null)

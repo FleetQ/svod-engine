@@ -410,7 +410,7 @@ class MemoryReviewApiTest {
     }
 
     @Test
-    fun `A9 approving the newer of two pending procedures revokes the reviewed version, not the pending one`(): Unit = runBlocking {
+    fun `A9 approving a procedure that supersedes a pending version only activates it`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->
             val v1 = "memory/procedure/v1.md"
             val v2 = "memory/procedure/v2.md"
@@ -418,19 +418,32 @@ class MemoryReviewApiTest {
             note(fx, v1, "type: procedure\nstatus: active\nsubject: deploy-api", "1. Build\n2. Push")
             note(fx, v2, "type: procedure\nstatus: provisional\nsubject: deploy-api\nsupersedes: $v1", "1. Build\n2. Push\n3. Restart")
             note(fx, v3, "type: procedure\nstatus: provisional\nsubject: deploy-api\nsupersedes: $v2", "1. Build\n2. Push\n3. Restart\n4. Check")
+            val v1Before = fx.engine.read(v1)!!
             val v2Before = fx.engine.read(v2)!!
 
             assertEquals(200, act(fx, v3, "approve").statusCode())
-            val old = MarkdownChunker.parse(fx.engine.read(v1)!!.text)
-            assertEquals("revoked", old.status)
-            assertEquals(v3, old.supersededBy)
-            assertEquals(v2Before, fx.engine.read(v2), "the pending version is left for its own review")
+            assertEquals("active", MarkdownChunker.parse(fx.engine.read(v3)!!.text).status)
+            assertEquals(v2Before, fx.engine.read(v2), "an unreviewed version is not retired by another's approval")
+            assertEquals(v1Before, fx.engine.read(v1), "the chain is not followed")
+        }
+    }
+
+    @Test
+    fun `A9 approving a procedure whose target is already retired never touches the version that replaced it`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val v1 = "memory/procedure/v1.md"
+            val v2 = "memory/procedure/v2.md"
+            val v3 = "memory/procedure/v3.md"
+            note(fx, v1, "type: procedure\nstatus: revoked\nsubject: deploy-api\nsuperseded_by: $v3", "1. Build\n2. Push")
+            note(fx, v3, "type: procedure\nstatus: active\nsubject: deploy-api\nsupersedes: $v1", "1. Build\n2. Push\n3. Check")
+            note(fx, v2, "type: procedure\nstatus: provisional\nsubject: deploy-api\nsupersedes: $v1", "1. Build\n2. Push\n3. Restart")
+            val v1Before = fx.engine.read(v1)!!
+            val v3Before = fx.engine.read(v3)!!
 
             assertEquals(200, act(fx, v2, "approve").statusCode())
-            val newer = MarkdownChunker.parse(fx.engine.read(v3)!!.text)
-            assertEquals("revoked", newer.status)
-            assertEquals(v2, newer.supersededBy, "the version approved last is the active one")
             assertEquals("active", MarkdownChunker.parse(fx.engine.read(v2)!!.text).status)
+            assertEquals(v1Before, fx.engine.read(v1))
+            assertEquals(v3Before, fx.engine.read(v3), "the approved newer version is left active")
         }
     }
 

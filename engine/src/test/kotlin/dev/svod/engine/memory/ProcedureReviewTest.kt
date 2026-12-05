@@ -119,7 +119,7 @@ class ProcedureReviewTest {
     private fun activeFor(fx: Fixture, vararg paths: String) = paths.filter { fx.doc(it).status == "active" && fx.doc(it).supersededBy == null }
 
     @Test
-    fun `two pending versions approved newest first never leave two active versions`() {
+    fun `a second pending version names the reviewed version and its approval leaves the other pending one alone`() {
         Fixture().use { fx ->
             val (v1, v2) = seed(fx)
             fx.index.waitIdle()
@@ -137,12 +137,12 @@ class ProcedureReviewTest {
             assertEquals(listOf(v3), activeFor(fx, v1, v2, v3))
             assertEquals(setOf(v2), fx.queued())
 
-            // Approving the older pending one later makes it the active version, still only one.
+            // v2's target is already retired: approving it only activates v2 and never touches v3.
+            val v3Before = runBlocking { fx.engine.read(v3)!! }
             val second = runBlocking { MemoryReview.apply(fx.engine, v2, MemoryReview.Action.APPROVE, null, reviewer) }
             assertTrue(second is MemoryReview.ReviewOutcome.Written && second.outcome is WriteOutcome.Success, second.toString())
-            assertEquals("revoked", fx.doc(v3).status)
-            assertEquals(v2, fx.doc(v3).supersededBy)
-            assertEquals(listOf(v2), activeFor(fx, v1, v2, v3))
+            assertEquals("active", fx.doc(v2).status)
+            assertEquals(v3Before, runBlocking { fx.engine.read(v3) }, "an approved version is never retired by a stale approval")
         }
     }
 

@@ -153,8 +153,8 @@ object MemoryReview {
 
     /**
      * Apply [action] to the memory at [path] as a frontmatter rewrite committed by [author]. Approving a
-     * procedure also revokes the reviewed live procedure its `supersedes` chain leads to ([liveProcedure])
-     * with superseded_by=[path], in the same commit; declining or reopening never touches it.
+     * procedure also revokes the live, reviewed procedure its `supersedes` names ([liveProcedure]) with
+     * superseded_by=[path], in the same commit; declining or reopening never touches it.
      */
     suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
@@ -193,33 +193,21 @@ object MemoryReview {
         doc.frontmatter["supersedes"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
-     * The reviewed, live procedure that approving [path] replaces, found from [start] (its `supersedes`).
-     * A pending (`provisional`) version is not it: no person approved it, so the chain is followed through
-     * its own `supersedes`, and a pending version is never retired by someone else's approval. A version
-     * already replaced is followed forward through `superseded_by` to the one that replaced it, so the
-     * version approved last is the active one and a subject never ends with two. Only procedures are
-     * retired; a chain that leads anywhere else, back to [path], or nowhere yields null.
+     * The note named by [target] (the approved note's `supersedes`) when approving [path] should retire it:
+     * a live, reviewed procedure. Null — approval then only activates [path] — when the target is missing,
+     * is [path] itself, is not a procedure, is already retired (revoked or superseded_by), or is still
+     * `provisional`: a version no person approved is never retired by another version's approval.
      */
     private suspend fun liveProcedure(
-        engine: SvodEngine, path: String, start: String?,
+        engine: SvodEngine, path: String, target: String?,
     ): Triple<String, dev.svod.engine.core.FileContent, ParsedDoc>? {
-        val seen = HashSet<String>()
-        var next = start
-        while (next != null && next != path && seen.add(next) && seen.size <= MAX_CHAIN) {
-            val file = engine.read(next) ?: return null
-            val d = MarkdownChunker.parse(file.text)
-            if (d.type != FactClassifier.PROCEDURE_TYPE) return null
-            next = when {
-                d.supersededBy != null -> d.supersededBy
-                d.status == "revoked" -> return null
-                d.status == "provisional" -> supersedesOf(d)
-                else -> return Triple(next, file, d)
-            }
-        }
-        return null
+        if (target == null || target == path) return null
+        val file = engine.read(target) ?: return null
+        val d = MarkdownChunker.parse(file.text)
+        if (d.type != FactClassifier.PROCEDURE_TYPE) return null
+        if (d.status == "revoked" || d.status == "provisional" || d.supersededBy != null) return null
+        return Triple(target, file, d)
     }
-
-    private const val MAX_CHAIN = 50
 
     /** [oldText] with status=revoked + superseded_by=[newPath]; other frontmatter lines and the body kept as written. */
     private fun revoked(oldText: String, oldDoc: ParsedDoc, newPath: String): String {

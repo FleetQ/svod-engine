@@ -76,8 +76,8 @@ data class ClassificationPlan(
  *
  * Procedures ([PROCEDURE_TYPE]) are versioned by subject, not judged by similarity: a procedure
  * with a subject that is not an exact restatement is an [Classification.UPDATE] of the active
- * procedure for that subject found among the retrieved candidates (a reviewed, non-provisional one
- * preferred over a pending one). That holds for a `provisional`
+ * procedure for that subject found among the retrieved candidates (for a `provisional` incoming
+ * version, a reviewed candidate is preferred over a pending one). That holds for a `provisional`
  * (unreviewed) version too: it names the version it would replace, and the caller defers the revoke
  * until a person approves it. A procedure without a subject takes the generic path above.
  */
@@ -90,9 +90,9 @@ class FactClassifier(
 ) {
 
     /**
-     * [provisional] says the incoming memory will be stored unreviewed. It is advisory and does not
-     * change the plan: an unreviewed procedure is still an UPDATE of its subject's live version, and
-     * SvodTools leaves that version active until a person approves the new one.
+     * [provisional] says the incoming memory will be stored unreviewed. An unreviewed procedure is still
+     * an UPDATE of its subject's live version (SvodTools leaves that version active until a person
+     * approves the new one); it only prefers a reviewed candidate over a pending one as that version.
      */
     suspend fun plan(
         content: String, type: String, subject: String?, targetPath: String, provisional: Boolean = false,
@@ -115,9 +115,10 @@ class FactClassifier(
         val overlap = jaccard(incomingTokens, tokenize(byOverlap.body))
 
         // Procedures are versioned by subject: a new one for a subject replaces the active one.
-        // A reviewed version is preferred over a pending one: that is what a person approved and what runs.
+        // An unreviewed version names a reviewed one when there is one, not another pending version.
+        // An active write keeps picking by overlap among every live candidate, as before.
         if (type == PROCEDURE_TYPE && subject != null) {
-            val replaced = candidates.filter { it.status != "provisional" }
+            val replaced = if (!provisional) byOverlap else candidates.filter { it.status != "provisional" }
                 .maxByOrNull { jaccard(incomingTokens, tokenize(it.body)) } ?: byOverlap
             return ClassificationPlan(
                 Classification.UPDATE, replaced, 1.0,
