@@ -88,9 +88,12 @@ class MigrateFromSupermemoryDocsConsistencyTest {
         val spec = Files.readString(repoRoot.resolve("contract/openapi.yaml"))
         val start = spec.indexOf("\n    ImportRequest:")
         assertTrue(start >= 0, "contract/openapi.yaml has no ImportRequest schema")
-        val format = spec.indexOf("format:", start)
+        // Only ImportRequest itself: up to the next schema at the same indentation.
+        val end = Regex("""\n {4}\S""").find(spec, start + 1)?.range?.first ?: spec.length
+        val schema = spec.substring(start, end)
+        val format = schema.indexOf("\n        format:")
         assertTrue(format >= 0, "ImportRequest has no format property")
-        val enum = requireNotNull(Regex("""enum:\s*\[([^\]]*)]""").find(spec, format)) { "ImportRequest.format has no enum" }
+        val enum = requireNotNull(Regex("""enum:\s*\[([^\]]*)]""").find(schema, format)) { "ImportRequest.format has no enum" }
         return enum.groupValues[1].split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     }
 
@@ -110,7 +113,7 @@ class MigrateFromSupermemoryDocsConsistencyTest {
         val SUBCOMMAND = Regex("""svod-engine\s+([a-z][a-z-]*)""")
 
         /** A backticked name, or a list of them joined by commas / and / or, followed by "tool(s)". */
-        val TOOL_MENTION = Regex("""(`[a-z_]+`(?:\s*(?:,|and|or|/)\s*`[a-z_]+`)*)\s+(?:MCP\s+)?tools?\b""")
+        val TOOL_MENTION = Regex("""(`[a-z_]+`(?:\s*(?:,\s*(?:and|or)?|and|or|/)\s*`[a-z_]+`)*)\s+(?:MCP\s+)?tools?\b""")
 
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
     }
@@ -159,19 +162,21 @@ class MigrateFromSupermemoryDocsConsistencyTest {
         val targets = linkTargets(page).filter(::isRelative)
         assertTrue(targets.isNotEmpty(), "$PAGE has no relative links")
         val broken = mutableListOf<String>()
+        val anchorCache = mutableMapOf<Path, Set<String>>()
         targets.forEach { target ->
             val file = target.substringBefore('#')
             val anchor = target.substringAfter('#', "")
-            val resolved = if (file.isEmpty()) pagePath else docsDir.resolve(file).normalize()
+            val resolved = docsDir.resolve(file).normalize()
             if (!Files.exists(resolved)) {
                 broken += "$target (no file)"
-            } else if (anchor.isNotEmpty() && resolved.toString().endsWith(".md") && anchor !in anchorsOf(resolved)) {
+            } else if (anchor.isNotEmpty() && file.endsWith(".md") && anchor !in anchorCache.getOrPut(resolved) { anchorsOf(resolved) }) {
                 broken += "$target (no heading '#$anchor')"
             }
         }
         assertTrue(broken.isEmpty(), "$PAGE has broken relative links: $broken")
+        val own = anchorsOf(pagePath)
         val inPage = Regex("""\]\(#([^)\s]+)\)""").findAll(page).map { it.groupValues[1] }
-            .filter { it !in anchorsOf(pagePath) }.toList()
+            .filter { it !in own }.toList()
         assertTrue(inPage.isEmpty(), "$PAGE has broken in-page anchors: $inPage")
     }
 

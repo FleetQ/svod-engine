@@ -75,7 +75,7 @@ today, use it and convert each memory as below. Otherwise use this manual fallba
    ```
 
 3. Name each file after its Supermemory id (for example `abc123.md`), so a second export lands on
-   the same paths, and keep all of them in one folder.
+   the same paths and is not imported twice, and keep all of them in one folder.
 
 ## Importing into Svod
 
@@ -90,7 +90,11 @@ svod-engine import ‹config.json› ‹folder› supermemory
 - The files are copied as they are, frontmatter included, through the single writer. The import is
   committed to git in batches, and the notes are indexed for search.
 - Running the import again is safe: a note whose content is unchanged is left alone, and a note
-  you have since edited in Svod is skipped and never overwritten.
+  whose content differs is skipped and never overwritten. That includes a memory you changed in
+  Supermemory after the first import: the import does not update it, so edit that note in Svod.
+- The import reports the paths it skipped (the command prints them; the App API returns them in
+  `skipped`). A file is also skipped when secret scanning finds a
+  secret in it, so check that list.
 - While the engine is running, use the App API instead, with the same folder:
 
   ```bash
