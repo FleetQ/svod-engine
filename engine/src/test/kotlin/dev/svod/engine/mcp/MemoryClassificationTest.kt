@@ -40,6 +40,7 @@ class MemoryClassificationTest {
     private class ClassifyFixture(
         adjudicator: MemoryAdjudicator? = null,
         embedder: Embedder = NoneEmbedder,
+        requireReview: Boolean = true,
     ) : AutoCloseable {
         val root: Path = Files.createTempDirectory("svod-classify-")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -49,7 +50,7 @@ class MemoryClassificationTest {
         val tools = SvodTools(
             engine, index,
             AuditLog(root.resolve(".svod").resolve("audit").resolve("audit.log")),
-            RateLimiter.default(), EventBus(), adjudicator,
+            RateLimiter.default(), EventBus(), adjudicator, requireReview = requireReview,
         )
 
         init { engine.onCommit { index.onCommit(it) } }
@@ -289,7 +290,7 @@ class MemoryClassificationTest {
 
     @Test
     fun `procedure - first version is stored active under memory slash procedure`() = runBlocking {
-        ClassifyFixture().use { fx ->
+        ClassifyFixture(requireReview = false).use { fx ->
             val r = fx.tools.remember(fx.write, PROC_V1, "procedure", "deploy-api", null, null, null, null, null)
             assertEquals("written", str(r, "status"))
             assertEquals("NEW", str(r, "classification"))
@@ -306,7 +307,7 @@ class MemoryClassificationTest {
 
     @Test
     fun `procedure - a refined version on the same subject revokes and links the previous one without an adjudicator`() = runBlocking {
-        ClassifyFixture(adjudicator = null).use { fx ->
+        ClassifyFixture(adjudicator = null, requireReview = false).use { fx ->
             val first = fx.tools.remember(fx.write, PROC_V1, "procedure", "deploy-api", null, null, null, null, null)
             fx.index.waitIdle()
             val firstPath = str(first, "path")!!
@@ -336,7 +337,7 @@ class MemoryClassificationTest {
 
     @Test
     fun `procedure - different subjects or no subject are never merged`() = runBlocking {
-        ClassifyFixture(adjudicator = null).use { fx ->
+        ClassifyFixture(adjudicator = null, requireReview = false).use { fx ->
             val api = fx.tools.remember(fx.write, PROC_V1, "procedure", "deploy-api", null, null, null, null, null)
             fx.index.waitIdle()
             val web = fx.tools.remember(fx.write, PROC_V2, "procedure", "deploy-web", null, null, null, null, null)
@@ -344,7 +345,7 @@ class MemoryClassificationTest {
             assertEquals("active", fm(fx, str(api, "path")!!).status)
             assertEquals("active", fm(fx, str(web, "path")!!).status)
         }
-        ClassifyFixture(adjudicator = null).use { fx ->
+        ClassifyFixture(adjudicator = null, requireReview = false).use { fx ->
             val a = fx.tools.remember(fx.write, PROC_V1, "procedure", null, null, null, null, null, null)
             fx.index.waitIdle()
             val b = fx.tools.remember(fx.write, PROC_V2, "procedure", null, null, null, null, null, null)
@@ -355,26 +356,46 @@ class MemoryClassificationTest {
     }
 
     @Test
-    fun `procedure - a provisional version does not retire the active one by subject`() = runBlocking {
-        ClassifyFixture(adjudicator = null).use { fx ->
+    fun `procedure - a provisional version names the active one but does not retire it`() = runBlocking {
+        ClassifyFixture(adjudicator = null, requireReview = false).use { fx ->
             val first = fx.tools.remember(fx.write, PROC_V1, "procedure", "deploy-api", null, null, null, null, null)
             fx.index.waitIdle()
             val firstPath = str(first, "path")!!
 
             val second = fx.tools.remember(fx.write, PROC_V2, "procedure", "deploy-api", null, null, "provisional", null, null)
+            val secondPath = str(second, "path")!!
             assertEquals("written", str(second, "status"))
             assertEquals("provisional", str(second, "memoryStatus"))
-            // The generic path: lexical overlap in the ambiguous band with no judge ⇒ UNCERTAIN.
-            assertEquals("UNCERTAIN", str(second, "classification"))
+            assertEquals("UPDATE", str(second, "classification"))
+            assertEquals(firstPath, str(second, "pendingSupersede"))
             assertNull(second.data["superseded"])
+            assertEquals(firstPath, fm(fx, secondPath).frontmatter["supersedes"])
             assertEquals("active", fm(fx, firstPath).status)
             assertNull(fm(fx, firstPath).supersededBy)
         }
     }
 
     @Test
+    fun `procedure - an active write still picks its predecessor by overlap among every live version`() = runBlocking {
+        ClassifyFixture(adjudicator = null, requireReview = false).use { fx ->
+            val first = fx.tools.remember(fx.write, PROC_V1, "procedure", "deploy-api", null, null, null, null, null)
+            fx.index.waitIdle()
+            val pending = fx.tools.remember(fx.write, PROC_V2, "procedure", "deploy-api", null, null, "provisional", null, null)
+            fx.index.waitIdle()
+            val pendingPath = str(pending, "path")!!
+
+            // Closest to the pending version; an active write keeps choosing by overlap, as before.
+            val third = fx.tools.remember(fx.write, PROC_V2 + "\n5. Check the health endpoint", "procedure", "deploy-api", null, null, null, null, null)
+            assertEquals("UPDATE", str(third, "classification"))
+            assertEquals(pendingPath, str(third, "superseded"))
+            assertEquals("revoked", fm(fx, pendingPath).status)
+            assertEquals("active", fm(fx, str(first, "path")!!).status)
+        }
+    }
+
+    @Test
     fun `procedure - context_pack enumerate type=procedure returns only the active version in full`() = runBlocking {
-        ClassifyFixture(adjudicator = null).use { fx ->
+        ClassifyFixture(adjudicator = null, requireReview = false).use { fx ->
             fx.tools.remember(fx.write, PROC_V1, "procedure", "deploy-api", null, null, null, null, null)
             fx.index.waitIdle()
             val second = fx.tools.remember(fx.write, PROC_V2, "procedure", "deploy-api", null, null, null, null, null)

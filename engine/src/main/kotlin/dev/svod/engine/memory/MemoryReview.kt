@@ -1,6 +1,8 @@
 package dev.svod.engine.memory
 
 import dev.svod.engine.core.Author
+import dev.svod.engine.core.FileContent
+import dev.svod.engine.core.GuardedWrite
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.WriteOutcome
 import dev.svod.engine.index.IndexService
@@ -60,7 +62,7 @@ fun patchFrontmatter(raw: String, set: Map<String, String>, remove: Set<String>)
 }
 
 /**
- * The review queue for agent-written memory. `remember` stores fact/policy as `provisional`, which the
+ * The review queue for agent-written memory. `remember` stores fact/policy/procedure as `provisional`, which the
  * default recall filter hides, so without a person confirming them most memories never reach an agent.
  * Approval has no MCP tool, which keeps review with a person for agents that follow the defaults. It is not
  * a security boundary: `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter.
@@ -151,8 +153,17 @@ object MemoryReview {
         }
     }
 
-    /** Apply [action] to the memory at [path] as a frontmatter rewrite committed by [author]. */
-    suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author): ReviewOutcome {
+    /**
+     * Apply [action] to the memory at [path] as a frontmatter rewrite committed by [author]. Approving a
+     * procedure also revokes the live, reviewed procedure its `supersedes` names ([liveProcedure]) with
+     * superseded_by=[path], in the same commit; declining or reopening never touches it.
+     */
+    suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author): ReviewOutcome =
+        apply(engine, path, action, expectedRevision, author, retried = false)
+
+    private suspend fun apply(
+        engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, retried: Boolean,
+    ): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
         val doc = MarkdownChunker.parse(current.text)
         if (path.startsWith(SESSIONS_PREFIX) || ("status" !in doc.frontmatter && "type" !in doc.frontmatter)) {
@@ -165,7 +176,57 @@ object MemoryReview {
         // The body is never touched: a review changes the memory's state, never what it says.
         val text = patchFrontmatter(current.text, set, remove)
             ?: (frontmatterFences(LinkedHashMap<String, Any?>(doc.frontmatter).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
-        return ReviewOutcome.Written(engine.write(path, text, expectedRevision ?: current.revision, author), action.status)
+        val expected = expectedRevision ?: current.revision
+
+        // Approving a procedure version replaces the live version it names, in the same commit.
+        val live = if (action == Action.APPROVE && doc.type == FactClassifier.PROCEDURE_TYPE) {
+            liveProcedure(engine, path, supersedesOf(doc))
+        } else null
+        if (live != null) {
+            val (target, old, oldDoc) = live
+            val files = linkedMapOf(path to text, target to revoked(old.text, oldDoc, path))
+            val guards = linkedMapOf<String, String?>(path to expected, target to old.revision)
+            val outcome = when (val w = engine.writeGuarded(files, guards, author, "memory review: approve $path (supersedes $target)")) {
+                is GuardedWrite.Applied -> WriteOutcome.Success(path, w.revisions[path]!!, w.commit)
+                // Only the old version moved, not the note under review: re-read it once rather than
+                // answering with a conflict on a path the reviewer never sent.
+                is GuardedWrite.Stale -> if (w.path == target && !retried) {
+                    return apply(engine, path, action, expectedRevision, author, retried = true)
+                } else {
+                    WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
+                }
+                is GuardedWrite.Blocked -> WriteOutcome.Blocked(w.path, w.findings)
+            }
+            return ReviewOutcome.Written(outcome, action.status)
+        }
+        return ReviewOutcome.Written(engine.write(path, text, expected, author), action.status)
+    }
+
+    private fun supersedesOf(doc: ParsedDoc): String? =
+        doc.frontmatter["supersedes"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * The note named by [target] (the approved note's `supersedes`) when approving [path] should retire it:
+     * a live, reviewed procedure. Null — approval then only activates [path] — when the target is missing,
+     * is [path] itself, is not a procedure, is already retired (revoked or superseded_by), or is still
+     * `provisional`: a version no person approved is never retired by another version's approval.
+     */
+    private suspend fun liveProcedure(
+        engine: SvodEngine, path: String, target: String?,
+    ): Triple<String, FileContent, ParsedDoc>? {
+        if (target == null || target == path) return null
+        val file = engine.read(target) ?: return null
+        val d = MarkdownChunker.parse(file.text)
+        if (d.type != FactClassifier.PROCEDURE_TYPE) return null
+        if (d.status == "revoked" || d.status == "provisional" || d.supersededBy != null) return null
+        return Triple(target, file, d)
+    }
+
+    /** [oldText] with status=revoked + superseded_by=[newPath]; other frontmatter lines and the body kept as written. */
+    private fun revoked(oldText: String, oldDoc: ParsedDoc, newPath: String): String {
+        val set = linkedMapOf("status" to "revoked", "superseded_by" to newPath)
+        return patchFrontmatter(oldText, set, emptySet())
+            ?: (frontmatterFences(LinkedHashMap<String, Any?>(oldDoc.frontmatter).apply { putAll(set) }) + oldDoc.body.trimStart('\n'))
     }
 
     /**

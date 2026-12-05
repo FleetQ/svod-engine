@@ -73,7 +73,7 @@ index. The result:
 | **Pluggable embeddings** | Default `onnx-local` runs `multilingual-e5-small` (MIT) in-process via ONNX Runtime — no server, no Python, no network at query time. Or `local-ollama` (a local Ollama server), `remote-openai` (any OpenAI-compatible `/v1/embeddings` endpoint, API key as a Secrets ref), or `none` for a guaranteed BM25-only baseline. Switchable at runtime via `PUT /api/v1/embedder`; `POST /api/v1/embedder/models` lists what a provider can serve. |
 | **Optional reranking** | A second-stage cross-encoder re-scores the fused candidates for a relevance lift — opt-in, default off, degrades to the fused order on any failure. Configured under `reranker` and reported in `GET /settings`. |
 | **MCP server for agents** | 23 tools over streamable HTTP, per-agent bearer tokens → git author (or the bound person, see team sharing), read-only/write roles, token-bucket rate limiting, append-only audit log, optional TLS. Memory review is chosen per agent (`requireReview`). |
-| **Typed memory + review** | `remember` turns an observation into a typed memory note (policy / preference / fact / episode / procedure) with a lifecycle; `context_pack` recalls it (ranked, or the whole rule book with `enumerate=true`). Review is per agent via `agents[].requireReview` (agents without one follow `memory.requireReview`) and **off by default since 1.30.0**; an agent that opts in has its fact/policy wait `provisional` in the review queue (`GET`/`POST /api/v1/memory/review`, the viewer's Memory review pane) until a person approves it. Opt-in `memory.selfContainmentCheck` flags a remembered memory that only makes sense inside its conversation (relative time, "as discussed above", a leading pronoun) with `needs-review: true` and returns the findings so the agent can rewrite it. See [ADR-0018](docs/adr/0018-memory-fact-classification.md). |
+| **Typed memory + review** | `remember` turns an observation into a typed memory note (policy / preference / fact / episode / procedure) with a lifecycle; `context_pack` recalls it (ranked, or the whole rule book with `enumerate=true`). Review is per agent via `agents[].requireReview` (agents without one follow `memory.requireReview`) and **off by default since 1.30.0**; an agent that opts in has its fact/policy/procedure wait `provisional` in the review queue (`GET`/`POST /api/v1/memory/review`, the viewer's Memory review pane) until a person approves it; approving a procedure revokes and links the version it supersedes in the reviewer's commit. Opt-in `memory.selfContainmentCheck` flags a remembered memory that only makes sense inside its conversation (relative time, "as discussed above", a leading pronoun) with `needs-review: true` and returns the findings so the agent can rewrite it. See [ADR-0018](docs/adr/0018-memory-fact-classification.md). |
 | **Local App API + WebSocket** | An HTTP/JSON API for UIs (loopback by default; a shared engine serves it over TLS with personal keys), plus a live `/api/v1/events` stream (agent activity, commits, index updates, conflicts) so a UI feels alive. |
 | **Wikilink graph + thematic graph** | `[[wikilinks]]` parsed into a backlink/outlink graph. Moving or renaming a note **rewrites every backlink in a single commit** — link integrity for free. Optionally (`graph.enabled`), a derived note graph (wikilinks + kNN similarity over the stored vectors) is clustered by Louvain into thematic communities, with optional build-time summaries: MCP `graph_communities` / `graph_community` / `graph_status`, App API `graph/communities` / `graph/community` / `graph/status` / `graph/rebuild`. |
 | **Team vault sharing** | People are App API principals with personal keys, an `admin` flag and per-vault grants ([ADR-0019](docs/adr/0019-app-api-principals.md)). An agent can be bound to a person (`agents[].user`) and get a role per vault (`reader` / `writer` / `maintainer`); a bound agent's commits are authored by the person with a `Svod-Agent:` trailer, so history shows who stands behind each change. See [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md). |
@@ -170,18 +170,20 @@ enforced *before* the engine is touched.
 - **Procedures.** `type: procedure` holds ordered how-to steps (one per line) for a `subject`. A new
   `active` version for a subject is an attributed git commit that revokes and links the previous one
   when the similarity search for the new text finds it (no model judges it; a full rewrite may not
-  be found, so pass `supersedes` then). A `provisional` version, e.g. from `extract_memories`, is not
-  matched by subject: it is classified like any other memory, so it does not retire the approved one
-  just for sharing its subject. Load them all with
+  be found, so pass `supersedes` then). A `provisional` version (from an agent with `requireReview`,
+  or from `extract_memories`) records `supersedes:` and `remember` returns it as `pendingSupersede`,
+  but the approved version stays active: approving the new version in the review queue revokes the
+  version it supersedes and sets its `superseded_by` in the same commit, under the reviewer's name.
+  Declining it leaves the old one active. Load them all with
   `context_pack` `enumerate=true` `type=procedure`.
 - `remember` is the **promotion gate**: it turns an observation into a durable typed memory note —
-  dedups by content, sets `status` by type (fact/policy enter `provisional`), and `supersedes` an
+  dedups by content, sets `status` by type (fact/policy/procedure enter `provisional` under review), and `supersedes` an
   older memory by revoking + linking it — so an agent-written KB doesn't poison its own recall.
   Review of agent-written memory is chosen per agent. By default (since 1.30.0) there is none: every
   memory enters `active` at once, an `UNCERTAIN` one with `needs-review: true` so a person can still
   look at it, and a `CONTRADICTION` with its `contradicts:` link to the other side. An agent with
   `"requireReview": true` in its `agents[]` entry (or set via `PUT /api/v1/agents/{id}`) has its
-  fact/policy stored `provisional`, waiting in the review queue until a person approves it in the
+  fact/policy/procedure stored `provisional`, waiting in the review queue until a person approves it in the
   reference web viewer's Memory review pane (`examples/web-viewer`) or through
   `POST /api/v1/memory/review`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
   `false`). Each agent's MCP instructions and tool descriptions say what applies to it, and

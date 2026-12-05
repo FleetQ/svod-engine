@@ -35,6 +35,8 @@ data class MemoryCandidate(
     val revision: Revision,
     val body: String,
     val subject: String?,
+    /** The candidate's frontmatter `status` when it was read; null when unknown. */
+    val status: String? = null,
 )
 
 /**
@@ -74,8 +76,10 @@ data class ClassificationPlan(
  *
  * Procedures ([PROCEDURE_TYPE]) are versioned by subject, not judged by similarity: a procedure
  * with a subject that is not an exact restatement is an [Classification.UPDATE] of the active
- * procedure for that subject found among the retrieved candidates. A procedure without a subject,
- * or one stored `provisional` (unreviewed, e.g. extracted), takes the generic path above.
+ * procedure for that subject found among the retrieved candidates (for a `provisional` incoming
+ * version, a reviewed candidate is preferred over a pending one). That holds for a `provisional`
+ * (unreviewed) version too: it names the version it would replace, and the caller defers the revoke
+ * until a person approves it. A procedure without a subject takes the generic path above.
  */
 class FactClassifier(
     private val engine: SvodEngine,
@@ -86,8 +90,9 @@ class FactClassifier(
 ) {
 
     /**
-     * [provisional] says the incoming memory will be stored unreviewed. An unreviewed procedure must
-     * not retire the approved one, so it skips the procedure rule and takes the generic path.
+     * [provisional] says the incoming memory will be stored unreviewed. An unreviewed procedure is still
+     * an UPDATE of its subject's live version (SvodTools leaves that version active until a person
+     * approves the new one); it only prefers a reviewed candidate over a pending one as that version.
      */
     suspend fun plan(
         content: String, type: String, subject: String?, targetPath: String, provisional: Boolean = false,
@@ -110,9 +115,13 @@ class FactClassifier(
         val overlap = jaccard(incomingTokens, tokenize(byOverlap.body))
 
         // Procedures are versioned by subject: a new one for a subject replaces the active one.
-        if (type == PROCEDURE_TYPE && subject != null && !provisional) {
+        // An unreviewed version names a reviewed one when there is one, not another pending version.
+        // An active write keeps picking by overlap among every live candidate, as before.
+        if (type == PROCEDURE_TYPE && subject != null) {
+            val replaced = if (!provisional) byOverlap else candidates.filter { it.status != "provisional" }
+                .maxByOrNull { jaccard(incomingTokens, tokenize(it.body)) } ?: byOverlap
             return ClassificationPlan(
-                Classification.UPDATE, byOverlap, 1.0,
+                Classification.UPDATE, replaced, 1.0,
                 "procedure: a new version for subject '$subject' replaces the previous one", guards,
             )
         }
@@ -193,7 +202,7 @@ class FactClassifier(
             if (parsed.status == "revoked" || parsed.supersededBy != null) continue
             val candidateSubject = parsed.frontmatter["subject"]?.toString()
             if (subject != null && !candidateSubject.equals(subject, ignoreCase = true)) continue
-            out[path] = MemoryCandidate(path, file.revision, parsed.body.trim(), candidateSubject)
+            out[path] = MemoryCandidate(path, file.revision, parsed.body.trim(), candidateSubject, parsed.status)
         }
         return out.values.toList()
     }
