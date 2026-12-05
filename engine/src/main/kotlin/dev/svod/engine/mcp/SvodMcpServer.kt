@@ -464,7 +464,7 @@ class SvodMcpServer(
                 t!!.contextPack(agent, q, req.int("tokenBudget", 2000), req.bool("enumerate", false), req.bool("graphExpand", false), req.str("asOf")).toCallToolResult()
             }
         }
-        tool("remember", "Promote an observation into durable typed memory (policy/preference/fact/episode/procedure). type=procedure stores ordered how-to steps (one step per line) for a subject; a later active procedure with the same subject replaces and links the previous version that the similarity search finds (pass 'supersedes' after a full rewrite), so pass a stable subject such as deploy-api; a provisional version does not replace anything by subject and is classified like any other memory. Classifies the incoming memory against existing memory of the same type+subject and returns 'classification' (NEW|DUPLICATE|UPDATE|CONTRADICTION|UNCERTAIN) with 'relatedNote' and 'confidence': DUPLICATE is a no-op, UPDATE revokes+links its predecessor, CONTRADICTION keeps BOTH sides linked by 'contradicts' (never overwrites), UNCERTAIN is stored with 'needs-review: true'. " + rememberReviewText(review) + " Write the memory so it reads on its own months later: name the thing instead of 'it' or 'they', use an absolute date instead of 'today', no 'as discussed above'. If the engine runs the self-containment check, a memory that leans on its conversation is stored with 'needs-review: true' and the result lists it in 'selfContainment' with a 'hint'. Use 'supersedes' to declare a replacement explicitly. 'expiresAt' (ISO-8601 instant or date, must be in the future) stores 'expires_at'; recall hides the memory after it. Do not use it for scratch notes or drafts: write those under messy/.", mapOf("content" to "string", "type" to "string", "subject" to "string", "confidence" to "number", "source" to "string", "status" to "string", "into" to "string", "supersedes" to "string", "expiresAt" to "string"), listOf("content")) { req ->
+        tool("remember", "Promote an observation into durable typed memory (policy/preference/fact/episode/procedure). type=procedure stores ordered how-to steps (one step per line) for a subject; a later active procedure with the same subject replaces and links the previous version that the similarity search finds (pass 'supersedes' after a full rewrite), so pass a stable subject such as deploy-api; a provisional version names the version it would replace (returned as 'pendingSupersede', stored as 'supersedes') and replaces it only when a person approves it. Classifies the incoming memory against existing memory of the same type+subject and returns 'classification' (NEW|DUPLICATE|UPDATE|CONTRADICTION|UNCERTAIN) with 'relatedNote' and 'confidence': DUPLICATE is a no-op, UPDATE revokes+links its predecessor, CONTRADICTION keeps BOTH sides linked by 'contradicts' (never overwrites), UNCERTAIN is stored with 'needs-review: true'. " + rememberReviewText(review) + " Write the memory so it reads on its own months later: name the thing instead of 'it' or 'they', use an absolute date instead of 'today', no 'as discussed above'. If the engine runs the self-containment check, a memory that leans on its conversation is stored with 'needs-review: true' and the result lists it in 'selfContainment' with a 'hint'. Use 'supersedes' to declare a replacement explicitly. 'expiresAt' (ISO-8601 instant or date, must be in the future) stores 'expires_at'; recall hides the memory after it. Do not use it for scratch notes or drafts: write those under messy/.", mapOf("content" to "string", "type" to "string", "subject" to "string", "confidence" to "number", "source" to "string", "status" to "string", "into" to "string", "supersedes" to "string", "expiresAt" to "string"), listOf("content")) { req ->
             val (t, d) = routed(req, "remember")
             d ?: t!!.remember(agent, req.str("content") ?: "", req.str("type"), req.str("subject"), req.double("confidence"), req.str("source"), req.str("status"), req.str("into"), req.str("supersedes"), req.str("expiresAt")).toCallToolResult()
         }
@@ -610,8 +610,9 @@ class SvodMcpServer(
                 "After a run that worked, record the reusable how-to with 'remember' as type 'procedure' with a subject, " +
                 "and load all of them with 'context_pack' enumerate=true type=procedure. " +
                 (if (requireReview) {
-                    "A fact or policy defaults to 'provisional', hidden from search and context_pack until a person approves it " +
-                        "in the Svod app. Do not pass status='active' for a fact or policy: that skips the person's review. "
+                    "A fact, policy or procedure defaults to 'provisional', hidden from search and context_pack until a person approves it " +
+                        "in the Svod app; a new procedure version replaces the active one only when a person approves it. " +
+                        "Do not pass status='active' for a fact or policy or procedure: that skips the person's review. "
                 } else {
                     "Your memories are stored 'active' and are found by search at once, without a person's review; one " +
                         "classified UNCERTAIN (or flagged by the self-containment check) carries 'needs-review: true' and a CONTRADICTION keeps a 'contradicts' link to the other side. "
@@ -626,8 +627,9 @@ class SvodMcpServer(
 
         internal fun rememberReviewText(requireReview: Boolean): String =
             if (requireReview) {
-                "fact/policy default to 'provisional': hidden from search and context_pack until a person approves them in the Svod app " +
-                    "(the review queue has no MCP tool). Do not pass status='active' for a fact or policy: that skips the person's review."
+                "fact/policy/procedure default to 'provisional': hidden from search and context_pack until a person approves them in the Svod app " +
+                    "(the review queue has no MCP tool); a new procedure version replaces the active one only when a person approves it. " +
+                    "Do not pass status='active' for a fact or policy or procedure: that skips the person's review."
             } else {
                 "fact/policy are stored 'active' (memory review is off for you): found by search at once. One classified UNCERTAIN " +
                     "(or flagged by the self-containment check) also carries 'needs-review: true' so a person can look at it in the Svod app."

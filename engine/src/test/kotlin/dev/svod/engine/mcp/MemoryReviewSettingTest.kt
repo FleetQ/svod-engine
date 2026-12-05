@@ -92,6 +92,35 @@ class MemoryReviewSettingTest {
     }
 
     @Test
+    fun `default - a remembered procedure is provisional and queued`() {
+        Fixture(requireReview = true).use { fx ->
+            val r = fx.remember("1. Run the tests\n2. Push the image", "procedure")
+            assertEquals("provisional", str(r, "memoryStatus"))
+            assertEquals("provisional", fx.fileStatus(str(r, "path")!!))
+            assertEquals(setOf(str(r, "path")), fx.queued())
+        }
+    }
+
+    @Test
+    fun `review off - a remembered procedure is active and not queued`() {
+        Fixture(requireReview = false).use { fx ->
+            val r = fx.remember("1. Run the tests\n2. Push the image", "procedure")
+            assertEquals("active", str(r, "memoryStatus"))
+            assertEquals("active", fx.fileStatus(str(r, "path")!!))
+            assertTrue(fx.queued().isEmpty())
+        }
+    }
+
+    @Test
+    fun `an agent that turned review off writes an active procedure on an engine that reviews`() {
+        Fixture(requireReview = true, agentReview = false).use { fx ->
+            val r = fx.remember("1. Run the tests\n2. Push the image", "procedure")
+            assertEquals("active", str(r, "memoryStatus"))
+            assertTrue(fx.queued().isEmpty())
+        }
+    }
+
+    @Test
     fun `review off - a remembered fact and policy are active and not queued`() {
         Fixture(requireReview = false).use { fx ->
             val fact = fx.remember(US)

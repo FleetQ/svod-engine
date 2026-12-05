@@ -785,11 +785,12 @@ class SvodTools(
     /**
      * Promotion gate: turn an observation into a durable, typed memory note. Mirrors the
      * classify→dedup→verify→write flow: scope is the vault; dedup is by normalized content hash
-     * (identical content+type ⇒ no second note); status defaults by type (fact/policy enter
+     * (identical content+type ⇒ no second note); status defaults by type (fact/policy/procedure enter
      * `provisional` — kept out of recall until confirmed — when the writing agent reviews memory
      * (its own `requireReview`, else `memory.requireReview`); otherwise every memory enters `active`,
-     * an UNCERTAIN one still flagged `needs-review: true`; preference/episode/procedure/note are always `active`);
-     * a `supersedes` target is revoked and linked. Writes through the engine (secret-scanned,
+     * an UNCERTAIN one still flagged `needs-review: true`; preference/episode/note are always `active`);
+     * a `supersedes` target is revoked and linked, except by a `provisional` procedure, which only names
+     * it (`pendingSupersede`) and replaces it when a person approves it (MemoryReview.apply). Writes through the engine (secret-scanned,
      * committed, indexed, conflict-guarded). Keeps an agent-written KB from poisoning itself.
      *
      * Before persisting, the incoming memory is CLASSIFIED against existing memory of the same type
@@ -912,6 +913,8 @@ class SvodTools(
         )
         val st = if (personal.isNotEmpty()) "provisional" else callerStatus ?: defaultStatusFor(t, agent)
         val selfFindings = selfContainmentScanner.scan(content)
+        // An unreviewed procedure must not retire the approved one: it names it, a person's approval replaces it.
+        val deferSupersede = t == FactClassifier.PROCEDURE_TYPE && st == "provisional"
 
         // Plan off the actor, apply inside it. If a candidate moved in between, the apply is refused
         // as stale and we re-plan against live state exactly once rather than committing a decision
@@ -967,7 +970,8 @@ class SvodTools(
             val files = LinkedHashMap<String, String>()
             files[path] = note
             // UPDATE keeps the predecessor's history: it is revoked and linked forward, never removed.
-            if (plan.classification == Classification.UPDATE && related != null) {
+            // A provisional procedure only names it; approving the new version revokes it (MemoryReview.apply).
+            if (plan.classification == Classification.UPDATE && related != null && !deferSupersede) {
                 engine.read(related.path)?.let { files[related.path] = revoke(it.text, path) }
             }
             val guards = LinkedHashMap<String, String?>()
@@ -988,7 +992,9 @@ class SvodTools(
                         put("classification", plan.classification.name)
                         put("confidence", plan.confidence); put("rationale", plan.rationale)
                         related?.let { put("relatedNote", it.path) }
-                        if (plan.classification == Classification.UPDATE && related != null) put("superseded", related.path)
+                        if (plan.classification == Classification.UPDATE && related != null) {
+                            put(if (deferSupersede) "pendingSupersede" else "superseded", related.path)
+                        }
                         if (plan.classification == Classification.CONTRADICTION && related != null) {
                             put("contradicts", related.path)
                             put("message", "kept both memories; neither was overwritten")
@@ -1023,7 +1029,7 @@ class SvodTools(
      * CONTRADICTION is `active` with its `contradicts:` link, so a person can still find both.
      */
     private fun defaultStatusFor(type: String, agent: AgentIdentity): String = when {
-        type != "fact" && type != "policy" -> "active"             // preference / episode / procedure / note
+        type != "fact" && type != "policy" && type != FactClassifier.PROCEDURE_TYPE -> "active" // preference / episode / note
         agent.reviewsMemory(requireReview) -> "provisional"         // durable but kept out of recall until confirmed
         else -> "active"
     }

@@ -378,6 +378,52 @@ class MemoryReviewApiTest {
         }
     }
 
+    @Test
+    fun `A9 approving a provisional procedure revokes the version it supersedes in the same commit`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val v1 = "memory/procedure/v1.md"
+            val v2 = "memory/procedure/v2.md"
+            note(fx, v1, "type: procedure\nstatus: active\nsubject: deploy-api", "1. Build\n2. Push")
+            note(fx, v2, "type: procedure\nstatus: provisional\nsubject: deploy-api\nsupersedes: $v1", "1. Build\n2. Push\n3. Restart")
+            fx.index.waitIdle()
+            val v1Commits = fx.engine.history(v1).size
+
+            val r = act(fx, v2, "approve")
+            assertEquals(200, r.statusCode(), r.body())
+            val res = obj(r.body())
+            assertEquals("active", res.s("status"))
+            assertEquals(fx.engine.read(v2)!!.revision, res.s("revision"))
+
+            val newDoc = MarkdownChunker.parse(fx.engine.read(v2)!!.text)
+            assertEquals("active", newDoc.status)
+            val oldDoc = MarkdownChunker.parse(fx.engine.read(v1)!!.text)
+            assertEquals("revoked", oldDoc.status)
+            assertEquals(v2, oldDoc.supersededBy)
+            assertEquals("1. Build\n2. Push", oldDoc.body.trim(), "the old steps are kept")
+
+            val oldHistory = fx.engine.history(v1)
+            assertEquals(v1Commits + 1, oldHistory.size)
+            assertEquals(res.s("commit"), oldHistory.first().commit, "one commit for both files")
+            assertEquals(res.s("commit"), fx.engine.history(v2).first().commit)
+            assertEquals("svod-ui", oldHistory.first().authorName)
+        }
+    }
+
+    @Test
+    fun `A9 declining a provisional procedure leaves the version it supersedes active`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val v1 = "memory/procedure/v1.md"
+            val v2 = "memory/procedure/v2.md"
+            note(fx, v1, "type: procedure\nstatus: active\nsubject: deploy-api", "1. Build\n2. Push")
+            note(fx, v2, "type: procedure\nstatus: provisional\nsubject: deploy-api\nsupersedes: $v1", "1. Build\n2. Push\n3. Restart")
+            val before = fx.engine.read(v1)!!
+
+            assertEquals(200, act(fx, v2, "decline").statusCode())
+            assertEquals("revoked", MarkdownChunker.parse(fx.engine.read(v2)!!.text).status)
+            assertEquals(before, fx.engine.read(v1), "the active version is untouched")
+        }
+    }
+
     // ---- rule book ----
 
     private fun rulebook(fx: ApiFixture, query: String = ""): JsonObject {

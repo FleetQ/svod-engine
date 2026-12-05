@@ -1,0 +1,144 @@
+package dev.svod.engine.memory
+
+import dev.svod.engine.core.Author
+import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.WriteOutcome
+import dev.svod.engine.events.EventBus
+import dev.svod.engine.index.IndexService
+import dev.svod.engine.index.MarkdownChunker
+import dev.svod.engine.index.NoneEmbedder
+import dev.svod.engine.mcp.AgentIdentity
+import dev.svod.engine.mcp.AgentRegistry
+import dev.svod.engine.mcp.AuditLog
+import dev.svod.engine.mcp.RateLimiter
+import dev.svod.engine.mcp.SvodTools
+import dev.svod.engine.mcp.ToolResult
+import dev.svod.engine.mcp.WRITE_AGENT
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonPrimitive
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * A procedure written by an agent that reviews memory waits for a person: it is stored `provisional`,
+ * names the active version it would replace, and replaces it only when a person approves it.
+ */
+class ProcedureReviewTest {
+
+    private class Fixture : AutoCloseable {
+        val root: Path = Files.createTempDirectory("svod-procedure-review-")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val engine: SvodEngine = SvodEngine.open(root, scope)
+        val index: IndexService = IndexService(root, root.resolve(".svod").resolve("index"), NoneEmbedder).start()
+        val registry = AgentRegistry(listOf(WRITE_AGENT))
+        val tools = SvodTools(
+            engine, index, AuditLog(root.resolve(".svod").resolve("audit").resolve("audit.log")),
+            RateLimiter.default(), EventBus(), null, requireReview = true,
+        )
+
+        init { engine.onCommit { index.onCommit(it) } }
+
+        val write: AgentIdentity get() = registry.byAgentId("scribe")!!
+
+        fun doc(path: String) = runBlocking { MarkdownChunker.parse(engine.read(path)!!.text) }
+
+        fun queued(): Set<String> = runBlocking {
+            index.waitIdle()
+            MemoryReview.list(engine, index, MemoryReview.MAX_LIMIT).first.map { it.path }.toSet()
+        }
+
+        override fun close() { index.close(); engine.close() }
+    }
+
+    private val reviewer = Author("reviewer", "reviewer@svod.local")
+    private val V1 = "1. Run the unit tests\n2. Build the docker image\n3. Push the image to the registry"
+    private val V2 = "1. Run the unit tests\n2. Build the docker image with cache\n3. Push the image to the registry\n4. Restart the api pods"
+
+    private fun str(r: ToolResult, k: String) = r.data[k]?.jsonPrimitive?.content
+
+    /** An approved v1 (written active on purpose) and a reviewed agent's v2 for the same subject. */
+    private fun seed(fx: Fixture): Pair<String, String> = runBlocking {
+        val first = fx.tools.remember(fx.write, V1, "procedure", "deploy-api", null, null, "active", null, null)
+        assertEquals("active", str(first, "memoryStatus"))
+        fx.index.waitIdle()
+        val second = fx.tools.remember(fx.write, V2, "procedure", "deploy-api", null, null, null, null, null)
+        assertEquals("written", str(second, "status"))
+        assertEquals("provisional", str(second, "memoryStatus"))
+        assertEquals("UPDATE", str(second, "classification"))
+        assertEquals(str(first, "path"), str(second, "pendingSupersede"))
+        assertNull(second.data["superseded"], "nothing is replaced before a person approves")
+        str(first, "path")!! to str(second, "path")!!
+    }
+
+    @Test
+    fun `a reviewed agent's new procedure version waits and leaves the active one live`() {
+        Fixture().use { fx ->
+            val (v1, v2) = seed(fx)
+            assertEquals("provisional", fx.doc(v2).status)
+            assertEquals(v1, fx.doc(v2).frontmatter["supersedes"])
+            assertEquals("active", fx.doc(v1).status)
+            assertNull(fx.doc(v1).supersededBy)
+            assertEquals(setOf(v2), fx.queued())
+        }
+    }
+
+    @Test
+    fun `approving the new version activates it and revokes the old one in one commit by the reviewer`() {
+        Fixture().use { fx ->
+            val (v1, v2) = seed(fx)
+            val v1Commits = runBlocking { fx.engine.history(v1).size }
+
+            val outcome = runBlocking { MemoryReview.apply(fx.engine, v2, MemoryReview.Action.APPROVE, null, reviewer) }
+            assertTrue(outcome is MemoryReview.ReviewOutcome.Written, outcome.toString())
+            val written = outcome.outcome
+            assertTrue(written is WriteOutcome.Success, written.toString())
+            assertEquals("active", outcome.status)
+
+            assertEquals("active", fx.doc(v2).status)
+            assertEquals("revoked", fx.doc(v1).status)
+            assertEquals(v2, fx.doc(v1).supersededBy)
+            assertEquals(V1, fx.doc(v1).body.trim(), "the old steps are kept")
+
+            val history = runBlocking { fx.engine.history(v1) }
+            assertEquals(v1Commits + 1, history.size)
+            assertEquals(written.commit, history.first().commit, "the same commit retires the old version")
+            assertEquals("reviewer", history.first().authorName)
+            assertEquals(emptySet(), fx.queued())
+        }
+    }
+
+    @Test
+    fun `declining the new version leaves the old one active`() {
+        Fixture().use { fx ->
+            val (v1, v2) = seed(fx)
+            val outcome = runBlocking { MemoryReview.apply(fx.engine, v2, MemoryReview.Action.DECLINE, null, reviewer) }
+            assertTrue(outcome is MemoryReview.ReviewOutcome.Written && outcome.outcome is WriteOutcome.Success, outcome.toString())
+            assertEquals("revoked", fx.doc(v2).status)
+            assertEquals("active", fx.doc(v1).status)
+            assertNull(fx.doc(v1).supersededBy)
+        }
+    }
+
+    @Test
+    fun `approving when the old version is already retired only activates the new one`() {
+        Fixture().use { fx ->
+            val (v1, v2) = seed(fx)
+            runBlocking {
+                val old = fx.engine.read(v1)!!
+                fx.engine.write(v1, old.text.replace("status: active", "status: revoked"), old.revision, reviewer)
+            }
+            val before = runBlocking { fx.engine.read(v1)!! }
+            val outcome = runBlocking { MemoryReview.apply(fx.engine, v2, MemoryReview.Action.APPROVE, null, reviewer) }
+            assertTrue(outcome is MemoryReview.ReviewOutcome.Written && outcome.outcome is WriteOutcome.Success, outcome.toString())
+            assertEquals("active", fx.doc(v2).status)
+            assertEquals(before, runBlocking { fx.engine.read(v1) }, "an already retired version is left alone")
+        }
+    }
+}

@@ -128,6 +128,9 @@ class ExtractMemoriesToolTest {
             assertEquals("written", m["status"]!!.jsonPrimitive.content)
             assertEquals("provisional", m["memoryStatus"]!!.jsonPrimitive.content)
             assertTrue(m["superseded"] == null, m.toString())
+            assertEquals(firstPath, m["pendingSupersede"]?.jsonPrimitive?.content, m.toString())
+            val extracted = MarkdownChunker.parse(fx.engine.read(m["path"]!!.jsonPrimitive.content)!!.text)
+            assertEquals(firstPath, extracted.frontmatter["supersedes"], "names the version it would replace")
 
             val old = MarkdownChunker.parse(fx.engine.read(firstPath)!!.text)
             assertEquals("active", old.status, "the approved procedure stays live")
