@@ -696,7 +696,7 @@ class SvodTools(
         val rejected = findings.filter { it.action == ContentRuleScanner.Action.REJECT }
         if (rejected.isEmpty()) return null
         audit.record(agent.agentId, tool, "blocked", path, detail = "content rules: " + rejected.map { it.rule }.distinct().joinToString(", "))
-        return ToolResult.rejectedByRule(path, rejected.map { it.report() })
+        return ToolResult.rejectedByRule(path, rejected.map { it.report() }.distinct())
     }
 
     /**
@@ -1053,7 +1053,7 @@ class SvodTools(
                         if (personal.isNotEmpty()) putJsonArray("personalData") { personal.forEach { add(it.report()) } }
                         if (rules.isNotEmpty()) {
                             if (plan.classification != Classification.CONTRADICTION) put("message", CONTENT_RULE_MESSAGE)
-                            putJsonArray("contentRules") { rules.forEach { add(it.report()) } }
+                            putJsonArray("contentRules") { rules.map { it.report() }.distinct().forEach { add(it) } }
                         }
                         if (selfFindings.isNotEmpty()) {
                             putJsonArray("selfContainment") { selfFindings.forEach { add(it.report()) } }
@@ -1193,7 +1193,7 @@ class SvodTools(
                     if (contentRules.isNotEmpty()) {
                         put("memoryStatus", "provisional")
                         if (personalData.isEmpty()) put("message", CONTENT_RULE_MESSAGE)
-                        putJsonArray("contentRules") { contentRules.forEach { add(it.report()) } }
+                        putJsonArray("contentRules") { contentRules.map { it.report() }.distinct().forEach { add(it) } }
                     }
                 }
             }

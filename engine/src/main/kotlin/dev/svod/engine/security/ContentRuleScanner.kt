@@ -23,13 +23,13 @@ class ContentRuleScanner(private val rules: List<Rule>) {
          * `customers-archive/`.
          */
         fun appliesTo(path: String): Boolean {
-            val p = paths ?: return true
+            val p = folders ?: return true
             val normalized = normalize(path)
-            return p.any { folder ->
-                val f = normalize(folder)
-                f.isEmpty() || normalized == f || normalized.startsWith("$f/")
-            }
+            return p.any { f -> f.isEmpty() || normalized == f || normalized.startsWith("$f/") }
         }
+
+        /** [paths] normalised once, not on every write. */
+        private val folders: List<String>? = paths?.map { normalize(it) }
     }
 
     data class Finding(val rule: String, val action: Action, val line: Int, internal val value: String) {
@@ -39,9 +39,6 @@ class ContentRuleScanner(private val rules: List<Rule>) {
     }
 
     val enabled: Boolean get() = rules.isNotEmpty()
-
-    /** True when any rule applies to [path]. */
-    fun appliesTo(path: String): Boolean = rules.any { it.appliesTo(path) }
 
     fun scan(path: String, content: String): List<Finding> {
         val active = rules.filter { it.appliesTo(path) }

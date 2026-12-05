@@ -240,7 +240,8 @@ not a running, unlocked host.
   `status` while the match stays in it.
 - Tool results and the audit log carry rule names and line numbers only (for example
   `codename (line 2)`); the matched text is never returned or logged.
-- An invalid rule (bad regex, unknown action, blank or duplicate name, empty `paths`) fails
+- An invalid rule (bad regex, a pattern that matches empty text, unknown action, blank or
+  duplicate name, empty `paths` or a glob in it) fails
   `svod-engine doctor` and the engine refuses to start. The error names the rule, never the pattern.
 - Patterns are trusted operator config: there is no regex timeout, and a slow pattern runs on every
   agent write.

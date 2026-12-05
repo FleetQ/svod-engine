@@ -184,6 +184,12 @@ class SvodConfigTest {
         assertTrue(emptyPaths.any { "'r1'" in it && "paths" in it }, emptyPaths.toString())
         val blankPath = errorsFor(SvodConfig.ContentRuleSettings("r1", "x", "reject", listOf("customers/", " ")))
         assertTrue(blankPath.any { "'r1'" in it && "paths" in it }, blankPath.toString())
+        val globPath = errorsFor(SvodConfig.ContentRuleSettings("r1", "x", "reject", listOf("customers/*")))
+        assertTrue(globPath.any { "'r1'" in it && "glob" in it }, globPath.toString())
+
+        val matchesEmpty = errorsFor(SvodConfig.ContentRuleSettings("r1", "falcon|", "reject"))
+        assertTrue(matchesEmpty.any { "'r1'" in it && "empty text" in it }, matchesEmpty.toString())
+        assertTrue(matchesEmpty.none { "falcon" in it }, "the pattern is never echoed: $matchesEmpty")
     }
 
     @Test

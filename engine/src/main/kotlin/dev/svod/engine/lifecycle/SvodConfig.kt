@@ -591,7 +591,8 @@ data class SvodConfig(
                 errors += "$label pattern must be non-blank"
             } else {
                 try {
-                    Regex(r.pattern)
+                    // A pattern that matches empty text (`x*`, `a|`) matches every line of every write.
+                    if (Regex(r.pattern).containsMatchIn("")) errors += "$label pattern must not match empty text"
                 } catch (e: java.util.regex.PatternSyntaxException) {
                     errors += "$label pattern is not valid regex: ${e.description}"
                 }
@@ -602,6 +603,8 @@ data class SvodConfig(
             r.paths?.let { p ->
                 if (p.isEmpty()) errors += "$label paths must list at least one folder (omit it for all paths)"
                 else if (p.any { it.isBlank() }) errors += "$label paths must be non-blank"
+                // Folders are matched literally, so a glob would silently never match.
+                else if (p.any { f -> f.any { it in "*?[" } }) errors += "$label paths must be folders, not globs"
             }
         }
         return errors
