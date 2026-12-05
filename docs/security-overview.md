@@ -218,6 +218,36 @@ not a running, unlocked host.
 - Known false negatives: local phone numbers without a `+` prefix, names, postal addresses and
   national ID numbers are not detected.
 
+## Content rules
+
+- Content rules are **opt-in**: `contentRules` is an empty list, so they are off by default, and
+  `svod-engine init` does not set any. An operator adds them to the config as
+  `{"name": "...", "pattern": "<regex>", "action": "reject" | "review", "paths": ["folder/"]}`;
+  `paths` is optional (folders, no globs; `customers/` and `customers` both cover `customers/…` but
+  not `customers-archive/`, and a path written with `\` is matched as the `/` path it is stored at)
+  and without it a rule applies to every path.
+- [`security/ContentRuleScanner.kt`](../engine/src/main/kotlin/dev/svod/engine/security/ContentRuleScanner.kt)
+  matches each pattern line by line. Only an **agent's** MCP `write`, `edit`, `remember` and
+  `extract_memories` are checked, and only matches the call **adds** (text the note already held
+  does not count, so old notes stay editable). The App API, sync, import, `move`, `promote` and
+  session capture are not checked.
+- A `reject` match refuses the write like a secret match does: the result has status `blocked` and
+  nothing is committed. For `remember` the check runs before classification, so rejected text is
+  never sent to an embedder or model.
+- A `review` match stores the note with `status: provisional`, so it **does** enter git history, but
+  it waits in the Memory review queue, out of default recall, until a person approves it. As with
+  personal data review, an agent cannot clear a `provisional` or declined note by rewriting its
+  `status` while the match stays in it.
+- Tool results and the audit log carry rule names and line numbers only (for example
+  `codename (line 2)`); the matched text is never returned or logged.
+- An invalid rule (bad regex, a pattern that matches empty text, unknown action, blank or
+  duplicate name, empty `paths` or a glob in it) fails
+  `svod-engine doctor` and the engine refuses to start. The error names the rule, never the pattern.
+- Patterns are trusted operator config: there is no regex timeout, and a slow pattern runs on every
+  agent write.
+- It is **not a security boundary**. An agent can rephrase text so a pattern misses it, and an agent
+  with write access can delete or move a note.
+
 ## Audit trail
 
 - **Agents.** Every MCP write (successful, conflicting or blocked), every call refused by a
