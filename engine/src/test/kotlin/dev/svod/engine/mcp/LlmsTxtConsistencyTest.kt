@@ -121,6 +121,21 @@ class LlmsTxtConsistencyTest {
     }
 
     @Test
+    fun `llms txt Comparisons lists every docs compare page`() {
+        val lines = llms().lines()
+        val start = lines.indexOfFirst { it.trim() == "## Comparisons" }
+        assertTrue(start >= 0, "llms.txt has no '## Comparisons' section")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
+        val section = lines.subList(start, end).joinToString("\n")
+        val pages = Files.list(repoRoot.resolve("docs")).use { stream ->
+            stream.map { it.fileName.toString() }.filter { it.startsWith("compare-") && it.endsWith(".md") }.sorted().toList()
+        }
+        assertTrue(pages.isNotEmpty(), "docs/ has no compare-*.md pages")
+        val missing = pages.filter { "](docs/$it)" !in section }
+        assertTrue(missing.isEmpty(), "llms.txt '## Comparisons' does not link: $missing")
+    }
+
+    @Test
     fun `llms txt states the Apache-2_0 license and LICENSE agrees`() {
         assertTrue("Apache-2.0" in llms(), "llms.txt does not state the Apache-2.0 license")
         assertTrue("Apache License" in Files.readString(repoRoot.resolve("LICENSE")), "LICENSE is not the Apache License")
