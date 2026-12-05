@@ -39,7 +39,8 @@ policies wait in the Memory review queue until a person approves them. Agents ca
 person behind them, and vault grants carry roles. See
 [ADR-0018](adr/0018-memory-fact-classification.md) for typed memory and review, and
 [ADR-0020](adr/0020-team-sharing-users-and-roles.md) for users and roles. For other tools built
-around human review, see [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md).
+around human review, see [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md). If you
+want procedures (how-to memory) that a person approves, see [Svod vs Zep](compare-zep.md).
 
 ## When Svod is not the right pick
 
@@ -62,4 +63,5 @@ around human review, see [Svod vs Memmo and agent-memory-mcp](compare-reviewed-m
 - [Svod vs Letta Context Repositories](compare-letta.md)
 - [Svod vs Mem0](compare-mem0.md)
 - [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md)
+- [Svod vs Zep](compare-zep.md)
 - [README comparison table](../README.md#how-it-compares)

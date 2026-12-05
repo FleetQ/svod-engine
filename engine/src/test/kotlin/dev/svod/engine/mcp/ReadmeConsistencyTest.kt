@@ -287,6 +287,56 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `How it compares links every docs compare page`() {
+        val pages = Files.list(repoRoot.resolve("docs")).use { stream ->
+            stream.map { it.fileName.toString() }.filter { it.startsWith("compare-") && it.endsWith(".md") }.sorted().toList()
+        }
+        assertTrue("compare-zep.md" in pages, "docs/compare-zep.md does not exist")
+        val compares = section("How it compares")
+        val missing = pages.filter { "](docs/$it)" !in compares }
+        assertTrue(missing.isEmpty(), "README '## How it compares' does not link: $missing")
+    }
+
+    @Test
+    fun `the Zep column store of record reflects its knowledge graph`() {
+        val table = comparisonTable()
+        assertTrue(table.isNotEmpty(), "README '## How it compares' has no table")
+        val column = table.first().indexOfFirst { "Zep" in it }
+        assertTrue(column >= 0, "comparison table header has no Zep column: ${table.first()}")
+        val row = table.firstOrNull { "Store of record" in it.firstOrNull().orEmpty() }
+        assertTrue(row != null, "comparison table has no 'Store of record' row")
+        val cell = row.getOrNull(column).orEmpty()
+        assertTrue(
+            "knowledge graph" in cell && "⚠️" in cell,
+            "the Zep 'Store of record' cell must name its temporal knowledge graph, marked ⚠️; found: '$cell'",
+        )
+    }
+
+    @Test
+    fun `the comparison table has a human approval row with no unchecked verdicts`() {
+        val table = comparisonTable()
+        assertTrue(table.isNotEmpty(), "README '## How it compares' has no table")
+        val header = table.first()
+        val row = table.firstOrNull { "Human approval before agents use a memory" in it.firstOrNull().orEmpty() }
+        assertTrue(row != null, "comparison table has no 'Human approval before agents use a memory' row")
+        fun cell(name: String): String {
+            val column = header.indexOfFirst { name in it }
+            assertTrue(column >= 0, "comparison table header has no $name column: $header")
+            return row.getOrNull(column).orEmpty()
+        }
+        val svod = cell("Svod")
+        assertTrue("requireReview" in svod, "the Svod approval cell must name requireReview; found: '$svod'")
+        val zep = cell("Zep")
+        assertTrue("⚠️" in zep && Regex("""\d{4}-\d{2}-\d{2}""").containsMatchIn(zep), "the Zep approval cell must be ⚠️ and dated; found: '$zep'")
+        // The other competitors were not checked for this row: no ✅ or ❌ verdicts for them.
+        val unchecked = listOf("Mem0", "Letta", "Basic Memory", "Obsidian", "Vector DB").mapNotNull { name ->
+            val cell = cell(name)
+            if ("✅" in cell || "❌" in cell || cell.isEmpty()) "$name: '$cell'" else null
+        }
+        assertTrue(unchecked.isEmpty(), "approval cells for unchecked tools must be '⚠️ not checked' or 'n/a': $unchecked")
+    }
+
+    @Test
     fun `How it compares links to the decision guide and the file exists`() {
         assertTrue(
             "](docs/choose-memory-tool.md)" in section("How it compares"),

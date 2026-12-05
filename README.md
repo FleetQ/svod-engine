@@ -675,10 +675,11 @@ a working, dependency-free reference you can crib from.)
 
 | | **Svod** | Mem0 | Letta / MemGPT | Basic Memory | Zep | Plain Obsidian | Vector DB + RAG |
 |---|---|---|---|---|---|---|---|
-| **Store of record** | Git repo of Markdown | Vector + KV store | DB + vector store; ⚠️ git-backed Context Repositories (newer) | Markdown files + SQLite index | DB + vector store | Markdown files | Embeddings |
+| **Store of record** | Git repo of Markdown | Vector + KV store | DB + vector store; ⚠️ git-backed Context Repositories (newer) | Markdown files + SQLite index | ⚠️ temporal knowledge graph (Graphiti) + vector search | Markdown files | Embeddings |
 | **Human-readable / editable** | ✅ any editor | ❌ opaque | ⚠️ via API | ✅ any editor | ❌ opaque | ✅ | ❌ |
 | **Full version history / diff** | ✅ git | ❌ | ⚠️ via git-backed Context Repositories (newer, opt-in) | ⚠️ DIY (your own git/sync) | ⚠️ partial | ❌ (last save) | ❌ |
 | **Per-change provenance (who/when)** | ✅ commit author | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
+| **Human approval before agents use a memory** | ✅ per-agent `requireReview` → Memory review queue | ⚠️ not checked | ⚠️ not checked | ⚠️ not checked | ⚠️ Agent Skills approval in dashboard (2026-11-30) | n/a | n/a |
 | **Never-lose-files guarantee** | ✅ atomic + soft-delete + recovery | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
 | **Concurrency control** | ✅ single writer + optimistic revision | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ⚠️ |
 | **Conflict surfaced, not auto-merged** | ✅ | ❌ | ❌ | ⚠️ | ❌ | n/a | ❌ |
@@ -707,6 +708,8 @@ Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/
 Want LLM-extracted facts vs memory you can read? See [Svod vs Hindsight](docs/compare-hindsight.md).
 
 Want a person to approve what agents remember? See [Svod vs Memmo and agent-memory-mcp](docs/compare-reviewed-memory.md).
+
+Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-zep.md).
 
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
