@@ -287,12 +287,14 @@ class ReadmeConsistencyTest {
     }
 
     @Test
-    fun `How it compares links to the Zep page and the file exists`() {
-        assertTrue(
-            "](docs/compare-zep.md)" in section("How it compares"),
-            "README '## How it compares' has no link to docs/compare-zep.md",
-        )
-        assertTrue(Files.exists(repoRoot.resolve("docs/compare-zep.md")), "docs/compare-zep.md does not exist")
+    fun `How it compares links every docs compare page`() {
+        val pages = Files.list(repoRoot.resolve("docs")).use { stream ->
+            stream.map { it.fileName.toString() }.filter { it.startsWith("compare-") && it.endsWith(".md") }.sorted().toList()
+        }
+        assertTrue("compare-zep.md" in pages, "docs/compare-zep.md does not exist")
+        val compares = section("How it compares")
+        val missing = pages.filter { "](docs/$it)" !in compares }
+        assertTrue(missing.isEmpty(), "README '## How it compares' does not link: $missing")
     }
 
     @Test
@@ -317,13 +319,18 @@ class ReadmeConsistencyTest {
         val header = table.first()
         val row = table.firstOrNull { "Human approval before agents use a memory" in it.firstOrNull().orEmpty() }
         assertTrue(row != null, "comparison table has no 'Human approval before agents use a memory' row")
-        val svod = row.getOrNull(header.indexOfFirst { "Svod" in it }).orEmpty()
+        fun cell(name: String): String {
+            val column = header.indexOfFirst { name in it }
+            assertTrue(column >= 0, "comparison table header has no $name column: $header")
+            return row.getOrNull(column).orEmpty()
+        }
+        val svod = cell("Svod")
         assertTrue("requireReview" in svod, "the Svod approval cell must name requireReview; found: '$svod'")
-        val zep = row.getOrNull(header.indexOfFirst { "Zep" in it }).orEmpty()
+        val zep = cell("Zep")
         assertTrue("⚠️" in zep && Regex("""\d{4}-\d{2}-\d{2}""").containsMatchIn(zep), "the Zep approval cell must be ⚠️ and dated; found: '$zep'")
         // The other competitors were not checked for this row: no ✅ or ❌ verdicts for them.
         val unchecked = listOf("Mem0", "Letta", "Basic Memory", "Obsidian", "Vector DB").mapNotNull { name ->
-            val cell = row.getOrNull(header.indexOfFirst { name in it }).orEmpty()
+            val cell = cell(name)
             if ("✅" in cell || "❌" in cell || cell.isEmpty()) "$name: '$cell'" else null
         }
         assertTrue(unchecked.isEmpty(), "approval cells for unchecked tools must be '⚠️ not checked' or 'n/a': $unchecked")

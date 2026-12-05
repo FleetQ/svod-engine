@@ -1,7 +1,7 @@
 # Svod vs Zep
 
 Both Svod and Zep give agents a memory for how to do things (procedures), and both let a person
-approve it before agents rely on it. This page compares the two and tries to be fair. Facts about
+approve it before agents rely on it (⚠️ for Zep, as reported 2026-11-04 and 2026-11-30). This page compares the two and tries to be fair. Facts about
 Svod come from this repository. The facts about Zep come from research notes of 2026-11-04 and
 2026-11-30. They were not checked against Zep's own pages yet (see [Sources and date](#sources-and-date)),
 so each one is marked ⚠️ with the date it was reported.
@@ -21,8 +21,8 @@ so each one is marked ⚠️ with the date it was reported.
 
 | | Svod | Zep |
 |---|---|---|
-| **History** | Every change is a git commit; `history`, `diff` and `blame` work on every procedure note. A new `active` procedure version revokes the previous one and links to it (when an agent's version waits for review, this happens when a person approves it) | ⚠️ Not checked (as of 2026-11-30) |
-| **Who wrote it** | Each agent has its own bearer token, and the agent becomes the git commit author; every MCP action goes to a hash-chained, append-only audit log | ⚠️ Not checked (as of 2026-11-30) |
+| **History** | Every change is a git commit; `history`, `diff` and `blame` work on every procedure note. A new `active` procedure version revokes the previous one and links to it when the similarity search finds it or `supersedes` names it (when an agent's version waits for review, this happens when a person approves it) | ⚠️ Not checked (as of 2026-11-30) |
+| **Who wrote it** | Each agent has its own bearer token, and the agent (or the person it is bound to, with a `Svod-Agent:` trailer) becomes the git commit author; every MCP action goes to a hash-chained, append-only audit log | ⚠️ Not checked (as of 2026-11-30) |
 | **Review** | Set per agent with `requireReview` (agents without a setting use `memory.requireReview`, off by default); held writes wait in the Memory review queue | ⚠️ Skill approval in the Zep dashboard (as of 2026-11-30) |
 | **Where it runs** | On your machine or your own server: one JVM process, embeddings in-process | ⚠️ Hosted service (as of 2026-11-30) |
 | **Store of record** | Markdown files in a git repository, readable in any editor | ⚠️ A temporal knowledge graph (Graphiti) with vector search (as of 2026-11-30) |
