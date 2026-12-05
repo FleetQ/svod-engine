@@ -16,11 +16,19 @@ class ContentRuleScanner(private val rules: List<Rule>) {
     enum class Action { REJECT, REVIEW }
 
     data class Rule(val name: String, val regex: Regex, val action: Action, val paths: List<String>?) {
-        /** True when [paths] is null or [path] (leading '/' trimmed) starts with one of its prefixes. */
+        /**
+         * True when [paths] is null or [path] lies in one of its folders. Both sides are normalised the
+         * way [dev.svod.engine.core.VaultPath] stores a note (`\` → `/`, outer slashes trimmed), so
+         * `customers\acme.md` cannot slip past a `customers/` rule, and `customers` does not match
+         * `customers-archive/`.
+         */
         fun appliesTo(path: String): Boolean {
             val p = paths ?: return true
-            val normalized = path.trimStart('/')
-            return p.any { normalized.startsWith(it.trimStart('/')) }
+            val normalized = normalize(path)
+            return p.any { folder ->
+                val f = normalize(folder)
+                f.isEmpty() || normalized == f || normalized.startsWith("$f/")
+            }
         }
     }
 
@@ -48,6 +56,9 @@ class ContentRuleScanner(private val rules: List<Rule>) {
     companion object {
         /** No rules (the default). */
         val OFF = ContentRuleScanner(emptyList())
+
+        /** The same normalisation as VaultPath: `\` → `/`, leading and trailing slashes trimmed. */
+        private fun normalize(path: String): String = path.trim().replace('\\', '/').trim('/')
 
         /** Compiles [settings]; assumes they passed [SvodConfig.validate]. */
         fun from(settings: List<SvodConfig.ContentRuleSettings>): ContentRuleScanner =

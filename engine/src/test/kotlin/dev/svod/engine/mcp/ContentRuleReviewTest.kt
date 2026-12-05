@@ -185,6 +185,25 @@ class ContentRuleReviewTest {
     }
 
     @Test
+    fun `a path rule cannot be bypassed with backslashes`() {
+        Fixture().use { fx ->
+            val w = runBlocking { fx.tools.write(fx.agent, "customers\\acme.md", "ACME-SECRET-PLAN\n", null) }
+            assertEquals("blocked", w.status)
+            assertEquals(listOf("acme-only (line 1)"), list(w, "findings"))
+            assertNull(fx.read("customers/acme.md"))
+
+            runBlocking { fx.engine.write("customers/beta.md", "Status: draft\n", null, Author("Person", "p@x")) }
+            val e = runBlocking { fx.tools.edit(fx.agent, "customers\\beta.md", "draft", "ACME-SECRET-PLAN", false, null) }
+            assertEquals("blocked", e.status)
+            assertEquals("Status: draft\n", fx.text("customers/beta.md"))
+
+            val r = runBlocking { fx.tools.remember(fx.agent, "Next: ACME-SECRET-PLAN", "fact", null, null, null, null, "customers\\x", null) }
+            assertEquals("blocked", r.status)
+            assertTrue(runBlocking { fx.engine.list() }.none { it.startsWith("customers/x/") })
+        }
+    }
+
+    @Test
     fun `no rules - writes are stored as written`() {
         Fixture(rules = emptyList()).use { fx ->
             val r = runBlocking { fx.tools.write(fx.agent, "notes/plan.md", "$CODENAME $CUSTOMER\n", null) }

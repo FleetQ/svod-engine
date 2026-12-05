@@ -36,6 +36,19 @@ class ContentRuleScannerTest {
     }
 
     @Test
+    fun `paths match after VaultPath-style normalisation and only whole folders`() {
+        assertTrue(customer.appliesTo("customers\\acme.md"), "backslashes are stored as slashes")
+        assertTrue(customer.appliesTo("customers/sub\\deep.md"))
+        assertTrue(customer.appliesTo("customers/acme.md/"))
+        val noSlash = customer.copy(paths = listOf("customers"))
+        assertTrue(noSlash.appliesTo("customers/acme.md"))
+        assertTrue(noSlash.appliesTo("customers\\acme.md"))
+        assertFalse(noSlash.appliesTo("customers-archive/acme.md"), "a prefix names a folder, not a string prefix")
+        val text = "Ref CUST-42\n"
+        assertEquals(listOf("customer-ref"), ContentRuleScanner(listOf(customer)).scan("customers\\acme.md", text).map { it.rule })
+    }
+
+    @Test
     fun `report and toString never carry the matched text`() {
         val f = ContentRuleScanner(listOf(customer)).scan("customers/a.md", "x\ny CUST-12345\n").single()
         assertFalse("CUST-12345" in f.report(), f.report())

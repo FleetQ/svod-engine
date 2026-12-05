@@ -223,7 +223,9 @@ not a running, unlocked host.
 - Content rules are **opt-in**: `contentRules` is an empty list, so they are off by default, and
   `svod-engine init` does not set any. An operator adds them to the config as
   `{"name": "...", "pattern": "<regex>", "action": "reject" | "review", "paths": ["folder/"]}`;
-  `paths` is optional (folder prefixes, no globs) and without it a rule applies to every path.
+  `paths` is optional (folders, no globs; `customers/` and `customers` both cover `customers/…` but
+  not `customers-archive/`, and a path written with `\` is matched as the `/` path it is stored at)
+  and without it a rule applies to every path.
 - [`security/ContentRuleScanner.kt`](../engine/src/main/kotlin/dev/svod/engine/security/ContentRuleScanner.kt)
   matches each pattern line by line. Only an **agent's** MCP `write`, `edit`, `remember` and
   `extract_memories` are checked, and only matches the call **adds** (text the note already held
