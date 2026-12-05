@@ -1,6 +1,8 @@
 package dev.svod.engine.memory
 
 import dev.svod.engine.core.Author
+import dev.svod.engine.core.FileContent
+import dev.svod.engine.core.GuardedWrite
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.WriteOutcome
 import dev.svod.engine.index.IndexService
@@ -156,7 +158,12 @@ object MemoryReview {
      * procedure also revokes the live, reviewed procedure its `supersedes` names ([liveProcedure]) with
      * superseded_by=[path], in the same commit; declining or reopening never touches it.
      */
-    suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author): ReviewOutcome {
+    suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author): ReviewOutcome =
+        apply(engine, path, action, expectedRevision, author, retried = false)
+
+    private suspend fun apply(
+        engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, retried: Boolean,
+    ): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
         val doc = MarkdownChunker.parse(current.text)
         if (path.startsWith(SESSIONS_PREFIX) || ("status" !in doc.frontmatter && "type" !in doc.frontmatter)) {
@@ -180,9 +187,15 @@ object MemoryReview {
             val files = linkedMapOf(path to text, target to revoked(old.text, oldDoc, path))
             val guards = linkedMapOf<String, String?>(path to expected, target to old.revision)
             val outcome = when (val w = engine.writeGuarded(files, guards, author, "memory review: approve $path (supersedes $target)")) {
-                is dev.svod.engine.core.GuardedWrite.Applied -> WriteOutcome.Success(path, w.revisions[path]!!, w.commit)
-                is dev.svod.engine.core.GuardedWrite.Stale -> WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
-                is dev.svod.engine.core.GuardedWrite.Blocked -> WriteOutcome.Blocked(w.path, w.findings)
+                is GuardedWrite.Applied -> WriteOutcome.Success(path, w.revisions[path]!!, w.commit)
+                // Only the old version moved, not the note under review: re-read it once rather than
+                // answering with a conflict on a path the reviewer never sent.
+                is GuardedWrite.Stale -> if (w.path == target && !retried) {
+                    return apply(engine, path, action, expectedRevision, author, retried = true)
+                } else {
+                    WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
+                }
+                is GuardedWrite.Blocked -> WriteOutcome.Blocked(w.path, w.findings)
             }
             return ReviewOutcome.Written(outcome, action.status)
         }
@@ -200,7 +213,7 @@ object MemoryReview {
      */
     private suspend fun liveProcedure(
         engine: SvodEngine, path: String, target: String?,
-    ): Triple<String, dev.svod.engine.core.FileContent, ParsedDoc>? {
+    ): Triple<String, FileContent, ParsedDoc>? {
         if (target == null || target == path) return null
         val file = engine.read(target) ?: return null
         val d = MarkdownChunker.parse(file.text)
