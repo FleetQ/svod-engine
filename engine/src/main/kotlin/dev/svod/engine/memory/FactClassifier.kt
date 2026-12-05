@@ -35,6 +35,8 @@ data class MemoryCandidate(
     val revision: Revision,
     val body: String,
     val subject: String?,
+    /** The candidate's frontmatter `status` when it was read; null when unknown. */
+    val status: String? = null,
 )
 
 /**
@@ -74,7 +76,8 @@ data class ClassificationPlan(
  *
  * Procedures ([PROCEDURE_TYPE]) are versioned by subject, not judged by similarity: a procedure
  * with a subject that is not an exact restatement is an [Classification.UPDATE] of the active
- * procedure for that subject found among the retrieved candidates. That holds for a `provisional`
+ * procedure for that subject found among the retrieved candidates (a reviewed, non-provisional one
+ * preferred over a pending one). That holds for a `provisional`
  * (unreviewed) version too: it names the version it would replace, and the caller defers the revoke
  * until a person approves it. A procedure without a subject takes the generic path above.
  */
@@ -112,9 +115,12 @@ class FactClassifier(
         val overlap = jaccard(incomingTokens, tokenize(byOverlap.body))
 
         // Procedures are versioned by subject: a new one for a subject replaces the active one.
+        // A reviewed version is preferred over a pending one: that is what a person approved and what runs.
         if (type == PROCEDURE_TYPE && subject != null) {
+            val replaced = candidates.filter { it.status != "provisional" }
+                .maxByOrNull { jaccard(incomingTokens, tokenize(it.body)) } ?: byOverlap
             return ClassificationPlan(
-                Classification.UPDATE, byOverlap, 1.0,
+                Classification.UPDATE, replaced, 1.0,
                 "procedure: a new version for subject '$subject' replaces the previous one", guards,
             )
         }
@@ -195,7 +201,7 @@ class FactClassifier(
             if (parsed.status == "revoked" || parsed.supersededBy != null) continue
             val candidateSubject = parsed.frontmatter["subject"]?.toString()
             if (subject != null && !candidateSubject.equals(subject, ignoreCase = true)) continue
-            out[path] = MemoryCandidate(path, file.revision, parsed.body.trim(), candidateSubject)
+            out[path] = MemoryCandidate(path, file.revision, parsed.body.trim(), candidateSubject, parsed.status)
         }
         return out.values.toList()
     }

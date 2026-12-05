@@ -172,9 +172,10 @@ enforced *before* the engine is touched.
   when the similarity search for the new text finds it (no model judges it; a full rewrite may not
   be found, so pass `supersedes` then). A `provisional` version (from an agent with `requireReview`,
   or from `extract_memories`) records `supersedes:` and `remember` returns it as `pendingSupersede`,
-  but the approved version stays active: approving the new version in the review queue revokes the old
-  one and sets its `superseded_by` in the same commit, under the reviewer's name; declining it leaves the
-  old one active. Load them all with
+  but the approved version stays active: approving the new version in the review queue revokes the
+  subject's active (reviewed) version and sets its `superseded_by` in the same commit, under the
+  reviewer's name; another pending version is never retired by it, and the version approved last is the
+  active one. Declining it leaves the old one active. Load them all with
   `context_pack` `enumerate=true` `type=procedure`.
 - `remember` is the **promotion gate**: it turns an observation into a durable typed memory note —
   dedups by content, sets `status` by type (fact/policy/procedure enter `provisional` under review), and `supersedes` an

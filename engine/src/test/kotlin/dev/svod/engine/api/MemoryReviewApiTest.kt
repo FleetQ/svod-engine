@@ -410,6 +410,46 @@ class MemoryReviewApiTest {
     }
 
     @Test
+    fun `A9 approving the newer of two pending procedures revokes the reviewed version, not the pending one`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val v1 = "memory/procedure/v1.md"
+            val v2 = "memory/procedure/v2.md"
+            val v3 = "memory/procedure/v3.md"
+            note(fx, v1, "type: procedure\nstatus: active\nsubject: deploy-api", "1. Build\n2. Push")
+            note(fx, v2, "type: procedure\nstatus: provisional\nsubject: deploy-api\nsupersedes: $v1", "1. Build\n2. Push\n3. Restart")
+            note(fx, v3, "type: procedure\nstatus: provisional\nsubject: deploy-api\nsupersedes: $v2", "1. Build\n2. Push\n3. Restart\n4. Check")
+            val v2Before = fx.engine.read(v2)!!
+
+            assertEquals(200, act(fx, v3, "approve").statusCode())
+            val old = MarkdownChunker.parse(fx.engine.read(v1)!!.text)
+            assertEquals("revoked", old.status)
+            assertEquals(v3, old.supersededBy)
+            assertEquals(v2Before, fx.engine.read(v2), "the pending version is left for its own review")
+
+            assertEquals(200, act(fx, v2, "approve").statusCode())
+            val newer = MarkdownChunker.parse(fx.engine.read(v3)!!.text)
+            assertEquals("revoked", newer.status)
+            assertEquals(v2, newer.supersededBy, "the version approved last is the active one")
+            assertEquals("active", MarkdownChunker.parse(fx.engine.read(v2)!!.text).status)
+        }
+    }
+
+    @Test
+    fun `A9 approving a procedure never retires a note that is not a procedure`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val policy = "memory/policy/p.md"
+            val proc = "memory/procedure/x.md"
+            note(fx, policy, "type: policy\nstatus: active", "Deploys go through a PR.")
+            note(fx, proc, "type: procedure\nstatus: provisional\nsubject: deploy\nsupersedes: $policy", "1. Open a PR")
+            val before = fx.engine.read(policy)!!
+
+            assertEquals(200, act(fx, proc, "approve").statusCode())
+            assertEquals("active", MarkdownChunker.parse(fx.engine.read(proc)!!.text).status)
+            assertEquals(before, fx.engine.read(policy), "the policy is untouched")
+        }
+    }
+
+    @Test
     fun `A9 declining a provisional procedure leaves the version it supersedes active`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->
             val v1 = "memory/procedure/v1.md"

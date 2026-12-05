@@ -153,8 +153,8 @@ object MemoryReview {
 
     /**
      * Apply [action] to the memory at [path] as a frontmatter rewrite committed by [author]. Approving a
-     * procedure whose `supersedes` names a live version also revokes that version (status=revoked,
-     * superseded_by=[path]) in the same commit; declining or reopening never touches it.
+     * procedure also revokes the reviewed live procedure its `supersedes` chain leads to ([liveProcedure])
+     * with superseded_by=[path], in the same commit; declining or reopening never touches it.
      */
     suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
@@ -172,23 +172,54 @@ object MemoryReview {
         val expected = expectedRevision ?: current.revision
 
         // Approving a procedure version replaces the live version it names, in the same commit.
-        val target = doc.frontmatter["supersedes"]?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != path }
-        if (action == Action.APPROVE && doc.type == FactClassifier.PROCEDURE_TYPE && target != null) {
-            val old = engine.read(target)
-            val oldDoc = old?.let { MarkdownChunker.parse(it.text) }
-            if (old != null && oldDoc != null && oldDoc.status != "revoked" && oldDoc.supersededBy == null) {
-                val files = linkedMapOf(path to text, target to revoked(old.text, oldDoc, path))
-                val guards = linkedMapOf<String, String?>(path to expected, target to old.revision)
-                val outcome = when (val w = engine.writeGuarded(files, guards, author, "memory review: approve $path (supersedes $target)")) {
-                    is dev.svod.engine.core.GuardedWrite.Applied -> WriteOutcome.Success(path, w.revisions[path]!!, w.commit)
-                    is dev.svod.engine.core.GuardedWrite.Stale -> WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
-                    is dev.svod.engine.core.GuardedWrite.Blocked -> WriteOutcome.Blocked(w.path, w.findings)
-                }
-                return ReviewOutcome.Written(outcome, action.status)
+        val live = if (action == Action.APPROVE && doc.type == FactClassifier.PROCEDURE_TYPE) {
+            liveProcedure(engine, path, supersedesOf(doc))
+        } else null
+        if (live != null) {
+            val (target, old, oldDoc) = live
+            val files = linkedMapOf(path to text, target to revoked(old.text, oldDoc, path))
+            val guards = linkedMapOf<String, String?>(path to expected, target to old.revision)
+            val outcome = when (val w = engine.writeGuarded(files, guards, author, "memory review: approve $path (supersedes $target)")) {
+                is dev.svod.engine.core.GuardedWrite.Applied -> WriteOutcome.Success(path, w.revisions[path]!!, w.commit)
+                is dev.svod.engine.core.GuardedWrite.Stale -> WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
+                is dev.svod.engine.core.GuardedWrite.Blocked -> WriteOutcome.Blocked(w.path, w.findings)
             }
+            return ReviewOutcome.Written(outcome, action.status)
         }
         return ReviewOutcome.Written(engine.write(path, text, expected, author), action.status)
     }
+
+    private fun supersedesOf(doc: ParsedDoc): String? =
+        doc.frontmatter["supersedes"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * The reviewed, live procedure that approving [path] replaces, found from [start] (its `supersedes`).
+     * A pending (`provisional`) version is not it: no person approved it, so the chain is followed through
+     * its own `supersedes`, and a pending version is never retired by someone else's approval. A version
+     * already replaced is followed forward through `superseded_by` to the one that replaced it, so the
+     * version approved last is the active one and a subject never ends with two. Only procedures are
+     * retired; a chain that leads anywhere else, back to [path], or nowhere yields null.
+     */
+    private suspend fun liveProcedure(
+        engine: SvodEngine, path: String, start: String?,
+    ): Triple<String, dev.svod.engine.core.FileContent, ParsedDoc>? {
+        val seen = HashSet<String>()
+        var next = start
+        while (next != null && next != path && seen.add(next) && seen.size <= MAX_CHAIN) {
+            val file = engine.read(next) ?: return null
+            val d = MarkdownChunker.parse(file.text)
+            if (d.type != FactClassifier.PROCEDURE_TYPE) return null
+            next = when {
+                d.supersededBy != null -> d.supersededBy
+                d.status == "revoked" -> return null
+                d.status == "provisional" -> supersedesOf(d)
+                else -> return Triple(next, file, d)
+            }
+        }
+        return null
+    }
+
+    private const val MAX_CHAIN = 50
 
     /** [oldText] with status=revoked + superseded_by=[newPath]; other frontmatter lines and the body kept as written. */
     private fun revoked(oldText: String, oldDoc: ParsedDoc, newPath: String): String {

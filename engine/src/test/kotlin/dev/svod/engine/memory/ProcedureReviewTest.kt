@@ -114,6 +114,38 @@ class ProcedureReviewTest {
         }
     }
 
+    private val V3 = "1. Run the unit tests\n2. Build the docker image with cache\n3. Push the image to the registry\n4. Restart the api pods\n5. Check the health endpoint"
+
+    private fun activeFor(fx: Fixture, vararg paths: String) = paths.filter { fx.doc(it).status == "active" && fx.doc(it).supersededBy == null }
+
+    @Test
+    fun `two pending versions approved newest first never leave two active versions`() {
+        Fixture().use { fx ->
+            val (v1, v2) = seed(fx)
+            fx.index.waitIdle()
+            val third = runBlocking { fx.tools.remember(fx.write, V3, "procedure", "deploy-api", null, null, null, null, null) }
+            val v3 = str(third, "path")!!
+            assertEquals("provisional", str(third, "memoryStatus"))
+            assertEquals(v1, str(third, "pendingSupersede"), "a pending version names the reviewed one, not another pending one")
+            assertEquals(setOf(v2, v3), fx.queued())
+
+            val first = runBlocking { MemoryReview.apply(fx.engine, v3, MemoryReview.Action.APPROVE, null, reviewer) }
+            assertTrue(first is MemoryReview.ReviewOutcome.Written && first.outcome is WriteOutcome.Success, first.toString())
+            assertEquals(v3, fx.doc(v1).supersededBy)
+            assertEquals("provisional", fx.doc(v2).status, "an unreviewed version is not retired by another's approval")
+            assertNull(fx.doc(v2).supersededBy)
+            assertEquals(listOf(v3), activeFor(fx, v1, v2, v3))
+            assertEquals(setOf(v2), fx.queued())
+
+            // Approving the older pending one later makes it the active version, still only one.
+            val second = runBlocking { MemoryReview.apply(fx.engine, v2, MemoryReview.Action.APPROVE, null, reviewer) }
+            assertTrue(second is MemoryReview.ReviewOutcome.Written && second.outcome is WriteOutcome.Success, second.toString())
+            assertEquals("revoked", fx.doc(v3).status)
+            assertEquals(v2, fx.doc(v3).supersededBy)
+            assertEquals(listOf(v2), activeFor(fx, v1, v2, v3))
+        }
+    }
+
     @Test
     fun `declining the new version leaves the old one active`() {
         Fixture().use { fx ->

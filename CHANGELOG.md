@@ -11,8 +11,10 @@ independently of the engine; each entry notes the contract version it ships.
   remembered `type: procedure` stored `provisional`, like a fact or policy, so it shows up in the Memory review
   queue. A new version for a subject records `supersedes:` but leaves the active version live; `remember`
   returns it as `pendingSupersede` instead of `superseded`. Approving it through `POST /api/v1/memory/review`
-  activates it and revokes the old version (setting its `superseded_by`) in one commit under the reviewer's
-  name; declining it leaves the old version active. Procedures from `extract_memories` now also name and,
+  activates it and revokes the subject's active version (setting its `superseded_by`) in one commit under the
+  reviewer's name. A pending version names the active one, not another pending one, and an approval never
+  retires another pending version or a note that is not a procedure; the version approved last is the active
+  one. Declining it leaves the old version active. Procedures from `extract_memories` now also name and,
   once approved, replace their subject's active procedure. Agents without review behave as before. The App
   API contract does not change.
 
