@@ -46,5 +46,13 @@ data class ToolResult(val status: String, val data: JsonObject, val isError: Boo
                 put("message", "write refused: possible secret(s) detected")
                 putJsonArray("findings") { findings.forEach { add(it) } }
             }, isError = true)
+
+        /** An operator `contentRules` reject rule matched; [findings] are `rule (line N)`, never matched text. */
+        fun rejectedByRule(path: String, findings: List<String>): ToolResult =
+            ToolResult("blocked", buildJsonObject {
+                put("status", "blocked"); put("path", path)
+                put("message", "write refused: content rule(s) matched")
+                putJsonArray("findings") { findings.forEach { add(it) } }
+            }, isError = true)
     }
 }

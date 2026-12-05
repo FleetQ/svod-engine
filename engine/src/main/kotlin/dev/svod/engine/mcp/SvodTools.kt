@@ -15,6 +15,7 @@ import dev.svod.engine.memory.MemoryAdjudicator
 import dev.svod.engine.memory.MemoryCandidate
 import dev.svod.engine.memory.TraceTranscripts
 import dev.svod.engine.memory.frontmatterFences
+import dev.svod.engine.security.ContentRuleScanner
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -75,6 +76,11 @@ class SvodTools(
     private val personalDataScanner: dev.svod.engine.security.PersonalDataScanner = dev.svod.engine.security.PersonalDataScanner.OFF,
     /** `memory.selfContainmentCheck`: a remembered memory that leans on its conversation gets `needs-review: true`. */
     private val selfContainmentScanner: dev.svod.engine.memory.SelfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner.OFF,
+    /**
+     * `contentRules`: an agent write/edit/remember that ADDS a `reject` match is refused, one that adds a
+     * `review` match is stored `provisional`. Only here, like [personalDataScanner].
+     */
+    private val contentRuleScanner: ContentRuleScanner = ContentRuleScanner.OFF,
 ) {
     /** Classifies an incoming memory against existing memory of the same type/subject. */
     private val classifier = FactClassifier(engine, index, adjudicator)
@@ -628,13 +634,15 @@ class SvodTools(
 
     suspend fun write(agent: AgentIdentity, path: String, content: String, expectedRevision: String?): ToolResult =
         guarded(agent, "write", write = true) {
-            val prev = if (personalDataScanner.enabled) engine.read(path) else null
+            val prev = if (personalDataScanner.enabled || contentRuleScanner.enabled) engine.read(path) else null
+            val rules = contentRuleGate(path, content, prev?.text)
+            contentRuleRejection(agent, "write", path, rules)?.let { return@guarded it }
             val personal = personalDataGate(content, prev?.text)
-            val text = if (personal.isEmpty()) content else markProvisional(content)
+            val text = if (personal.isEmpty() && rules.isEmpty()) content else markProvisional(content)
             // The gate judged the note as read above; without a caller revision, pin the write to that read
             // so a change in between surfaces as a conflict rather than a verdict on stale content.
             val expected = expectedRevision ?: prev?.revision
-            outcomeResult("write", agent, engine.write(path, text, expected, agent.author), path, personalData = personal)
+            outcomeResult("write", agent, engine.write(path, text, expected, agent.author), path, personalData = personal, contentRules = rules)
         }
 
     /**
@@ -644,15 +652,51 @@ class SvodTools(
      * so an agent cannot clear or undo the review itself by rewriting the note (or its `status`) while the
      * personal data stays in it.
      */
-    private fun personalDataGate(newContent: String, previousContent: String?): List<dev.svod.engine.security.PersonalDataScanner.Finding> {
-        val found = personalDataScanner.scan(newContent)
+    private fun personalDataGate(newContent: String, previousContent: String?): List<dev.svod.engine.security.PersonalDataScanner.Finding> =
+        addedFindings(
+            personalDataScanner.scan(newContent), newContent, previousContent,
+            sticky = { true }, rescan = personalDataScanner::scan, key = { it.rule to it.value },
+        )
+
+    /**
+     * The `contentRules` findings this write adds to [path]: like [personalDataGate], but only a `review`
+     * finding is held while the note waits for (or was declined in) review; a `reject` finding counts
+     * only when the (rule, matched text) was not already in [previousContent], so old notes stay editable.
+     */
+    private fun contentRuleGate(path: String, newContent: String, previousContent: String?): List<ContentRuleScanner.Finding> =
+        if (!contentRuleScanner.enabled) emptyList() else addedFindings(
+            contentRuleScanner.scan(path, newContent), newContent, previousContent,
+            sticky = { it.action == ContentRuleScanner.Action.REVIEW },
+            rescan = { contentRuleScanner.scan(path, it) }, key = { it.rule to it.value },
+        )
+
+    /**
+     * [found] minus findings whose [key] [previousContent] already held. A [sticky] finding is kept
+     * whatever the previous content held while the previous version is `provisional`, or `revoked` and
+     * the write would take it out of that state; it is dropped when the note stays `revoked`.
+     */
+    private fun <F> addedFindings(
+        found: List<F>, newContent: String, previousContent: String?,
+        sticky: (F) -> Boolean, rescan: (String) -> List<F>, key: (F) -> Pair<String, String>,
+    ): List<F> {
         if (found.isEmpty() || previousContent == null) return found
-        when (statusOf(previousContent)) {
-            "provisional" -> return found
-            "revoked" -> return if (statusOf(newContent) == "revoked") emptyList() else found
+        val keepSticky: Boolean? = when (statusOf(previousContent)) {
+            "provisional" -> true
+            "revoked" -> statusOf(newContent) != "revoked"
+            else -> null
         }
-        val before = personalDataScanner.scan(previousContent).mapTo(HashSet()) { it.rule to it.value }
-        return found.filter { (it.rule to it.value) !in before }
+        val before by lazy { rescan(previousContent).mapTo(HashSet(), key) }
+        return found.filter { f ->
+            if (keepSticky != null && sticky(f)) keepSticky else key(f) !in before
+        }
+    }
+
+    /** Audits and returns the refusal when [findings] hold a `reject` match, else null. */
+    private fun contentRuleRejection(agent: AgentIdentity, tool: String, path: String, findings: List<ContentRuleScanner.Finding>): ToolResult? {
+        val rejected = findings.filter { it.action == ContentRuleScanner.Action.REJECT }
+        if (rejected.isEmpty()) return null
+        audit.record(agent.agentId, tool, "blocked", path, detail = "content rules: " + rejected.map { it.rule }.distinct().joinToString(", "))
+        return ToolResult.rejectedByRule(path, rejected.map { it.report() })
     }
 
     /**
@@ -708,9 +752,11 @@ class SvodTools(
                     audit.record(agent.agentId, "edit", "internal_error", path, detail = integrityError)
                     ToolResult.internalError(integrityError)
                 } else {
+                    val rules = contentRuleGate(path, newContent, cur.text)
+                    contentRuleRejection(agent, "edit", path, rules)?.let { return@guarded it }
                     val personal = personalDataGate(newContent, cur.text)
-                    val text = if (personal.isEmpty()) newContent else markProvisional(newContent)
-                    outcomeResult("edit", agent, engine.write(path, text, cur.revision, agent.author), path, personalData = personal)
+                    val text = if (personal.isEmpty() && rules.isEmpty()) newContent else markProvisional(newContent)
+                    outcomeResult("edit", agent, engine.write(path, text, cur.revision, agent.author), path, personalData = personal, contentRules = rules)
                 }
             }
         }
@@ -908,10 +954,13 @@ class SvodTools(
         // Personal data the memory adds makes it wait for a person, whatever status was asked for.
         // `subject` and `source` land in the note's frontmatter, so they are scanned too (after the content,
         // so a finding's line number is the content's own for anything in the content).
-        val personal = if (!personalDataScanner.enabled) emptyList() else personalDataGate(
-            listOfNotNull(content, subject, source).joinToString("\n"), engine.read(path)?.text,
-        )
-        val st = if (personal.isNotEmpty()) "provisional" else callerStatus ?: defaultStatusFor(t, agent)
+        // Content rules run here too, before classification, so rejected text never reaches an embedder or LLM.
+        val scanned = listOfNotNull(content, subject, source).joinToString("\n")
+        val previous = if (personalDataScanner.enabled || contentRuleScanner.enabled) engine.read(path)?.text else null
+        val rules = contentRuleGate(path, scanned, previous)
+        contentRuleRejection(agent, "remember", path, rules)?.let { return it }
+        val personal = if (!personalDataScanner.enabled) emptyList() else personalDataGate(scanned, previous)
+        val st = if (personal.isNotEmpty() || rules.isNotEmpty()) "provisional" else callerStatus ?: defaultStatusFor(t, agent)
         val selfFindings = selfContainmentScanner.scan(content)
         // An unreviewed procedure must not retire the approved one: it names it, a person's approval replaces it.
         val deferSupersede = t == FactClassifier.PROCEDURE_TYPE && st == "provisional"
@@ -982,7 +1031,8 @@ class SvodTools(
                 is GuardedWrite.Applied -> {
                     audit.record(
                         agent.agentId, "remember", "ok", path, revision = outcome.revisions[path],
-                        detail = outcome.commit + personalAuditDetail(personal) + selfContainmentAuditDetail(selfFindings),
+                        detail = outcome.commit + personalAuditDetail(personal) + contentRuleAuditDetail(rules) +
+                            selfContainmentAuditDetail(selfFindings),
                     )
                     eventBus.publish(EventTypes.AGENT_ACTIVITY) { put("agentId", agent.agentId); put("tool", "remember"); put("path", path); put("commit", outcome.commit); putVault() }
                     eventBus.publish(EventTypes.COMMIT_CREATED) { put("commit", outcome.commit); put("path", path); put("author", agent.author.name); put("agentId", agent.agentId); putVault() }
@@ -1001,6 +1051,10 @@ class SvodTools(
                         }
                         if (plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty()) put("needsReview", true)
                         if (personal.isNotEmpty()) putJsonArray("personalData") { personal.forEach { add(it.report()) } }
+                        if (rules.isNotEmpty()) {
+                            if (plan.classification != Classification.CONTRADICTION) put("message", CONTENT_RULE_MESSAGE)
+                            putJsonArray("contentRules") { rules.forEach { add(it.report()) } }
+                        }
                         if (selfFindings.isNotEmpty()) {
                             putJsonArray("selfContainment") { selfFindings.forEach { add(it.report()) } }
                             put("hint", SELF_CONTAINMENT_HINT.replace("<path>", path))
@@ -1104,16 +1158,24 @@ class SvodTools(
     private fun personalAuditDetail(personal: List<dev.svod.engine.security.PersonalDataScanner.Finding>): String =
         if (personal.isEmpty()) "" else "; personal data: " + personal.map { it.rule }.distinct().joinToString(", ")
 
+    /** `; content rules: a, b` for an audit detail — rule names only, never matched text. */
+    private fun contentRuleAuditDetail(findings: List<ContentRuleScanner.Finding>): String =
+        if (findings.isEmpty()) "" else "; content rules: " + findings.map { it.rule }.distinct().joinToString(", ")
+
     private fun selfContainmentAuditDetail(findings: List<dev.svod.engine.memory.SelfContainmentScanner.Finding>): String =
         if (findings.isEmpty()) "" else "; self-containment: " + findings.map { it.rule }.distinct().joinToString(", ")
 
     private fun outcomeResult(
         tool: String, agent: AgentIdentity, outcome: WriteOutcome, path: String, target: String? = null,
         personalData: List<dev.svod.engine.security.PersonalDataScanner.Finding> = emptyList(),
+        contentRules: List<ContentRuleScanner.Finding> = emptyList(),
     ): ToolResult =
         when (outcome) {
             is WriteOutcome.Success -> {
-                audit.record(agent.agentId, tool, "ok", path, target, outcome.revision, outcome.commit + personalAuditDetail(personalData))
+                audit.record(
+                    agent.agentId, tool, "ok", path, target, outcome.revision,
+                    outcome.commit + personalAuditDetail(personalData) + contentRuleAuditDetail(contentRules),
+                )
                 eventBus.publish(EventTypes.AGENT_ACTIVITY) {
                     put("agentId", agent.agentId); put("tool", tool); put("path", outcome.path); put("commit", outcome.commit); putVault()
                 }
@@ -1127,6 +1189,11 @@ class SvodTools(
                         put("memoryStatus", "provisional")
                         put("message", "the note adds personal data and waits for a person's review in the Memory review queue")
                         putJsonArray("personalData") { personalData.forEach { add(it.report()) } }
+                    }
+                    if (contentRules.isNotEmpty()) {
+                        put("memoryStatus", "provisional")
+                        if (personalData.isEmpty()) put("message", CONTENT_RULE_MESSAGE)
+                        putJsonArray("contentRules") { contentRules.forEach { add(it.report()) } }
                     }
                 }
             }
@@ -1177,6 +1244,8 @@ class SvodTools(
 
         /** Upper bound on `extract_memories`' maxMemories. */
         const val EXTRACT_MAX_MEMORIES = 20
+
+        const val CONTENT_RULE_MESSAGE = "the note matched a content rule and waits for a person's review in the Memory review queue"
 
         const val SELF_CONTAINMENT_HINT =
             "Write the memory so it reads without this conversation: name the thing instead of a pronoun, use an " +

@@ -125,6 +125,7 @@ class SvodNode private constructor(
                         requireReview = config.memory.requireReview,
                         extractor = extractor, maxTranscriptChars = extractionConfig.maxTranscriptChars,
                         personalDataScanner = dev.svod.engine.security.PersonalDataScanner(config.personalDataScanning),
+                        contentRuleScanner = dev.svod.engine.security.ContentRuleScanner.from(config.contentRules),
                         selfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner(config.memory.selfContainmentCheck),
                     )
                 }
