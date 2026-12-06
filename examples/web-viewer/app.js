@@ -145,42 +145,40 @@
     $("diffPath").textContent = path + " @ " + commit.slice(0, 8);
     render("loading…");
     try {
-      try {
-        const url = `${base}/api/v1/file/diff?path=${encodeURIComponent(path)}` +
-          `&from=${encodeURIComponent(commit + "~1")}&to=${encodeURIComponent(commit)}`;
-        const r = await api(url);
-        if (r.ok) {
-          const j = await r.json();
-          render(j.diff && j.diff.trim() ? j.diff : "(no textual change)");
+      const url = `${base}/api/v1/file/diff?path=${encodeURIComponent(path)}` +
+        `&from=${encodeURIComponent(commit + "~1")}&to=${encodeURIComponent(commit)}`;
+      const r = await api(url);
+      if (r.ok) {
+        const j = await r.json();
+        render(j.diff && j.diff.trim() ? j.diff : "(no textual change)");
+      } else {
+        // first commit of the file → no parent; show the content as freshly added
+        const rev = await api(`${base}/api/v1/file/revision?path=${encodeURIComponent(path)}&revision=${encodeURIComponent(commit)}`);
+        if (rev.ok) {
+          const j = await rev.json();
+          render(j.content.split("\n").map((l) => "+" + l).join("\n"), true);
         } else {
-          // first commit of the file → no parent; show the content as freshly added
-          const rev = await api(`${base}/api/v1/file/revision?path=${encodeURIComponent(path)}&revision=${encodeURIComponent(commit)}`);
-          if (rev.ok) {
-            const j = await rev.json();
-            render(j.content.split("\n").map((l) => "+" + l).join("\n"), true);
-          } else {
-            render("(diff unavailable)");
-          }
+          render("(diff unavailable)");
         }
-      } catch (e) {
-        console.error("diff failed", e);
-        if (seq === diffSeq) {
-          $("diff").textContent = "Could not load this diff. ";
-          $("diff").append(retryButton(() => showDiff(path, commit)));
-        }
+      }
+    } catch (e) {
+      console.error("diff failed", e);
+      if (seq === diffSeq) {
+        $("diff").textContent = "Could not load this diff. ";
+        $("diff").append(retryButton(() => showDiff(path, commit), "diffHeading"));
       }
     } finally {
       if (seq === diffSeq) $("diff").removeAttribute("aria-busy");
     }
   }
 
-  // A Retry button for a pane whose request threw (engine unreachable, network down).
-  function retryButton(onRetry) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "ghost linkish";
-    b.textContent = "Retry";
-    b.addEventListener("click", () => onRetry());
+  // A Retry button for a pane whose request threw (engine unreachable, network down). The retry
+  // replaces the pane's text, button included, so focus moves to `focusId` instead of the page body.
+  function retryButton(onRetry, focusId) {
+    const b = linkButton("Retry", () => {
+      onRetry();
+      if (!b.isConnected) $(focusId).focus();
+    });
     return b;
   }
 
@@ -244,7 +242,7 @@
       if (seq !== searchSeq) return;
       console.error("search failed", err);
       searchStatus.textContent = "Search could not reach the engine. ";
-      searchStatus.append(retryButton(() => runSearch()));
+      searchStatus.append(retryButton(() => runSearch(), "searchQuery"));
       searchResults.innerHTML = "";
     }
   }
@@ -344,7 +342,7 @@
       console.error("note failed", err);
       if (seq === noteSeq) {
         $("noteContent").textContent = "Could not load this note. ";
-        $("noteContent").append(retryButton(() => openNote(path)));
+        $("noteContent").append(retryButton(() => openNote(path), "noteHeading"));
       }
     } finally {
       if (seq === noteSeq) $("noteContent").removeAttribute("aria-busy");
@@ -1052,13 +1050,18 @@
     return li;
   }
 
-  function keyButton() {
+  // An inline, link-styled button inside a pane's message text.
+  function linkButton(text, onClick) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "ghost linkish";
-    b.textContent = "Enter API key";
-    b.addEventListener("click", () => keyEl.focus());
+    b.textContent = text;
+    b.addEventListener("click", onClick);
     return b;
+  }
+
+  function keyButton() {
+    return linkButton("Enter API key", () => keyEl.focus());
   }
 
   // Drop the review, conflict, trash and audit lists' rows and counts. A list reply still in flight (for the previous engine or key)

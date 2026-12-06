@@ -203,7 +203,8 @@ class WebViewerTest {
     }
 
     /** The body of a function in app.js, from its declaration to the function's closing brace. */
-    private fun functionBody(js: String, declaration: String): String {
+    private fun functionBody(source: String, declaration: String): String {
+        val js = source.replace("\r\n", "\n") // a CRLF checkout must not hide the closing brace
         val start = js.indexOf(declaration)
         assertTrue(start >= 0, "app.js must define $declaration")
         val end = js.indexOf("\n  }\n", start)
@@ -243,9 +244,9 @@ class WebViewerTest {
             }
             assertTrue(js.contains("function retryButton("), "app.js must define retryButton")
             val expected = mapOf(
-                "async function showDiff" to listOf("Could not load this diff.", "retryButton(() => showDiff(path, commit))"),
-                "async function openNote" to listOf("Could not load this note.", "retryButton(() => openNote(path))"),
-                "async function runSearch" to listOf("Search could not reach the engine.", "retryButton(() => runSearch())"),
+                "async function showDiff" to listOf("Could not load this diff.", "retryButton(() => showDiff(path, commit), \"diffHeading\")"),
+                "async function openNote" to listOf("Could not load this note.", "retryButton(() => openNote(path), \"noteHeading\")"),
+                "async function runSearch" to listOf("Search could not reach the engine.", "retryButton(() => runSearch(), \"searchQuery\")"),
             )
             for ((decl, needles) in expected) {
                 val body = functionBody(js, decl)
