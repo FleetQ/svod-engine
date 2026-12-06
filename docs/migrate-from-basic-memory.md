@@ -81,8 +81,9 @@ svod-engine import-basic-memory <config.json> <basic-memory-dir> [into]
 - Running the import again is safe. A note whose content is unchanged is reported as `unchanged`,
   and a note whose content differs in the vault is skipped and never overwritten. If you changed a
   note in Svod after the first import, the second import leaves your change alone.
-- Secret scanning applies to imported files too: a file in which a secret is found is skipped, so
-  check the list of skipped paths.
+- If secret scanning is turned on in your config (`secretScanning`, off by default), it applies to
+  imported Markdown files too: a note in which a secret is found is skipped, so check the list of
+  skipped paths. Non-Markdown files are not scanned.
 - There is no App API import format for Basic Memory, so the command line is the only route for
   this import.
 

@@ -102,6 +102,7 @@ class MigrateFromBasicMemoryDocsConsistencyTest {
         const val PAGE = "docs/migrate-from-basic-memory.md"
         const val LINK_FROM_ROOT = "](docs/migrate-from-basic-memory.md)"
         const val LINK_FROM_DOCS = "](migrate-from-basic-memory.md)"
+        const val NO_API_FORMAT = "There is no App API import format for Basic Memory"
 
         val SECTIONS = listOf(
             "Why move", "What carries over", "What changes", "Before you start",
@@ -156,9 +157,12 @@ class MigrateFromBasicMemoryDocsConsistencyTest {
         val used = Regex(""""format"\s*:\s*"([^"]+)"""").findAll(page).map { it.groupValues[1] }.toSet()
         val unknown = used - formats
         assertTrue(unknown.isEmpty(), "$PAGE names import formats the App API does not accept: $unknown")
-        if ("basic-memory" !in formats) {
+        if ("basic-memory" in formats) {
+            // The page's "command line is the only route" claim goes stale once the App API gains the format.
+            assertTrue(NO_API_FORMAT !in page, "$PAGE says '$NO_API_FORMAT' but ImportRequest.format now has basic-memory")
+        } else {
             assertTrue(
-                "format=basic-memory" !in page && "format: basic-memory" !in page && "basic-memory" !in used,
+                "format=basic-memory" !in page && "format: basic-memory" !in page,
                 "$PAGE names a basic-memory App API format the engine lacks",
             )
         }
