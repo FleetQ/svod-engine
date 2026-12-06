@@ -56,8 +56,8 @@ that locally with no extra service.
   review queue.
 - **Catch up at session start.** The `recall` MCP prompt tells the agent to call `recent_changes` to
   see what changed since its last session, then `context_pack` to load the active policies and
-  preferences. It is offered only to an agent that can reach both tools, so a READ_ONLY agent or one
-  with a narrow `tools` allowlist is never told to call a tool it cannot use.
+  preferences. Both are read tools, so READ_ONLY agents get it too; it is offered only to an agent
+  that can reach both, so one with a narrow `tools` allowlist is never told to call a tool it cannot use.
 - **Connect Claude Code.** The [README](../README.md) has a ready-to-paste `claude mcp add` command
   that points Claude Code at Svod's MCP endpoint with the agent's bearer token.
 

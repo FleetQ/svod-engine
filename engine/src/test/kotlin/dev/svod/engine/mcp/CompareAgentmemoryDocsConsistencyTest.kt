@@ -42,6 +42,18 @@ class CompareAgentmemoryDocsConsistencyTest {
     private fun section(heading: String, text: String = page, name: String = PAGE): String =
         text.lines().slice(sectionLines(heading, text, name)).joinToString("\n")
 
+    /** The `- ` bullets of a page section, each joined with its indented continuation lines. */
+    private fun bullets(heading: String): List<String> {
+        val bullets = mutableListOf<StringBuilder>()
+        section(heading).lines().drop(1).forEach { line ->
+            when {
+                line.startsWith("- ") -> bullets += StringBuilder(line)
+                line.startsWith("  ") && bullets.isNotEmpty() -> bullets.last().append(' ').append(line.trim())
+            }
+        }
+        return bullets.map { it.toString() }
+    }
+
     private companion object {
         const val PAGE = "docs/compare-agentmemory.md"
 
@@ -104,7 +116,8 @@ class CompareAgentmemoryDocsConsistencyTest {
     fun `every extract format, prompt and CLI command the page names exists`() {
         val formats = Regex("""format:\s*\\?"([a-z-]+)\\?"""").findAll(page).map { it.groupValues[1] }.toList()
         assertTrue("claude-code" in formats, "$PAGE must name the extract_memories format \"claude-code\"")
-        val badFormats = formats.filter { it !in TraceTranscripts.FORMATS }
+        // "text" is extract_memories' default plain-transcript format; FORMATS lists only the export readers.
+        val badFormats = formats.filter { it != "text" && it !in TraceTranscripts.FORMATS }
         assertTrue(badFormats.isEmpty(), "$PAGE names unknown extract formats: $badFormats")
 
         val prompts = Regex("""`([a-z_]+)` MCP prompt""").findAll(page).map { it.groupValues[1] }.toList()
@@ -112,7 +125,8 @@ class CompareAgentmemoryDocsConsistencyTest {
         val badPrompts = prompts.filter { it !in ADVERTISED_PROMPTS }
         assertTrue(badPrompts.isEmpty(), "$PAGE names unknown MCP prompts: $badPrompts")
 
-        val commands = Regex("""svod-engine ([a-z][a-z-]*)""").findAll(page).map { it.groupValues[1] }.toList()
+        // Only inline code counts, so prose such as "svod-engine and ..." is not read as a subcommand.
+        val commands = Regex("""`svod-engine ([a-z][a-z-]*)""").findAll(page).map { it.groupValues[1] }.toList()
         assertTrue("audit-verify" in commands, "$PAGE must name `svod-engine audit-verify`")
         val badCommands = commands.filter { cmd ->
             when (parseCommand(arrayOf(cmd))) {
@@ -148,20 +162,16 @@ class CompareAgentmemoryDocsConsistencyTest {
 
     @Test
     fun `the Where agentmemory is ahead section is not empty and every bullet is marked and dated`() {
-        val bullets = section("Where agentmemory is ahead").lines().drop(1).filter { it.startsWith("- ") }
+        val bullets = bullets("Where agentmemory is ahead")
         assertTrue(bullets.size >= 2, "$PAGE '## Where agentmemory is ahead' needs at least two '- ' bullets")
-        val bad = bullets.filter { "⚠️" !in it }
-        assertTrue(bad.isEmpty(), "$PAGE 'Where agentmemory is ahead' bullets must start with a ⚠️ fact: $bad")
-        assertTrue(DATE.containsMatchIn(section("Where agentmemory is ahead")), "$PAGE 'Where agentmemory is ahead' has no date")
+        val bad = bullets.filter { "⚠️" !in it || !DATE.containsMatchIn(it) }
+        assertTrue(bad.isEmpty(), "$PAGE 'Where agentmemory is ahead' bullets must be marked ⚠️ with a YYYY-MM-DD date: $bad")
     }
 
     @Test
     fun `every agentmemory mention in What both share is marked and dated`() {
-        val bullets = section("What both share").lines().filter { it.startsWith("- ") }
-        assertTrue(bullets.isNotEmpty(), "$PAGE '## What both share' has no bullets")
-        // A bullet may wrap; check each bullet's full text.
-        val text = section("What both share")
-        val items = text.split(Regex("""\n(?=- )""")).drop(1)
+        val items = bullets("What both share")
+        assertTrue(items.isNotEmpty(), "$PAGE '## What both share' has no bullets")
         val bad = items.filter { "agentmemory" in it && ("⚠️" !in it || !DATE.containsMatchIn(it)) }
         assertTrue(bad.isEmpty(), "$PAGE agentmemory facts in 'What both share' must be marked ⚠️ with a date: $bad")
     }
@@ -183,7 +193,7 @@ class CompareAgentmemoryDocsConsistencyTest {
         val lines = section("Where Svod differs").lines()
         assertTrue(lines.any { it.trim() == "| | Svod | agentmemory |" }, "$PAGE table header must be '| | Svod | agentmemory |'")
         val rows = lines.filter { it.startsWith("| **") }
-        assertTrue(rows.isNotEmpty(), "$PAGE '## Where Svod differs' has no comparison table rows")
+        assertTrue(rows.size >= 5, "$PAGE '## Where Svod differs' needs a comparison table, found ${rows.size} rows")
         val bad = rows.filter { row ->
             val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
             val theirs = cells.getOrNull(2).orEmpty()
