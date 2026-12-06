@@ -639,9 +639,7 @@ class SvodTools(
             val prev = engine.read(path)
             // A person's `locked: true` keeps agents off the note; an agent may not set the lock itself.
             if (isLocked(prev?.text)) return@guarded lockRefusal(agent, "write", path)
-            if (MarkdownChunker.isLockedNote(content)) {
-                return@guarded lockRefusal(agent, "write", path, message = AGENT_MAY_NOT_LOCK_MESSAGE)
-            }
+            if (MarkdownChunker.isLockedNote(content)) return@guarded lockRefusal(agent, "write", path, selfLock = true)
             val rules = contentRuleGate(path, content, prev?.text)
             contentRuleRejection(agent, "write", path, rules)?.let { return@guarded it }
             val personal = personalDataGate(content, prev?.text)
@@ -762,7 +760,7 @@ class SvodTools(
                     audit.record(agent.agentId, "edit", "internal_error", path, detail = integrityError)
                     ToolResult.internalError(integrityError)
                 } else if (MarkdownChunker.isLockedNote(newContent)) {
-                    lockRefusal(agent, "edit", path, message = AGENT_MAY_NOT_LOCK_MESSAGE)
+                    lockRefusal(agent, "edit", path, selfLock = true)
                 } else {
                     val rules = contentRuleGate(path, newContent, cur.text)
                     contentRuleRejection(agent, "edit", path, rules)?.let { return@guarded it }
@@ -989,7 +987,6 @@ class SvodTools(
         // derived from state that no longer exists.
         for (attempt in 0..1) {
             val existing = engine.read(path)
-            if (isLocked(existing?.text)) return lockRefusal(agent, "remember", path)
 
             // Same content+type ⇒ same deterministic path: an exact restatement is a no-op write.
             if (existing != null && bodyOf(existing.text).trim() == content.trim()) {
@@ -1001,6 +998,8 @@ class SvodTools(
                     put("relatedNote", path); put("confidence", 1.0)
                 }
             }
+            // Anything else would overwrite the note at [path]: not when a person locked it.
+            if (isLocked(existing?.text)) return lockRefusal(agent, "remember", path)
 
             val plan = if (!supersedes.isNullOrBlank()) {
                 // The caller already declared the relationship; inferring one would only second-guess it.
@@ -1036,7 +1035,6 @@ class SvodTools(
                 needsReview = plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty(),
                 expiresAt = expires,
             )
-            if (MarkdownChunker.isLockedNote(note)) return lockRefusal(agent, "remember", path, message = AGENT_MAY_NOT_LOCK_MESSAGE)
             val files = LinkedHashMap<String, String>()
             files[path] = note
             // UPDATE keeps the predecessor's history: it is revoked and linked forward, never removed.
@@ -1178,13 +1176,16 @@ class SvodTools(
         return body()
     }
 
-    /** Audits an agent's call on a `locked: true` note (or one that would set the lock) and returns the refusal. */
+    /**
+     * Audits an agent's call on a `locked: true` note, or one whose new content would set the lock
+     * ([selfLock]), and returns the refusal.
+     */
     private fun lockRefusal(
-        agent: AgentIdentity, tool: String, path: String, target: String? = null,
-        message: String = ToolResult.LOCKED_MESSAGE,
+        agent: AgentIdentity, tool: String, path: String, target: String? = null, selfLock: Boolean = false,
     ): ToolResult {
-        audit.record(agent.agentId, tool, "locked", path, target, detail = "locked: true")
-        return ToolResult.locked(path, message)
+        val detail = if (selfLock) "agent tried to set locked: true" else "locked: true"
+        audit.record(agent.agentId, tool, "locked", path, target, detail = detail)
+        return ToolResult.locked(path, if (selfLock) AGENT_MAY_NOT_LOCK_MESSAGE else ToolResult.LOCKED_MESSAGE)
     }
 
     private fun isLocked(text: String?): Boolean = text != null && MarkdownChunker.isLockedNote(text)
@@ -1281,9 +1282,9 @@ class SvodTools(
         const val EXTRACT_MAX_MEMORIES = 20
 
         const val AGENT_MAY_NOT_LOCK_MESSAGE =
-            "write refused: only a person can lock a note (frontmatter locked: true)"
+            "refused: only a person can lock a note (frontmatter locked: true)"
 
-        const val CONTENT_RULE_MESSAGE ="the note matched a content rule and waits for a person's review in the Memory review queue"
+        const val CONTENT_RULE_MESSAGE = "the note matched a content rule and waits for a person's review in the Memory review queue"
 
         const val SELF_CONTAINMENT_HINT =
             "Write the memory so it reads without this conversation: name the thing instead of a pronoun, use an " +

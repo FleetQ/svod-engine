@@ -92,8 +92,20 @@ object MarkdownChunker {
     /** `private: true` in [raw]'s frontmatter, without chunking the body the way [parse] does. */
     fun isPrivateNote(raw: String): Boolean = splitFrontmatter(raw).first?.let { isPrivate(parseYaml(it)) } ?: false
 
-    /** `locked: true` in [raw]'s frontmatter: a person protected the note from agent writes. */
-    fun isLockedNote(raw: String): Boolean = splitFrontmatter(raw).first?.let { isTrue(parseYaml(it)["locked"]) } ?: false
+    /**
+     * `locked: true` in [raw]'s frontmatter: a person protected the note from agent writes. Frontmatter
+     * that does not parse as YAML falls back to a top-level `locked:` line, so the lock fails closed.
+     */
+    fun isLockedNote(raw: String): Boolean {
+        val fm = splitFrontmatter(raw).first ?: return false
+        val parsed = tryParseYaml(fm) ?: return LOCKED_LINE.containsMatchIn(fm)
+        return isTrue(parsed["locked"])
+    }
+
+    private val LOCKED_LINE = Regex(
+        "^locked[ \\t]*:[ \\t]*([\"']?)(?:true|yes|on|1)\\1[ \\t]*(?:#.*)?$",
+        setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE),
+    )
 
     private fun isPrivate(fm: Map<String, Any?>): Boolean = isTrue(fm["private"])
 
@@ -139,11 +151,15 @@ object MarkdownChunker {
         return m.groupValues[1] to raw.substring(m.range.last + 1)
     }
 
+    // Malformed frontmatter must not break indexing.
+    private fun parseYaml(text: String): Map<String, Any?> = tryParseYaml(text) ?: emptyMap()
+
+    /** [text] as a YAML map (empty when it is not a map), or null when it does not parse. */
     @Suppress("UNCHECKED_CAST")
-    private fun parseYaml(text: String): Map<String, Any?> = try {
+    private fun tryParseYaml(text: String): Map<String, Any?>? = try {
         (Yaml().load(text) as? Map<String, Any?>) ?: emptyMap()
     } catch (_: Exception) {
-        emptyMap() // malformed frontmatter must not break indexing
+        null
     }
 
     private fun extractTags(fm: Map<String, Any?>): List<String> {

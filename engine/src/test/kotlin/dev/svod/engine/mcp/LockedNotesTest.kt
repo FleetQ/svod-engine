@@ -198,5 +198,21 @@ class LockedNotesTest {
         assertFalse(MarkdownChunker.isLockedNote("---\nlocked: false\n---\nx\n"))
         assertFalse(MarkdownChunker.isLockedNote("---\nlocked: no\n---\nx\n"))
         assertFalse(MarkdownChunker.isLockedNote(PLAIN))
+        // Frontmatter that is not valid YAML still honours a top-level `locked:` line (fails closed).
+        assertTrue(MarkdownChunker.isLockedNote("---\ntitle: Plan: v2\nlocked: true\n---\nx\n"))
+        assertFalse(MarkdownChunker.isLockedNote("---\ntitle: Plan: v2\nlocked: false\n---\nx\n"))
+    }
+
+    @Test
+    fun `remember restating a locked memory is a no-op dedup, not a refusal`() {
+        Fixture().use { fx ->
+            val first = runBlocking { fx.tools.remember(fx.agent, "Tabs for indentation.", "preference", null, null, null, null, null, null) }
+            val path = first.data["path"]!!.jsonPrimitive.content
+            fx.personWrite(path, "---\nlocked: true\n---\n" + MarkdownChunker.parse(fx.read(path)!!).body)
+            val head = fx.head()
+            val r = runBlocking { fx.tools.remember(fx.agent, "Tabs for indentation.", "preference", null, null, null, null, null, null) }
+            assertEquals("deduped", r.data["status"]?.jsonPrimitive?.content, r.data.toString())
+            assertEquals(head, fx.head())
+        }
     }
 }
