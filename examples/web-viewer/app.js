@@ -140,6 +140,7 @@
   let diffSeq = 0;
   async function showDiff(path, commit) {
     const seq = ++diffSeq;
+    $("diff").setAttribute("aria-busy", "true");
     const render = (text, added) => { if (seq === diffSeq) renderDiff(text, added); };
     $("diffPath").textContent = path + " @ " + commit.slice(0, 8);
     render("loading…");
@@ -161,8 +162,19 @@
         }
       }
     } catch (e) {
-      render("(diff failed: " + e + ")");
+      console.error("diff failed", e);
+      if (seq === diffSeq) {
+        $("diff").textContent = "Could not load this diff. ";
+        $("diff").append(retryButton(() => showDiff(path, commit)));
+      }
+    } finally {
+      if (seq === diffSeq) $("diff").removeAttribute("aria-busy");
     }
+  }
+
+  // A Retry button for a pane whose request threw (engine unreachable, network down).
+  function retryButton(onRetry) {
+    return linkButton("Retry", () => onRetry());
   }
 
   function renderDiff(text, added) {
@@ -223,7 +235,9 @@
       if (seq === searchSeq) renderResults(j);
     } catch (err) {
       if (seq !== searchSeq) return;
-      searchStatus.textContent = "search failed: " + err;
+      console.error("search failed", err);
+      searchStatus.textContent = "Search could not reach the engine. ";
+      searchStatus.append(retryButton(() => runSearch()));
       searchResults.innerHTML = "";
     }
   }
@@ -286,6 +300,7 @@
     $("notePath").textContent = path;
     $("noteMeta").textContent = "";
     $("noteContent").textContent = "loading…";
+    $("noteContent").setAttribute("aria-busy", "true");
     const history = $("noteHistory");
     history.innerHTML = "";
     try {
@@ -319,7 +334,13 @@
         history.append(li);
       }
     } catch (err) {
-      if (seq === noteSeq) $("noteContent").textContent = "(note failed: " + err + ")";
+      console.error("note failed", err);
+      if (seq === noteSeq) {
+        $("noteContent").textContent = "Could not load this note. ";
+        $("noteContent").append(retryButton(() => openNote(path)));
+      }
+    } finally {
+      if (seq === noteSeq) $("noteContent").removeAttribute("aria-busy");
     }
   }
 
@@ -1024,13 +1045,18 @@
     return li;
   }
 
-  function keyButton() {
+  // An inline, link-styled button inside a pane's message text.
+  function linkButton(text, onClick) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "ghost linkish";
-    b.textContent = "Enter API key";
-    b.addEventListener("click", () => keyEl.focus());
+    b.textContent = text;
+    b.addEventListener("click", onClick);
     return b;
+  }
+
+  function keyButton() {
+    return linkButton("Enter API key", () => keyEl.focus());
   }
 
   // Drop the review, conflict, trash and audit lists' rows and counts. A list reply still in flight (for the previous engine or key)
