@@ -152,10 +152,19 @@
   </main>
 
   <div id="offline" class="offline hidden">
-    <p>The Svod engine isn't reachable on <span id="offlineUrl" class="mono"></span>.</p>
-    <p class="muted">Start it (the macOS UI does this for you):</p>
-    <pre class="mono small">launchctl kickstart -k gui/$(id -u)/dev.svod.engine</pre>
-    <button id="retry">Retry</button>
+    <p id="offlineMsg" role="alert">The Svod engine isn't reachable on <span id="offlineUrl" class="mono"></span>.</p>
+    <div id="offlineLocal">
+      <p class="muted">Start it:</p>
+      <ul>
+        <li>macOS: open the Svod app, or <code class="mono small">launchctl kickstart -k gui/$(id -u)/dev.svod.engine</code></li>
+        <li>Linux: <code class="mono small">systemctl --user start svod</code></li>
+        <li>Any OS: run the engine with your config, e.g. <code class="mono small">SvodEngine config.json</code></li>
+      </ul>
+    </div>
+    <div id="offlineRemote" hidden>
+      <p class="muted">This engine runs on another machine or is hosted for your team. Ask whoever runs it to start it, or check the engine URL above.</p>
+    </div>
+    <button id="retry" type="button">Retry</button>
   </div>
 
   <script src="app.js"></script>
