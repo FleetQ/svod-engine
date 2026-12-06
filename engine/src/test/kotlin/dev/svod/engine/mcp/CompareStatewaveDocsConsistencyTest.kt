@@ -79,10 +79,16 @@ class CompareStatewaveDocsConsistencyTest {
         )
 
         /** Svod tools the page relies on; each must be named on the page and exist in tools/list. */
-        val NAMED_TOOLS = listOf("history")
+        val NAMED_TOOLS = listOf("history", "get_revision", "extract_memories")
 
         /** Svod's known gaps (docs/security-overview.md '## Known gaps') the gaps section must name. */
-        val GAPS = listOf("outside anchor", "SSO", "SCIM", "expiry", "not a security boundary", "SOC 2")
+        val GAPS = listOf(
+            "outside anchor", "cut lines off the end", "SSO", "SCIM", "expiry", "not a security boundary", "SOC 2",
+            "rotation or retention", "Purge does not rewrite git history",
+        )
+
+        /** Wording that ties an encryption statement to the host-level encryption the security overview describes. */
+        val ENCRYPTION_BASIS = Regex("""\bhost volume\b|\bfull-disk\b|security-overview\.md""", RegexOption.IGNORE_CASE)
 
         val DATE = Regex("""\b\d{4}-\d{2}-\d{2}\b""")
 
@@ -96,6 +102,13 @@ class CompareStatewaveDocsConsistencyTest {
     fun `the page exists and has the expected sections`() {
         assertTrue(page.lines().first().trim() == "# Svod vs Statewave", "$PAGE must start with '# Svod vs Statewave'")
         SECTIONS.forEach { section(it) }
+    }
+
+    @Test
+    fun `the Statewave facts in the introduction are marked and dated`() {
+        val intro = page.lines().drop(1).takeWhile { !it.startsWith("## ") }.joinToString(" ")
+        assertTrue("Statewave is reported" in intro, "$PAGE introduction must describe Statewave as reported")
+        assertTrue("⚠️" in intro && DATE.containsMatchIn(intro), "$PAGE introduction's Statewave facts must be marked ⚠️ with a date")
     }
 
     @Test
@@ -182,13 +195,10 @@ class CompareStatewaveDocsConsistencyTest {
     @Test
     fun `every encryption statement matches the security overview`() {
         val bad = page.lines().withIndex()
-            .filter { (_, line) -> "encrypt" in line.lowercase() }
-            .filter { (_, line) ->
-                val l = line.lowercase()
-                "host" !in l && "disk" !in l && "security-overview.md" !in l
-            }
+            // Bare "host" would also match "self-hosted", so only the overview's own wording counts.
+            .filter { (_, line) -> "encrypt" in line.lowercase() && !ENCRYPTION_BASIS.containsMatchIn(line) }
             .map { (i, line) -> "line ${i + 1}: '${line.trim()}'" }
-        assertTrue(bad.isEmpty(), "$PAGE lines mentioning encryption must say host or disk or link security-overview.md: $bad")
+        assertTrue(bad.isEmpty(), "$PAGE lines mentioning encryption must say host volume or full-disk or link security-overview.md: $bad")
         assertTrue(
             "security-overview.md#encryption-at-rest" in page,
             "$PAGE must link docs/security-overview.md#encryption-at-rest",
