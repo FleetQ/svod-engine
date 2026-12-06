@@ -120,6 +120,24 @@ class AgentUndoTest {
     }
 
     @Test
+    fun `an edit by someone else before the agent's first touch is kept`() {
+        VaultFixture.create().use { fx ->
+            val engine = fx.open()
+            runBlocking {
+                val s = ok(engine.write("a.md", "alpha\n", null, person))
+                ok(engine.write("a.md", "pat edit\n", engine.read("a.md")!!.revision, person))
+                ok(engine.write("a.md", "bot edit\n", engine.read("a.md")!!.revision, bot))
+                val plan = AgentUndo.plan(engine, botMatcher, s.commit)
+                assertTrue(plan.skipped.isEmpty(), "${plan.skipped}")
+                assertEquals(listOf("a.md"), plan.actions.map { it.path })
+
+                assertTrue(AgentUndo.apply(engine, plan) is UndoOutcome.Applied)
+                assertEquals("pat edit\n", engine.read("a.md")!!.text)
+            }
+        }
+    }
+
+    @Test
     fun `a bound agent is matched by trailer, not the person's own commits, and dates work`() {
         VaultFixture.create().use { fx ->
             val engine = fx.open()

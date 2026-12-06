@@ -423,6 +423,11 @@ class GitRepo private constructor(
             df.setRepository(repo)
             df.setDetectRenames(true)
             RevWalk(repo).use { rw ->
+                // A commit outside HEAD's history would make an unrelated tree the base every path is put back to.
+                sinceCommit?.let {
+                    require(rw.isMergedInto(rw.parseCommit(it), rw.parseCommit(head))) { "since commit ${it.name} is not in the history of HEAD" }
+                    rw.reset()
+                }
                 rw.markStart(rw.parseCommit(head))
                 sinceCommit?.let { rw.markUninteresting(rw.parseCommit(it)) }
                 for (c in rw) {

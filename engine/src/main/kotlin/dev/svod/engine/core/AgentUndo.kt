@@ -2,7 +2,8 @@ package dev.svod.engine.core
 
 /**
  * Incident recovery for one agent (`svod-engine undo-agent`): find every commit since a point that belongs to the
- * agent and plan how to put each path it touched back the way it was at that point. [plan] only reads; [apply] makes
+ * agent and plan how to put each path it touched back the way it was just before the agent first touched it (so
+ * earlier edits by others in the window are kept). [plan] only reads; [apply] makes
  * ONE new commit through [SvodEngine.applyUndo]. History is never rewritten and nothing is hard-deleted: a file the
  * agent created goes to `.trash/`, a file it soft-deleted comes back from there.
  *
@@ -24,7 +25,7 @@ object AgentUndo {
         val since: String,
         /** HEAD the plan was computed against; [apply] refuses when it has moved. Null for an empty repository. */
         val headAtPlan: String?,
-        /** The commit the content is put back to; null when the window starts before the first commit. */
+        /** The commit the window starts after; null when it starts before the first commit. */
         val base: String?,
         /** The agent's commits in the window, oldest first. */
         val commits: List<String>,
@@ -64,17 +65,25 @@ object AgentUndo {
             }
         }
 
+        // The window index of the newest commit by anyone else that touched each path (both sides of a move).
+        val lastOther = HashMap<String, Int>()
+        commits.forEachIndexed { i, c ->
+            if (matcher.matches(c)) return@forEachIndexed
+            for (pc in c.paths) for (p in listOfNotNull(pc.path, pc.oldPath)) lastOther[p] = i
+        }
+
         val actions = ArrayList<UndoAction>()
         val skipped = ArrayList<Skip>()
         for ((path, first) in firstTouch) {
-            val later = (commits.size - 1 downTo first + 1).asSequence()
-                .map { commits[it] }
-                .firstOrNull { c -> !matcher.matches(c) && c.paths.any { it.path == path || it.oldPath == path } }
-            if (later != null) {
+            val laterIdx = lastOther[path]
+            if (laterIdx != null && laterIdx > first) {
+                val later = commits[laterIdx]
                 skipped += Skip(path, later.authorName, later.commit.take(7))
                 continue
             }
-            val baseBytes = window.baseCommit?.let { engine.bytesAtRevision(path, it) }
+            // The content just before the agent's first touch, so earlier edits by others in the window are kept.
+            val before = if (first == 0) window.baseCommit else "${commits[first].commit}^"
+            val baseBytes = before?.let { engine.bytesAtRevision(path, it) }
             val headBytes = engine.bytesAtRevision(path, head)
             when {
                 baseBytes == null && headBytes == null -> {}
