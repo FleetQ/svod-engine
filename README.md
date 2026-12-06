@@ -722,6 +722,8 @@ Want a person to approve what agents remember? See [Svod vs Memmo and agent-memo
 
 Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-zep.md).
 
+Buying on governance (access policies, audit receipts, tenant isolation)? See [Svod vs Statewave](docs/compare-statewave.md).
+
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
 ---
