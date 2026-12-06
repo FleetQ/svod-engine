@@ -687,11 +687,11 @@ a working, dependency-free reference you can crib from.)
 | **Store of record** | Git repo of Markdown | Vector + KV store | DB + vector store; ⚠️ git-backed Context Repositories (newer) | Markdown files + SQLite index | ⚠️ temporal knowledge graph (Graphiti) + vector search | Markdown files | Embeddings |
 | **Human-readable / editable** | ✅ any editor | ❌ opaque | ⚠️ via API | ✅ any editor | ❌ opaque | ✅ | ❌ |
 | **Full version history / diff** | ✅ git | ❌ | ⚠️ via git-backed Context Repositories (newer, opt-in) | ⚠️ DIY (your own git/sync) | ⚠️ partial | ❌ (last save) | ❌ |
-| **Per-change provenance (who/when)** | ✅ commit author | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
-| **Human approval before agents use a memory** | ✅ per-agent `requireReview` → Memory review queue | ⚠️ not checked | ⚠️ not checked | ⚠️ not checked | ⚠️ Agent Skills approval in dashboard (2026-11-30) | n/a | n/a |
+| **Per-change provenance (who/when)** | ✅ commit author | ⚠️ | ⚠️ | ⚠️ author stamps (2026-12-04) | ⚠️ | ❌ | ❌ |
+| **Human approval before agents use a memory** | ✅ per-agent `requireReview` → Memory review queue | ⚠️ not checked | ⚠️ not checked | ⚠️ beta review queue, own agents only (v1.1, 2026-12-04) | ⚠️ Agent Skills approval in dashboard (2026-11-30) | n/a | n/a |
 | **Never-lose-files guarantee** | ✅ atomic + soft-delete + recovery | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
-| **Concurrency control** | ✅ single writer + optimistic revision | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ⚠️ |
-| **Conflict surfaced, not auto-merged** | ✅ | ❌ | ❌ | ⚠️ | ❌ | n/a | ❌ |
+| **Concurrency control** | ✅ single writer + optimistic revision | ⚠️ | ⚠️ | ⚠️ expected_checksum on writes (v1.0, 2026-10-29) | ⚠️ | ❌ | ⚠️ |
+| **Conflict surfaced, not auto-merged** | ✅ | ❌ | ❌ | ⚠️ checksum conflict reported (2026-10-29) | ❌ | n/a | ❌ |
 | **Hybrid search (BM25 + vectors)** | ✅ RRF | ⚠️ vector-first | ⚠️ | ⚠️ full-text first | ✅ | ⚠️ plugins | ⚠️ vector-only |
 | **Runs fully local, no Python/server** | ✅ single JVM, in-proc embeddings | ⚠️ | ⚠️ | ⚠️ local, needs Python | ⚠️ | ✅ | ⚠️ |
 | **Agent protocol** | ✅ MCP (23 tools) | SDK | SDK | ✅ MCP | SDK | ❌ | ❌ (DIY) |
