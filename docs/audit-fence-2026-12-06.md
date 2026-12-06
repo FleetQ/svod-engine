@@ -1,0 +1,127 @@
+# Fence audit, Part 0 (2026-12-06)
+
+Scope: a read-only audit for issue #124, Part 0. No code, frontmatter or status was changed to write it. It answers
+three questions: what lifecycle and governance Svod already has (F1), how the counts Part 1 needs could be taken (F2),
+and what is missing (F3). Every `File.kt:line` reference below is checked by `AuditFenceDocsConsistencyTest`.
+
+One premise of the idea needs correcting first: a `promote` MCP tool **already exists**
+(SvodMcpServer.kt:450, SvodTools.kt:821; MAINTAINER-only in GrantResolver.kt:15, but only for an agent that opts in
+to per-grant roles, GrantResolver.kt:34). It is a file move from `messy/`
+into the curated vault (SvodEngine.kt:246-250), not a status change. And `remember` already stores a `source`
+frontmatter field (SvodTools.kt:1128, read back by MemoryReview.kt:282), but that is free text, not a typed link
+from a memory to its source.
+
+## F1: what already exists
+
+**(a) Review queue and `needs-review`.**
+
+- `MemoryReview.list` (MemoryReview.kt:127) lists every note that awaits review; `awaitsReview`
+  (MemoryReview.kt:258-261) takes any non-session, non-private note whose status is `provisional` or that has
+  `needs-review`, unless it is revoked, superseded or expired.
+- `MemoryReview.apply` (MemoryReview.kt:161) approves (`active`), declines (`revoked`) or reopens (`provisional`)
+  (MemoryReview.kt:90-93). Approve and decline drop `needs-review` (MemoryReview.kt:175); every review writes
+  `reviewed_at` and `reviewed_by` (MemoryReview.kt:174). A note that already has `superseded_by` is refused with
+  `ReviewOutcome.Superseded` (MemoryReview.kt:105, MemoryReview.kt:172).
+- Approval has no MCP tool; it happens in the App API and the Svod app (MemoryReview.kt:65-69). That is not a
+  security boundary: `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter
+  (MemoryReview.kt:67-68).
+
+**(b) Expiry.**
+
+- `remember` takes `expiresAt` and stores it as `expires_at` (SvodMcpServer.kt:467, SvodTools.kt:853).
+- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:94-97).
+- `svod-engine lint` reports an `EXPIRED` finding for an expired note that is not already revoked or superseded
+  (VaultLint.kt:37-38).
+
+**(c) Supersede chains and contradictions.**
+
+- On approval, a provisional procedure revokes the live procedure its `supersedes` names, setting `status: revoked`
+  and `superseded_by` in the same commit (MemoryReview.kt:181-201, MemoryReview.kt:214-230).
+- `remember` classifies each new memory as NEW, DUPLICATE, UPDATE, CONTRADICTION or UNCERTAIN
+  (SvodTools.kt:842-847). A caller-declared `supersedes` is an UPDATE (SvodTools.kt:985-992); UPDATE links its
+  predecessor and revokes it with `superseded_by` (SvodTools.kt:1098-1104), except that a provisional procedure
+  only names it until approval (SvodTools.kt:838-839), and CONTRADICTION keeps both notes linked by `contradicts`
+  (SvodTools.kt:1014-1015, SvodTools.kt:1129-1130).
+- Lint reports `DANGLING_CONTRADICTS` and `UNRESOLVED_CONTRADICTION` (VaultLint.kt:42-59).
+
+**(d) Recall hides retired notes.**
+
+- `search` and `context_pack` hide provisional, revoked, superseded and expired memories by default and report a
+  `withheld` count per reason (SvodMcpServer.kt:455, SvodMcpServer.kt:458, IndexService.kt:656-659).
+- Point-in-time queries apply the same lifecycle filter at the `asOf` commit: `searchAsOf` (IndexService.kt:547)
+  and `enumerateAsOf` (IndexService.kt:575); `readAt` and `provenanceAt` (IndexService.kt:585, IndexService.kt:588)
+  then read a note and its last commit at that point without filtering. An `asOf` search reports no `withheld`
+  counts (IndexService.kt:568).
+
+**(e) Lint.** `VaultLint` is read-only and has five finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
+`UNRESOLVED_CONTRADICTION`, `STALE` and `BROKEN_LINK` (VaultLint.kt:19). `STALE` flags an `active` note with no
+commit for a number of days (VaultLint.kt:61-68).
+
+**(f) Rules export.** `svod-engine export-rules` writes active `policy`, `preference` and `procedure` notes into a
+managed section of an instructions file outside the vault (RulesExport.kt:12-25). It skips `messy/`, dot-folders,
+private notes, and revoked, provisional, superseded or expired notes (RulesExport.kt:36-42), and cites each rule's
+path and commit (RulesExport.kt:83).
+
+**(g) `promote`.** Moves a note from `messy/` to a path outside it, and nothing else (SvodEngine.kt:246-250). Its
+tool description says it does not change `status` (SvodMcpServer.kt:450-452). It needs the MAINTAINER role
+(GrantResolver.kt:15) only from an agent bound to a user or holding an explicit grant; any other agent with write
+access can call it (GrantResolver.kt:18-19, GrantResolver.kt:34).
+
+## F2: counts
+
+There is no vault data in this checkout, so **every vault count below is not checked: no vault data in the
+checkout**. Each row gives the read-only way to take the count on a real vault (run from the vault root; grep counts
+are files, one per match).
+
+| Count Part 1 needs | Read-only way to take it | Value |
+|---|---|---|
+| provisional notes | `grep -rlE '^status: *provisional' --include='*.md' .` | not checked: no vault data in the checkout |
+| notes with needs-review | `grep -rlE '^needs-?[rR]eview: *true' --include='*.md' .`, or `MemoryReview.list` (App API review queue total) | not checked: no vault data in the checkout |
+| expired notes | `svod-engine lint` `EXPIRED` findings (VaultLint.kt:37-38) | not checked: no vault data in the checkout |
+| revoked notes | `grep -rlE '^status: *revoked' --include='*.md' .` | not checked: no vault data in the checkout |
+| superseded notes | `grep -rlE '^superseded_by:' --include='*.md' .` | not checked: no vault data in the checkout |
+| notes with contradicts | `grep -rlE '^contradicts:' --include='*.md' .`; lint `UNRESOLVED_CONTRADICTION` for live pairs | not checked: no vault data in the checkout |
+| notes with a source value | `grep -rlE '^source:' --include='*.md' .` | not checked: no vault data in the checkout |
+
+The grep rows read frontmatter lines only roughly (a body line can match, a quoted value such as
+`status: "provisional"` does not) and count every folder, `messy/` included; lint and the review queue parse the
+frontmatter properly. Lint skips `messy/` and dot-folders and does not report an expired note that is already
+revoked or superseded (VaultLint.kt:32, VaultLint.kt:37), so its `EXPIRED` count is not on the same base as the grep
+rows. The review queue total saturates at 10,000 notes (MemoryReview.kt:118-119).
+
+Repo-side counts measured on 2026-12-06:
+
+- VaultLint finding kinds: 5 (VaultLint.kt:19).
+- `grep -rlE "source_ref|sourceRef|derived_from|derivedFrom" engine/src/main/kotlin | wc -l` → 0.
+- `grep -rnE 'tool\("(verify|synthesize)' engine/src/main/kotlin | wc -l` → 0.
+- `grep -rnE '"(verify|synthesize)"' engine/src/main/kotlin | wc -l` → 0.
+
+## F3: what is missing
+
+- **No `verify` or `synthesize` tool.** Both greps above return 0, and neither name is in the advertised tools/list
+  (the test checks this).
+- **No typed memory-to-source link.** No `source_ref` or `derived_from` field exists (0 hits). The only link is the
+  free-text `source` frontmatter value that `remember` stores (SvodTools.kt:1128) and the review queue shows
+  (MemoryReview.kt:282). Nothing checks that it names a note, a commit or a URL.
+- **`promote` is taken.** It is a file move, not a verdict (SvodEngine.kt:246-250). A Part 1 "promote" verdict needs
+  another name or must extend `promote`; that is a decision for the owner.
+
+What Part 1 can reuse:
+
+- the `status`, `needs-review`, `expires_at`, `superseded_by` and `contradicts` frontmatter and their recall rule
+  (MemoryReview.kt:263-266);
+- the review queue and its approve, decline and reopen actions (MemoryReview.kt:161);
+- `VaultLint` as a read-only report to extend with new kinds (VaultLint.kt:19);
+- the `withheld` counts in search and context_pack (IndexService.kt:656-659).
+
+What Part 1 must build:
+
+- `verify` and `synthesize` (or whatever the owner names them);
+- a typed source link and a check that it resolves;
+- the active, fence and fossil verdicts themselves, and a name for the verdict that `promote` does not cover.
+
+## Method and date
+
+- Date: 2026-12-06. Base: commit ce733f7 on main (the plan named 7a17791; the cited lines were read at ce733f7).
+- Read-only only: the source files cited above were read; the counts come from the `grep` commands listed in F2.
+  No engine was started against a vault, and nothing was written to one.
