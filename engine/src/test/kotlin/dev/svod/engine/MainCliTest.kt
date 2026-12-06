@@ -268,6 +268,60 @@ class MainCliTest {
     }
 
     @Test
+    fun `undo-agent is parsed and listed in the usage`() {
+        assertEquals(
+            Command.UndoAgent(listOf("c.json", "bot", "--since", "abc", "--apply")),
+            parseCommand(arrayOf("undo-agent", "c.json", "bot", "--since", "abc", "--apply")),
+        )
+        val u = usageText()
+        assertTrue("svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]" in u, u)
+    }
+
+    @Test
+    fun `undoAgentReport refuses a missing vault without creating it`() {
+        val out = Files.createTempDirectory("svod-cli-out-")
+        val missing = SvodConfig(vaultPath = out.resolve("no-such-vault").toString())
+        assertFailsWith<IllegalArgumentException> { undoAgentReport(missing, "bot", "2000-01-01", apply = false) }
+        assertFalse(Files.exists(out.resolve("no-such-vault")))
+    }
+
+    @Test
+    fun `undoAgentReport previews, then applies one commit`() {
+        val dir = Files.createTempDirectory("svod-cli-undo-")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val since = SvodEngine.open(dir, scope).use { engine ->
+            runBlocking {
+                val s = engine.write("keep.md", "keep\n", null, Author("a", "a@example.com")) as WriteOutcome.Success
+                assertTrue(engine.write("made.md", "by bot\n", null, Author("bot", "bot@agents.svod.local")) is WriteOutcome.Success)
+                s.commit
+            }
+        }
+        fun headOf(): String? = SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { runBlocking { it.head() } }
+        val config = SvodConfig(
+            vaults = listOf(SvodConfig.VaultSettings(id = "main", path = dir.toString())),
+            agents = listOf(SvodConfig.AgentSettings(token = "t", agentId = "bot", role = "WRITE")),
+        )
+        val head = headOf()
+
+        val (preview, code) = undoAgentReport(config, "bot", since, apply = false)
+        assertEquals(0, code)
+        assertTrue(preview.first().startsWith("undo-agent: preview"), preview.joinToString("\n"))
+        assertTrue("1 to revert, 0 skipped" in preview.first(), preview.first())
+        assertTrue(preview.any { it == "  trash  made.md" }, preview.joinToString("\n"))
+        assertEquals(head, headOf())
+        assertTrue(Files.exists(dir.resolve("made.md")))
+
+        val (applied, applyCode) = undoAgentReport(config, "bot", since, apply = true)
+        assertEquals(0, applyCode)
+        val newHead = headOf()
+        assertTrue(newHead != null && newHead != head)
+        assertTrue(applied.first().startsWith("undo-agent: applied") && newHead in applied.first(), applied.joinToString("\n"))
+        assertFalse(Files.exists(dir.resolve("made.md")))
+        assertTrue(Files.exists(dir.resolve(".trash/made.md")))
+        assertTrue(Files.exists(dir.resolve("keep.md")))
+    }
+
+    @Test
     fun `version names the engine and the contract`() {
         assertEquals(
             "svod-engine ${SvodNode.ENGINE_VERSION} (App API contract ${ApiCompatibility.CURRENT_CONTRACT_VERSION})",

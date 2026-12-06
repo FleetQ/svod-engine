@@ -368,11 +368,7 @@ class GitRepo private constructor(
         val sinceRaw = since?.trim()?.takeIf { it.isNotEmpty() }
         val beforeRaw = before?.trim()?.takeIf { it.isNotEmpty() }
         val sinceCommit = sinceRaw?.let { resolveCommitOrNull(it) }
-        val sinceEpoch = if (sinceRaw != null && sinceCommit == null) {
-            runCatching { java.time.Instant.parse(sinceRaw).epochSecond }
-                .recoverCatching { java.time.LocalDate.parse(sinceRaw).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond() }
-                .getOrElse { throw IllegalArgumentException("since must be a commit id or an ISO-8601 instant or date, got '$sinceRaw'") }
-        } else null
+        val sinceEpoch = if (sinceRaw != null && sinceCommit == null) sinceEpoch(sinceRaw) else null
         val beforeCommit = beforeRaw?.let { resolveCommitOrNull(it) ?: throw IllegalArgumentException("unknown revision: $beforeRaw") }
         val head = repo.resolve(Constants.HEAD) ?: return ChangesPage(null, emptyList(), null)
 
@@ -393,19 +389,7 @@ class GitRepo private constructor(
                     }
                     if (sinceEpoch != null && c.commitTime.toLong() < sinceEpoch) break
                     if (out.size == max) { more = true; break }
-                    val parentTree = if (c.parentCount > 0) rw.parseCommit(c.getParent(0)).tree else null
-                    val all = df.scan(parentTree, c.tree).map(::pathChange)
-                    out += ChangeEntry(
-                        commit = c.name,
-                        authorName = c.authorIdent.name,
-                        authorEmail = c.authorIdent.emailAddress,
-                        epochSeconds = c.authorIdent.whenAsInstant.epochSecond,
-                        message = c.fullMessage.trim(),
-                        agent = agentTrailer(c.fullMessage),
-                        paths = all.take(CHANGES_MAX_PATHS),
-                        pathCount = all.size,
-                        pathsTruncated = all.size > CHANGES_MAX_PATHS,
-                    )
+                    out += changeEntry(rw, df, c, CHANGES_MAX_PATHS)
                 }
                 !skipping
             }
@@ -418,6 +402,58 @@ class GitRepo private constructor(
             }
         }
         return ChangesPage(head.name, out, if (more) out.lastOrNull()?.commit else null)
+    }
+
+    /**
+     * Every commit reachable from HEAD since [since], oldest first, with ALL changed paths (no per-commit cap), plus
+     * the base to compare against. [since] is resolved as in [changes]: a commit id/ref (base = that commit, which is
+     * left out of the window) or an ISO-8601 instant / date (start of that UTC day; base = the newest commit older
+     * than it, null when there is none). Paths are classified exactly as in [changes]. Unparsable [since] throws
+     * [IllegalArgumentException].
+     */
+    fun undoWindow(since: String): UndoWindow {
+        val raw = since.trim()
+        require(raw.isNotEmpty()) { "since must be a commit id or an ISO-8601 instant or date" }
+        val sinceCommit = resolveCommitOrNull(raw)
+        val epoch = if (sinceCommit == null) sinceEpoch(raw) else null
+        val head = repo.resolve(Constants.HEAD) ?: return UndoWindow(null, null, emptyList())
+        var base: String? = sinceCommit?.name
+        val out = ArrayList<ChangeEntry>()
+        DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { df ->
+            df.setRepository(repo)
+            df.setDetectRenames(true)
+            RevWalk(repo).use { rw ->
+                rw.markStart(rw.parseCommit(head))
+                sinceCommit?.let { rw.markUninteresting(rw.parseCommit(it)) }
+                for (c in rw) {
+                    if (epoch != null && c.commitTime.toLong() < epoch) { base = c.name; break }
+                    out += changeEntry(rw, df, c, Int.MAX_VALUE)
+                }
+            }
+        }
+        return UndoWindow(head.name, base, out.asReversed().toList())
+    }
+
+    private fun sinceEpoch(raw: String): Long =
+        runCatching { java.time.Instant.parse(raw).epochSecond }
+            .recoverCatching { java.time.LocalDate.parse(raw).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond() }
+            .getOrElse { throw IllegalArgumentException("since must be a commit id or an ISO-8601 instant or date, got '$raw'") }
+
+    /** [c] diffed against its first parent with rename detection, listing at most [maxPaths] paths. */
+    private fun changeEntry(rw: RevWalk, df: DiffFormatter, c: org.eclipse.jgit.revwalk.RevCommit, maxPaths: Int): ChangeEntry {
+        val parentTree = if (c.parentCount > 0) rw.parseCommit(c.getParent(0)).tree else null
+        val all = df.scan(parentTree, c.tree).map(::pathChange)
+        return ChangeEntry(
+            commit = c.name,
+            authorName = c.authorIdent.name,
+            authorEmail = c.authorIdent.emailAddress,
+            epochSeconds = c.authorIdent.whenAsInstant.epochSecond,
+            message = c.fullMessage.trim(),
+            agent = agentTrailer(c.fullMessage),
+            paths = all.take(maxPaths),
+            pathCount = all.size,
+            pathsTruncated = all.size > maxPaths,
+        )
     }
 
     private fun resolveCommitOrNull(rev: String): ObjectId? = try {

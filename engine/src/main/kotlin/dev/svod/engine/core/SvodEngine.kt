@@ -192,6 +192,25 @@ class SvodEngine private constructor(
     suspend fun changes(since: String?, before: String?, max: Int): ChangesPage =
         actor.submit { git.changes(since, before, max.coerceIn(1, 200)) }
 
+    /** Every commit since [since] (commit id/ref or ISO instant/date), oldest first, with its base. See [GitRepo.undoWindow]. */
+    suspend fun undoWindow(since: String): UndoWindow = actor.submit { git.undoWindow(since) }
+
+    /** Raw bytes of [path] at [revision] (history paths, `.trash/` included), or null if absent there. */
+    suspend fun bytesAtRevision(path: String, revision: String): ByteArray? =
+        actor.submit { git.readAtRevision(VaultPath.ofHistory(path).value, revision) }
+
+    /**
+     * Apply an `undo-agent` plan in ONE commit by [author], ON THE ACTOR: when HEAD is no longer [expectedHead] the
+     * result is [UndoOutcome.Stale] and nothing is touched. RESTORE_CONTENT writes the base bytes back; TRASH is a
+     * soft delete into `.trash/` (as [delete]); RESTORE_FROM_TRASH moves the trashed copy back (as [restore]), or
+     * writes the base bytes when the original path exists by now or the copy is gone. Nothing is hard-deleted and no
+     * history is rewritten. The restored bytes come from git history, so the secret scanner is not run on them again.
+     * If a file operation fails, every touched path is put back as it is at [expectedHead] before rethrowing.
+     */
+    suspend fun applyUndo(actions: List<UndoAction>, expectedHead: String, author: Author, message: String): UndoOutcome =
+        timed { actor.submit { doApplyUndo(actions, expectedHead, author, message) } }
+            .also { if (it is UndoOutcome.Applied) commitListener?.invoke(it.commit) }
+
     /**
      * Who created ([Pair.first], the latest commit that ADDED the path) and last changed
      * ([Pair.second]) [path]; both null when it has no commit. Read-only, derived from git.
@@ -604,6 +623,60 @@ class SvodEngine private constructor(
         val bytes = Files.readAllBytes(dest)
         val commit = git.commitPaths(listOf(trashRelPath, vp.value), "restore: $trashRelPath -> ${vp.value}", author) ?: git.headId()!!
         return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
+    }
+
+    private fun doApplyUndo(actions: List<UndoAction>, expectedHead: String, author: Author, message: String): UndoOutcome {
+        val current = git.headId()
+        if (current != expectedHead) return UndoOutcome.Stale(expectedHead, current)
+        if (actions.isEmpty()) return UndoOutcome.NothingToDo
+        val touched = LinkedHashSet<String>()
+        try {
+            for (a in actions) {
+                val vp = VaultPath.of(a.path)
+                val target = vp.resolveAgainst(root)
+                fun restoreContent() {
+                    val bytes = requireNotNull(a.content) { "no content to restore for ${vp.value}" }
+                    touched += vp.value
+                    AtomicFile.write(target, bytes, crash)
+                }
+                when (a.kind) {
+                    UndoKind.RESTORE_CONTENT -> restoreContent()
+                    UndoKind.TRASH -> if (Files.isRegularFile(target)) {
+                        val trashTarget = uniqueTrashTarget(vp)
+                        val trashRel = root.relativize(trashTarget).toString().replace('\\', '/')
+                        touched += vp.value
+                        touched += trashRel
+                        Files.createDirectories(trashTarget.parent)
+                        Files.move(target, trashTarget, StandardCopyOption.ATOMIC_MOVE)
+                        cleanupEmptyParents(target.parent)
+                    }
+                    UndoKind.RESTORE_FROM_TRASH -> {
+                        val tp = VaultPath.ofHistory(requireNotNull(a.trashPath) { "no trash path for ${vp.value}" })
+                        require(tp.value.startsWith(".trash/")) { "not a .trash path: ${tp.value}" }
+                        val src = tp.resolveAgainst(root)
+                        if (!Files.exists(target) && Files.isRegularFile(src)) {
+                            touched += tp.value
+                            touched += vp.value
+                            Files.createDirectories(target.parent)
+                            Files.move(src, target, StandardCopyOption.ATOMIC_MOVE)
+                        } else {
+                            restoreContent()
+                        }
+                    }
+                }
+            }
+            val commit = git.commitPaths(touched, message, author)
+            return if (commit == null || commit == expectedHead) UndoOutcome.NothingToDo
+            else UndoOutcome.Applied(commit, touched.sorted())
+        } catch (t: Throwable) {
+            // Back to the HEAD tree for every path this undo touched; nothing outside them is changed.
+            for (p in touched) runCatching {
+                val target = root.resolve(p).normalize()
+                val bytes = git.readAtRevision(p, expectedHead)
+                if (bytes == null) Files.deleteIfExists(target) else AtomicFile.write(target, bytes)
+            }.onFailure { log.error("could not restore {} after a failed undo", p, it) }
+            throw t
+        }
     }
 
     // ---- crash recovery (runs once on open, before the actor serves callers) ----

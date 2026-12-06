@@ -54,7 +54,8 @@ index. The result:
 - **Everything is attributable.** Each commit is authored by the specific agent (or the UI, or
   an external editor) that made it. "Which agent wrote this, and when?" is `git log`.
 - **Wrong memory is fixable.** Bad note? `git revert`, restore a prior revision, or edit it in
-  Obsidian. The agent sees the corrected state next read.
+  Obsidian. A misbehaving agent? `svod-engine undo-agent` reverts everything it changed since a
+  point in one new commit. The agent sees the corrected state next read.
 - **You are never locked in.** Export is the git tree. Import is a copy through the writer.
   The data is Markdown you already know how to read.
 
@@ -523,7 +524,15 @@ svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md f
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
 svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes and broken wikilinks (engine stopped)
+svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 ```
+
+`undo-agent <config.json> <agent> --since <commit|date>` finds every commit since that commit (or the start of
+that UTC day) made by the agent: its `Svod-Agent` trailer, or for an unbound agent its author email. By default it
+only prints what it would do per path: put back the earlier content, move a file the agent created into `.trash/`,
+or bring back a file the agent deleted from `.trash/`. Paths that someone else changed after the agent are skipped
+and listed. `--apply` makes all of it in ONE new commit authored `svod-undo`; history is never rewritten and nothing
+is hard-deleted. Stop the engine first; the search index catches up on the next start.
 
 `eval` reports recall@k, nDCG@10 and MRR per search mode for a golden set you write; see
 [Retrieval quality](docs/retrieval-quality.md) for the file format and the baseline numbers.
