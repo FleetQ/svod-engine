@@ -116,6 +116,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/WriteResult" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "423": { $ref: "#/components/responses/VaultReadOnly" }
     delete:
       tags: [files]
       summary: Soft-delete a note to .trash/, or (path under .trash/) permanently purge a trashed file
@@ -138,6 +139,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "423": { $ref: "#/components/responses/VaultReadOnly" }
 
   /api/v1/file/move:
     post:
@@ -157,6 +159,7 @@ paths:
               schema: { $ref: "#/components/schemas/MoveResult" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "423": { $ref: "#/components/responses/VaultReadOnly" }
 
   /api/v1/file/restore:
     post:
@@ -176,6 +179,7 @@ paths:
               schema: { $ref: "#/components/schemas/WriteResult" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "423": { $ref: "#/components/responses/VaultReadOnly" }
 
   /api/v1/file/history:
     get:
@@ -524,6 +528,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/BadRequest" }
+        "423": { $ref: "#/components/responses/VaultReadOnly" }
 
   /api/v1/vaults:
     get:
@@ -610,6 +615,36 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /api/v1/vaults/{id}/read-only:
+    post:
+      tags: [meta]
+      summary: >
+        Turn a vault's read-only mode on or off (engine admin). While on, every agent (MCP) write tool
+        answers status `read_only` (audited with outcome `read_only`) and every App API request that
+        changes the vault's content answers 423 `vault_read_only`; reads keep working and nothing is
+        deleted or changed. Index, graph, embedder, backup and sync maintenance stay allowed. The
+        state takes effect at once and is persisted as `vaults[].readOnly` in the engine config.
+      operationId: setVaultReadOnly
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+          description: The vault id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetVaultReadOnlyRequest" }
+      responses:
+        "200":
+          description: The vault's read-only state after the call.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VaultReadOnly" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /api/v1/agents:
     get:
@@ -983,6 +1018,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ImportResult" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "423": { $ref: "#/components/responses/VaultReadOnly" }
 
   /api/v1/sync/config:
     get:
@@ -1174,6 +1210,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "423": { $ref: "#/components/responses/VaultReadOnly" }
 
   /api/v1/sources/{id}:
     patch:
@@ -1472,6 +1509,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CaptureResult" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "423": { $ref: "#/components/responses/VaultReadOnly" }
 
   /api/v1/memory/sessions:
     get:
@@ -1653,6 +1691,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "423": { $ref: "#/components/responses/VaultReadOnly" }
 
   /api/v1/memory/rulebook:
     get:
@@ -1737,6 +1776,14 @@ components:
         `admin`, or a mutation with only a `reader` grant. Since 0.31.0 a vault the principal has
         NO grant on answers 404, exactly like an unknown vault id — a grant-less caller learns
         nothing about which vaults exist.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    VaultReadOnly:
+      description: >
+        The vault is read-only (`vaults[].readOnly`): the request would change its content and was
+        refused with error `vault_read_only`. Nothing was written; an engine admin can turn read-only
+        off with POST /api/v1/vaults/{id}/read-only.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -2303,6 +2350,25 @@ components:
           type: string
           enum: [admin, editor, reader]
           description: The caller's access to this vault (0.30.0; absent on older engines).
+        readOnly:
+          type: boolean
+          description: >
+            Agent and App API writes to this vault are refused (`vaults[].readOnly`, or
+            POST /api/v1/vaults/{id}/read-only). Absent on older engines, meaning false.
+
+    SetVaultReadOnlyRequest:
+      type: object
+      required: [readOnly]
+      properties:
+        readOnly: { type: boolean }
+
+    VaultReadOnly:
+      type: object
+      required: [id, readOnly]
+      description: Result of POST /api/v1/vaults/{id}/read-only.
+      properties:
+        id: { type: string }
+        readOnly: { type: boolean }
 
     Vaults:
       type: object

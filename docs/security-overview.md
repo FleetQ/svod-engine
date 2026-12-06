@@ -139,6 +139,30 @@ not a running, unlocked host.
   to `false`.
 - Keys and tokens are never logged. Refusals are logged with the peer address and reason, not the key.
 
+## Read-only vaults
+
+A whole vault can be frozen with `vaults[].readOnly: true` in the config, or live by an engine admin
+with `POST /api/v1/vaults/{id}/read-only` (`{"readOnly": true|false}`; the change is written back to
+the config). Read-only only refuses writes; it never deletes or changes anything.
+
+- **What it refuses.** Every agent (MCP) write tool (`write`, `edit`, `delete`, `move`, `promote`,
+  `remember`, `extract_memories`) answers status `read_only`, and each refusal is a line in the vault's
+  agent audit trail with outcome `read_only`
+  ([`mcp/SvodTools.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/SvodTools.kt)). Every App API
+  request that would change the vault's content (file write, delete, move, restore, conflict
+  resolve, memory review and capture, import, sources and so on) answers **423** with error
+  `vault_read_only`, for admins too, and a keyed caller's refusal is in the App API audit
+  ([`api/AppApiAuth.kt`](../engine/src/main/kotlin/dev/svod/engine/api/AppApiAuth.kt)). Anything not
+  explicitly allowed is refused.
+- **What it allows.** All reads, and maintenance that changes no note: index pause, resume and
+  re-embed, reindex, graph rebuild, embedder settings and tests, backup and sync.
+- **What it does not stop.** It is a policy enforced at the agent and App API entry points, not a
+  lock on the files. Two-way sync still merges peers' changes, the file watcher still commits edits
+  made on disk, and the offline `svod-engine undo-agent` CLI still works. Use file-system permissions
+  if the files themselves must not change.
+- `GET /api/v1/vaults` reports `readOnly` per vault, `svod-engine doctor` warns about a read-only
+  vault, and the reference web viewer shows a banner.
+
 ## Secrets
 
 - Secret config values (agent tokens, TLS keystore passwords, remote API keys) can be given as

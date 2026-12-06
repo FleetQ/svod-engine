@@ -77,6 +77,13 @@ body {
   border-bottom: 1px solid var(--line);
   position: sticky; top: 0; z-index: 5;
 }
+/* Read-only vault: one quiet line under the bar, in the accent so it is noticed but not alarming. */
+#readonly-banner {
+  padding: 8px 16px; font-size: 13px;
+  color: var(--ink); background: var(--panel-2);
+  border-bottom: 1px solid var(--accent); border-left: 3px solid var(--accent);
+}
+#readonly-banner[hidden] { display: none; }
 .brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .name { font-weight: 600; letter-spacing: 0.2px; }
 .tag { color: var(--ink-faint); font-size: 12px; }

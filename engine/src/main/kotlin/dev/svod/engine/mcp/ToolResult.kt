@@ -28,6 +28,13 @@ data class ToolResult(val status: String, val data: JsonObject, val isError: Boo
         fun denied(message: String): ToolResult =
             ToolResult("denied", buildJsonObject { put("status", "denied"); put("message", message) }, isError = true)
 
+        /** The vault is read-only (`vaults[].readOnly`): nothing was written. */
+        fun readOnly(vault: String): ToolResult =
+            ToolResult("read_only", buildJsonObject {
+                put("status", "read_only"); put("vault", vault)
+                put("message", "vault '$vault' is read-only: nothing was written; an admin can turn read-only off")
+            }, isError = true)
+
         fun rateLimited(message: String): ToolResult =
             ToolResult("rate_limited", buildJsonObject { put("status", "rate_limited"); put("message", message) }, isError = true)
 

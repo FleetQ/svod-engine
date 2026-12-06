@@ -1147,6 +1147,11 @@ class SvodTools(
             audit.record(agent.agentId, tool, "denied", detail = "role ${agent.role}")
             return ToolResult.denied("agent '${agent.agentId}' (role ${agent.role}) may not call '$tool'")
         }
+        if (write && engine.readOnly) {
+            val vault = vaultId ?: "default"
+            audit.record(agent.agentId, tool, "read_only", detail = "vault '$vault' is read-only")
+            return ToolResult.readOnly(vault)
+        }
         if (!rateLimiter.tryAcquire(agent.agentId)) {
             audit.record(agent.agentId, tool, "rate_limited")
             return ToolResult.rateLimited("agent '${agent.agentId}' exceeded its rate limit")

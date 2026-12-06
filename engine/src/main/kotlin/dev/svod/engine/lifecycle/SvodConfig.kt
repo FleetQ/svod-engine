@@ -291,6 +291,13 @@ data class SvodConfig(
         val syncIntervalSeconds: Int = 0,
         /** This vault's own off-site backup remote (each environment can back up to its own server). */
         val backup: BackupSettings? = null,
+        /**
+         * Read-only vault: every agent (MCP) write tool and every App API request that changes the
+         * vault's content is refused (MCP status `read_only`, HTTP 423 `vault_read_only`); reads keep
+         * working. Nothing is deleted. Sync, the file watcher and the offline CLI are not stopped.
+         * An admin can flip it live with POST /api/v1/vaults/{id}/read-only.
+         */
+        val readOnly: Boolean = false,
     )
 
     @Serializable

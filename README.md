@@ -407,7 +407,7 @@ versioned single source of truth for every client — currently **0.43.0**):
   `sync/now` · `backup/now` · `settings/backup` · `maintenance/reindex`
 - **Import & external sources:** `import` · `sources` (GET/POST) · `sources/{id}` (PATCH/DELETE) ·
   `sources/{id}/sync` · `sources/{id}/resolve` · `sources/sync`
-- **Multi-vault:** `vaults` · `vaults/{id}`; every per-vault route takes `?vault=<id>`
+- **Multi-vault:** `vaults` · `vaults/{id}` · `vaults/{id}/read-only` (admin: freeze a vault); every per-vault route takes `?vault=<id>`
 - **Live + metrics:** `events` (WebSocket) · `/api/v1/metrics` (JSON) · **`/metrics`** (Prometheus
   text exposition, for scrapers — at the root, outside the versioned contract)
   — incl. `svod_conflicts`, `svod_sync_held_seconds` / `svod_sync_out_of_sync_seconds` per synced
@@ -418,6 +418,14 @@ The `conflicts` endpoint carries each conflict's `base`/`ours`/`theirs` so a cli
 it. The reference web viewer's **Sync conflicts** pane (`examples/web-viewer`) is a ready-made
 client: it shows base / ours / theirs side by side and resolves with keep ours (`keepMine`), take
 theirs (`acceptIncoming`) or an edited merge (`content`).
+
+A vault can be made **read-only** with `vaults[].readOnly: true` in the config or live with
+`POST /api/v1/vaults/{id}/read-only` (engine admin; persisted). While it is on, every agent write
+tool answers `read_only` (audited with outcome `read_only`) and every App API request that changes
+the vault's content answers 423 `vault_read_only`; reads keep working and nothing is deleted. It does
+not stop sync, on-disk edits picked up by the file watcher, or the offline CLI — see
+[docs/security-overview.md](docs/security-overview.md). `GET /api/v1/vaults`, `svod-engine doctor`
+and the web viewer show the state.
 
 The WebSocket streams `agent.activity` / `commit.created` / `index.updated` / `index.progress` /
 `file.changed` / `conflict` / `engine.status` live — what powers the "watch your agents think" feed.

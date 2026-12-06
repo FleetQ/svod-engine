@@ -114,6 +114,8 @@ class AppApiServer(
     private val mcpLiveSessions: (() -> Int)? = null,
     /** Newest successful MCP authentication by any agent since process start, for `/stats`; null ⇒ none yet. */
     private val lastAgentRequestAt: () -> java.time.Instant? = { null },
+    /** Persists the read-only switch; null ⇒ POST /vaults/{id}/read-only only flips the live flag. */
+    private val vaultReadOnly: VaultReadOnlySwitch? = null,
 ) {
     private val startedAt: java.time.Instant = java.time.Instant.now()
 
@@ -207,7 +209,10 @@ class AppApiServer(
     private fun Application.module() {
         install(ContentNegotiation) { json(jsonFormat) }
         install(WebSockets)
-        AppApiAuth.install(this, users, config.localAdmin, localPrincipal, { id -> vaults.resolve(id)?.id }, activity, audit)
+        AppApiAuth.install(
+            this, users, config.localAdmin, localPrincipal, { id -> vaults.resolve(id)?.id }, activity, audit,
+            isReadOnly = { id -> vaults.resolve(id)?.engine?.readOnly == true },
+        )
 
         routing {
             get("/health") { call.respond(HealthDto()) }
@@ -254,8 +259,24 @@ class AppApiServer(
                 // A person sees only the vaults they have a role in; the row says which role.
                 val p = principal()
                 call.respond(VaultsDto(vaults.all().filter { p.canRead(it.id) }.map {
-                    VaultInfoDto(it.id, it.name, it.id == vaults.defaultId(), vaultStatus(it), role = p.roleLabel(it.id))
+                    VaultInfoDto(it.id, it.name, it.id == vaults.defaultId(), vaultStatus(it), role = p.roleLabel(it.id), readOnly = it.engine.readOnly)
                 }))
+            }
+            post("/api/v1/vaults/{id}/read-only") {
+                // Admin only (ADMIN_ROUTES covers POST /vaults/...). Only refuses writes; nothing is changed.
+                val id = call.parameters["id"] ?: return@post call.badRequest("missing vault id")
+                val view = vaults.resolve(id) ?: return@post call.notFound("vault")
+                val req = call.receive<SetVaultReadOnlyRequest>()
+                val switch = vaultReadOnly
+                val state = if (switch == null) {
+                    view.engine.readOnly = req.readOnly
+                    req.readOnly
+                } else {
+                    try { switch.setReadOnly(view.id, req.readOnly) } catch (e: VaultReadOnlySwitch.UnknownVault) {
+                        return@post call.notFound("vault")
+                    }
+                }
+                call.respond(VaultReadOnlyDto(view.id, state))
             }
             post("/api/v1/vaults") {
                 val creator = vaultCreator ?: return@post call.notImplemented("vault creation")
@@ -263,7 +284,7 @@ class AppApiServer(
                 try {
                     val v = creator.create(req)
                     // Same row shape as a GET /vaults item (default flag + sync status computed identically).
-                    call.respond(HttpStatusCode.Created, VaultInfoDto(v.id, v.name, v.id == vaults.defaultId(), vaultStatus(v)))
+                    call.respond(HttpStatusCode.Created, VaultInfoDto(v.id, v.name, v.id == vaults.defaultId(), vaultStatus(v), readOnly = v.engine.readOnly))
                 } catch (e: VaultCreator.InvalidRequest) {
                     call.respond(HttpStatusCode.BadRequest, ErrorDto("bad_request", e.message ?: "invalid vault request"))
                 } catch (e: VaultCreator.Conflict) {
@@ -1442,7 +1463,7 @@ class AppApiServer(
         val fromNorm = from.removeSuffix(".md")
         val toRef = if ('/' in to) to.removeSuffix(".md") else to.substringAfterLast('/').removeSuffix(".md")
         for (v in vaults.all()) {
-            if (v.id == movedVault || !principal.canWrite(v.id)) continue
+            if (v.id == movedVault || !principal.canWrite(v.id) || v.engine.readOnly) continue
             for (path in v.engine.list()) {
                 if (!path.endsWith(".md")) continue
                 val fc = v.engine.read(path) ?: continue

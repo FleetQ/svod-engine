@@ -18,6 +18,13 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Per-vault read-only mode: `vaults[].readOnly` (default false) in the config, or live with the admin route
+  `POST /api/v1/vaults/{id}/read-only` (persisted to the config). While on, the agent write tools (`write`,
+  `edit`, `delete`, `move`, `promote`, `remember`, `extract_memories`) answer status `read_only` and are audited
+  with outcome `read_only`; App API requests that change the vault's content answer 423 `vault_read_only` and
+  appear in the App API audit. Reads and index/graph/embedder/backup/sync maintenance keep working; nothing is
+  deleted. Sync, on-disk edits and the offline CLI are not stopped. `GET /api/v1/vaults` rows carry `readOnly`,
+  `svod-engine doctor` warns about a read-only vault and the web viewer shows a banner. Additive to contract 0.43.0.
 - `svod-engine stdio [--url <mcp-url>]`: a built-in stdio bridge for MCP clients that only start local
   commands (Claude Desktop). It forwards newline-delimited JSON-RPC on stdin/stdout to a running engine's
   `/mcp` endpoint (`--url`, else `SVOD_MCP_URL`, else `http://127.0.0.1:7518/mcp`) with the bearer token from

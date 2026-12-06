@@ -3,6 +3,7 @@ package dev.svod.engine.lifecycle
 import dev.svod.engine.api.CreateVaultRequest
 import dev.svod.engine.api.DeleteVaultResultDto
 import dev.svod.engine.api.VaultCreator
+import dev.svod.engine.api.VaultReadOnlySwitch
 import dev.svod.engine.api.VaultRemover
 import dev.svod.engine.api.VaultView
 import dev.svod.engine.events.EventBus
@@ -28,7 +29,7 @@ class VaultController(
     private val eventBus: EventBus,
     private val hostId: String,
     private val onGrantsChanged: (SvodConfig) -> Unit = {},
-) : VaultCreator, VaultRemover {
+) : VaultCreator, VaultRemover, VaultReadOnlySwitch {
 
     override suspend fun create(req: CreateVaultRequest): VaultView {
         val id = req.id
@@ -130,6 +131,24 @@ class VaultController(
             filesDeleted = true
         }
         return DeleteVaultResultDto(id = id, path = dir, filesDeleted = filesDeleted)
+    }
+
+    /**
+     * Flip a vault's read-only policy live and persist it as `vaults[].readOnly`. Only the existing
+     * vault entry is rewritten; no note is touched.
+     */
+    override suspend fun setReadOnly(id: String, readOnly: Boolean): Boolean {
+        val vc = vaults.context(id)?.takeIf { it.id == id }
+            ?: throw VaultReadOnlySwitch.UnknownVault("unknown vault: $id")
+        vc.engine.readOnly = readOnly
+        configStore.update { cur ->
+            cur.copy(
+                vaults = cur.resolvedVaults().map { if (it.id == id) it.copy(readOnly = readOnly) else it },
+                vaultPath = null,
+                defaultVault = cur.defaultVaultId(),
+            )
+        }
+        return readOnly
     }
 
     /** Depth-first delete of [dir] and everything under it (no-op if it is already gone). */

@@ -242,6 +242,7 @@ class SvodNode private constructor(
                     embedderControl = embedderControl,
                     vaultCreator = vaultCreator,
                     vaultRemover = vaultCreator,
+                    vaultReadOnly = vaultCreator,
                     agentAdmin = agentController,
                     updateAdmin = updateService,
                     users = userRegistry,

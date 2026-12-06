@@ -59,6 +59,18 @@ interface VaultRemover {
     suspend fun delete(id: String, deleteFiles: Boolean): DeleteVaultResultDto
 }
 
+/**
+ * Runtime read-only switch (POST /api/v1/vaults/{id}/read-only): flips the live engine flag and
+ * persists `vaults[].readOnly` in the config. Null wiring ⇒ the route only flips the live flag.
+ */
+interface VaultReadOnlySwitch {
+    /** No vault with this id ⇒ 404. */
+    class UnknownVault(message: String) : Exception(message)
+
+    /** Set the vault's read-only state; returns the new state. */
+    suspend fun setReadOnly(id: String, readOnly: Boolean): Boolean
+}
+
 interface VaultRouter {
     fun ids(): List<String>
     fun defaultId(): String

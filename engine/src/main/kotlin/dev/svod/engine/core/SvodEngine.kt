@@ -57,6 +57,14 @@ class SvodEngine private constructor(
 
     fun onCommit(listener: (commit: String) -> Unit) { commitListener = listener }
 
+    /**
+     * Per-vault read-only policy (`vaults[].readOnly`, or POST /api/v1/vaults/{id}/read-only). A flag
+     * that the agent tool guard (SvodTools) and the App API guard (AppApiAuth) read to refuse writes;
+     * the engine itself does NOT enforce it, so the file watcher, sync and crash recovery still commit.
+     */
+    @Volatile
+    var readOnly: Boolean = false
+
     private fun notifyCommit(outcome: WriteOutcome) {
         if (outcome is WriteOutcome.Success) commitListener?.invoke(outcome.commit)
     }

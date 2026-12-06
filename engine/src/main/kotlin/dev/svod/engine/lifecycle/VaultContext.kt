@@ -84,6 +84,7 @@ class VaultContext private constructor(
             val engine = phase(vs.id, "engine open") {
                 SvodEngine.open(vault, scope, dev.svod.engine.security.SecretScanner(config.secretScanning), committer)
             }
+            engine.readOnly = vs.readOnly
             try {
                 val ec = config.toEmbedderConfig()
                 val embedder = Embedders.create(ec, vault)

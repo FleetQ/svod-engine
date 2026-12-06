@@ -28,7 +28,8 @@ import java.net.URLDecoder
  *     sources, import, index/embedder control, stats, the agent audit trail) need `admin`; otherwise 403.
  *  3. **Vault access** — every vault-scoped route resolves its `?vault=` (default when omitted): no
  *     read grant ⇒ 404 with the same body as an unknown vault id (no enumeration); a non-GET
- *     without an EDITOR grant ⇒ 403.
+ *     without an EDITOR grant ⇒ 403; a non-GET on a read-only vault (`vaults[].readOnly`) ⇒ 423
+ *     `vault_read_only`, except the maintenance routes in [READ_ONLY_EXEMPT].
  *
  * `/health`, `/ready` and the reference web viewer stay open (no vault data). `/metrics` lists
  * every vault, so on a shared engine (`localAdmin=false`) it needs an admin key — enforced in its
@@ -60,6 +61,15 @@ object AppApiAuth {
         Rule(setOf("PUT"), Regex("^/api/v1/embedder$")),
         Rule(null, Regex("^/api/v1/update(/.*)?$")),
         Rule(setOf("POST", "PUT", "PATCH", "DELETE"), Regex("^/api/v1/sources(/.*)?$")),
+    )
+
+    /**
+     * Vault-scoped non-GET routes a read-only vault still accepts: maintenance that changes no note
+     * (index, graph, embedder, backup, sync). Every other non-GET on a read-only vault is a 423.
+     */
+    private val READ_ONLY_EXEMPT = listOf(
+        Rule(setOf("POST"), Regex("^/api/v1/(graph/rebuild|index/(pause|resume|reembed)|maintenance/reindex|embedder/(test|models)|backup/now|sync/now)$")),
+        Rule(setOf("PUT"), Regex("^/api/v1/(embedder|settings/backup)$")),
     )
 
     /** Routes that are not scoped to one vault (no `?vault=` read check). */
@@ -129,6 +139,8 @@ object AppApiAuth {
         activity: UserActivity? = null,
         /** One line per request by a keyed principal; null ⇒ no audit. */
         audit: ApiAuditLog? = null,
+        /** Resolved vault id → is it read-only (`vaults[].readOnly`)? Default: never. */
+        isReadOnly: (String) -> Boolean = { false },
     ) {
         if (audit != null) {
             // Monitoring runs first and wraps the whole call: after proceed() the response status
@@ -230,6 +242,15 @@ object AppApiAuth {
             if (method != "GET" && !principal.canWrite(vaultId)) {
                 denied(call, path, "${principal.userId} is a reader of vault '$vaultId'")
                 call.respond(HttpStatusCode.Forbidden, ErrorDto("forbidden", "vault '$vaultId' is read-only for ${principal.userId}"))
+                return@intercept finish()
+            }
+            // A read-only vault refuses every non-GET by default; only maintenance that changes no note passes.
+            if (method != "GET" && isReadOnly(vaultId) && READ_ONLY_EXEMPT.none { it.matches(method, path) }) {
+                denied(call, path, "vault '$vaultId' is read-only")
+                call.respond(
+                    HttpStatusCode.Locked,
+                    ErrorDto("vault_read_only", "vault '$vaultId' is read-only: writes are refused until an admin turns read-only off"),
+                )
                 return@intercept finish()
             }
         }

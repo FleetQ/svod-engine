@@ -183,7 +183,11 @@ object Doctor {
     internal fun vaults(config: SvodConfig): List<Check> = config.resolvedVaults().filter { it.path.isNotBlank() }.flatMap { v ->
         val name = "vault '${v.id}'"
         val path = Paths.get(v.path).toAbsolutePath()
-        when {
+        val readOnly = if (!v.readOnly) emptyList() else listOf(Check(
+            Status.WARN, name, "read-only: agent and App API writes are refused",
+            "set readOnly to false in the config or call POST /api/v1/vaults/${v.id}/read-only",
+        ))
+        readOnly + when {
             Files.isDirectory(path) -> buildList {
                 if (Files.isWritable(path)) add(Check(Status.OK, name, "$path writable"))
                 else add(Check(Status.FAIL, name, "$path is not writable", "give the engine user write access to $path"))

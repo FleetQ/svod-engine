@@ -387,6 +387,32 @@
     return `${prefix} (${r.status})`;
   }
 
+  // 423 vault_read_only: the vault refuses writes. Show the engine's reason and the banner.
+  async function readOnlyText(r) {
+    let j = null;
+    try { j = await r.json(); } catch (_) {}
+    showReadOnly(true);
+    return j && j.error === "vault_read_only" && j.message
+      ? j.message
+      : "This vault is read-only: nothing was changed.";
+  }
+
+  function showReadOnly(on) {
+    const banner = $("readonly-banner");
+    if (banner) banner.hidden = !on;
+  }
+
+  // GET /api/v1/vaults says whether the default vault is read-only (read on every connect).
+  async function loadVaultState() {
+    try {
+      const r = await api(`${base}/api/v1/vaults`, { cache: "no-store" });
+      if (!r.ok) return;
+      const j = await r.json();
+      const def = (j.vaults || []).find((v) => v.default);
+      showReadOnly(!!(def && def.readOnly));
+    } catch (_) { /* the banner just stays as it was */ }
+  }
+
   function renderReview(j) {
     const items = j.items || [];
     const total = typeof j.total === "number" ? j.total : items.length;
@@ -462,6 +488,8 @@
         reviewMsg.textContent = j && j.error === "superseded" && j.message
           ? j.message
           : `${path} changed since you loaded it, reloaded`;
+      } else if (r.status === 423) {
+        reviewMsg.textContent = await readOnlyText(r);
       } else if (r.status === 401 || r.status === 403) {
         reviewMsg.textContent = "This engine needs a writer or admin to review memories.";
       } else {
@@ -690,6 +718,8 @@
       } else if (r.status === 404) {
         conflictDrafts.delete(path);
         conflictMsg.textContent = `${path} is already resolved, reloaded`;
+      } else if (r.status === 423) {
+        conflictMsg.textContent = await readOnlyText(r);
       } else if (r.status === 401 || r.status === 403) {
         conflictMsg.textContent = "This engine needs a writer or admin to resolve conflicts.";
       } else {
@@ -822,6 +852,8 @@
         trashMsg.textContent = `a note already exists at ${to || trashPath.replace(/^\.trash\//, "")}; move or rename it first, then restore`;
       } else if (r.status === 404) {
         trashMsg.textContent = `${trashPath} was already restored or removed`;
+      } else if (r.status === 423) {
+        trashMsg.textContent = await readOnlyText(r);
       } else if (r.status === 401 || r.status === 403) {
         trashMsg.textContent = "This engine needs a writer or admin to restore notes.";
       } else {
@@ -1122,6 +1154,7 @@
       // A reconnect that is now accepted must not leave the feed saying a key is needed.
       if (feedEmpty && feedEmpty.isConnected) feedEmpty.textContent = feedWatching;
       refreshIndexInfo();
+      loadVaultState();
       loadReview();
       loadConflicts();
       loadAudit(false);

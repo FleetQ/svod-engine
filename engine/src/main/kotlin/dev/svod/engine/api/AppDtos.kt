@@ -394,10 +394,20 @@ data class VaultInfoDto(
     val sync: SyncStatusDto? = null,
     /** The caller's access to this vault: `admin` | `editor` | `reader` (0.30.0; absent on older engines). */
     val role: String? = null,
+    /** Agent and App API writes to this vault are refused (`vaults[].readOnly`). */
+    val readOnly: Boolean = false,
 )
 
 @Serializable
 data class VaultsDto(val vaults: List<VaultInfoDto>)
+
+/** Body of POST /api/v1/vaults/{id}/read-only. */
+@Serializable
+data class SetVaultReadOnlyRequest(val readOnly: Boolean)
+
+/** Answer of POST /api/v1/vaults/{id}/read-only: the vault's state after the call. */
+@Serializable
+data class VaultReadOnlyDto(val id: String, val readOnly: Boolean)
 
 /** Request to create a new vault at runtime (POST /api/v1/vaults). name/path are derived when null. */
 @Serializable
