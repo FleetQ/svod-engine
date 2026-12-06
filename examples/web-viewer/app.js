@@ -35,6 +35,7 @@
 
   let ws = null;
   let reconnectTimer = null;
+  let wasOnline = null; // last state passed to setConnected; null until the first call
   const shownCommits = new Set(); // de-dupe agent.activity vs commit.created for the same commit
 
   // Hash the name, so an agent keeps its colour across reloads and in every pane.
@@ -73,6 +74,21 @@
     statusEl.className = "status " + (on ? "on" : "off");
     offline.classList.toggle("hidden", on);
     $("offlineUrl").textContent = base;
+    // Keep Tab and clicks out of the panes behind the overlay; the header stays usable.
+    document.querySelector("main").inert = !on;
+    let local = false;
+    try { local = ["127.0.0.1", "localhost", "[::1]"].includes(new URL(base).hostname); } catch (_) {}
+    $("offlineLocal").hidden = !local;
+    $("offlineRemote").hidden = local;
+    if (!on && wasOnline !== false) {
+      // Rewrite the live region's text so screen readers announce the outage once per change.
+      const url = $("offlineUrl");
+      $("offlineMsg").replaceChildren("The Svod engine isn't reachable on ", url, ".");
+      if (!document.activeElement?.closest(".bar")) $("retry").focus();
+    } else if (on && wasOnline === false && document.activeElement === $("retry")) {
+      $("searchQuery").focus();
+    }
+    wasOnline = on;
   }
 
   function fmtTime(ts) {
