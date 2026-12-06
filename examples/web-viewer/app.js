@@ -165,21 +165,16 @@
       console.error("diff failed", e);
       if (seq === diffSeq) {
         $("diff").textContent = "Could not load this diff. ";
-        $("diff").append(retryButton(() => showDiff(path, commit), "diffHeading"));
+        $("diff").append(retryButton(() => showDiff(path, commit)));
       }
     } finally {
       if (seq === diffSeq) $("diff").removeAttribute("aria-busy");
     }
   }
 
-  // A Retry button for a pane whose request threw (engine unreachable, network down). The retry
-  // replaces the pane's text, button included, so focus moves to `focusId` instead of the page body.
-  function retryButton(onRetry, focusId) {
-    const b = linkButton("Retry", () => {
-      onRetry();
-      if (!b.isConnected) $(focusId).focus();
-    });
-    return b;
+  // A Retry button for a pane whose request threw (engine unreachable, network down).
+  function retryButton(onRetry) {
+    return linkButton("Retry", () => onRetry());
   }
 
   function renderDiff(text, added) {
@@ -242,7 +237,7 @@
       if (seq !== searchSeq) return;
       console.error("search failed", err);
       searchStatus.textContent = "Search could not reach the engine. ";
-      searchStatus.append(retryButton(() => runSearch(), "searchQuery"));
+      searchStatus.append(retryButton(() => runSearch()));
       searchResults.innerHTML = "";
     }
   }
@@ -342,7 +337,7 @@
       console.error("note failed", err);
       if (seq === noteSeq) {
         $("noteContent").textContent = "Could not load this note. ";
-        $("noteContent").append(retryButton(() => openNote(path), "noteHeading"));
+        $("noteContent").append(retryButton(() => openNote(path)));
       }
     } finally {
       if (seq === noteSeq) $("noteContent").removeAttribute("aria-busy");
