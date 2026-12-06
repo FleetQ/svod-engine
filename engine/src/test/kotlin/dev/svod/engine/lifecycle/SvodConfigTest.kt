@@ -134,6 +134,71 @@ class SvodConfigTest {
         assertEquals("none", cfg.memory.extractionProvider)
         assertEquals(cfg.embedder.ollamaEndpoint, cfg.toMemoryExtractorConfig().endpoint)
     }
+
+    @Test
+    fun `contentRules default to empty`() {
+        assertEquals(emptyList(), base().contentRules)
+    }
+
+    @Test
+    fun `contentRules parse from JSON`() {
+        val file = Files.createTempFile("svod-config-rules", ".json")
+        Files.writeString(
+            file,
+            """{"vaultPath": "/tmp/vault", "agents": [{"token": "tok", "agentId": "a1", "role": "WRITE"}],
+               "contentRules": [
+                 {"name": "codename", "pattern": "(?i)project\\s+falcon", "action": "reject"},
+                 {"name": "customer-ref", "pattern": "CUST-\\d+", "action": "review", "paths": ["customers/"]}
+               ]}""",
+        )
+        val cfg = SvodConfig.load(file)
+        assertEquals(emptyList(), cfg.validate())
+        val (a, b) = cfg.contentRules
+        assertEquals(SvodConfig.ContentRuleSettings("codename", "(?i)project\\s+falcon", "reject", null), a)
+        assertEquals(SvodConfig.ContentRuleSettings("customer-ref", "CUST-\\d+", "review", listOf("customers/")), b)
+    }
+
+    @Test
+    fun `invalid contentRules are reported by validate`() {
+        fun errorsFor(vararg rules: SvodConfig.ContentRuleSettings) = base().copy(contentRules = rules.toList()).validate()
+
+        val badRegex = errorsFor(SvodConfig.ContentRuleSettings("broken", "([a-z", "reject"))
+        assertTrue(badRegex.any { "'broken'" in it && "not valid regex" in it }, badRegex.toString())
+        assertTrue(badRegex.none { "([a-z" in it }, "the pattern is never echoed: $badRegex")
+
+        val badAction = errorsFor(SvodConfig.ContentRuleSettings("r1", "x", "delete"))
+        assertTrue(badAction.any { "'r1'" in it && "action" in it }, badAction.toString())
+        assertEquals(emptyList(), errorsFor(SvodConfig.ContentRuleSettings("r1", "x", "REVIEW")), "action ignores case")
+
+        val blankName = errorsFor(SvodConfig.ContentRuleSettings(" ", "x", "reject"))
+        assertTrue(blankName.any { "name" in it }, blankName.toString())
+        val badName = errorsFor(SvodConfig.ContentRuleSettings("has space", "x", "reject"))
+        assertTrue(badName.any { "name" in it }, badName.toString())
+        val dup = errorsFor(SvodConfig.ContentRuleSettings("r1", "x", "reject"), SvodConfig.ContentRuleSettings("r1", "y", "review"))
+        assertTrue(dup.any { "unique" in it }, dup.toString())
+
+        val blankPattern = errorsFor(SvodConfig.ContentRuleSettings("r1", "", "reject"))
+        assertTrue(blankPattern.any { "'r1'" in it && "pattern" in it }, blankPattern.toString())
+
+        val emptyPaths = errorsFor(SvodConfig.ContentRuleSettings("r1", "x", "reject", emptyList()))
+        assertTrue(emptyPaths.any { "'r1'" in it && "paths" in it }, emptyPaths.toString())
+        val blankPath = errorsFor(SvodConfig.ContentRuleSettings("r1", "x", "reject", listOf("customers/", " ")))
+        assertTrue(blankPath.any { "'r1'" in it && "paths" in it }, blankPath.toString())
+        val globPath = errorsFor(SvodConfig.ContentRuleSettings("r1", "x", "reject", listOf("customers/*")))
+        assertTrue(globPath.any { "'r1'" in it && "glob" in it }, globPath.toString())
+
+        val matchesEmpty = errorsFor(SvodConfig.ContentRuleSettings("r1", "falcon|", "reject"))
+        assertTrue(matchesEmpty.any { "'r1'" in it && "empty text" in it }, matchesEmpty.toString())
+        assertTrue(matchesEmpty.none { "falcon" in it }, "the pattern is never echoed: $matchesEmpty")
+    }
+
+    @Test
+    fun `startup refuses an invalid content rule`() {
+        val file = Files.createTempFile("svod-config-bad-rule", ".json")
+        Files.writeString(file, SvodConfig.toJson(base().copy(contentRules = listOf(SvodConfig.ContentRuleSettings("broken", "([a-z", "reject")))))
+        val e = kotlin.runCatching { SvodConfig.loadOrThrowValidated(file) }.exceptionOrNull()
+        assertTrue(e != null && "broken" in (e.message ?: ""), e.toString())
+    }
 }
 
 class AdminKeyWarningTest {

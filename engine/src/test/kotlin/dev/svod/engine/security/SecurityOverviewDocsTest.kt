@@ -151,6 +151,22 @@ class SecurityOverviewDocsTest {
     }
 
     @Test
+    fun contentRulesAreDescribedAsOptIn() {
+        assertEquals(emptyList(), defaults.contentRules, "contentRules default changed; update $PAGE '## Content rules'")
+        assertTrue(!ContentRuleScanner.from(defaults.contentRules).enabled, "the default content rule scanner should be off")
+        val rules = section("Content rules")
+        listOf("contentRules", "reject", "review", "status: provisional").forEach { assertBackticked(rules, it, "## Content rules") }
+        val lower = rules.lowercase()
+        assertTrue("off by default" in lower, "$PAGE '## Content rules' must say it is off by default")
+        assertTrue("opt-in" in lower, "$PAGE '## Content rules' must say it is opt-in")
+        assertTrue("git history" in lower, "$PAGE '## Content rules' must say reviewed notes still enter git history")
+        assertTrue("not a security boundary" in lower, "$PAGE '## Content rules' must not present content rules as a security boundary")
+        assertTrue("never" in lower && "matched text" in lower, "$PAGE '## Content rules' must say matched text is never reported")
+        val init = dev.svod.engine.lifecycle.ConfigInit.generate(Paths.get("x"), "none", "sva_t")
+        assertEquals(emptyList(), init.contentRules, "svod-engine init now sets contentRules; update $PAGE")
+    }
+
+    @Test
     fun secretScanExceptionsAreDocumented() = runBlocking {
         // With the scan ON, a note write is blocked but writeBytes commits the same text unscanned.
         val root = Files.createTempDirectory("svod-scan-bypass-")

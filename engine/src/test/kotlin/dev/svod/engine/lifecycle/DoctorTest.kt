@@ -187,6 +187,19 @@ class DoctorTest {
     }
 
     @Test
+    fun `an invalid content rule regex is a config failure naming the rule`() {
+        val bad = validConfig().copy(
+            contentRules = listOf(SvodConfig.ContentRuleSettings(name = "broken-rule", pattern = "([a-z", action = "reject")),
+        )
+        val checks = Doctor.validation(bad)
+        val fail = checks.single { it.status == Status.FAIL }
+        assertEquals("config", fail.name)
+        assertTrue("broken-rule" in fail.message && "not valid regex" in fail.message, fail.toString())
+        assertFalse("([a-z" in fail.message, "the pattern is never echoed: $fail")
+        assertEquals(1, Doctor.exitCode(checks))
+    }
+
+    @Test
     fun `every validate error is its own failure`() {
         val c = validConfig()
         val bad = c.copy(mcpPort = c.appApiPort, agents = listOf(c.agents.single().copy(role = "BOSS")))
