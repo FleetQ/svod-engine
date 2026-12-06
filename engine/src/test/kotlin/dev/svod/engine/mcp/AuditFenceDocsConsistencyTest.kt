@@ -5,7 +5,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.io.path.name
-import kotlin.streams.toList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -55,7 +54,10 @@ class AuditFenceDocsConsistencyTest {
         return hits.single()
     }
 
-    private fun sourceLines(name: String): List<String> = Files.readAllLines(resolve(name))
+    private val sourceCache = HashMap<String, List<String>>()
+
+    /** The lines of a cited file, read once per file however often the page cites it. */
+    private fun sourceLines(name: String): List<String> = sourceCache.getOrPut(name) { Files.readAllLines(resolve(name)) }
 
     private companion object {
         const val PAGE = "docs/audit-fence-2026-12-06.md"
@@ -70,6 +72,8 @@ class AuditFenceDocsConsistencyTest {
             "SvodMcpServer.kt:450" to "tool(\"promote\"",
             "SvodTools.kt:821" to "fun promote(",
             "GrantResolver.kt:15" to "put(\"promote\", GrantRole.MAINTAINER)",
+            "GrantResolver.kt:34" to "if (!optedIn(agent)) return null",
+            "SvodTools.kt:1098" to "superseded_by",
             "SvodEngine.kt:246" to "fun promote(",
             "SvodTools.kt:1128" to "fm[\"source\"]",
             "MemoryReview.kt:282" to "\"source\"",
@@ -106,8 +110,10 @@ class AuditFenceDocsConsistencyTest {
 
     @Test
     fun `the key citations still point at what the page says`() {
+        // Compare whole citations, so "VaultLint.kt:190" does not count as citing "VaultLint.kt:19".
+        val cited = CITATION.findAll(page).map { "${it.groupValues[1]}:${it.groupValues[2]}" }.toSet()
         ANCHORS.forEach { (citation, expected) ->
-            assertTrue(citation in page, "$PAGE no longer cites $citation")
+            assertTrue(citation in cited, "$PAGE no longer cites $citation")
             val (file, line) = citation.split(':')
             val text = sourceLines(file)[line.toInt() - 1]
             assertTrue(expected in text, "$citation should contain '$expected' but is: '${text.trim()}'")

@@ -5,7 +5,8 @@ three questions: what lifecycle and governance Svod already has (F1), how the co
 and what is missing (F3). Every `File.kt:line` reference below is checked by `AuditFenceDocsConsistencyTest`.
 
 One premise of the idea needs correcting first: a `promote` MCP tool **already exists**
-(SvodMcpServer.kt:450, SvodTools.kt:821, MAINTAINER-only in GrantResolver.kt:15). It is a file move from `messy/`
+(SvodMcpServer.kt:450, SvodTools.kt:821; MAINTAINER-only in GrantResolver.kt:15, but only for an agent that opts in
+to per-grant roles, GrantResolver.kt:34). It is a file move from `messy/`
 into the curated vault (SvodEngine.kt:246-250), not a status change. And `remember` already stores a `source`
 frontmatter field (SvodTools.kt:1128, read back by MemoryReview.kt:282), but that is free text, not a typed link
 from a memory to its source.
@@ -21,7 +22,9 @@ from a memory to its source.
   (MemoryReview.kt:90-93). Approve and decline drop `needs-review` (MemoryReview.kt:175); every review writes
   `reviewed_at` and `reviewed_by` (MemoryReview.kt:174). A note that already has `superseded_by` is refused with
   `ReviewOutcome.Superseded` (MemoryReview.kt:105, MemoryReview.kt:172).
-- Approval has no MCP tool; it happens in the App API and the Svod app (MemoryReview.kt:65-69).
+- Approval has no MCP tool; it happens in the App API and the Svod app (MemoryReview.kt:65-69). That is not a
+  security boundary: `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter
+  (MemoryReview.kt:67-68).
 
 **(b) Expiry.**
 
@@ -35,17 +38,20 @@ from a memory to its source.
 - On approval, a provisional procedure revokes the live procedure its `supersedes` names, setting `status: revoked`
   and `superseded_by` in the same commit (MemoryReview.kt:181-201, MemoryReview.kt:214-230).
 - `remember` classifies each new memory as NEW, DUPLICATE, UPDATE, CONTRADICTION or UNCERTAIN
-  (SvodTools.kt:842-847). A caller-declared `supersedes` is an UPDATE (SvodTools.kt:985-992); UPDATE revokes and
-  links its predecessor and CONTRADICTION keeps both notes linked by `contradicts` (SvodTools.kt:1014-1015,
-  SvodTools.kt:1129-1130).
+  (SvodTools.kt:842-847). A caller-declared `supersedes` is an UPDATE (SvodTools.kt:985-992); UPDATE links its
+  predecessor and revokes it with `superseded_by` (SvodTools.kt:1098-1104), except that a provisional procedure
+  only names it until approval (SvodTools.kt:838-839), and CONTRADICTION keeps both notes linked by `contradicts`
+  (SvodTools.kt:1014-1015, SvodTools.kt:1129-1130).
 - Lint reports `DANGLING_CONTRADICTS` and `UNRESOLVED_CONTRADICTION` (VaultLint.kt:42-59).
 
 **(d) Recall hides retired notes.**
 
 - `search` and `context_pack` hide provisional, revoked, superseded and expired memories by default and report a
   `withheld` count per reason (SvodMcpServer.kt:455, SvodMcpServer.kt:458, IndexService.kt:656-659).
-- Point-in-time queries apply the same lifecycle filter at the `asOf` commit: `searchAsOf` (IndexService.kt:547),
-  with `readAt` and `provenanceAt` (IndexService.kt:585, IndexService.kt:588).
+- Point-in-time queries apply the same lifecycle filter at the `asOf` commit: `searchAsOf` (IndexService.kt:547)
+  and `enumerateAsOf` (IndexService.kt:575); `readAt` and `provenanceAt` (IndexService.kt:585, IndexService.kt:588)
+  then read a note and its last commit at that point without filtering. An `asOf` search reports no `withheld`
+  counts (IndexService.kt:568).
 
 **(e) Lint.** `VaultLint` is read-only and has five finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
 `UNRESOLVED_CONTRADICTION`, `STALE` and `BROKEN_LINK` (VaultLint.kt:19). `STALE` flags an `active` note with no
@@ -58,7 +64,8 @@ path and commit (RulesExport.kt:83).
 
 **(g) `promote`.** Moves a note from `messy/` to a path outside it, and nothing else (SvodEngine.kt:246-250). Its
 tool description says it does not change `status` (SvodMcpServer.kt:450-452). It needs the MAINTAINER role
-(GrantResolver.kt:15).
+(GrantResolver.kt:15) only from an agent bound to a user or holding an explicit grant; any other agent with write
+access can call it (GrantResolver.kt:18-19, GrantResolver.kt:34).
 
 ## F2: counts
 
@@ -76,8 +83,11 @@ are files, one per match).
 | notes with contradicts | `grep -rlE '^contradicts:' --include='*.md' .`; lint `UNRESOLVED_CONTRADICTION` for live pairs | not checked: no vault data in the checkout |
 | notes with a source value | `grep -rlE '^source:' --include='*.md' .` | not checked: no vault data in the checkout |
 
-The grep rows read frontmatter lines only roughly (a body line can match); lint and the review queue parse the
-frontmatter properly.
+The grep rows read frontmatter lines only roughly (a body line can match, a quoted value such as
+`status: "provisional"` does not) and count every folder, `messy/` included; lint and the review queue parse the
+frontmatter properly. Lint skips `messy/` and dot-folders and does not report an expired note that is already
+revoked or superseded (VaultLint.kt:32, VaultLint.kt:37), so its `EXPIRED` count is not on the same base as the grep
+rows. The review queue total saturates at 10,000 notes (MemoryReview.kt:118-119).
 
 Repo-side counts measured on 2026-12-06:
 
