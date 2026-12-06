@@ -26,11 +26,13 @@ Svod notes are plain Markdown files you can open in any editor. See
 [Svod vs Basic Memory](compare-basic-memory.md) for two Markdown + MCP tools side by side, and
 [Svod vs Hindsight](compare-hindsight.md) for LLM-extracted facts versus memory you can read.
 
-### You already use Mem0
+### You are moving off a hosted store (Mem0, Supermemory)
 
 Svod imports a Mem0 JSON export into a vault, one note per memory, through the local App API.
 There is no CLI subcommand for it yet. See
 [Importing an existing Mem0 export](compare-mem0.md#importing-an-existing-mem0-export).
+Svod has no Supermemory import format; [Moving off Supermemory](migrate-from-supermemory.md)
+shows how to bring those memories over as Markdown files with the existing import.
 
 ### Your team reviews what agents remember
 
@@ -64,4 +66,5 @@ want procedures (how-to memory) that a person approves, see [Svod vs Zep](compar
 - [Svod vs Mem0](compare-mem0.md)
 - [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md)
 - [Svod vs Zep](compare-zep.md)
+- [Moving off Supermemory](migrate-from-supermemory.md)
 - [README comparison table](../README.md#how-it-compares)

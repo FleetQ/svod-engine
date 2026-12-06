@@ -42,6 +42,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 
 - [Choosing an agent memory tool](docs/choose-memory-tool.md): decision guide
 - [Svod vs Mem0](docs/compare-mem0.md): comparison
+- [Moving off Supermemory](docs/migrate-from-supermemory.md): migration guide
 - [Svod vs Letta](docs/compare-letta.md): comparison
 - [Svod vs Basic Memory](docs/compare-basic-memory.md): comparison
 - [Svod vs Hindsight](docs/compare-hindsight.md): comparison
