@@ -424,9 +424,9 @@
     if (typeof it.confidence === "number") meta.push("confidence " + esc(it.confidence.toFixed(2)));
     if (it.source) meta.push("by " + esc(it.source));
     const actions = done
-      ? `<button type="button" class="ghost" data-action="reopen">Reopen</button>`
-      : `<button type="button" data-action="approve">Approve</button>` +
-        `<button type="button" class="ghost" data-action="decline">Decline</button>`;
+      ? `<button type="button" class="ghost" data-action="reopen" aria-label="Reopen ${esc(it.path)}">Reopen</button>`
+      : `<button type="button" data-action="approve" aria-label="Approve ${esc(it.path)}">Approve</button>` +
+        `<button type="button" class="ghost" data-action="decline" aria-label="Decline ${esc(it.path)}">Decline</button>`;
     li.innerHTML =
       `<div class="result-head"><span class="review-title">${esc(it.title || it.path)}</span>` +
       `<span class="badges">${badges}</span></div>` +
@@ -636,9 +636,9 @@
     const actions = document.createElement("div");
     actions.className = "conflict-actions";
     actions.innerHTML =
-      `<button type="button" class="ghost" data-conflict-action="keepMine">Keep ours</button>` +
-      `<button type="button" class="ghost" data-conflict-action="acceptIncoming">Take theirs</button>` +
-      `<button type="button" data-conflict-action="content">Save merge</button>`;
+      `<button type="button" class="ghost" data-conflict-action="keepMine" aria-label="Keep ours for ${esc(c.path)}">Keep ours</button>` +
+      `<button type="button" class="ghost" data-conflict-action="acceptIncoming" aria-label="Take theirs for ${esc(c.path)}">Take theirs</button>` +
+      `<button type="button" data-conflict-action="content" aria-label="Save merge for ${esc(c.path)}">Save merge</button>`;
     const take = actions.querySelector('[data-conflict-action="acceptIncoming"]');
     if (!canTakeTheirs(c)) {
       take.disabled = true;
@@ -792,7 +792,7 @@
         `<div class="muted mono">${esc(t.path)}</div>` +
         // The trash spans days, so show the date as well as the time.
         (t.deletedAt ? `<div class="muted">${esc("deleted " + new Date(t.deletedAt).toLocaleString())}</div>` : "") +
-        `<div class="trash-actions"><button type="button" data-trash-action="restore">Restore</button></div>`;
+        `<div class="trash-actions"><button type="button" data-trash-action="restore" aria-label="Restore ${esc(t.originalPath || t.path)}">Restore</button></div>`;
       // A reload mid-restore (another delete's event) redraws the row: keep its button disabled.
       if (trashBusy.has(t.path)) li.querySelectorAll("button").forEach((b) => { b.disabled = true; });
       trashList.append(li);
