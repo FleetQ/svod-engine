@@ -716,6 +716,8 @@ Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/
 
 Want LLM-extracted facts vs memory you can read? See [Svod vs Hindsight](docs/compare-hindsight.md).
 
+Picking memory for coding agents (Claude Code, Codex, Cursor)? See [Svod vs agentmemory](docs/compare-agentmemory.md).
+
 Want a person to approve what agents remember? See [Svod vs Memmo and agent-memory-mcp](docs/compare-reviewed-memory.md).
 
 Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-zep.md).
