@@ -6,6 +6,9 @@ data class Author(val name: String, val email: String, val agent: String? = null
         val SYSTEM = Author("svod", "svod@localhost")
         val RECOVERY = Author("svod-recovery", "recovery@svod.localhost")
         val EXTERNAL = Author("external", "external@svod.localhost")
+
+        /** Author of the single commit `svod-engine undo-agent --apply` makes; no agent, so no `Svod-Agent` trailer. */
+        val UNDO = Author("svod-undo", "undo@svod.localhost")
     }
 }
 
@@ -126,6 +129,42 @@ data class ChangeEntry(
 
 /** A page of the change feed, newest first. [nextCursor] is the `before` value for the next (older) page. */
 data class ChangesPage(val head: String?, val changes: List<ChangeEntry>, val nextCursor: String?)
+
+/**
+ * The commits since a point (oldest first, every changed path listed) and the commit to compare against: [baseCommit]
+ * is the `since` commit, or for a date the newest commit before it (null when there is none). [head] is the HEAD the
+ * window was read from (null for an empty repository).
+ */
+data class UndoWindow(val head: String?, val baseCommit: String?, val commits: List<ChangeEntry>)
+
+/** What `undo-agent` does to one path. */
+enum class UndoKind {
+    /** Write the base content back (the path exists now, or its trashed copy cannot be used). */
+    RESTORE_CONTENT,
+
+    /** The agent created the path: soft-delete it into `.trash/`. */
+    TRASH,
+
+    /** The agent soft-deleted the path: move its trashed copy back. */
+    RESTORE_FROM_TRASH,
+}
+
+/** One planned undo step. [content] is the base bytes (also the fallback of RESTORE_FROM_TRASH); [trashPath] is that copy. */
+class UndoAction(val path: String, val kind: UndoKind, val content: ByteArray? = null, val trashPath: String? = null) {
+    override fun toString(): String = "UndoAction($path, $kind${trashPath?.let { ", $it" } ?: ""})"
+}
+
+/** Result of [SvodEngine.applyUndo]. */
+sealed interface UndoOutcome {
+    /** Every action was applied in ONE commit; [paths] are all paths it touched, `.trash/` ones included. */
+    data class Applied(val commit: String, val paths: List<String>) : UndoOutcome
+
+    /** HEAD moved since the plan was made; nothing was touched. */
+    data class Stale(val expected: String?, val current: String?) : UndoOutcome
+
+    /** Nothing to revert; no commit. */
+    data object NothingToDo : UndoOutcome
+}
 
 /** Who a note's creation / last change is attributed to; derived from git only. */
 data class Attribution(val name: String, val email: String, val agent: String? = null)

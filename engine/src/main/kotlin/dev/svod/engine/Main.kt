@@ -1,6 +1,10 @@
 package dev.svod.engine
 
+import dev.svod.engine.core.AgentUndo
 import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.UndoAction
+import dev.svod.engine.core.UndoKind
+import dev.svod.engine.core.UndoOutcome
 import dev.svod.engine.core.VaultLockedException
 import dev.svod.engine.index.VaultEval
 import dev.svod.engine.lifecycle.ApiCompatibility
@@ -130,6 +134,7 @@ fun main(args: Array<String>) {
         is Command.ExportRules -> return runExportRules(cmd.args)
         is Command.Lint -> return runLint(cmd.args)
         is Command.AuditVerify -> return runAuditVerify(cmd.args)
+        is Command.UndoAgent -> return runUndoAgent(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
         is Command.Run -> cmd.configPath
     }
@@ -168,6 +173,7 @@ internal sealed interface Command {
     data class ExportRules(val args: List<String>) : Command
     data class Lint(val args: List<String>) : Command
     data class AuditVerify(val args: List<String>) : Command
+    data class UndoAgent(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
@@ -192,6 +198,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "export-rules" -> Command.ExportRules(args.drop(1))
         first == "lint" -> Command.Lint(args.drop(1))
         first == "audit-verify" -> Command.AuditVerify(args.drop(1))
+        first == "undo-agent" -> Command.UndoAgent(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
@@ -219,6 +226,8 @@ internal fun usageText(): String = """
     |  svod-engine audit-verify <config.json> [--json]
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
+    |  svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]
+    |      preview, or with --apply revert, everything one agent changed since a commit or date as one new commit authored svod-undo; later edits by others are skipped (engine stopped)
     |  svod-engine stdio [--url <mcp-url>]
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
     |  svod-engine import <config.json> <obsidian-dir> [into]
@@ -547,6 +556,98 @@ private fun runLint(rawArgs: List<String>) {
     } catch (e: Exception) {
         // An uncaught exception would exit the JVM with 1, the code that means "findings".
         System.err.println("svod-engine lint: failed: $e")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/**
+ * The matcher for `undo-agent`: an agent in [SvodConfig.agents] matches by its `Svod-Agent` trailer and, when it is not
+ * bound to a person, by its author email (`email`, else `<agentId>@agents.svod.local`). A bound agent's commits carry
+ * the person's email, so only the trailer can tell them apart. An agent not in the config matches by trailer, or by
+ * author email when [agent] looks like one.
+ */
+internal fun undoMatcher(config: SvodConfig, agent: String): AgentUndo.AgentMatcher {
+    val entry = config.agents.firstOrNull { it.agentId == agent }
+    val emails = when {
+        entry != null -> if (entry.user == null) setOf(entry.email ?: "${entry.agentId}@agents.svod.local") else emptySet()
+        '@' in agent -> setOf(agent)
+        else -> emptySet()
+    }
+    return AgentUndo.AgentMatcher(agent, emails)
+}
+
+private fun undoLine(a: UndoAction): String = when (a.kind) {
+    UndoKind.RESTORE_CONTENT -> "  restore  ${a.path}"
+    UndoKind.TRASH -> "  trash  ${a.path}"
+    UndoKind.RESTORE_FROM_TRASH -> "  restore-from-trash  ${a.path}  (from ${a.trashPath})"
+}
+
+/**
+ * Plans (and with [apply] makes) the undo of everything [agent] changed in the config's default vault since [since],
+ * returning the report lines and exit code 0. Preview mode writes nothing. Run with the engine stopped.
+ */
+internal fun undoAgentReport(config: SvodConfig, agent: String, since: String, apply: Boolean): Pair<List<String>, Int> {
+    val vault = config.vault()
+    // SvodEngine.open would create and git-init a mistyped or unmounted vault path.
+    require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
+    require(agent.isNotBlank()) { "agent must not be blank" }
+    val matcher = undoMatcher(config, agent)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    return SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        runBlocking {
+            val plan = AgentUndo.plan(engine, matcher, since)
+            val lines = ArrayList<String>()
+            val counts = "${plan.actions.size} to revert, ${plan.skipped.size} skipped (${plan.commits.size} commits by $agent since $since)"
+            if (!apply) {
+                lines += "undo-agent: preview, nothing changed: $counts"
+            } else {
+                when (val out = AgentUndo.apply(engine, plan)) {
+                    is UndoOutcome.Applied -> lines += "undo-agent: applied in commit ${out.commit}: $counts"
+                    UndoOutcome.NothingToDo -> lines += "undo-agent: applied, nothing to revert: $counts"
+                    is UndoOutcome.Stale -> throw IllegalStateException("the vault changed while planning (HEAD ${out.current}); run undo-agent again")
+                }
+            }
+            plan.actions.forEach { lines += undoLine(it) }
+            plan.skipped.forEach { lines += "  skip  ${it.path}  (changed later by ${it.authorName} in ${it.commit})" }
+            if (!apply && plan.actions.isNotEmpty()) lines += "  run again with --apply to make these changes in one commit"
+            lines to 0
+        }
+    }
+}
+
+/** `svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]`: engine stopped. */
+private fun runUndoAgent(argv: List<String>) {
+    val usage = "usage: svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]"
+    val apply = "--apply" in argv
+    val rest = argv.filter { it != "--apply" }
+    val flag = rest.indexOf("--since")
+    val since = if (flag >= 0) rest.getOrNull(flag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
+    val args = if (flag >= 0) rest.filterIndexed { i, _ -> i != flag && i != flag + 1 } else rest
+    if (since == null || args.size != 2 || args.any { it.startsWith("-") }) {
+        if (flag < 0 || since == null) System.err.println("svod-engine undo-agent: --since needs a commit id or an ISO date")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        undoAgentReport(config, args[1], since, apply)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine undo-agent: ${e.message} — stop the engine first (undo-agent runs with the engine stopped)")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine undo-agent: ${e.message}")
+        exitProcess(2)
+    } catch (e: IllegalStateException) {
+        System.err.println("svod-engine undo-agent: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine undo-agent: cannot read or write ${e.message}")
+        exitProcess(2)
+    } catch (e: Exception) {
+        System.err.println("svod-engine undo-agent: failed: $e")
         exitProcess(2)
     }
     lines.forEach(::println)

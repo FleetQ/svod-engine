@@ -291,6 +291,11 @@ not a running, unlocked host.
   (for example for a GDPR erasure request) means rewriting git history outside Svod and in every
   remote.
 - There is no automatic retention period or expiry for notes or logs.
+- **Incident recovery:** `svod-engine undo-agent` reverts what one agent changed since a commit or date
+  ([`core/AgentUndo.kt`](../engine/src/main/kotlin/dev/svod/engine/core/AgentUndo.kt)). It is CLI-only (not an MCP
+  tool or App API route, so agents cannot call it), needs shell access and a stopped engine, previews by default,
+  and with `--apply` adds one `svod-undo` commit. It rewrites no history and only soft-deletes (into `.trash/`).
+  Restored bytes come from git history and are not secret-scanned again.
 
 ## Outbound connections
 
