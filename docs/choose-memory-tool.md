@@ -42,7 +42,9 @@ person behind them, and vault grants carry roles. See
 [ADR-0018](adr/0018-memory-fact-classification.md) for typed memory and review, and
 [ADR-0020](adr/0020-team-sharing-users-and-roles.md) for users and roles. For other tools built
 around human review, see [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md). If you
-want procedures (how-to memory) that a person approves, see [Svod vs Zep](compare-zep.md).
+want procedures (how-to memory) that a person approves, see [Svod vs Zep](compare-zep.md). For
+coding-agent memory, where automatic capture through hooks is weighed against reviewed writes, see
+[Svod vs agentmemory](compare-agentmemory.md).
 
 ## When Svod is not the right pick
 
@@ -51,6 +53,9 @@ want procedures (how-to memory) that a person approves, see [Svod vs Zep](compar
   each comparison page).
 - **You want memories extracted from conversations automatically.** Mem0 and Hindsight do this
   by default. Svod's extraction is opt-in, needs a local model, and waits for a person to approve.
+- **You want memory captured automatically by coding-agent hooks.** Svod has no hooks: agents
+  write through MCP tools. agentmemory is reported to capture memory through hooks with no explicit
+  write (see [Svod vs agentmemory](compare-agentmemory.md)).
 - **You want an agent framework, not a memory store.** Letta's agents manage their own memory as
   part of how they run; Svod leaves the agent loop to you.
 - **You only need vector similarity over documents.** If nobody will read or edit the memory, a
@@ -60,6 +65,7 @@ want procedures (how-to memory) that a person approves, see [Svod vs Zep](compar
 
 ## All comparison pages
 
+- [Svod vs agentmemory](compare-agentmemory.md)
 - [Svod vs Basic Memory](compare-basic-memory.md)
 - [Svod vs Hindsight](compare-hindsight.md)
 - [Svod vs Letta Context Repositories](compare-letta.md)

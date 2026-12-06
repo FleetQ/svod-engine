@@ -90,6 +90,17 @@ independently of the engine; each entry notes the contract version it ships.
   clean today are unchanged, and a note whose frontmatter fails to parse on any side, or that was created on
   both machines with no common base (add/add), keeps the plain line merge. Engine only, no contract change.
 
+### Docs — Svod vs agentmemory
+
+- New `docs/compare-agentmemory.md` compares Svod with agentmemory by rohitg00 for teams choosing memory for coding
+  agents: what both share, where Svod differs, where agentmemory is ahead, what Svod offers instead of hooks
+  (`extract_memories` with `format: "claude-code"` and the `recall` MCP prompt), and dated sources. agentmemory facts
+  come from research notes and are marked ⚠️ with their date. README '## How it compares', the decision guide
+  `docs/choose-memory-tool.md` and `llms.txt` link to it. `CompareAgentmemoryDocsConsistencyTest` checks those links,
+  that every Svod tool, extract format, MCP prompt and CLI subcommand it names exists, that it never claims Svod has
+  hooks, its tool count, and that every agentmemory fact is marked ⚠️ with a date. The App API contract does not
+  change.
+
 ### Docs — Svod vs Hindsight
 
 - New `docs/compare-hindsight.md` compares Svod with Hindsight by Vectorize: what both share, where Svod differs,
