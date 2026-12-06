@@ -27,6 +27,8 @@ governance-led evaluation (access policies, audit receipts, tenant isolation), s
 Svod notes are plain Markdown files you can open in any editor. See
 [Svod vs Basic Memory](compare-basic-memory.md) for two Markdown + MCP tools side by side, and
 [Svod vs Hindsight](compare-hindsight.md) for LLM-extracted facts versus memory you can read.
+A Basic Memory project imports directly with `svod-engine import-basic-memory`; see
+[Moving from Basic Memory](migrate-from-basic-memory.md).
 
 ### You are moving off a hosted store (Mem0, Supermemory)
 
@@ -76,4 +78,5 @@ coding-agent memory, where automatic capture through hooks is weighed against re
 - [Svod vs Statewave](compare-statewave.md)
 - [Svod vs Zep](compare-zep.md)
 - [Moving off Supermemory](migrate-from-supermemory.md)
+- [Moving from Basic Memory](migrate-from-basic-memory.md)
 - [README comparison table](../README.md#how-it-compares)
