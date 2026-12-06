@@ -1,0 +1,194 @@
+package dev.svod.engine.mcp
+
+import dev.svod.engine.Command
+import dev.svod.engine.memory.TraceTranscripts
+import dev.svod.engine.parseCommand
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * Keeps docs/compare-agentmemory.md honest: it is linked from README, the decision guide and llms.txt; every Svod
+ * tool, extract format, MCP prompt and CLI subcommand it names exists; it never claims Svod has hooks; its tool
+ * count matches tools/list; and every agentmemory fact is marked ⚠️ with a date.
+ */
+class CompareAgentmemoryDocsConsistencyTest {
+
+    private val engineDir: Path = Paths.get(System.getProperty("svod.projectDir") ?: System.getProperty("user.dir"))
+    private val repoRoot: Path = engineDir.toAbsolutePath().parent
+    private val pagePath: Path = repoRoot.resolve(PAGE)
+
+    private val page: String by lazy {
+        assertTrue(Files.exists(pagePath), "$PAGE does not exist")
+        Files.readString(pagePath)
+    }
+
+    private fun read(rel: String): String = Files.readString(repoRoot.resolve(rel))
+
+    private fun lineOf(text: String, offset: Int): Int = text.substring(0, offset).count { it == '\n' } + 1
+
+    /** The line indices of [text] from the `## <heading>` line up to (not including) the next `## ` heading. */
+    private fun sectionLines(heading: String, text: String = page, name: String = PAGE): IntRange {
+        val lines = text.lines()
+        val start = lines.indexOfFirst { it.startsWith("## ") && it.removePrefix("## ").trim().startsWith(heading) }
+        assertTrue(start >= 0, "$name has no '## $heading' section")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
+        return start until end
+    }
+
+    /** The text from the `## <heading>` line up to the next `## ` heading. */
+    private fun section(heading: String, text: String = page, name: String = PAGE): String =
+        text.lines().slice(sectionLines(heading, text, name)).joinToString("\n")
+
+    private companion object {
+        const val PAGE = "docs/compare-agentmemory.md"
+
+        val SECTIONS = listOf(
+            "What both share",
+            "Where Svod differs",
+            "Where agentmemory is ahead",
+            "What Svod offers instead of hooks",
+            "Sources and date",
+        )
+
+        /** Svod tools the page relies on; each must be named on the page and exist in tools/list. */
+        val NAMED_TOOLS = listOf(
+            "blame", "history", "recent_changes", "get_revision", "diff", "extract_memories", "context_pack",
+        )
+
+        val DATE = Regex("""\b\d{4}-\d{2}-\d{2}\b""")
+
+        val URL = Regex("""https?://""")
+
+        /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
+        val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
+
+        /** The prompt names a WRITE agent sees over a stateless prompts/list, fetched once per test class. */
+        val ADVERTISED_PROMPTS: List<String> by lazy { fetchAdvertisedPromptNames() }
+    }
+
+    @Test
+    fun `the page exists and has the expected sections`() {
+        assertTrue(page.lines().first().trim() == "# Svod vs agentmemory", "$PAGE must start with '# Svod vs agentmemory'")
+        SECTIONS.forEach { section(it) }
+    }
+
+    @Test
+    fun `the page is linked from README, the decision guide and llms txt`() {
+        assertTrue(
+            "](docs/compare-agentmemory.md)" in section("How it compares", read("README.md"), "README.md"),
+            "README '## How it compares' has no link to $PAGE",
+        )
+        assertTrue("](compare-agentmemory.md)" in read("docs/choose-memory-tool.md"), "docs/choose-memory-tool.md does not link $PAGE")
+        assertTrue(
+            "](docs/compare-agentmemory.md)" in section("Comparisons", read("llms.txt"), "llms.txt"),
+            "llms.txt '## Comparisons' has no link to $PAGE",
+        )
+    }
+
+    @Test
+    fun `every Svod tool the page names exists`() {
+        val missingOnPage = NAMED_TOOLS.filter { "`$it`" !in page }
+        assertTrue(missingOnPage.isEmpty(), "$PAGE does not name these tools: $missingOnPage")
+        val unknown = NAMED_TOOLS.filter { it !in ADVERTISED_TOOLS }
+        assertTrue(unknown.isEmpty(), "$PAGE names tools missing from tools/list: $unknown")
+        // Any backticked snake_case identifier is read as a tool name and must exist too.
+        val snake = Regex("""`([a-z]+(?:_[a-z]+)+)`""").findAll(page).map { it.groupValues[1] }.toSet()
+        val bad = snake.filter { it !in ADVERTISED_TOOLS }
+        assertTrue(bad.isEmpty(), "$PAGE names tools that do not exist: $bad")
+    }
+
+    @Test
+    fun `every extract format, prompt and CLI command the page names exists`() {
+        val formats = Regex("""format:\s*\\?"([a-z-]+)\\?"""").findAll(page).map { it.groupValues[1] }.toList()
+        assertTrue("claude-code" in formats, "$PAGE must name the extract_memories format \"claude-code\"")
+        val badFormats = formats.filter { it !in TraceTranscripts.FORMATS }
+        assertTrue(badFormats.isEmpty(), "$PAGE names unknown extract formats: $badFormats")
+
+        val prompts = Regex("""`([a-z_]+)` MCP prompt""").findAll(page).map { it.groupValues[1] }.toList()
+        assertTrue("recall" in prompts, "$PAGE must name the `recall` MCP prompt")
+        val badPrompts = prompts.filter { it !in ADVERTISED_PROMPTS }
+        assertTrue(badPrompts.isEmpty(), "$PAGE names unknown MCP prompts: $badPrompts")
+
+        val commands = Regex("""svod-engine ([a-z][a-z-]*)""").findAll(page).map { it.groupValues[1] }.toList()
+        assertTrue("audit-verify" in commands, "$PAGE must name `svod-engine audit-verify`")
+        val badCommands = commands.filter { cmd ->
+            when (parseCommand(arrayOf(cmd))) {
+                is Command.Run, is Command.Unknown, Command.Help, Command.Version -> true
+                else -> false
+            }
+        }
+        assertTrue(badCommands.isEmpty(), "$PAGE names svod-engine subcommands that do not exist: $badCommands")
+    }
+
+    @Test
+    fun `the page never claims Svod has hooks`() {
+        assertTrue("Svod has no hooks" in page, "$PAGE must say plainly that Svod has no hooks")
+        val claims = Regex(
+            """Svod(?:'s)? (?:\w+ )?hooks?\b|svod-engine hooks?\b|hooks? (?:in|from|of) Svod""",
+            RegexOption.IGNORE_CASE,
+        )
+        // Denials such as "Svod has no hooks" or "What Svod offers instead of hooks" do not match these patterns.
+        val bad = claims.findAll(page).map { "line ${lineOf(page, it.range.first)}: '${it.value}'" }.toList()
+        assertTrue(bad.isEmpty(), "$PAGE must not claim Svod hooks exist: $bad")
+        assertTrue("snapshot" !in page.lowercase(), "$PAGE must not mention snapshots: Svod has no snapshot feature")
+    }
+
+    @Test
+    fun `every tool count on the page equals the advertised tool list`() {
+        val count = ADVERTISED_TOOLS.size
+        val matches = Regex("""(\d+)(?:[\s-]+MCP)?[\s-]+tools\b""", RegexOption.IGNORE_CASE).findAll(page).toList()
+        assertTrue(matches.isNotEmpty(), "$PAGE states no MCP tool count")
+        val wrong = matches.filter { it.groupValues[1].toInt() != count }
+            .map { "line ${lineOf(page, it.range.first)}: '${it.value}'" }
+        assertTrue(wrong.isEmpty(), "$PAGE tool counts must be $count (tools/list): $wrong")
+    }
+
+    @Test
+    fun `the Where agentmemory is ahead section is not empty and every bullet is marked and dated`() {
+        val bullets = section("Where agentmemory is ahead").lines().drop(1).filter { it.startsWith("- ") }
+        assertTrue(bullets.size >= 2, "$PAGE '## Where agentmemory is ahead' needs at least two '- ' bullets")
+        val bad = bullets.filter { "⚠️" !in it }
+        assertTrue(bad.isEmpty(), "$PAGE 'Where agentmemory is ahead' bullets must start with a ⚠️ fact: $bad")
+        assertTrue(DATE.containsMatchIn(section("Where agentmemory is ahead")), "$PAGE 'Where agentmemory is ahead' has no date")
+    }
+
+    @Test
+    fun `every agentmemory mention in What both share is marked and dated`() {
+        val bullets = section("What both share").lines().filter { it.startsWith("- ") }
+        assertTrue(bullets.isNotEmpty(), "$PAGE '## What both share' has no bullets")
+        // A bullet may wrap; check each bullet's full text.
+        val text = section("What both share")
+        val items = text.split(Regex("""\n(?=- )""")).drop(1)
+        val bad = items.filter { "agentmemory" in it && ("⚠️" !in it || !DATE.containsMatchIn(it)) }
+        assertTrue(bad.isEmpty(), "$PAGE agentmemory facts in 'What both share' must be marked ⚠️ with a date: $bad")
+    }
+
+    @Test
+    fun `sources are linked and dated`() {
+        val sources = section("Sources and date")
+        assertTrue("https://github.com/rohitg00/agentmemory" in sources, "$PAGE '## Sources and date' does not link the agentmemory repository")
+        assertTrue(DATE.containsMatchIn(sources), "$PAGE '## Sources and date' has no YYYY-MM-DD date")
+        val sourceLines = sectionLines("Sources and date")
+        val undated = page.lines().withIndex()
+            .filter { (i, line) -> URL.containsMatchIn(line) && i !in sourceLines && !DATE.containsMatchIn(line) }
+            .map { (i, line) -> "line ${i + 1}: '${line.trim()}'" }
+        assertTrue(undated.isEmpty(), "$PAGE links outside '## Sources and date' must carry a date: $undated")
+    }
+
+    @Test
+    fun `every agentmemory cell in the comparison table is marked and dated`() {
+        val lines = section("Where Svod differs").lines()
+        assertTrue(lines.any { it.trim() == "| | Svod | agentmemory |" }, "$PAGE table header must be '| | Svod | agentmemory |'")
+        val rows = lines.filter { it.startsWith("| **") }
+        assertTrue(rows.isNotEmpty(), "$PAGE '## Where Svod differs' has no comparison table rows")
+        val bad = rows.filter { row ->
+            val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
+            val theirs = cells.getOrNull(2).orEmpty()
+            cells.size != 3 || "⚠️" !in theirs || !DATE.containsMatchIn(theirs)
+        }
+        assertTrue(bad.isEmpty(), "$PAGE agentmemory cells must be marked ⚠️ with a YYYY-MM-DD date: $bad")
+    }
+}
