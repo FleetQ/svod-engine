@@ -52,6 +52,8 @@ class MigrateFromSupermemoryDocsConsistencyTest {
                 prose.append(line).append('\n')
             }
         }
+        // An unclosed fence still holds code (Markdown runs it to the end of the file).
+        if (inFence) out += fence.toString()
         out += INLINE_CODE.findAll(prose).map { it.groupValues[1] }
         return out
     }

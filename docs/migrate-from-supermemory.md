@@ -23,7 +23,10 @@ Check Supermemory's own docs before you act on any of them.
 
 - **Long-term memory for agents.** Agents store facts, preferences and documents and get the
   relevant ones back later by search.
-- **Semantic search.** Both find memories by meaning, not only by exact words.
+- **Semantic search.** Both find memories by meaning, not only by exact words. Svod needs an
+  embedder for this, such as the in-process `onnx-local`; a config written by `svod-engine init`
+  without `--embedder onnx-local` searches by keyword only. ⚠️ Supermemory's semantic search is
+  reported.
 - **MCP access.** Svod's agent interface is MCP. ⚠️ Supermemory is reported to offer an MCP server
   as well as its REST API and SDKs.
 
@@ -43,7 +46,7 @@ answered by opening a folder and running `git log`, without any service in betwe
 
 ## Where Supermemory is ahead
 
-- **Hosted, zero ops.** Supermemory runs the service for you. Svod is self-host only today: there
+- **Hosted, zero ops.** ⚠️ Supermemory is reported to run the service for you. Svod is self-host only today: there
   is no hosted Svod product, and you run the engine yourself.
 - **Managed extraction.** ⚠️ Supermemory is reported to extract memories from content and
   conversations for you. In Svod, agents usually write memories explicitly; the `extract_memories`
@@ -83,7 +86,7 @@ Put all the files in one folder and import it with the engine stopped (the vault
 exclusive):
 
 ```bash
-svod-engine import ‹config.json› ‹folder› supermemory
+svod-engine import <config.json> <folder> supermemory
 ```
 
 - The last argument is the folder inside your vault the notes land in; here, `supermemory/`.
@@ -115,7 +118,7 @@ episode) and deduplicates by content. The `write` tool stores a plain note at a 
 
 Written in 2026-12. The Supermemory facts on this page (the API v3/v4 shutdown and its date, the
 current API version, an export and its format, pricing and a free tier, the licence and self-host
-option, MCP, connectors and extraction) could not be fetched when this page was written, so each
+option, hosting, semantic search, MCP, connectors and extraction) could not be fetched when this page was written, so each
 is marked ⚠️. Confirm them on Supermemory's own pages before you rely on them:
 
 - Supermemory docs and API reference: <https://supermemory.ai/docs>
