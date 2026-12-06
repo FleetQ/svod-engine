@@ -202,6 +202,58 @@ class WebViewerTest {
         }
     }
 
+    /** The body of a function in app.js, from its declaration to the function's closing brace. */
+    private fun functionBody(js: String, declaration: String): String {
+        val start = js.indexOf(declaration)
+        assertTrue(start >= 0, "app.js must define $declaration")
+        val end = js.indexOf("\n  }\n", start)
+        assertTrue(end > start, "no end for $declaration in app.js")
+        return js.substring(start, end)
+    }
+
+    @Test
+    fun `search status is announced to screen readers`() {
+        withBundledViewer { port ->
+            val page = get(port, "/").body()
+            val tag = Regex("""<p[^>]*id="searchStatus"[^>]*>""").find(page)?.value
+                ?: error("no <p id=\"searchStatus\"> in index.html")
+            assertTrue(tag.contains("role=\"status\""), "#searchStatus must be a status live region, got: $tag")
+        }
+    }
+
+    @Test
+    fun `note and diff panes are marked busy while loading`() {
+        withBundledViewer { port ->
+            val js = get(port, "/app.js").body()
+            for ((decl, id) in listOf("async function showDiff" to "diff", "async function openNote" to "noteContent")) {
+                val body = functionBody(js, decl)
+                assertTrue(body.contains("\$(\"$id\").setAttribute(\"aria-busy\", \"true\")"), "$decl must mark #$id busy")
+                assertTrue(body.contains("finally"), "$decl must clear the busy mark in a finally block")
+                assertTrue(body.contains("\$(\"$id\").removeAttribute(\"aria-busy\")"), "$decl must clear #$id's busy mark")
+            }
+        }
+    }
+
+    @Test
+    fun `search, note and diff failures show a plain message and a retry`() {
+        withBundledViewer { port ->
+            val js = get(port, "/app.js").body()
+            for (raw in listOf("\"(diff failed: \" + e", "\"(note failed: \" + err", "\"search failed: \" + err")) {
+                assertTrue(raw !in js, "app.js must not show the raw error: $raw")
+            }
+            assertTrue(js.contains("function retryButton("), "app.js must define retryButton")
+            val expected = mapOf(
+                "async function showDiff" to listOf("Could not load this diff.", "retryButton(() => showDiff(path, commit))"),
+                "async function openNote" to listOf("Could not load this note.", "retryButton(() => openNote(path))"),
+                "async function runSearch" to listOf("Search could not reach the engine.", "retryButton(() => runSearch())"),
+            )
+            for ((decl, needles) in expected) {
+                val body = functionBody(js, decl)
+                for (n in needles) assertTrue(body.contains(n), "$decl must contain: $n")
+            }
+        }
+    }
+
     @Test
     fun `viewer shows an API-key-needed state on 401 instead of empty lists`() {
         withBundledViewer { port ->
