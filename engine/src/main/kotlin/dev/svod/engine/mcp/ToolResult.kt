@@ -47,6 +47,14 @@ data class ToolResult(val status: String, val data: JsonObject, val isError: Boo
                 putJsonArray("findings") { findings.forEach { add(it) } }
             }, isError = true)
 
+        /** The note has `locked: true` in its frontmatter (or the agent tried to set it): only a person may change it. */
+        fun locked(path: String, message: String = LOCKED_MESSAGE): ToolResult =
+            ToolResult("locked", buildJsonObject {
+                put("status", "locked"); put("path", path); put("message", message)
+            }, isError = true)
+
+        const val LOCKED_MESSAGE = "note is locked (frontmatter locked: true): only a person can change, move or delete it"
+
         /** An operator `contentRules` reject rule matched; [findings] are `rule (line N)`, never matched text. */
         fun rejectedByRule(path: String, findings: List<String>): ToolResult =
             ToolResult("blocked", buildJsonObject {

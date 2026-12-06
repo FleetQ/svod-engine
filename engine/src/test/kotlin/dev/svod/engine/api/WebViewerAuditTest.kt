@@ -37,7 +37,7 @@ class WebViewerAuditTest {
 
     /** Every outcome SvodTools writes to the audit trail. */
     private val outcomes = listOf(
-        "ok", "blocked", "denied", "rate_limited", "conflict", "not_found", "deduped", "bad_request", "internal_error", "not_configured",
+        "ok", "blocked", "locked", "denied", "rate_limited", "conflict", "not_found", "deduped", "bad_request", "internal_error", "not_configured",
     )
 
     private fun withViewer(block: suspend (Path, Int) -> Unit) = runBlocking {

@@ -92,6 +92,9 @@ object MarkdownChunker {
     /** `private: true` in [raw]'s frontmatter, without chunking the body the way [parse] does. */
     fun isPrivateNote(raw: String): Boolean = splitFrontmatter(raw).first?.let { isPrivate(parseYaml(it)) } ?: false
 
+    /** `locked: true` in [raw]'s frontmatter: a person protected the note from agent writes. */
+    fun isLockedNote(raw: String): Boolean = splitFrontmatter(raw).first?.let { isTrue(parseYaml(it)["locked"]) } ?: false
+
     private fun isPrivate(fm: Map<String, Any?>): Boolean = isTrue(fm["private"])
 
     private fun isTrue(v: Any?): Boolean = when (v) {

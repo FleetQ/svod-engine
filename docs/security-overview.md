@@ -246,7 +246,27 @@ not a running, unlocked host.
 - Patterns are trusted operator config: there is no regex timeout, and a slow pattern runs on every
   agent write.
 - It is **not a security boundary**. An agent can rephrase text so a pattern misses it, and an agent
-  with write access can delete or move a note.
+  with write access can delete or move a note (unless a person locked it, see below).
+
+## Locked notes
+
+- A person protects a note from agents by adding `locked: true` to its frontmatter (`yes` and `on`
+  count too; `locked: false` or no key leaves the note unlocked). There is no config switch: the
+  key alone turns it on.
+- An **agent's** MCP `write`, `edit`, `delete`, `move` and `promote` of a locked note are refused,
+  and so are `remember` and `extract_memories` when they would overwrite or supersede (revoke) a
+  locked note. A provisional procedure that only names a locked note as `pendingSupersede` is still
+  written: the old note is replaced only when a person approves it in Memory review.
+- A refused call returns status `locked` (an error result naming the path) and is recorded in the
+  audit log with outcome `locked`. Nothing is committed.
+- An agent cannot set the lock itself: a `write` or `edit` whose new content adds `locked: true`
+  is refused with the same `locked` status ("only a person can lock a note").
+- MCP `read` reports `"locked": true` for a locked note, so an agent can tell before it tries.
+- People are not restricted: the App API and web viewer, sync, import and the operator CLI
+  (`svod-engine undo-agent`) can still edit, unlock, move or delete a locked note.
+- It is a guard against agent edits, **not access control**: agents with read access can still
+  read and search a locked note. Moving an unlocked note can still rewrite its `[[links]]` inside a
+  locked note.
 
 ## Audit trail
 
