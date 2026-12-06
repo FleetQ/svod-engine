@@ -90,6 +90,9 @@ class ReadmeConsistencyTest {
         /** One cell of a table's header separator row, e.g. `---`, `:---`, `---:` or `:---:`. */
         val SEPARATOR_CELL = Regex(""":?-+:?""")
 
+        /** A YYYY-MM-DD date, which dated ⚠️ comparison cells must carry. */
+        val ISO_DATE = Regex("""\d{4}-\d{2}-\d{2}""")
+
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
 
@@ -336,10 +339,10 @@ class ReadmeConsistencyTest {
         val svod = cell("Svod")
         assertTrue("requireReview" in svod, "the Svod approval cell must name requireReview; found: '$svod'")
         val zep = cell("Zep")
-        assertTrue("⚠️" in zep && Regex("""\d{4}-\d{2}-\d{2}""").containsMatchIn(zep), "the Zep approval cell must be ⚠️ and dated; found: '$zep'")
+        assertTrue("⚠️" in zep && ISO_DATE.containsMatchIn(zep), "the Zep approval cell must be ⚠️ and dated; found: '$zep'")
         val basicMemory = cell("Basic Memory")
         assertTrue(
-            "⚠️" in basicMemory && Regex("""\d{4}-\d{2}-\d{2}""").containsMatchIn(basicMemory) && "review queue" in basicMemory,
+            "⚠️" in basicMemory && ISO_DATE.containsMatchIn(basicMemory) && "review queue" in basicMemory,
             "the Basic Memory approval cell must be ⚠️, dated and name its review queue; found: '$basicMemory'",
         )
         // The other competitors were not checked for this row: no ✅ or ❌ verdicts for them.
@@ -361,15 +364,14 @@ class ReadmeConsistencyTest {
             assertTrue(row != null, "comparison table has no '$rowName' row")
             return row.getOrNull(column).orEmpty()
         }
-        val date = Regex("""\d{4}-\d{2}-\d{2}""")
         val concurrency = cell("Concurrency control")
         assertTrue(
-            "⚠️" in concurrency && date.containsMatchIn(concurrency) && "expected_checksum" in concurrency,
+            "⚠️" in concurrency && ISO_DATE.containsMatchIn(concurrency) && "expected_checksum" in concurrency,
             "the Basic Memory 'Concurrency control' cell must be ⚠️, dated and name expected_checksum; found: '$concurrency'",
         )
         val provenance = cell("Per-change provenance")
         assertTrue(
-            "⚠️" in provenance && date.containsMatchIn(provenance) && "author" in provenance,
+            "⚠️" in provenance && ISO_DATE.containsMatchIn(provenance) && "author" in provenance,
             "the Basic Memory 'Per-change provenance' cell must be ⚠️, dated and name author stamps; found: '$provenance'",
         )
         val history = cell("version history")

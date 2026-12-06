@@ -23,9 +23,10 @@ class CompareBasicMemoryDocsConsistencyTest {
         Files.readString(pagePath)
     }
 
+    private val lines: List<String> by lazy { page.lines() }
+
     /** The line indices of the page from the `## <heading>` line up to (not including) the next `## ` heading. */
     private fun sectionLines(heading: String): IntRange {
-        val lines = page.lines()
         val start = lines.indexOfFirst { it.startsWith("## ") && it.removePrefix("## ").trim().startsWith(heading) }
         assertTrue(start >= 0, "$PAGE has no '## $heading' section")
         val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
@@ -33,7 +34,7 @@ class CompareBasicMemoryDocsConsistencyTest {
     }
 
     /** The page text from the `## <heading>` line up to the next `## ` heading. */
-    private fun section(heading: String): String = page.lines().slice(sectionLines(heading)).joinToString("\n")
+    private fun section(heading: String): String = lines.slice(sectionLines(heading)).joinToString("\n")
 
     /** The `- ` bullets of a section, each joined with its indented continuation lines. */
     private fun bullets(heading: String): List<String> {
@@ -51,7 +52,7 @@ class CompareBasicMemoryDocsConsistencyTest {
     private fun tableRows(): List<List<String>> {
         val rows = section("Where Svod differs").lines().filter { it.startsWith("| **") }
         assertTrue(rows.size >= 5, "$PAGE '## Where Svod differs' needs a comparison table, found ${rows.size} rows")
-        return rows.map { row -> row.trim().removePrefix("|").removeSuffix("|").split('|').map { it.trim() } }
+        return rows.map { row -> row.trim().removePrefix("|").removeSuffix("|").split(UNESCAPED_PIPE).map { it.trim() } }
     }
 
     private fun row(name: String): List<String> {
@@ -73,13 +74,16 @@ class CompareBasicMemoryDocsConsistencyTest {
 
         val URL = Regex("""https?://""")
 
+        /** A Markdown table cell boundary: a `|` not escaped as `\|`. */
+        val UNESCAPED_PIPE = Regex("""(?<!\\)\|""")
+
         /** Words that name a Basic Memory v1.0/v1.1 feature. */
         val V1_FEATURES = listOf("expected_checksum", "review queue", "read-only", "/changes", "author", "locked")
     }
 
     @Test
     fun `the page exists and has the expected sections`() {
-        assertEquals(TITLE, page.lines().first().trim(), "$PAGE must start with '$TITLE'")
+        assertEquals(TITLE, lines.first().trim(), "$PAGE must start with '$TITLE'")
         SECTIONS.forEach { section(it) }
     }
 
@@ -148,7 +152,7 @@ class CompareBasicMemoryDocsConsistencyTest {
             assertTrue(release.any { date in it }, "$PAGE release source bullet must name the reported date $date: $release")
         }
         val sourceLines = sectionLines("Sources and date")
-        val undated = page.lines().withIndex()
+        val undated = lines.withIndex()
             .filter { (i, line) -> URL.containsMatchIn(line) && i !in sourceLines && !DATE.containsMatchIn(line) }
             .map { (i, line) -> "line ${i + 1}: '${line.trim()}'" }
         assertTrue(undated.isEmpty(), "$PAGE links outside '## Sources and date' must carry a date: $undated")

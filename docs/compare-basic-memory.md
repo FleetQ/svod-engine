@@ -25,11 +25,11 @@ from this repository, and facts about Basic Memory come from its public pages (s
 | | Svod | Basic Memory |
 |---|---|---|
 | **Licence** | Apache-2.0 (permissive) | AGPL-3.0 (copyleft, network clause) |
-| **History** | One attributed git commit per write. `log`, `diff` and restore of any earlier revision are built in | ⚠️ Still no built-in per-write history according to the v1.1 release notes (reported 2026-12-04). Bring your own git or sync |
+| **History** | One attributed git commit per write. `log`, `diff` and restore of any earlier revision are built in | ⚠️ No built-in per-write history, and none in the v1.0/v1.1 notes as reported (2026-12-04). Bring your own git or sync |
 | **Concurrency** | A single serialized writer with an optimistic `expectedRevision`. A stale write is surfaced as a conflict and never silently merged | ⚠️ reported in v1.0, 2026-10-29: revision checks on writes via `expected_checksum` |
 | **Durability** | Atomic writes (temp file + rename), soft-delete to `.trash/` plus a commit, and startup crash recovery that completes or rolls back a partial write | ⚠️ Not documented as a guarantee, and not covered by the v1.0/v1.1 notes as reported (2026-12-04) |
 | **Provenance** | The commit author is the specific agent, the UI or the external editor that made the change, viewable in `git log` | ⚠️ reported in v1.1, 2026-12-04: author stamps on notes |
-| **Human review** | Per-agent `requireReview` sends any agent's writes to the Memory review queue before other agents use them | ⚠️ reported in v1.1, 2026-12-04: a beta review queue for changes made by Basic Memory's own agents |
+| **Human review** | Per-agent `requireReview` holds that agent's fact and policy memories in the Memory review queue, out of recall, until a person approves them. Any connected agent can be set to it | ⚠️ reported in v1.1, 2026-12-04: a beta review queue for changes made by Basic Memory's own agents |
 | **Runtime** | Fully in-process on one JVM, with in-process embeddings. No Python and no separate server | ⚠️ A Python package with a local SQLite index |
 | **Search** | Hybrid BM25 + vector search fused with RRF | ⚠️ Full-text first. Check its docs for the current semantic search support |
 | **Replication** | Git transport between hosts | ⚠️ Its cloud product syncs between devices |
@@ -57,7 +57,8 @@ per agent with `requireReview`, not only for one vendor's own agents.
   instance. Svod has read-only agent roles (see the README feature tour), not an instance-wide
   read-only switch.
 - **A /changes feed.** ⚠️ Reported in v1.1, 2026-12-04: a `/changes` feed of recent edits. Svod
-  has no feed of that name; its change record is the git history.
+  has no `/changes` endpoint. It has a live `/api/v1/events` stream (agent activity, commits) and
+  the git history, so you can catch up on past edits with `log`, but not from a feed.
 - **Locked notes.** ⚠️ Reported in v1.1, 2026-12-04: notes can be locked against agent edits.
   Svod has no per-note lock.
 
