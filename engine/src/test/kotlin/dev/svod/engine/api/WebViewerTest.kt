@@ -213,6 +213,35 @@ class WebViewerTest {
     }
 
     @Test
+    fun `action and refresh buttons name the note or pane they act on`() {
+        withBundledViewer { port ->
+            val page = get(port, "/").body()
+            for ((id, label) in listOf(
+                "reviewRefresh" to "Refresh memory review",
+                "conflictRefresh" to "Refresh sync conflicts",
+                "trashRefresh" to "Refresh trash",
+                "auditRefresh" to "Refresh audit log",
+            )) {
+                val tag = Regex("""<button[^>]*id="$id"[^>]*>""").find(page)?.value
+                    ?: error("no <button id=\"$id\"> in index.html")
+                assertTrue(tag.contains("aria-label=\"$label\""), "#$id must be named '$label', got: $tag")
+            }
+            val js = get(port, "/app.js").body()
+            for (s in listOf(
+                "data-action=\"reopen\" aria-label=\"Reopen \${esc(it.path)}\">Reopen</button>",
+                "data-action=\"approve\" aria-label=\"Approve \${esc(it.path)}\">Approve</button>",
+                "data-action=\"decline\" aria-label=\"Decline \${esc(it.path)}\">Decline</button>",
+                "data-conflict-action=\"keepMine\" aria-label=\"Keep ours for \${esc(c.path)}\">Keep ours</button>",
+                "data-conflict-action=\"acceptIncoming\" aria-label=\"Take theirs for \${esc(c.path)}\">Take theirs</button>",
+                "data-conflict-action=\"content\" aria-label=\"Save merge for \${esc(c.path)}\">Save merge</button>",
+                "data-trash-action=\"restore\" aria-label=\"Restore \${esc(t.originalPath || t.path)}\">Restore</button>",
+            )) {
+                assertTrue(js.contains(s), "app.js must name the row button: $s")
+            }
+        }
+    }
+
+    @Test
     fun `search status is announced to screen readers`() {
         withBundledViewer { port ->
             val page = get(port, "/").body()
