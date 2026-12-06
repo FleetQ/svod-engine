@@ -56,9 +56,10 @@ per agent with `requireReview`, not only for one vendor's own agents.
 - **Read-only mode.** ⚠️ Reported in v1.0, 2026-10-29: a read-only mode for a whole Basic Memory
   instance. Svod has read-only agent roles (see the README feature tour), not an instance-wide
   read-only switch.
-- **A /changes feed.** ⚠️ Reported in v1.1, 2026-12-04: a `/changes` feed of recent edits. Svod
-  has no `/changes` endpoint. It has a live `/api/v1/events` stream (agent activity, commits) and
-  the git history, so you can catch up on past edits with `log`, but not from a feed.
+- **A /changes feed (parity, not a lead).** ⚠️ Reported in v1.1, 2026-12-04: a `/changes` feed of
+  recent edits. Svod already has the same kind of feed: the MCP read tool `recent_changes` and the
+  App API `GET /api/v1/changes` list commits newest first back to `since`, with author, agent and
+  changed paths, and page with a cursor. Listed here only so the v1.1 features are complete.
 - **Locked notes.** ⚠️ Reported in v1.1, 2026-12-04: notes can be locked against agent edits.
   Svod has no per-note lock.
 

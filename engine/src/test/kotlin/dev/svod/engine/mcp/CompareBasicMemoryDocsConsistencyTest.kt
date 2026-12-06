@@ -142,6 +142,24 @@ class CompareBasicMemoryDocsConsistencyTest {
     }
 
     @Test
+    fun `the changes feed bullet names Svod's existing feed`() {
+        // Svod already has a vault-wide change feed (MCP recent_changes, App API GET /api/v1/changes),
+        // so the page must not claim Svod lacks one.
+        val appApi = repoRoot.resolve("engine/src/main/kotlin/dev/svod/engine/api/AppApiServer.kt")
+        assertTrue("get(\"/api/v1/changes\")" in Files.readString(appApi), "AppApiServer no longer serves GET /api/v1/changes")
+        val feed = bullets("Where Basic Memory is ahead").filter { "/changes" in it }
+        assertTrue(feed.isNotEmpty(), "$PAGE '## Where Basic Memory is ahead' has no bullet about '/changes'")
+        feed.forEach { bullet ->
+            assertTrue("recent_changes" in bullet, "$PAGE /changes bullet must name Svod's recent_changes tool: $bullet")
+            assertTrue("GET /api/v1/changes" in bullet, "$PAGE /changes bullet must name Svod's GET /api/v1/changes: $bullet")
+            assertTrue(
+                !Regex("""Svod\s+has\s+no\b[^.]*(changes|feed)""", RegexOption.IGNORE_CASE).containsMatchIn(bullet),
+                "$PAGE /changes bullet must not claim Svod has no change feed: $bullet",
+            )
+        }
+    }
+
+    @Test
     fun `sources are linked and dated`() {
         val sources = section("Sources and date")
         val release = sources.lines().filter {
