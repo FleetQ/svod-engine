@@ -18,13 +18,17 @@ Svod stores memory as Markdown in a git repository: every change is a commit, th
 records which agent (or which person behind it) made it, and every MCP action, including denials
 and conflicts, lands in an append-only audit log. See
 [Svod vs Letta Context Repositories](compare-letta.md) for git-backed memory, and
-[ADR-0001](adr/0001-integrity-core.md) for the single-writer, atomic, git-backed core.
+[ADR-0001](adr/0001-integrity-core.md) for the single-writer, atomic, git-backed core. For a
+governance-led evaluation (access policies, audit receipts, tenant isolation), see
+[Svod vs Statewave](compare-statewave.md).
 
 ### You want Markdown you can read and edit
 
 Svod notes are plain Markdown files you can open in any editor. See
 [Svod vs Basic Memory](compare-basic-memory.md) for two Markdown + MCP tools side by side, and
 [Svod vs Hindsight](compare-hindsight.md) for LLM-extracted facts versus memory you can read.
+A Basic Memory project imports directly with `svod-engine import-basic-memory`; see
+[Moving from Basic Memory](migrate-from-basic-memory.md).
 
 ### You are moving off a hosted store (Mem0, Supermemory)
 
@@ -71,6 +75,8 @@ coding-agent memory, where automatic capture through hooks is weighed against re
 - [Svod vs Letta Context Repositories](compare-letta.md)
 - [Svod vs Mem0](compare-mem0.md)
 - [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md)
+- [Svod vs Statewave](compare-statewave.md)
 - [Svod vs Zep](compare-zep.md)
 - [Moving off Supermemory](migrate-from-supermemory.md)
+- [Moving from Basic Memory](migrate-from-basic-memory.md)
 - [README comparison table](../README.md#how-it-compares)
