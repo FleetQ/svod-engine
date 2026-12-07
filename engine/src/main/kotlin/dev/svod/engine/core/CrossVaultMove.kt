@@ -57,11 +57,12 @@ object CrossVaultMove {
         if (current != expectedRevision) {
             return CrossVaultMoveResult(WriteOutcome.Conflict(fromPath, expectedRevision, current, if (asText) String(bytes, Charsets.UTF_8) else null))
         }
-        val written = if (asText) target.write(to, content ?: String(bytes, Charsets.UTF_8), null, author) else target.writeBytes(to, bytes, null, author)
-        if (written !is WriteOutcome.Success) return CrossVaultMoveResult(written, failedInTarget = true)
-        // The target copy now exists: finish the source step (or undo the copy) even if the caller is
-        // cancelled, so a dropped request never leaves the note live in both vaults.
+        // From the target write on, nothing is cancellable: the write actor commits a submitted write even when
+        // its caller stops waiting, so a cancelled await here would skip the source step (or the undo) and leave
+        // the note live in both vaults. Finishing the move once begun keeps the two vaults consistent.
         return withContext(NonCancellable) {
+            val written = if (asText) target.write(to, content ?: String(bytes, Charsets.UTF_8), null, author) else target.writeBytes(to, bytes, null, author)
+            if (written !is WriteOutcome.Success) return@withContext CrossVaultMoveResult(written, failedInTarget = true)
             val out = try {
                 afterTargetWrite()
                 source.moveOut(from, expectedRevision, targetVaultId, to, author)

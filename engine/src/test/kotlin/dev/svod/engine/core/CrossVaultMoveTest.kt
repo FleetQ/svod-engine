@@ -1,6 +1,14 @@
 package dev.svod.engine.core
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -116,6 +124,34 @@ class CrossVaultMoveTest {
         val m = CrossVaultMove.apply(src, dst, "work", "old.md", "old.md", String(latin1, Charsets.UTF_8), mdRev, ACTOR)
         assertTrue(m.outcome is WriteOutcome.Success, "got ${m.outcome}")
         assertTrue(latin1.contentEquals(Files.readAllBytes(dstFx.root.resolve("old.md"))))
+    }
+
+    @Test
+    fun `a caller cancelled during the target write still finishes the move`() = twoVaults { src, dst, _, dstFx ->
+        src.write("n.md", "body", null, ACTOR)
+        val rev = src.read("n.md")!!.revision
+        // Stall the target's write actor: readAllNotes blocks reading a FIFO named *.md until it is fed.
+        val fifo = dstFx.root.resolve("stall.md")
+        assertEquals(0, ProcessBuilder("mkfifo", fifo.toString()).start().waitFor(), "mkfifo failed")
+        val bg = CoroutineScope(Dispatchers.Default)
+        try {
+            val stall = bg.async { dst.readAllNotes() }
+            withTimeout(10_000) { while (dst.queueDepth() < 1) delay(10) }
+            val move = bg.launch { CrossVaultMove.apply(src, dst, "work", "n.md", "n.md", null, rev, ACTOR) }
+            // wait until the target write is queued behind the stall, then drop the caller mid-await
+            withTimeout(10_000) { while (dst.queueDepth() < 2) delay(10) }
+            move.cancel()
+            withContext(Dispatchers.IO) { Files.newOutputStream(fifo).use { it.write("x".toByteArray()) } }
+            stall.await()
+            move.join()
+            Files.delete(fifo)
+            // the write the actor committed anyway must be followed by the source step: never live in both vaults
+            withTimeout(10_000) { while (dst.read("n.md") == null) delay(10) }
+            assertEquals("body", dst.read("n.md")!!.text)
+            assertNull(src.read("n.md"), "source must be trashed once the target copy landed")
+        } finally {
+            bg.cancel()
+        }
     }
 
     @Test

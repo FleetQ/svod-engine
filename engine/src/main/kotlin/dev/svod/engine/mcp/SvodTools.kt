@@ -1165,11 +1165,13 @@ class SvodTools(
         } else {
             null
         }
+        // From the first commit on, finish (and audit) the move even if the MCP request is dropped.
+        return@guarded kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
         val r = dev.svod.engine.core.CrossVaultMove.apply(
             engine, target.vaultEngine, targetVaultId, from, to, incoming?.text, expectedRevision, agent.author,
         )
         val o = r.outcome
-        if (o !is WriteOutcome.Success) return@guarded outcomeResult("move", agent, o, from, qualifiedTo)
+        if (o !is WriteOutcome.Success) return@withContext outcomeResult("move", agent, o, from, qualifiedTo)
         val personal = incoming?.personal.orEmpty()
         val rules = incoming?.rules.orEmpty()
         val sourceCommit = r.sourceCommit!!
@@ -1194,6 +1196,7 @@ class SvodTools(
                 if (rules.isNotEmpty()) putJsonArray("contentRules") { rules.map { it.report() }.distinct().forEach { add(it) } }
             }
             putJsonArray("rewrittenBacklinks") { r.rewrittenBacklinks.forEach { add(it) } }
+        }
         }
     }
 
