@@ -54,27 +54,16 @@ class ClaudeCodePluginManifestTest {
         return servers.getValue(ConfigInit.SERVER_NAME).jsonObject
     }
 
-    private fun readmeSection(heading: String): String {
-        val lines = Files.readString(repoRoot.resolve("README.md")).lines()
-        val start = lines.indexOfFirst { it.startsWith("## ") && it.removePrefix("## ").trim().startsWith(heading) }
-        assertTrue(start >= 0, "README has no '## $heading' section")
-        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
-        return lines.subList(start, end).joinToString("\n")
-    }
-
-    private fun readmeSubsection(heading: String): String {
-        val lines = Files.readString(repoRoot.resolve("README.md")).lines()
-        val start = lines.indexOfFirst { it.startsWith("### ") && it.removePrefix("### ").trim().startsWith(heading) }
-        assertTrue(start >= 0, "README has no '### $heading' section")
-        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") || lines[it].startsWith("### ") } ?: lines.size
-        return lines.subList(start, end).joinToString("\n")
-    }
-
-    private fun llmsSection(heading: String): String {
-        val lines = Files.readString(repoRoot.resolve("llms.txt")).lines()
-        val start = lines.indexOfFirst { it.trim() == "## $heading" }
-        assertTrue(start >= 0, "llms.txt has no '## $heading' section")
-        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
+    /**
+     * The text of [file] from the `<marker> <heading>` line up to the next heading of the same or a higher
+     * level (`## ` for a section, `## `/`### ` for a subsection).
+     */
+    private fun section(file: String, marker: String, heading: String): String {
+        val lines = Files.readString(repoRoot.resolve(file)).lines()
+        val start = lines.indexOfFirst { it.trim() == "$marker $heading" }
+        assertTrue(start >= 0, "$file has no '$marker $heading' section")
+        val endMarkers = listOf("## ", "### ").filter { it.length <= marker.length + 1 }
+        val end = (start + 1 until lines.size).firstOrNull { i -> endMarkers.any { lines[i].startsWith(it) } } ?: lines.size
         return lines.subList(start, end).joinToString("\n")
     }
 
@@ -97,9 +86,20 @@ class ClaudeCodePluginManifestTest {
             ".claude-plugin/plugin.json version must equal SvodNode.ENGINE_VERSION — bump it when bumping the engine version",
         )
         assertEquals(serverJson().str("version"), p.str("version"), "plugin.json version must equal server.json version")
-        marketplaceEntry().str("version")?.let {
-            assertEquals(SvodNode.ENGINE_VERSION, it, ".claude-plugin/marketplace.json plugin version must equal SvodNode.ENGINE_VERSION")
-        }
+        assertEquals(
+            SvodNode.ENGINE_VERSION, marketplaceEntry().str("version"),
+            ".claude-plugin/marketplace.json plugin version must equal SvodNode.ENGINE_VERSION — bump it when bumping the engine version",
+        )
+    }
+
+    @Test
+    fun `the plugin root ships only the MCP server, no hooks or other auto-loaded components`() {
+        // source "./" makes the repo root the plugin root, where Claude Code auto-loads these paths.
+        val autoLoaded = listOf("hooks", ".mcp.json", "commands", "agents", "skills", "output-styles")
+        val present = autoLoaded.filter { Files.exists(repoRoot.resolve(it)) }
+        assertTrue(present.isEmpty(), "the repo root is the Claude Code plugin root; these would be loaded as plugin components: $present")
+        val extraKeys = plugin().keys.intersect(setOf("hooks", "commands", "agents", "skills", "outputStyles", "lspServers"))
+        assertTrue(extraKeys.isEmpty(), "plugin.json must declare only the MCP server, found: $extraKeys")
     }
 
     @Test
@@ -123,7 +123,7 @@ class ClaudeCodePluginManifestTest {
 
     @Test
     fun `README and llms txt document the plugin install`() {
-        val dirs = readmeSection("Find Svod in MCP directories")
+        val dirs = section("README.md", "##", "Find Svod in MCP directories")
         assertTrue("/plugin marketplace add FleetQ/svod-engine" in dirs, "README does not show /plugin marketplace add")
         assertTrue("/plugin install svod@svod" in dirs, "README does not show /plugin install svod@svod")
         assertTrue("SVOD_AGENT_TOKEN" in dirs, "README does not name SVOD_AGENT_TOKEN")
@@ -131,10 +131,10 @@ class ClaudeCodePluginManifestTest {
         assertTrue("`.claude-plugin/marketplace.json`" in dirs, "README version-bump note does not name `.claude-plugin/marketplace.json`")
         assertTrue("ClaudeCodePluginManifestTest" in dirs, "README version-bump note does not name ClaudeCodePluginManifestTest")
 
-        val connecting = readmeSubsection("Connecting an LLM agent")
+        val connecting = section("README.md", "###", "Connecting an LLM agent")
         assertTrue("/plugin install svod@svod" in connecting, "README 'Connecting an LLM agent' does not point to the plugin install")
 
-        val llms = llmsSection("Install and connect")
+        val llms = section("llms.txt", "##", "Install and connect")
         assertTrue("/plugin marketplace add FleetQ/svod-engine" in llms, "llms.txt does not show /plugin marketplace add")
         assertTrue("/plugin install svod@svod" in llms, "llms.txt does not show /plugin install svod@svod")
     }

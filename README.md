@@ -290,7 +290,7 @@ Claude Code — run:
 claude mcp add --transport http svod-memory http://127.0.0.1:7518/mcp --header "Authorization: Bearer friday-write-token"
 ```
 
-Or install the Claude Code plugin (`/plugin install svod@svod`, see "Find Svod in MCP directories"),
+Or install the Claude Code plugin (`/plugin install svod@svod`, see [Find Svod in MCP directories](#find-svod-in-mcp-directories)),
 which reads the token from `SVOD_AGENT_TOKEN`.
 
 Codex CLI — add to `~/.codex/config.toml`:
