@@ -1236,6 +1236,67 @@ class SvodTools(
         }
     }
 
+    // ---- MCP resources (read-only; recall's visibility, not `read`'s) ----
+
+    /**
+     * Note paths offered as `svod://note/…` resources: what [IndexService.enumerate] returns with no
+     * filters (no captured sessions, no `private: true` notes, `messy/` only when the config includes it,
+     * no revoked/provisional/superseded/expired notes), sorted, those after [after], at most [limit].
+     * Null when the call is refused (rate limit). Gated like `read`.
+     */
+    suspend fun resourcePaths(agent: AgentIdentity, after: String?, limit: Int): List<String>? {
+        var out: List<String>? = null
+        guarded(agent, "read", write = false) {
+            out = index.enumerate(dev.svod.engine.index.SearchFilters(), ENUMERATE_CAP).sorted()
+                .filter { after == null || it > after }
+                .take(limit.coerceAtLeast(0))
+            ToolResult.ok { }
+        }
+        return out
+    }
+
+    /**
+     * The text of [path] as a resource (`text` in an `ok` result), `<private>` spans removed; `not_found`
+     * when the note is not visible the way [resourcePaths] decides it (or does not exist), so a hidden
+     * note looks like a missing one; `rate_limited` when the call is refused.
+     */
+    suspend fun resourceNote(agent: AgentIdentity, path: String): ToolResult = guarded(agent, "read", write = false) {
+        // A `messy/` prefix would open the quarantine inside the index filter; resources never browse into it.
+        if (path.startsWith("messy/") && !index.includesMessyInRecall) return@guarded ToolResult.notFound(path)
+        // A prefix query: other notes may share [path] as a prefix, so do not cap below what it can match.
+        if (path !in index.enumerate(dev.svod.engine.index.SearchFilters(pathPrefix = path), ENUMERATE_CAP)) return@guarded ToolResult.notFound(path)
+        val text = engine.read(path)?.text ?: return@guarded ToolResult.notFound(path)
+        // The index trails writes: a note made `private: true` since it was indexed is hidden by its live text.
+        if (dev.svod.engine.index.MarkdownChunker.isPrivateNote(text)) return@guarded ToolResult.notFound(path)
+        ToolResult.ok { put("text", dev.svod.engine.index.MarkdownChunker.stripPrivateSpans(text)) }
+    }
+
+    /**
+     * `svod://rules`: every active `type: policy` note, then every `type: preference` note, each as
+     * `## ‹path›` and its body with `<private>` spans removed. Null when the call is refused (rate limit).
+     */
+    suspend fun ruleBook(agent: AgentIdentity): String? {
+        var out: String? = null
+        guarded(agent, "read", write = false) {
+            val sb = StringBuilder("# Rule book\n")
+            var count = 0
+            for (type in listOf("policy", "preference")) {
+                for (p in index.enumerate(dev.svod.engine.index.SearchFilters(type = type), ENUMERATE_CAP)) {
+                    val text = engine.read(p)?.text ?: continue
+                    // The index trails writes: skip a note made `private: true` since it was indexed.
+                    if (dev.svod.engine.index.MarkdownChunker.isPrivateNote(text)) continue
+                    val body = dev.svod.engine.index.MarkdownChunker.stripPrivateSpans(bodyOf(text)).trim()
+                    sb.append("\n## ").append(p).append("\n\n").append(body).append('\n')
+                    count++
+                }
+            }
+            if (count == 0) sb.append("\nNo active policies or preferences.\n")
+            out = sb.toString()
+            ToolResult.ok { }
+        }
+        return out
+    }
+
     // ---- internals ----
 
     /** Rate-limit + role gate shared by every tool. Returns the guard failure, else runs [body]. */
