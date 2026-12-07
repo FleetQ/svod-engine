@@ -156,6 +156,8 @@ internal suspend fun dispatchStateless(
     serverVersion: String,
     instructions: String? = null,
     prompts: List<PromptDef> = emptyList(),
+    /** The agent's resources in its main vault; null when it may not call `read` there. */
+    resources: ResourceAccess? = null,
 ): JsonObject? {
     val method = body.rpcMethod()
     val id = body.rpcId()
@@ -173,6 +175,7 @@ internal suspend fun dispatchStateless(
             putJsonObject("capabilities") {
                 putJsonObject("tools") { put("listChanged", false) }
                 putJsonObject("prompts") { put("listChanged", false) }
+                putJsonObject("resources") { put("subscribe", false); put("listChanged", false) }
             }
             instructions?.let { put("instructions", it) }
         })
@@ -213,6 +216,33 @@ internal suspend fun dispatchStateless(
                 .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
                 .toMap()
             jsonRpcResult(id, prompt.getResultJson(args))
+        }
+
+        // Filtered per agent (role, allowlist, vault grant) and per note (recall's visibility).
+        "resources/list" -> try {
+            val cursor = ((body["params"] as? JsonObject)?.get("cursor") as? JsonPrimitive)?.contentOrNull
+            val page = resources?.list(cursor) ?: ResourceAccess.emptyList()
+            jsonRpcResult(id, JsonObject(page + mapOf(
+                "ttlMs" to JsonPrimitive(McpProtocol.TOOLS_TTL_MS),
+                "cacheScope" to JsonPrimitive(McpProtocol.TOOLS_CACHE_SCOPE),
+            )))
+        } catch (e: ResourceError) {
+            jsonRpcError(id, e.code, e.message)
+        }
+
+        "resources/templates/list" -> jsonRpcResult(
+            id,
+            if (resources == null) buildJsonObject { putJsonArray("resourceTemplates") { } } else ResourceAccess.templates(),
+        )
+
+        "resources/read" -> {
+            val uri = ((body["params"] as? JsonObject)?.get("uri") as? JsonPrimitive)?.contentOrNull
+                ?: return jsonRpcError(id, -32602, "Invalid params: no uri")
+            try {
+                jsonRpcResult(id, resources?.read(uri) ?: throw ResourceAccess.notFound(uri))
+            } catch (e: ResourceError) {
+                jsonRpcError(id, e.code, e.message)
+            }
         }
 
         "ping" -> jsonRpcResult(id, buildJsonObject { })

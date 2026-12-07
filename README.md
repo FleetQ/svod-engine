@@ -140,12 +140,20 @@ enforced *before* the engine is touched.
 
 **Prompts:** `recall` · `save`
 
+**Resources:** `svod://rules` · `svod://note/{path}`
+
 - The MCP prompts are ready-made session texts; clients show them as e.g. `/mcp__svod__recall`.
   `recall` starts a session: `recent_changes` from `since`, then the rule book (`context_pack`
   enumerate=true for type=policy and type=preference), then `topic` if given. `save` wraps one up by
   turning what was learned into `remember` calls; its wording follows the agent's `requireReview`.
   Both take optional `since` and `topic`. A prompt is offered only when the agent may call every tool
   it names, so a READ_ONLY agent gets `recall` only, and a `tools` allowlist hides prompts the same way.
+- The MCP resources are read-only: `svod://rules` is the rule book (every active policy and
+  preference), and `svod://note/{path}` is one note in the agent's main vault, so Claude Code and
+  Claude Desktop can @-attach them. They follow recall's visibility: no captured sessions, no
+  `private: true` notes, no `messy/` drafts unless the vault includes them in recall, no revoked,
+  provisional, superseded or expired memories, and `<private>` spans are removed. An agent sees them
+  only if it may call `read` (role, `tools` allowlist, vault grant); a hidden note reads as not found.
 
 - `tree` shows the folder structure with recursive file counts; `grep` finds exact text or a regex
   and returns line hits. `grep` obeys recall's visibility: captured sessions never, `messy/` drafts
