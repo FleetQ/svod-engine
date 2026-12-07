@@ -5,9 +5,10 @@ Svod does this too. This page compares Svod with two other tools built around th
 reported to be a hosted service (as of 2026-11-28), and ⚠️ agent-memory-mcp, reported to be an MCP
 server published on GitHub by ipiton (as of 2026-12-01; its licence is not checked). It aims to be fair.
 Facts about Svod come from this repository. The facts about Memmo come from research notes of
-2026-11-28, and the facts about agent-memory-mcp from research notes of 2026-12-01 and 2026-12-06. None of them
-were confirmed against the vendors' own pages yet (see [Sources and date](#sources-and-date)), so
-each one is marked ⚠️ together with the date it was reported.
+2026-11-28, and the facts about agent-memory-mcp from research notes of 2026-12-01 and 2026-12-06.
+None of them were confirmed against the vendors' own pages yet (see
+[Sources and date](#sources-and-date)), so each one is marked ⚠️ together with the date it was
+reported.
 
 ## What they share
 
@@ -51,14 +52,15 @@ Svod covers that on your own machine.
   a configured local model.
 - **Homebrew install and drift checks.** ⚠️ agent-memory-mcp is reported to install through a
   Homebrew tap and to offer a `drift_scan` tool (as of 2026-12-06). Svod has no Homebrew formula and
-  no matching drift-scan tool.
+  no drift-scan MCP tool; the closest it has is the `svod-engine lint` command, which flags stale,
+  expired and contradicting notes and broken links.
 
 ## Sources and date
 
 Written 2026-12-03, updated 2026-12-07. Every Memmo and agent-memory-mcp fact on this page (review
-steps, MCP access, PR proposals, hosting, prices, release version and date, install paths) comes from
-research notes and was not
-confirmed against the vendors' own pages when this page was written, so each one is marked ⚠️.
+steps, MCP access, PR proposals, hosting, prices, release version and date, install paths, the
+`drift_scan` tool) comes from research notes and was not confirmed against the vendors' own pages
+when this page was written or updated, so each one is marked ⚠️.
 Prices, versions and features change; check them on the vendors' pages before you rely on them:
 
 - Memmo: the vendor's own site and pricing page (reported 2026-11-28; the site address is not
