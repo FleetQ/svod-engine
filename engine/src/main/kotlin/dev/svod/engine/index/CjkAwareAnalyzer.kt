@@ -25,8 +25,10 @@ import org.apache.lucene.analysis.tokenattributes.TypeAttribute
  * A lone CJK character (a one-character query, or one between non-CJK tokens) has no pair and is
  * still emitted as itself, so it matches the indexed single characters.
  *
- * There is no stop filter on purpose: Lucene 9's `StandardAnalyzer()` uses an empty stop set, and the
- * width and bigram filters leave non-CJK tokens untouched, so other languages tokenise exactly as before.
+ * There is no stop filter on purpose: Lucene 9's `StandardAnalyzer()` uses an empty stop set. The bigram
+ * filter leaves non-CJK tokens untouched, and the width filter changes only full-width forms: full-width
+ * Latin letters and digits (`ＫＯＴＬＩＮ`, `１２３`) are folded to ASCII, and half-width katakana to
+ * full-width. Apart from that, other languages tokenise exactly as with StandardAnalyzer.
  */
 class CjkAwareAnalyzer(private val outputUnigrams: Boolean) : Analyzer() {
 

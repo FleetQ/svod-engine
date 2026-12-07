@@ -13,7 +13,8 @@ independently of the engine; each entry notes the contract version it ships.
   word such as `서울` matches with a particle attached (`서울에서`). One-character queries still work.
   Existing indexes are rewritten once, keyword-only, on first start (tracked by `analyzerVersion` in
   `.svod/index/meta.json`), reusing every stored vector, so nothing is re-embedded. Other languages
-  tokenise exactly as before. The App API contract does not change.
+  tokenise as before, except that full-width Latin letters and digits (`ＫＯＴＬＩＮ`, `１２３`) are now folded
+  to ASCII, so they match their ordinary forms. The App API contract does not change.
 - Procedures wait for review: an agent with `requireReview` (its own, else `memory.requireReview`) now has a
   remembered `type: procedure` stored `provisional`, like a fact or policy, so it shows up in the Memory review
   queue. A new version for a subject records `supersedes:` but leaves the active version live; `remember`
