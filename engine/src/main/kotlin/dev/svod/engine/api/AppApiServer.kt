@@ -463,15 +463,18 @@ class AppApiServer(
                     if (!p.canWrite(tv.id)) {
                         return@post call.respond(HttpStatusCode.Forbidden, ErrorDto("forbidden", "no write access to vault '${tv.id}'"))
                     }
-                    // CrossVaultMove checks the source itself; content is only used for UTF-8 Markdown (binaries are copied as bytes).
-                    val cur = vc.engine.read(req.from) ?: return@post call.notFound(req.from)
+                    // CrossVaultMove reads and checks the source itself and moves exactly the bytes it checked
+                    // (null content = the source's own text; binaries are copied as bytes).
                     val r = dev.svod.engine.core.CrossVaultMove.apply(
-                        vc.engine, tv.engine, tv.id, req.from, req.to, cur.text, req.expectedRevision, p.author,
+                        vc.engine, tv.engine, tv.id, req.from, req.to, null, req.expectedRevision, p.author,
                     )
                     when (val o = r.outcome) {
                         is WriteOutcome.Success -> {
                             publishCommit(tv, o, "move", p.author)
-                            publishCommit(vc, WriteOutcome.Success(r.sourceTrashPath!!, cur.revision, r.sourceCommit!!), "move", p.author)
+                            // Success means the source matched expectedRevision, so it is the moved blob's revision.
+                            publishCommit(vc, WriteOutcome.Success(r.sourceTrashPath!!, req.expectedRevision!!, r.sourceCommit!!), "move", p.author)
+                            // Qualified [[source:from]] links in the other vaults now point at the note in its new vault (D7, best-effort).
+                            if (vaults.ids().size > 1) runCatching { crossVaultRelink(vc.id, req.from, req.to, p, tv.id) }
                             call.respond(MoveResultDto(o.path, o.revision, o.commit, r.rewrittenBacklinks, tv.id, r.sourceTrashPath))
                         }
                         is WriteOutcome.Conflict -> {
@@ -1462,9 +1465,10 @@ class AppApiServer(
     /**
      * Rewrites `[[movedVault:from]]` in every OTHER vault the caller may write. A vault they cannot
      * write keeps its (now dangling) link — the interceptor only checked the vault of the move,
-     * so this is where their grant on each other vault is honoured.
+     * so this is where their grant on each other vault is honoured. [toVault] is the vault the note
+     * now lives in (a move into another vault); links become `[[toVault:to]]`.
      */
-    private suspend fun crossVaultRelink(movedVault: String, from: String, to: String, principal: Principal) {
+    private suspend fun crossVaultRelink(movedVault: String, from: String, to: String, principal: Principal, toVault: String = movedVault) {
         val author = principal.author
         val fromBase = from.substringAfterLast('/').removeSuffix(".md")
         val fromNorm = from.removeSuffix(".md")
@@ -1479,7 +1483,7 @@ class AppApiServer(
                     val tgt = m.groupValues[2].trim().removeSuffix(".md")
                     val suffix = m.groupValues[3]
                     if (tgtVault == movedVault && (tgt == fromNorm || tgt.substringAfterLast('/') == fromBase))
-                        "[[$movedVault:$toRef$suffix]]" else m.value
+                        "[[$toVault:$toRef$suffix]]" else m.value
                 }
                 if (updated != fc.text) runCatching { v.engine.write(path, updated, fc.revision, author) }
             }

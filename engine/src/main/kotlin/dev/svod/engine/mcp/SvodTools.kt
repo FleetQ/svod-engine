@@ -1150,57 +1150,81 @@ class SvodTools(
         sourceVaultId: String, target: SvodTools, targetVaultId: String,
     ): ToolResult = guarded(agent, "move", write = true) {
         val qualifiedTo = "$targetVaultId:$to"
-        val cur = engine.read(from) ?: return@guarded outcomeResult("move", agent, WriteOutcome.NotFound(from), from, qualifiedTo)
-        if (cur.revision != expectedRevision) {
-            return@guarded outcomeResult("move", agent, WriteOutcome.Conflict(cur.path, expectedRevision, cur.revision, cur.text), from, qualifiedTo)
-        }
+        val fromPath = dev.svod.engine.core.VaultPath.of(from).value
+        val bytes = engine.readBytes(from) ?: return@guarded outcomeResult("move", agent, WriteOutcome.NotFound(fromPath), from, qualifiedTo)
+        val revision = engine.blobId(bytes)
         // Text notes pass the target's gates; an attachment (or non-UTF-8 file) is copied byte for byte by CrossVaultMove.
-        val bytes = engine.readBytes(from) ?: return@guarded outcomeResult("move", agent, WriteOutcome.NotFound(from), from, qualifiedTo)
-        val (text, rejection) = if (dev.svod.engine.core.CrossVaultMove.copiesAsText(cur.path, bytes)) {
-            target.prepareIncoming(agent, to, cur.text)
-        } else {
-            cur.text to null
+        val asText = dev.svod.engine.core.CrossVaultMove.copiesAsText(fromPath, bytes)
+        val sourceText = if (asText) String(bytes, Charsets.UTF_8) else null
+        if (revision != expectedRevision) {
+            return@guarded outcomeResult("move", agent, WriteOutcome.Conflict(fromPath, expectedRevision, revision, sourceText), from, qualifiedTo)
         }
-        if (rejection != null) return@guarded rejection
+        val incoming = if (sourceText != null) {
+            val (gated, rejection) = target.prepareIncoming(agent, to, sourceText)
+            gated ?: return@guarded rejection!!
+        } else {
+            null
+        }
         val r = dev.svod.engine.core.CrossVaultMove.apply(
-            engine, target.vaultEngine, targetVaultId, from, to, text!!, expectedRevision, agent.author,
+            engine, target.vaultEngine, targetVaultId, from, to, incoming?.text, expectedRevision, agent.author,
         )
         val o = r.outcome
         if (o !is WriteOutcome.Success) return@guarded outcomeResult("move", agent, o, from, qualifiedTo)
+        val personal = incoming?.personal.orEmpty()
+        val rules = incoming?.rules.orEmpty()
         val sourceCommit = r.sourceCommit!!
-        audit.record(agent.agentId, "move", "ok", from, qualifiedTo, cur.revision, "$sourceCommit; trash: ${r.sourceTrashPath}")
+        audit.record(agent.agentId, "move", "ok", from, qualifiedTo, revision, "$sourceCommit; trash: ${r.sourceTrashPath}")
         eventBus.publish(EventTypes.AGENT_ACTIVITY) {
             put("agentId", agent.agentId); put("tool", "move"); put("path", r.sourceTrashPath); put("commit", sourceCommit); putVault()
         }
         eventBus.publish(EventTypes.COMMIT_CREATED) {
             put("commit", sourceCommit); put("path", r.sourceTrashPath); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
         }
-        target.recordIncoming(agent, o, "$sourceVaultId:$from")
+        target.recordIncoming(agent, o, "$sourceVaultId:$from", personal, rules)
         ToolResult.ok {
             put("path", o.path); put("revision", o.revision); put("commit", o.commit)
             put("toVault", targetVaultId)
             put("sourceTrashPath", r.sourceTrashPath)
             put("sourceCommit", sourceCommit)
-            if (text != cur.text) put("memoryStatus", "provisional")
+            // Why the note waits for review in the target vault, in the shape a plain write reports.
+            if (personal.isNotEmpty() || rules.isNotEmpty()) {
+                put("memoryStatus", "provisional")
+                put("message", if (personal.isNotEmpty()) "the note adds personal data and waits for a person's review in the Memory review queue" else CONTENT_RULE_MESSAGE)
+                if (personal.isNotEmpty()) putJsonArray("personalData") { personal.forEach { add(it.report()) } }
+                if (rules.isNotEmpty()) putJsonArray("contentRules") { rules.map { it.report() }.distinct().forEach { add(it) } }
+            }
             putJsonArray("rewrittenBacklinks") { r.rewrittenBacklinks.forEach { add(it) } }
         }
     }
 
+    /** A note arriving from another vault after this vault's gates: the [text] to store and why it is provisional, if it is. */
+    internal class Incoming(
+        val text: String,
+        val personal: List<dev.svod.engine.security.PersonalDataScanner.Finding>,
+        val rules: List<ContentRuleScanner.Finding>,
+    )
+
     /**
      * Gate a note arriving from another vault at [to] like a new [write] here: a `reject` content rule
      * refuses it (the refusal is the second value), a `review` match or added personal data marks it
-     * provisional. Returns the text to store, or the refusal.
+     * provisional. Returns the note to store, or the refusal.
      */
-    internal suspend fun prepareIncoming(agent: AgentIdentity, to: String, text: String): Pair<String?, ToolResult?> {
+    internal suspend fun prepareIncoming(agent: AgentIdentity, to: String, text: String): Pair<Incoming?, ToolResult?> {
         val rules = contentRuleGate(to, text, null)
         contentRuleRejection(agent, "move", to, rules)?.let { return null to it }
         val personal = personalDataGate(text, null)
-        return (if (personal.isEmpty() && rules.isEmpty()) text else markProvisional(text)) to null
+        val stored = if (personal.isEmpty() && rules.isEmpty()) text else markProvisional(text)
+        return Incoming(stored, personal, rules) to null
     }
 
     /** Audit + events for a note that a cross-vault move added to this vault from [from] (`vault:path`). */
-    internal fun recordIncoming(agent: AgentIdentity, written: WriteOutcome.Success, from: String) {
-        audit.record(agent.agentId, "move", "ok", written.path, revision = written.revision, detail = "${written.commit}; from $from")
+    internal fun recordIncoming(
+        agent: AgentIdentity, written: WriteOutcome.Success, from: String,
+        personal: List<dev.svod.engine.security.PersonalDataScanner.Finding> = emptyList(),
+        rules: List<ContentRuleScanner.Finding> = emptyList(),
+    ) {
+        val detail = "${written.commit}; from $from" + personalAuditDetail(personal) + contentRuleAuditDetail(rules)
+        audit.record(agent.agentId, "move", "ok", written.path, revision = written.revision, detail = detail)
         eventBus.publish(EventTypes.AGENT_ACTIVITY) {
             put("agentId", agent.agentId); put("tool", "move"); put("path", written.path); put("commit", written.commit); putVault()
         }

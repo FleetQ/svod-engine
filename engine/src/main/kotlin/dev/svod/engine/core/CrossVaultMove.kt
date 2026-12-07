@@ -1,5 +1,7 @@
 package dev.svod.engine.core
 
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -15,8 +17,9 @@ import java.nio.charset.CodingErrorAction
  * at worst a copy sits in a `.trash/` folder, restorable through [SvodEngine.restore].
  *
  * Only a `.md` source that is valid UTF-8 is moved as text ([content], which a caller may have
- * marked provisional; secret-scanned like any write). Anything else (attachments, non-UTF-8 bytes)
- * is copied byte for byte from the source and [content] is ignored, so a binary is never mangled.
+ * marked provisional; secret-scanned like any write; null = the source's own text as checked here).
+ * Anything else (attachments, non-UTF-8 bytes) is copied byte for byte from the source and [content]
+ * is ignored, so a binary is never mangled.
  */
 object CrossVaultMove {
 
@@ -40,7 +43,7 @@ object CrossVaultMove {
         targetVaultId: String,
         from: String,
         to: String,
-        content: String,
+        content: String?,
         expectedRevision: Revision?,
         author: Author,
         /** Test hook run between the target write and the source step. */
@@ -54,17 +57,26 @@ object CrossVaultMove {
         if (current != expectedRevision) {
             return CrossVaultMoveResult(WriteOutcome.Conflict(fromPath, expectedRevision, current, if (asText) String(bytes, Charsets.UTF_8) else null))
         }
-        val written = if (asText) target.write(to, content, null, author) else target.writeBytes(to, bytes, null, author)
+        val written = if (asText) target.write(to, content ?: String(bytes, Charsets.UTF_8), null, author) else target.writeBytes(to, bytes, null, author)
         if (written !is WriteOutcome.Success) return CrossVaultMoveResult(written, failedInTarget = true)
-        afterTargetWrite()
-        val out = source.moveOut(from, expectedRevision, targetVaultId, to, author)
-        val o = out.outcome
-        if (o is WriteOutcome.Success) {
-            return CrossVaultMoveResult(written, written.revision, o.path, out.rewrittenBacklinks, o.commit)
+        // The target copy now exists: finish the source step (or undo the copy) even if the caller is
+        // cancelled, so a dropped request never leaves the note live in both vaults.
+        return withContext(NonCancellable) {
+            val out = try {
+                afterTargetWrite()
+                source.moveOut(from, expectedRevision, targetVaultId, to, author)
+            } catch (e: Exception) {
+                runCatching { target.delete(written.path, written.revision, author) }
+                throw e
+            }
+            val o = out.outcome
+            if (o is WriteOutcome.Success) {
+                return@withContext CrossVaultMoveResult(written, written.revision, o.path, out.rewrittenBacklinks, o.commit)
+            }
+            // Compensate: soft-delete the copy we just added. A conflict here (someone edited it in the
+            // meantime) leaves it in place, which still loses nothing.
+            target.delete(written.path, written.revision, author)
+            CrossVaultMoveResult(o)
         }
-        // Compensate: soft-delete the copy we just added. A conflict here (someone edited it in the
-        // meantime) leaves it in place, which still loses nothing.
-        target.delete(written.path, written.revision, author)
-        return CrossVaultMoveResult(o)
     }
 }
