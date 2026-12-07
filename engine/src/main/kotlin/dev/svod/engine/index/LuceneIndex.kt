@@ -1,6 +1,6 @@
 package dev.svod.engine.index
 
-import org.apache.lucene.analysis.standard.StandardAnalyzer
+import org.apache.lucene.analysis.Analyzer
 import org.apache.lucene.document.Document
 import org.apache.lucene.document.Field
 import org.apache.lucene.document.KnnFloatVectorField
@@ -47,8 +47,10 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
     /** An on-disk index at [dir]. (The primary constructor also takes an in-memory directory, for as-of snapshots.) */
     constructor(dir: Path) : this(FSDirectory.open(dir))
 
-    private val analyzer = StandardAnalyzer()
-    private val writer = IndexWriter(directory, IndexWriterConfig(analyzer).setOpenMode(IndexWriterConfig.OpenMode.CREATE_OR_APPEND))
+    // Index CJK as pairs plus single characters, query as pairs only (see CjkAwareAnalyzer).
+    private val indexAnalyzer = CjkAwareAnalyzer(outputUnigrams = true)
+    private val queryAnalyzer = CjkAwareAnalyzer(outputUnigrams = false)
+    private val writer = IndexWriter(directory, IndexWriterConfig(indexAnalyzer).setOpenMode(IndexWriterConfig.OpenMode.CREATE_OR_APPEND))
     private val searcherManager = SearcherManager(writer, null)
 
     /** A chunk plus its embedding (null in BM25-only mode), ready to be written. */
@@ -338,7 +340,7 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
         seen.toList().sorted()
     }
 
-    fun analyzer(): StandardAnalyzer = analyzer
+    fun queryAnalyzer(): Analyzer = queryAnalyzer
 
     private inline fun <T> withSearcher(block: (IndexSearcher) -> T): T {
         val s = searcherManager.acquire()
@@ -353,7 +355,8 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
         searcherManager.close()
         writer.close()
         directory.close()
-        analyzer.close()
+        indexAnalyzer.close()
+        queryAnalyzer.close()
     }
 
     companion object {

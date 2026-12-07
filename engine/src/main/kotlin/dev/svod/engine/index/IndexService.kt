@@ -107,6 +107,12 @@ class IndexService(
     private val closing = AtomicBoolean(false)
     @Volatile private var bootThread: Thread? = null
 
+    // Analyzer version the keyword fields are known to be written with; saveMeta persists this value, so
+    // meta.json only claims the current analyzer once the keyword rewrite has actually finished.
+    @Volatile private var indexedAnalyzerVersion = 1
+    // Set on boot when the index predates IndexMeta.ANALYZER_VERSION: keywordCatchUp rewrites every file.
+    @Volatile private var analyzerRewritePending = false
+
     // Pause/resume for the background embedding pass.
     private val pauseLock = ReentrantLock()
     private val pauseCond = pauseLock.newCondition()
@@ -167,7 +173,8 @@ class IndexService(
         // knownDim() never does a network probe (a cold remote endpoint must not block/crash boot);
         // IndexMeta.compatibleWith treats an unknown (0) dimension as a wildcard, so a remote whose
         // dim isn't probed yet resumes against its existing index instead of wiping it.
-        if (meta != null && !meta.compatibleWith(schemaVersion, emb.model, emb.knownDim(), emb.passagePrefix)) {
+        val wiped = meta != null && !meta.compatibleWith(schemaVersion, emb.model, emb.knownDim(), emb.passagePrefix)
+        if (meta != null && wiped) {
             // This is the ONLY restart path that re-embeds the whole vault. It is expensive (re-hits a
             // remote/GPU embedder for every chunk), so name the exact reason — that line is how an
             // operator diagnoses a vault that unexpectedly re-embeds on every boot.
@@ -178,6 +185,14 @@ class IndexService(
                 emb.model, emb.knownDim(), schemaVersion, incompatibilityReason(meta, emb),
             )
             exec.submit { index.deleteAll() }.get()
+        }
+        // An empty index (new, or just wiped) is written with the current analyzer from the start. An
+        // index from an older analyzer gets one keyword-only rewrite that reuses every stored vector.
+        val empty = wiped || meta == null && exec.submit<Int> { index.numDocs() }.get() == 0
+        indexedAnalyzerVersion = if (empty) IndexMeta.ANALYZER_VERSION else meta?.analyzerVersion ?: 1
+        if (indexedAnalyzerVersion < IndexMeta.ANALYZER_VERSION) {
+            log.info("keyword re-index: analyzer v{} -> v{}, vectors reused", indexedAnalyzerVersion, IndexMeta.ANALYZER_VERSION)
+            analyzerRewritePending = true
         }
         keywordCatchUp()
         if (!emb.isActive || closing.get()) return
@@ -223,13 +238,20 @@ class IndexService(
             val indexed = index.pathBlobMap()
             for (gone in indexed.keys - desired.keys) index.deletePath(gone)
             var n = 0
+            var interrupted = false
+            // An analyzer upgrade rewrites unchanged files too; prepare() reuses their stored vectors.
+            val rewriteAll = analyzerRewritePending
             for ((path, blob) in desired) {
-                if (closing.get()) break
-                if (indexed[path] == blob) continue
+                if (closing.get()) { interrupted = true; break }
+                if (!rewriteAll && indexed[path] == blob) continue
                 applyDocs(path, prepare(path, head, embed = false))
                 if (++n % KEYWORD_COMMIT_EVERY == 0) index.commit()
             }
             index.commit()
+            if (rewriteAll && !interrupted) {
+                indexedAnalyzerVersion = IndexMeta.ANALYZER_VERSION
+                analyzerRewritePending = false
+            }
             saveMeta(head)
             keywordReadyFlag.set(true)
             onSynced?.invoke(head)
@@ -390,6 +412,9 @@ class IndexService(
             val newDim = newEmbedder.knownDim()
             if (newDim == 0 || newDim != prevDim) {
                 exec.submit { index.deleteAll() }.get()
+                // Every file is now written afresh, with the current analyzer.
+                indexedAnalyzerVersion = IndexMeta.ANALYZER_VERSION
+                analyzerRewritePending = false
                 keywordReadyFlag.set(false)
                 keywordCatchUp()
                 embedBacklog()
@@ -717,7 +742,7 @@ class IndexService(
         // A lone "*" means "match everything" (a deterministic match-all so a filter ANDs cleanly),
         // not a literal wildcard term — the latter parses inconsistently across analyzers.
         if (text.trim() == "*") return MatchAllDocsQuery()
-        val parser = MultiFieldQueryParser(arrayOf("text", "heading"), index.analyzer()).apply {
+        val parser = MultiFieldQueryParser(arrayOf("text", "heading"), index.queryAnalyzer()).apply {
             defaultOperator = QueryParser.Operator.OR
         }
         return try {
@@ -910,7 +935,7 @@ class IndexService(
         Files.createDirectories(indexDir)
         // knownDim() (not dim) so the keyword-first pass never triggers a remote probe; it is 0 until
         // the first successful embed, then the post-embed saveMeta records the real dimension.
-        IndexMeta.save(metaFile, IndexMeta(schemaVersion, embedder.model, embedder.knownDim(), head, embedder.passagePrefix))
+        IndexMeta.save(metaFile, IndexMeta(schemaVersion, embedder.model, embedder.knownDim(), head, embedder.passagePrefix, indexedAnalyzerVersion))
     }
 
     private fun saveMetaCurrent() = saveMeta(IndexMeta.load(metaFile)?.headCommit)

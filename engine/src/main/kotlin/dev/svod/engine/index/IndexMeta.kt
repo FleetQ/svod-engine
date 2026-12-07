@@ -8,9 +8,11 @@ import java.nio.file.Path
 /**
  * Versioned index metadata, persisted as JSON beside the Lucene index.
  *
- * Drives two reconciliation triggers:
+ * Drives three reconciliation triggers:
  *  - [schemaVersion]/[embeddingModel]/[embeddingDim]/[passagePrefix] mismatch ⇒ full reindex (migration)
  *  - [headCommit] vs git HEAD divergence ⇒ incremental sync / self-heal
+ *  - [analyzerVersion] below [ANALYZER_VERSION] ⇒ one keyword-only rewrite of every file, reusing the
+ *    stored vectors (never a wipe or a re-embed, so it is not part of [compatibleWith])
  */
 @Serializable
 data class IndexMeta(
@@ -30,6 +32,11 @@ data class IndexMeta(
      * re-embeds.
      */
     val passagePrefix: String = ModelPrefixes.E5_PASSAGE,
+    /**
+     * Version of the keyword analyzer the text fields were written with. Defaults to 1 because every
+     * index written before this field existed was built with StandardAnalyzer.
+     */
+    val analyzerVersion: Int = 1,
 ) {
     /**
      * True if the index is compatible (no reindex needed) with the active embedder. A [dim] of 0 is
@@ -53,6 +60,9 @@ data class IndexMeta(
 
     companion object {
         const val SCHEMA_VERSION = 1
+
+        /** 1 = StandardAnalyzer; 2 = [CjkAwareAnalyzer] (CJK character pairs). */
+        const val ANALYZER_VERSION = 2
         private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
         fun load(file: Path): IndexMeta? =
