@@ -455,6 +455,37 @@ class AppApiServer(
             post("/api/v1/file/move") {
                 val vc = vault() ?: return@post call.notFound("vault")
                 val req = call.receive<MoveRequestDto>()
+                if (req.toVault != null && req.toVault != vc.id) {
+                    // Into another vault: added there, soft-deleted here, links here rewritten to [[toVault:to]].
+                    // Two attributed commits (not atomic across repos); a failed source step soft-deletes the copy.
+                    val p = principal()
+                    val tv = vaults.resolve(req.toVault)?.takeIf { p.canRead(it.id) } ?: return@post call.notFound("vault")
+                    if (!p.canWrite(tv.id)) {
+                        return@post call.respond(HttpStatusCode.Forbidden, ErrorDto("forbidden", "no write access to vault '${tv.id}'"))
+                    }
+                    // CrossVaultMove reads and checks the source itself and moves exactly the bytes it checked
+                    // (null content = the source's own text; binaries are copied as bytes).
+                    val r = dev.svod.engine.core.CrossVaultMove.apply(
+                        vc.engine, tv.engine, tv.id, req.from, req.to, null, req.expectedRevision, p.author,
+                    )
+                    when (val o = r.outcome) {
+                        is WriteOutcome.Success -> {
+                            publishCommit(tv, o, "move", p.author)
+                            // Success means the source matched expectedRevision, so it is the moved blob's revision.
+                            publishCommit(vc, WriteOutcome.Success(r.sourceTrashPath!!, req.expectedRevision!!, r.sourceCommit!!), "move", p.author)
+                            // Qualified [[source:from]] links in the other vaults now point at the note in its new vault (D7, best-effort).
+                            if (vaults.ids().size > 1) runCatching { crossVaultRelink(vc.id, req.from, req.to, p, tv.id) }
+                            call.respond(MoveResultDto(o.path, o.revision, o.commit, r.rewrittenBacklinks, tv.id, r.sourceTrashPath))
+                        }
+                        is WriteOutcome.Conflict -> {
+                            publishConflict(if (r.failedInTarget) tv else vc, o.path)
+                            call.respond(HttpStatusCode.Conflict, o.toConflictDto())
+                        }
+                        is WriteOutcome.NotFound -> call.notFound(o.path)
+                        is WriteOutcome.Blocked -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorDto("blocked", o.findings.joinToString(", ")))
+                    }
+                    return@post
+                }
                 val moved = vc.engine.moveWithLinks(req.from, req.to, req.expectedRevision, principal().author)
                 when (val o = moved.outcome) {
                     is WriteOutcome.Success -> {
@@ -1434,9 +1465,10 @@ class AppApiServer(
     /**
      * Rewrites `[[movedVault:from]]` in every OTHER vault the caller may write. A vault they cannot
      * write keeps its (now dangling) link — the interceptor only checked the vault of the move,
-     * so this is where their grant on each other vault is honoured.
+     * so this is where their grant on each other vault is honoured. [toVault] is the vault the note
+     * now lives in (a move into another vault); links become `[[toVault:to]]`.
      */
-    private suspend fun crossVaultRelink(movedVault: String, from: String, to: String, principal: Principal) {
+    private suspend fun crossVaultRelink(movedVault: String, from: String, to: String, principal: Principal, toVault: String = movedVault) {
         val author = principal.author
         val fromBase = from.substringAfterLast('/').removeSuffix(".md")
         val fromNorm = from.removeSuffix(".md")
@@ -1451,7 +1483,7 @@ class AppApiServer(
                     val tgt = m.groupValues[2].trim().removeSuffix(".md")
                     val suffix = m.groupValues[3]
                     if (tgtVault == movedVault && (tgt == fromNorm || tgt.substringAfterLast('/') == fromBase))
-                        "[[$movedVault:$toRef$suffix]]" else m.value
+                        "[[$toVault:$toRef$suffix]]" else m.value
                 }
                 if (updated != fc.text) runCatching { v.engine.write(path, updated, fc.revision, author) }
             }

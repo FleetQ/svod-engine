@@ -444,8 +444,8 @@ class SvodMcpServer(
         tool("delete", "Soft-delete a note to .trash/.", mapOf("path" to "string", "expectedRevision" to "string"), listOf("path")) { req ->
             val (t, d) = routed(req, "delete"); d ?: t!!.delete(agent, req.str("path")!!, req.str("expectedRevision")).toCallToolResult()
         }
-        tool("move", "Move/rename a note.", mapOf("from" to "string", "to" to "string", "expectedRevision" to "string"), listOf("from", "to")) { req ->
-            val (t, d) = routed(req, "move"); d ?: t!!.move(agent, req.str("from")!!, req.str("to")!!, req.str("expectedRevision")).toCallToolResult()
+        tool("move", "Move/rename a note; with toVault, move it into another vault you can write (added there, soft-deleted here, links here rewritten to [[toVault:to]]).", mapOf("from" to "string", "to" to "string", "expectedRevision" to "string", "toVault" to "string"), listOf("from", "to")) { req ->
+            val (t, d) = routed(req, "move"); d ?: move(agent, req, t!!).toCallToolResult()
         }
         tool("promote", "Move a draft note from messy/ into the curated vault (a file move, nothing else). It does NOT change a memory's 'status': a provisional " +
             (if (review) "fact or policy" else "memory (yours are stored active unless you pass a status)") +
@@ -587,6 +587,24 @@ class SvodMcpServer(
         // A READ_ONLY agent is never offered (or able to reach) a writing tool: both wire formats
         // serve this list, so a hidden name fails exactly like a tool that does not exist.
         return tools.filter { GrantResolver.advertised(agent, it.name) }
+    }
+
+    /**
+     * `move` on [t] (the call's routed source vault). With a `toVault` that differs from the source, the
+     * target vault gets the same checks as routed() (grant, grant role, known vault) and the note moves there.
+     */
+    private suspend fun move(agent: AgentIdentity, req: io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest, t: SvodTools): ToolResult {
+        val (from, to, expected) = Triple(req.str("from")!!, req.str("to")!!, req.str("expectedRevision"))
+        val source = req.str("vault") ?: agent.primaryVault(defaultVaultId)
+        val toVault = req.str("toVault")
+        if (toVault == null || toVault == source) return t.move(agent, from, to, expected)
+        if (agent.vaults.isNotEmpty() && toVault !in agent.vaults)
+            return ToolResult.denied("vault '$toVault' is not granted to agent '${agent.agentId}'")
+        GrantResolver.deny(agent, toVault, "move")?.let { return ToolResult.denied(it) }
+        val target = toolsByVault(toVault) ?: return ToolResult.notFound("vault: $toVault")
+        // Single-vault servers answer every id with the same tools: that is the same vault, a plain move.
+        if (target === t) return t.move(agent, from, to, expected)
+        return t.moveToVault(agent, from, to, expected, source, target, toVault)
     }
 
     companion object {

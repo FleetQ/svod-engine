@@ -83,6 +83,23 @@ data class TransactionalMove(
     val rewrittenBacklinks: List<String> = emptyList(),
 )
 
+/**
+ * Result of [CrossVaultMove.apply]. On success [outcome] is the target vault's write (path at the
+ * target, its revision, the target commit), [sourceTrashPath] is where the source copy went in the
+ * source vault's `.trash/`, and [rewrittenBacklinks] are the source-vault notes whose links now point
+ * at the qualified `[[toVault:to]]`.
+ */
+data class CrossVaultMoveResult(
+    val outcome: WriteOutcome,
+    val targetRevision: String? = null,
+    val sourceTrashPath: String? = null,
+    val rewrittenBacklinks: List<String> = emptyList(),
+    /** The source vault's `move-out` commit, when the move succeeded. */
+    val sourceCommit: String? = null,
+    /** True when a failed [outcome] came from the target vault (e.g. a note already at `to`), false for the source. */
+    val failedInTarget: Boolean = false,
+)
+
 /** One entry in a file's (or the vault's) history. */
 data class CommitInfo(
     val commit: String,

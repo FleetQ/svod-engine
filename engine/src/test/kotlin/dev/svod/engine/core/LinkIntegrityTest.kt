@@ -63,4 +63,19 @@ class LinkIntegrityTest {
             assertTrue("[[dup]]" in e.read("ref.md")!!.text)
         }
     }
+
+    @Test
+    fun `a qualifier rewrites path and basename links to the qualified path form`() {
+        val rw = dev.svod.engine.graph.LinkRewriter(setOf("notes/b.md", "a.md"))
+        val src = "see [[b]], [[notes/b]], [[notes/b.md#sec]], [[b|alias]], [[b#h|al]] and [[a]]"
+        val (out, changed) = rw.rewrite(src, "notes/b.md", "inbox/c.md", qualifier = "work")
+        assertTrue(changed)
+        assertEquals(
+            "see [[work:inbox/c]], [[work:inbox/c]], [[work:inbox/c#sec]], [[work:inbox/c|alias]], [[work:inbox/c#h|al]] and [[a]]",
+            out,
+        )
+        // without a qualifier: unchanged behaviour (basename stays basename, path stays path)
+        val (plain, _) = rw.rewrite(src, "notes/b.md", "inbox/c.md")
+        assertEquals("see [[c]], [[inbox/c]], [[inbox/c#sec]], [[c|alias]], [[c#h|al]] and [[a]]", plain)
+    }
 }

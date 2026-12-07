@@ -142,7 +142,13 @@ paths:
   /api/v1/file/move:
     post:
       tags: [files]
-      summary: Move/rename a note (rewrites backlinks transactionally)
+      summary: Move/rename a note (rewrites backlinks transactionally); with toVault, move it into another vault
+      description: >
+        Without `toVault` (or with the source vault's id) the note is renamed in one commit and backlinks are rewritten.
+        With `toVault` the note is written to `to` in that vault (409 if a note already exists there), then soft-deleted
+        to `.trash/` in the source vault, where links to it become `[[toVault:to]]` in the same commit. Two attributed
+        commits, not atomic across repos; a failed source step soft-deletes the new copy again. A target vault the caller
+        cannot read is 404 (like an unknown vault); one it can only read is 403.
       operationId: moveFile
       requestBody:
         required: true
@@ -155,6 +161,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MoveResult" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -1843,6 +1850,10 @@ components:
         from: { type: string }
         to: { type: string }
         expectedRevision: { type: string, nullable: true }
+        toVault:
+          type: string
+          nullable: true
+          description: Move the note into this vault (needs write access there). Omitted or the source vault = rename in place.
 
     MoveResult:
       type: object
@@ -1855,6 +1866,12 @@ components:
           type: array
           description: Notes whose [[wikilinks]] were rewritten in the same commit.
           items: { type: string }
+        toVault:
+          type: string
+          description: Set for a move into another vault; path, revision and commit are in that vault.
+        sourceTrashPath:
+          type: string
+          description: Set for a move into another vault; where the source copy went in the source vault's .trash/.
 
     RestoreRequest:
       type: object
