@@ -27,6 +27,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - MCP endpoint: http://127.0.0.1:7518/mcp (streamable HTTP, header `Authorization: Bearer <agent token>`).
   The App API for UIs listens on 127.0.0.1:7517.
 - Claude Code: `claude mcp add --transport http svod-memory http://127.0.0.1:7518/mcp --header "Authorization: Bearer <agent token>"`
+- Claude Code plugin: `/plugin marketplace add FleetQ/svod-engine` then `/plugin install svod@svod` (reads the token from `SVOD_AGENT_TOKEN`).
 - Gemini CLI extension: `gemini extensions install https://github.com/FleetQ/svod-engine` (reads the token from `SVOD_AGENT_TOKEN`).
 
 ## Docs
