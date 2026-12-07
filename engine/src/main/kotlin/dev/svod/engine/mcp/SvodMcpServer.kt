@@ -271,7 +271,7 @@ class SvodMcpServer(
 
         val tools = buildTools(agent)
         val prompts = buildPrompts(agent, tools)
-        val responses = messages.mapNotNull { dispatchStateless(it, tools, SERVER_NAME, SERVER_VERSION, instructionsFor(agent), prompts) }
+        val responses = resourcesFor(agent).let { res -> messages.mapNotNull { dispatchStateless(it, tools, SERVER_NAME, SERVER_VERSION, instructionsFor(agent), prompts, res) } }
         when {
             responses.isEmpty() -> call.respond(HttpStatusCode.Accepted)
             parsed is JsonArray -> respondJson(call, HttpStatusCode.OK, JsonArray(responses))
@@ -363,13 +363,13 @@ class SvodMcpServer(
     }
 
     /** A fresh MCP server for [agent], serving the same catalogue as the stateless path. */
-    private fun buildServer(agent: AgentIdentity): Server {
+    private suspend fun buildServer(agent: AgentIdentity): Server {
         val server = Server(
             Implementation(name = SERVER_NAME, version = SERVER_VERSION),
             ServerOptions(
                 capabilities = ServerCapabilities(
                     tools = ServerCapabilities.Tools(listChanged = false),
-                    prompts = ServerCapabilities.Prompts(listChanged = false),
+                    prompts = ServerCapabilities.Prompts(listChanged = false), resources = ServerCapabilities.Resources(subscribe = false, listChanged = false),
                 ),
             ),
             instructions = instructionsFor(agent),
@@ -391,7 +391,7 @@ class SvodMcpServer(
                 )
             }
         }
-        return server
+        return server.also { registerResources(it, agent) }
     }
 
     /** The prompts offered to [agent]: only those whose named tools are all in its [tools] catalogue. */
@@ -605,6 +605,33 @@ class SvodMcpServer(
         // Single-vault servers answer every id with the same tools: that is the same vault, a plain move.
         if (target === t) return t.move(agent, from, to, expected)
         return t.moveToVault(agent, from, to, expected, source, target, toVault)
+    }
+
+    /** The agent's resources in its main vault, or null when it may not call `read` there. */
+    private fun resourcesFor(agent: AgentIdentity): ResourceAccess? {
+        val vault = agent.primaryVault(defaultVaultId)
+        return ResourceAccess.of(agent, vault, toolsByVault(vault))
+    }
+
+    /**
+     * Register `svod://rules` and the visible notes on a session [server]. The list is taken when the
+     * session opens; every read goes through ResourceAccess again, so content is live and a note hidden
+     * since then reads as not found.
+     */
+    private suspend fun registerResources(server: Server, agent: AgentIdentity) {
+        val access = resourcesFor(agent) ?: return
+        fun register(uri: String, name: String, description: String) {
+            server.addResource(uri, name, description, McpResources.MIME) { _ ->
+                val text = try { access.text(uri) } catch (e: ResourceError) {
+                    throw IllegalArgumentException(e.message)
+                }
+                io.modelcontextprotocol.kotlin.sdk.types.ReadResourceResult(
+                    contents = listOf(io.modelcontextprotocol.kotlin.sdk.types.TextResourceContents(text = text, uri = uri, mimeType = McpResources.MIME)),
+                )
+            }
+        }
+        register(McpResources.RULES_URI, "rules", "Every active policy and preference in the vault.")
+        access.allPaths().forEach { register(McpResources.noteUri(it), it, "Note $it") }
     }
 
     companion object {
