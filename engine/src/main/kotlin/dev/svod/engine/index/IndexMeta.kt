@@ -11,7 +11,7 @@ import java.nio.file.Path
  * Drives three reconciliation triggers:
  *  - [schemaVersion]/[embeddingModel]/[embeddingDim]/[passagePrefix] mismatch ⇒ full reindex (migration)
  *  - [headCommit] vs git HEAD divergence ⇒ incremental sync / self-heal
- *  - [analyzerVersion] below [ANALYZER_VERSION] ⇒ one keyword-only rewrite of every file, reusing the
+ *  - [analyzerVersion] other than [ANALYZER_VERSION] ⇒ one keyword-only rewrite of every file, reusing the
  *    stored vectors (never a wipe or a re-embed, so it is not part of [compatibleWith])
  */
 @Serializable

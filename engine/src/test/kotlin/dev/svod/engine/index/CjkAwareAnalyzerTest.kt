@@ -64,6 +64,25 @@ class CjkAwareAnalyzerTest {
     }
 
     @Test
+    fun `query positions after a CJK run line up with the index`() {
+        /** Absolute position of every token, the way phrase queries see them. */
+        fun positions(a: Analyzer, text: String): Map<String, Int> {
+            var p = -1
+            return tokens(a, text).associate { t ->
+                p += t.substringAfter('@').substringBefore('[').toInt()
+                t.substringBefore('@') to p
+            }
+        }
+        val text = "서울에서 살아요 機械学習 kotlin と 本"
+        CjkAwareAnalyzer(outputUnigrams = true).use { idx ->
+            CjkAwareAnalyzer(outputUnigrams = false).use { q ->
+                val indexed = positions(idx, text)
+                for ((term, pos) in positions(q, text)) assertEquals(indexed[term], pos, "position of $term")
+            }
+        }
+    }
+
+    @Test
     fun `full-width Latin is folded and normalize matches the token stream`() {
         CjkAwareAnalyzer(outputUnigrams = false).use { q ->
             assertEquals(listOf("kotlin"), terms(q, "ＫＯＴＬＩＮ"))

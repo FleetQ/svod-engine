@@ -110,7 +110,7 @@ class IndexService(
     // Analyzer version the keyword fields are known to be written with; saveMeta persists this value, so
     // meta.json only claims the current analyzer once the keyword rewrite has actually finished.
     @Volatile private var indexedAnalyzerVersion = 1
-    // Set on boot when the index predates IndexMeta.ANALYZER_VERSION: keywordCatchUp rewrites every file.
+    // Set on boot when the index was written by another analyzer version: keywordCatchUp rewrites every file.
     @Volatile private var analyzerRewritePending = false
 
     // Pause/resume for the background embedding pass.
@@ -174,7 +174,7 @@ class IndexService(
         // IndexMeta.compatibleWith treats an unknown (0) dimension as a wildcard, so a remote whose
         // dim isn't probed yet resumes against its existing index instead of wiping it.
         val wiped = meta != null && !meta.compatibleWith(schemaVersion, emb.model, emb.knownDim(), emb.passagePrefix)
-        if (meta != null && wiped) {
+        if (wiped) {
             // This is the ONLY restart path that re-embeds the whole vault. It is expensive (re-hits a
             // remote/GPU embedder for every chunk), so name the exact reason — that line is how an
             // operator diagnoses a vault that unexpectedly re-embeds on every boot.
@@ -187,10 +187,11 @@ class IndexService(
             exec.submit { index.deleteAll() }.get()
         }
         // An empty index (new, or just wiped) is written with the current analyzer from the start. An
-        // index from an older analyzer gets one keyword-only rewrite that reuses every stored vector.
+        // index from another analyzer (older, or newer after a downgrade) gets one keyword-only rewrite
+        // that reuses every stored vector.
         val empty = wiped || meta == null && exec.submit<Int> { index.numDocs() }.get() == 0
         indexedAnalyzerVersion = if (empty) IndexMeta.ANALYZER_VERSION else meta?.analyzerVersion ?: 1
-        if (indexedAnalyzerVersion < IndexMeta.ANALYZER_VERSION) {
+        if (indexedAnalyzerVersion != IndexMeta.ANALYZER_VERSION) {
             log.info("keyword re-index: analyzer v{} -> v{}, vectors reused", indexedAnalyzerVersion, IndexMeta.ANALYZER_VERSION)
             analyzerRewritePending = true
         }

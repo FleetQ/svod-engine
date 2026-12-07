@@ -45,6 +45,19 @@ class CjkSearchTest {
     }
 
     @Test
+    fun `quoted phrases spanning several CJK runs still match`() = runBlocking {
+        IndexFixture.create().use { fx ->
+            fx.seed("a.md", "# 생활\n저는 서울에서 살아요")
+            fx.seed("b.md", "# 学習\n機械学習 Kotlin の本")
+            fx.newIndex(FakeEmbedder("f")).use { idx ->
+                assertEquals(setOf("a.md"), idx.kw("\"서울에서 살아요\"").toSet())
+                assertEquals(setOf("b.md"), idx.kw("\"機械学習 Kotlin\"").toSet())
+                assertEquals(setOf("b.md"), idx.kw("\"Kotlin の\"").toSet())
+            }
+        }
+    }
+
+    @Test
     fun `single characters and mixed-script notes are still found`() = runBlocking {
         IndexFixture.create().use { fx ->
             fx.seed("cat.md", "# ペット\n黒猫が好き")
