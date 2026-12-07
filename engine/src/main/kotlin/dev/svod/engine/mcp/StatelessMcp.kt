@@ -218,14 +218,12 @@ internal suspend fun dispatchStateless(
             jsonRpcResult(id, prompt.getResultJson(args))
         }
 
-        // Filtered per agent (role, allowlist, vault grant) and per note (recall's visibility).
+        // Filtered per agent (role, allowlist, vault grant) and per note (recall's visibility). No `ttlMs`:
+        // the list changes with every write, unlike the tool catalogue the hour-long TTL was set for.
         "resources/list" -> try {
             val cursor = ((body["params"] as? JsonObject)?.get("cursor") as? JsonPrimitive)?.contentOrNull
             val page = resources?.list(cursor) ?: ResourceAccess.emptyList()
-            jsonRpcResult(id, JsonObject(page + mapOf(
-                "ttlMs" to JsonPrimitive(McpProtocol.TOOLS_TTL_MS),
-                "cacheScope" to JsonPrimitive(McpProtocol.TOOLS_CACHE_SCOPE),
-            )))
+            jsonRpcResult(id, JsonObject(page + ("cacheScope" to JsonPrimitive(McpProtocol.TOOLS_CACHE_SCOPE))))
         } catch (e: ResourceError) {
             jsonRpcError(id, e.code, e.message)
         }

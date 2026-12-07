@@ -1,6 +1,7 @@
 package dev.svod.engine.mcp
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -117,7 +118,13 @@ internal class ResourceAccess private constructor(
     suspend fun text(uri: String): String = when (val target = McpResources.parseUri(uri)) {
         null -> throw notFound(uri)
         McpResources.Target.Rules -> tools.ruleBook(agent) ?: throw rateLimited()
-        is McpResources.Target.Note -> tools.resourceNote(agent, target.path) ?: throw notFound(uri)
+        is McpResources.Target.Note -> tools.resourceNote(agent, target.path).let { r ->
+            when (r.status) {
+                "ok" -> (r.data["text"] as? JsonPrimitive)?.content ?: throw notFound(uri)
+                "rate_limited" -> throw rateLimited()
+                else -> throw notFound(uri)
+            }
+        }
     }
 
     companion object {

@@ -1256,19 +1256,19 @@ class SvodTools(
     }
 
     /**
-     * The text of [path] as a resource, `<private>` spans removed; null when the note is not visible
-     * the way [resourcePaths] decides it (or does not exist), so a hidden note looks like a missing one.
+     * The text of [path] as a resource (`text` in an `ok` result), `<private>` spans removed; `not_found`
+     * when the note is not visible the way [resourcePaths] decides it (or does not exist), so a hidden
+     * note looks like a missing one; `rate_limited` when the call is refused.
      */
-    suspend fun resourceNote(agent: AgentIdentity, path: String): String? {
-        var out: String? = null
-        guarded(agent, "read", write = false) {
-            // A `messy/` prefix would open the quarantine inside the index filter; resources never browse into it.
-            if (path.startsWith("messy/") && !index.includesMessyInRecall) return@guarded ToolResult.notFound(path)
-            if (path !in index.enumerate(dev.svod.engine.index.SearchFilters(pathPrefix = path), 5)) return@guarded ToolResult.notFound(path)
-            out = engine.read(path)?.text?.let(dev.svod.engine.index.MarkdownChunker::stripPrivateSpans)
-            ToolResult.ok { }
-        }
-        return out
+    suspend fun resourceNote(agent: AgentIdentity, path: String): ToolResult = guarded(agent, "read", write = false) {
+        // A `messy/` prefix would open the quarantine inside the index filter; resources never browse into it.
+        if (path.startsWith("messy/") && !index.includesMessyInRecall) return@guarded ToolResult.notFound(path)
+        // A prefix query: other notes may share [path] as a prefix, so do not cap below what it can match.
+        if (path !in index.enumerate(dev.svod.engine.index.SearchFilters(pathPrefix = path), ENUMERATE_CAP)) return@guarded ToolResult.notFound(path)
+        val text = engine.read(path)?.text ?: return@guarded ToolResult.notFound(path)
+        // The index trails writes: a note made `private: true` since it was indexed is hidden by its live text.
+        if (dev.svod.engine.index.MarkdownChunker.isPrivateNote(text)) return@guarded ToolResult.notFound(path)
+        ToolResult.ok { put("text", dev.svod.engine.index.MarkdownChunker.stripPrivateSpans(text)) }
     }
 
     /**
@@ -1283,6 +1283,8 @@ class SvodTools(
             for (type in listOf("policy", "preference")) {
                 for (p in index.enumerate(dev.svod.engine.index.SearchFilters(type = type), ENUMERATE_CAP)) {
                     val text = engine.read(p)?.text ?: continue
+                    // The index trails writes: skip a note made `private: true` since it was indexed.
+                    if (dev.svod.engine.index.MarkdownChunker.isPrivateNote(text)) continue
                     val body = dev.svod.engine.index.MarkdownChunker.stripPrivateSpans(bodyOf(text)).trim()
                     sb.append("\n## ").append(p).append("\n\n").append(body).append('\n')
                     count++
