@@ -1,16 +1,23 @@
 package dev.svod.engine.mcp
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
  * Keeps docs/compare-reviewed-memory.md honest: its sections, its MCP tool count (the live tools/list), its App API
  * contract version, a non-empty "where the others fit better" section, linked, dated sources, and a ⚠️ plus a date
- * on every competitor table cell and every bullet that names a competitor.
+ * on every competitor table cell and every bullet that names a competitor. It also pins the install-paths row (its
+ * Svod cell checked against the repo's plugin marketplace and server.json), the newest agent-memory-mcp "as of" date
+ * on the source bullet, and a note on where agent-memory-mcp is ahead of Svod (Homebrew, drift_scan).
  */
 class CompareReviewedMemoryDocsConsistencyTest {
 
@@ -37,6 +44,24 @@ class CompareReviewedMemoryDocsConsistencyTest {
     /** The page text from the `## <heading>` line up to the next `## ` heading. */
     private fun section(heading: String): String = page.lines().slice(sectionLines(heading)).joinToString("\n")
 
+    /** The `- ` bullets of a section, each joined with the indented lines that continue it. */
+    private fun bullets(heading: String): List<String> {
+        val bullets = mutableListOf<StringBuilder>()
+        section(heading).lines().drop(1).forEach { line ->
+            when {
+                line.startsWith("- ") -> bullets += StringBuilder(line)
+                line.startsWith("  ") && bullets.isNotEmpty() -> bullets.last().append(' ').append(line.trim())
+            }
+        }
+        return bullets.map { it.toString() }
+    }
+
+    /** The comparison table rows of '## Where Svod differs'. */
+    private fun tableRows(): List<String> = section("Where Svod differs").lines().filter { it.startsWith("| **") }
+
+    /** The cells of a `| **aspect** | Svod | Memmo | agent-memory-mcp |` row. */
+    private fun cells(row: String): List<String> = row.trim().removePrefix("|").removeSuffix("|").split('|')
+
     private companion object {
         const val PAGE = "docs/compare-reviewed-memory.md"
         const val TITLE = "# Svod vs human-reviewed agent memory (Memmo, agent-memory-mcp)"
@@ -46,6 +71,8 @@ class CompareReviewedMemoryDocsConsistencyTest {
         val DATE = Regex("""\b\d{4}-\d{2}-\d{2}\b""")
 
         val URL = Regex("""https?://""")
+
+        val AS_OF = Regex("""as of (\d{4}-\d{2}-\d{2})""")
 
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
@@ -88,14 +115,7 @@ class CompareReviewedMemoryDocsConsistencyTest {
     fun `every competitor claim in the prose bullets is marked and dated`() {
         // A bullet is its '- ' line plus the indented lines that continue it.
         val bad = listOf("What they share", "Where the others fit better").flatMap { heading ->
-            val bullets = mutableListOf<StringBuilder>()
-            section(heading).lines().drop(1).forEach { line ->
-                when {
-                    line.startsWith("- ") -> bullets += StringBuilder(line)
-                    line.startsWith("  ") && bullets.isNotEmpty() -> bullets.last().append(' ').append(line.trim())
-                }
-            }
-            bullets.map { it.toString() }
+            bullets(heading)
                 .filter { "Memmo" in it || "agent-memory-mcp" in it }
                 .filter { "⚠️" !in it || !DATE.containsMatchIn(it) }
                 .map { "'## $heading': $it" }
@@ -126,16 +146,61 @@ class CompareReviewedMemoryDocsConsistencyTest {
 
     @Test
     fun `every competitor cell in the comparison table is marked and dated`() {
-        val rows = section("Where Svod differs").lines().filter { it.startsWith("| **") }
+        val rows = tableRows()
         assertTrue(rows.isNotEmpty(), "$PAGE '## Where Svod differs' has no comparison table rows")
         // Rows are `| **aspect** | Svod | Memmo | agent-memory-mcp |`; a missing cell must not let another pass.
         val bad = rows.filter { row ->
-            val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
+            val cells = cells(row)
             cells.size != 4 || (2..3).any { i ->
                 val cell = cells[i]
                 "⚠️" !in cell || !DATE.containsMatchIn(cell)
             }
         }
         assertTrue(bad.isEmpty(), "$PAGE Memmo and agent-memory-mcp cells must be marked ⚠️ with a YYYY-MM-DD date: $bad")
+    }
+
+    @Test
+    fun `the table has an install paths row backed by the repo`() {
+        val row = assertNotNull(
+            section("Where Svod differs").lines().firstOrNull { it.startsWith("| **Install paths** |") },
+            "$PAGE '## Where Svod differs' has no '| **Install paths** |' row",
+        )
+        val cells = cells(row)
+        assertEquals(4, cells.size, "$PAGE Install paths row must have 4 cells: $row")
+        val svod = cells[1]
+        listOf("/plugin marketplace add FleetQ/svod-engine", "/plugin install svod@svod", "server.json").forEach {
+            assertTrue(it in svod, "$PAGE Install paths Svod cell must name '$it'")
+        }
+        // The Svod claims must be true of this repository.
+        listOf("server.json", "gemini-extension.json", ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json")
+            .forEach { assertTrue(Files.exists(repoRoot.resolve(it)), "$PAGE claims an install path but $it does not exist") }
+        // 'svod@svod' is '<plugin>@<marketplace>': both the marketplace and its plugin must be named 'svod'.
+        val marketplace = Json.parseToJsonElement(Files.readString(repoRoot.resolve(".claude-plugin/marketplace.json"))).jsonObject
+        assertEquals("svod", marketplace["name"]?.jsonPrimitive?.content, ".claude-plugin/marketplace.json must be named 'svod' for 'svod@svod'")
+        val plugins = marketplace["plugins"]?.jsonArray.orEmpty().map { it.jsonObject["name"]?.jsonPrimitive?.content }
+        assertTrue("svod" in plugins, ".claude-plugin/marketplace.json must list a plugin named 'svod' for 'svod@svod': $plugins")
+    }
+
+    @Test
+    fun `the ipiton source bullet carries the latest research date`() {
+        // The newest date any agent-memory-mcp claim was reported, from its table column and its own bullets.
+        val claims = tableRows().map { cells(it) }.filter { it.size == 4 }.map { it[3] } +
+            listOf("What they share", "Where the others fit better").flatMap { bullets(it) }
+                .filter { "agent-memory-mcp" in it && "Memmo" !in it }
+        // ISO dates sort as strings, so the lexicographic max is the newest.
+        val latest = assertNotNull(
+            claims.flatMap { claim -> AS_OF.findAll(claim).map { it.groupValues[1] } }.maxOrNull(),
+            "$PAGE no agent-memory-mcp claim carries an '(as of YYYY-MM-DD)' date",
+        )
+        val sources = section("Sources and date").lines().filter { it.startsWith("- ") && "ipiton/agent-memory-mcp" in it }
+        assertTrue(sources.isNotEmpty(), "$PAGE '## Sources and date' has no ipiton/agent-memory-mcp bullet")
+        assertTrue(sources.any { latest in it }, "$PAGE ipiton source bullet must carry the latest research date $latest: $sources")
+    }
+
+    @Test
+    fun `Where the others fit better notes where agent-memory-mcp is ahead`() {
+        val ahead = bullets("Where the others fit better")
+            .filter { "agent-memory-mcp" in it && "drift_scan" in it && "Homebrew" in it }
+        assertTrue(ahead.isNotEmpty(), "$PAGE '## Where the others fit better' needs a bullet naming agent-memory-mcp, drift_scan and Homebrew")
     }
 }

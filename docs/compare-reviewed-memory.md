@@ -5,9 +5,10 @@ Svod does this too. This page compares Svod with two other tools built around th
 reported to be a hosted service (as of 2026-11-28), and ⚠️ agent-memory-mcp, reported to be an MCP
 server published on GitHub by ipiton (as of 2026-12-01; its licence is not checked). It aims to be fair.
 Facts about Svod come from this repository. The facts about Memmo come from research notes of
-2026-11-28, and the facts about agent-memory-mcp from research notes of 2026-12-01. None of them
-were confirmed against the vendors' own pages yet (see [Sources and date](#sources-and-date)), so
-each one is marked ⚠️ together with the date it was reported.
+2026-11-28, and the facts about agent-memory-mcp from research notes of 2026-12-01 and 2026-12-06.
+None of them were confirmed against the vendors' own pages yet (see
+[Sources and date](#sources-and-date)), so each one is marked ⚠️ together with the date it was
+reported.
 
 ## What they share
 
@@ -30,7 +31,8 @@ each one is marked ⚠️ together with the date it was reported.
 | **Audit** | Every MCP action, including denials and conflicts, goes to a hash-chained, append-only audit log (`mcp/AuditLog.kt`) | ⚠️ Not checked (as of 2026-11-28) | ⚠️ Not checked (as of 2026-12-01) |
 | **Proposals from PRs** | `extract_memories` with the `github-pr` format; every proposal waits for a person | ⚠️ Proposes memories from sessions and merged PRs (as of 2026-11-28) | ⚠️ Not checked (as of 2026-12-01) |
 | **Hosting and limits** | Self-hosted; no plan-based caps on retrieval | ⚠️ Hosted; paid plans reported at $0 / $29.99 / $99.99 a month (as of 2026-11-28) | ⚠️ Free, self-run (as of 2026-12-01) |
-| **Agent interface** | 23 MCP tools, plus the local App API (contract 0.43.0) | ⚠️ MCP access reported (as of 2026-11-28) | ⚠️ An MCP server; v0.19.1 released 2026-11-24 (as of 2026-12-01) |
+| **Agent interface** | 23 MCP tools, plus the local App API (contract 0.43.0) | ⚠️ MCP access reported (as of 2026-11-28) | ⚠️ An MCP server; v0.19.1 released 2026-11-24 (as of 2026-12-01); ⚠️ includes a `drift_scan` tool (as of 2026-12-06) |
+| **Install paths** | Claude Code plugin marketplace (`/plugin marketplace add FleetQ/svod-engine`, then `/plugin install svod@svod`), a `server.json` manifest for the official MCP Registry, a Gemini CLI extension, and release binaries; no Homebrew formula | ⚠️ Hosted; nothing to install (as of 2026-11-28) | ⚠️ Claude Code plugin marketplace, Homebrew tap and an MCP Registry `server.json` reported (as of 2026-12-06) |
 | **Store of record** | Markdown files in a git repository, readable in any editor | ⚠️ Hosted store; format not checked (as of 2026-11-28) | ⚠️ Not checked (as of 2026-12-01) |
 | **Licence** | Apache-2.0 | ⚠️ Not checked (as of 2026-11-28) | ⚠️ Not checked (as of 2026-12-01) |
 
@@ -48,18 +50,25 @@ Svod covers that on your own machine.
 - **Built around PR workflows.** ⚠️ Memmo is reported to turn merged PRs into memory proposals as
   part of its service (as of 2026-11-28). In Svod you call `extract_memories` yourself, and it needs
   a configured local model.
+- **Homebrew install and drift checks.** ⚠️ agent-memory-mcp is reported to install through a
+  Homebrew tap and to offer a `drift_scan` tool (as of 2026-12-06). Svod has no Homebrew formula and
+  no drift-scan MCP tool; the closest it has is the `svod-engine lint` command, which flags stale,
+  expired and contradicting notes and broken links.
 
 ## Sources and date
 
-Written 2026-12-03. Every Memmo and agent-memory-mcp fact on this page (review steps, MCP access,
-PR proposals, hosting, prices, release version and date) comes from research notes and was not
-confirmed against the vendors' own pages when this page was written, so each one is marked ⚠️.
+Written 2026-12-03, updated 2026-12-07. Every Memmo and agent-memory-mcp fact on this page (review
+steps, MCP access, PR proposals, hosting, prices, release version and date, install paths, the
+`drift_scan` tool) comes from research notes and was not confirmed against the vendors' own pages
+when this page was written or updated, so each one is marked ⚠️.
 Prices, versions and features change; check them on the vendors' pages before you rely on them:
 
 - Memmo: the vendor's own site and pricing page (reported 2026-11-28; the site address is not
   confirmed here, so it is not linked)
-- agent-memory-mcp (reported 2026-12-01): <https://github.com/ipiton/agent-memory-mcp> (see its
+- agent-memory-mcp (reported 2026-12-01 and 2026-12-06): <https://github.com/ipiton/agent-memory-mcp> (see its
   releases and `LICENSE` file)
-- Svod facts: this repository's [README](../README.md) feature tour and its [LICENSE](../LICENSE)
+- Svod facts: this repository's [README](../README.md) feature tour and its [LICENSE](../LICENSE);
+  Svod's install paths: the README section
+  [Find Svod in MCP directories](../README.md#find-svod-in-mcp-directories)
 
 Corrections are welcome.
