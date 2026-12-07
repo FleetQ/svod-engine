@@ -215,7 +215,8 @@ enforced *before* the engine is touched.
 - `move` rewrites all backlinks atomically.
 - `move` with `toVault` moves a note into another vault: it is added there and soft-deleted to
   `.trash/` here, and links to it here become `[[toVault:to]]`. Two attributed commits (one per vault,
-  each with a `move` audit entry); the agent needs a writer grant on both vaults.
+  each with a `move` audit entry); the agent needs a writer grant on both vaults. Attachments are
+  copied byte for byte.
 - A session-based (2025-11-25) MCP client that goes away without closing its session is dropped
   after `"mcp": { "sessionIdleMinutes": 30 }` (default 30) without a request; when it comes back it
   gets 404 and re-initializes. Stateless (2026-07-28) requests keep no session.

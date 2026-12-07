@@ -144,6 +144,18 @@ class McpCrossVaultMoveTest {
     }
 
     @Test
+    fun `a binary attachment moves byte for byte`() = run { port, personal, work ->
+        val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x00, 0xFF.toByte(), 0x80.toByte())
+        assertTrue(personal.engine.writeBytes("img.png", png, null, ui) is WriteOutcome.Success)
+        val rev = personal.engine.blobId(png)
+        val r = connect(port, "both").callTool("move", mapOf("vault" to "personal", "toVault" to "work", "from" to "img.png", "to" to "img.png", "expectedRevision" to rev))
+        assertTrue(r.isError != true, r.text())
+        assertTrue(png.contentEquals(work.engine.readBytes("img.png")!!))
+        assertEquals(rev, json(r.text())["revision"]!!.jsonPrimitive.content)
+        assertNull(personal.engine.readBytes("img.png"))
+    }
+
+    @Test
     fun `toVault equal to the source is a plain move`() = run { port, personal, _ ->
         val rev = seed(personal)
         val r = connect(port, "both").callTool("move", mapOf("vault" to "personal", "toVault" to "personal", "from" to "notes/n.md", "to" to "notes/m.md", "expectedRevision" to rev))

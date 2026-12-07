@@ -96,6 +96,29 @@ class CrossVaultMoveTest {
     }
 
     @Test
+    fun `a binary attachment is copied byte for byte`() = twoVaults { src, dst, srcFx, dstFx ->
+        val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF.toByte(), 0xFE.toByte(), 0x80.toByte())
+        assertTrue(src.writeBytes("img/pic.png", png, null, ACTOR) is WriteOutcome.Success)
+        // a .md that is not valid UTF-8 must not be decoded either
+        val latin1 = "café".toByteArray(Charsets.ISO_8859_1)
+        assertTrue(src.writeBytes("old.md", latin1, null, ACTOR) is WriteOutcome.Success)
+        val pngRev = src.blobId(png)
+        val mdRev = src.blobId(latin1)
+
+        // content as a caller would pass it (the lossy decode) must be ignored for these files
+        val lossy = String(png, Charsets.UTF_8)
+        val r = CrossVaultMove.apply(src, dst, "work", "img/pic.png", "assets/pic.png", lossy, pngRev, ACTOR)
+        assertTrue(r.outcome is WriteOutcome.Success, "got ${r.outcome}")
+        assertEquals(pngRev, r.targetRevision)
+        assertTrue(png.contentEquals(Files.readAllBytes(dstFx.root.resolve("assets/pic.png"))))
+        assertTrue(png.contentEquals(Files.readAllBytes(srcFx.root.resolve(".trash/img/pic.png"))))
+
+        val m = CrossVaultMove.apply(src, dst, "work", "old.md", "old.md", String(latin1, Charsets.UTF_8), mdRev, ACTOR)
+        assertTrue(m.outcome is WriteOutcome.Success, "got ${m.outcome}")
+        assertTrue(latin1.contentEquals(Files.readAllBytes(dstFx.root.resolve("old.md"))))
+    }
+
+    @Test
     fun `missing source is not found`() = twoVaults { src, dst, _, _ ->
         val r = CrossVaultMove.apply(src, dst, "work", "nope.md", "nope.md", "x", null, ACTOR)
         assertTrue(r.outcome is WriteOutcome.NotFound, "got ${r.outcome}")

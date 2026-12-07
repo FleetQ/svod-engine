@@ -96,6 +96,8 @@ data class CrossVaultMoveResult(
     val rewrittenBacklinks: List<String> = emptyList(),
     /** The source vault's `move-out` commit, when the move succeeded. */
     val sourceCommit: String? = null,
+    /** True when a failed [outcome] came from the target vault (e.g. a note already at `to`), false for the source. */
+    val failedInTarget: Boolean = false,
 )
 
 /** One entry in a file's (or the vault's) history. */

@@ -1154,7 +1154,13 @@ class SvodTools(
         if (cur.revision != expectedRevision) {
             return@guarded outcomeResult("move", agent, WriteOutcome.Conflict(cur.path, expectedRevision, cur.revision, cur.text), from, qualifiedTo)
         }
-        val (text, rejection) = target.prepareIncoming(agent, to, cur.text)
+        // Text notes pass the target's gates; an attachment (or non-UTF-8 file) is copied byte for byte by CrossVaultMove.
+        val bytes = engine.readBytes(from) ?: return@guarded outcomeResult("move", agent, WriteOutcome.NotFound(from), from, qualifiedTo)
+        val (text, rejection) = if (dev.svod.engine.core.CrossVaultMove.copiesAsText(cur.path, bytes)) {
+            target.prepareIncoming(agent, to, cur.text)
+        } else {
+            cur.text to null
+        }
         if (rejection != null) return@guarded rejection
         val r = dev.svod.engine.core.CrossVaultMove.apply(
             engine, target.vaultEngine, targetVaultId, from, to, text!!, expectedRevision, agent.author,

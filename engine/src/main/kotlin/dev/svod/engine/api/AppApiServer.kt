@@ -463,11 +463,8 @@ class AppApiServer(
                     if (!p.canWrite(tv.id)) {
                         return@post call.respond(HttpStatusCode.Forbidden, ErrorDto("forbidden", "no write access to vault '${tv.id}'"))
                     }
+                    // CrossVaultMove checks the source itself; content is only used for UTF-8 Markdown (binaries are copied as bytes).
                     val cur = vc.engine.read(req.from) ?: return@post call.notFound(req.from)
-                    if (cur.revision != req.expectedRevision) {
-                        publishConflict(vc, cur.path)
-                        return@post call.respond(HttpStatusCode.Conflict, ConflictBodyDto(cur.path, req.expectedRevision, cur.revision, cur.text))
-                    }
                     val r = dev.svod.engine.core.CrossVaultMove.apply(
                         vc.engine, tv.engine, tv.id, req.from, req.to, cur.text, req.expectedRevision, p.author,
                     )
@@ -478,7 +475,7 @@ class AppApiServer(
                             call.respond(MoveResultDto(o.path, o.revision, o.commit, r.rewrittenBacklinks, tv.id, r.sourceTrashPath))
                         }
                         is WriteOutcome.Conflict -> {
-                            publishConflict(if (o.path == dev.svod.engine.core.VaultPath.of(req.to).value) tv else vc, o.path)
+                            publishConflict(if (r.failedInTarget) tv else vc, o.path)
                             call.respond(HttpStatusCode.Conflict, o.toConflictDto())
                         }
                         is WriteOutcome.NotFound -> call.notFound(o.path)

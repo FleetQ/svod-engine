@@ -99,6 +99,18 @@ class CrossVaultMoveApiTest {
     }
 
     @Test
+    fun `a binary attachment arrives byte for byte`() = run(AppApiServer.Config(), null) {
+        val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x00, 0xFF.toByte(), 0x80.toByte())
+        val a = engines.getValue("a")
+        assertTrue(a.writeBytes("img.png", png, null, ui) is WriteOutcome.Success)
+        val r = send("POST", "/api/v1/file/move?vault=a", """{"from":"img.png","to":"img.png","expectedRevision":"${a.blobId(png)}","toVault":"b"}""")
+        assertEquals(200, r.statusCode(), r.body())
+        assertTrue(png.contentEquals(engines.getValue("b").readBytes("img.png")!!))
+        assertEquals(a.blobId(png), json(r.body())["revision"]!!.jsonPrimitive.content)
+        assertNull(a.readBytes("img.png"))
+    }
+
+    @Test
     fun `stale revision is 409 and an existing target is 409, nothing moves`() = run(AppApiServer.Config(), null) {
         val rev = seed()
         val stale = send("POST", "/api/v1/file/move?vault=a", """{"from":"n.md","to":"n.md","expectedRevision":"0000000000000000000000000000000000000000","toVault":"b"}""")

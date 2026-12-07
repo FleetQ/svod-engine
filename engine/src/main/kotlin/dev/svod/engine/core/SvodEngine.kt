@@ -613,8 +613,15 @@ class SvodEngine private constructor(
         if (current != expected) {
             return TransactionalMove(WriteOutcome.Conflict(fromP.value, expected, current, String(bytes, UTF_8)))
         }
-        // Snapshot every note BEFORE trashing so backlink detection sees the pre-move paths.
-        val notes = readAllNotesOnActor()
+        // Snapshot every note BEFORE trashing so backlink detection sees the pre-move paths. A `.md` that is
+        // not valid UTF-8 is left out of the rewrite (never decoded lossily and written back).
+        val notes = LinkedHashMap<String, String>()
+        walkUserFiles { f ->
+            if (f.fileName.toString().endsWith(".md")) {
+                val text = try { Files.readString(f, UTF_8) } catch (_: java.nio.charset.CharacterCodingException) { null }
+                if (text != null) notes[root.relativize(f).toString().replace('\\', '/')] = text
+            }
+        }
         val rewriter = LinkRewriter(notes.keys)
 
         val trashTarget = uniqueTrashTarget(fromP)
