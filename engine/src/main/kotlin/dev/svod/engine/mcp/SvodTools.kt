@@ -1134,6 +1134,75 @@ class SvodTools(
         return frontmatterFences(fm) + content + "\n"
     }
 
+    // ---- moving a note into another vault ----
+
+    /** The engine behind these tools, for a move into another vault ([moveToVault]). */
+    internal val vaultEngine: SvodEngine get() = engine
+
+    /**
+     * Move [from] in this vault to [to] in [targetVaultId] ([target] are that vault's tools). The note is
+     * added there (through the target vault's content-rule and personal-data gates), soft-deleted here
+     * against [expectedRevision] (no defaulting: null on an existing note is a conflict), and links to it
+     * here become `[[targetVaultId:to]]`. Two attributed commits; each vault's audit gets a `move` entry.
+     */
+    suspend fun moveToVault(
+        agent: AgentIdentity, from: String, to: String, expectedRevision: String?,
+        sourceVaultId: String, target: SvodTools, targetVaultId: String,
+    ): ToolResult = guarded(agent, "move", write = true) {
+        val qualifiedTo = "$targetVaultId:$to"
+        val cur = engine.read(from) ?: return@guarded outcomeResult("move", agent, WriteOutcome.NotFound(from), from, qualifiedTo)
+        if (cur.revision != expectedRevision) {
+            return@guarded outcomeResult("move", agent, WriteOutcome.Conflict(cur.path, expectedRevision, cur.revision, cur.text), from, qualifiedTo)
+        }
+        val (text, rejection) = target.prepareIncoming(agent, to, cur.text)
+        if (rejection != null) return@guarded rejection
+        val r = dev.svod.engine.core.CrossVaultMove.apply(
+            engine, target.vaultEngine, targetVaultId, from, to, text!!, expectedRevision, agent.author,
+        )
+        val o = r.outcome
+        if (o !is WriteOutcome.Success) return@guarded outcomeResult("move", agent, o, from, qualifiedTo)
+        val sourceCommit = r.sourceCommit!!
+        audit.record(agent.agentId, "move", "ok", from, qualifiedTo, cur.revision, "$sourceCommit; trash: ${r.sourceTrashPath}")
+        eventBus.publish(EventTypes.AGENT_ACTIVITY) {
+            put("agentId", agent.agentId); put("tool", "move"); put("path", r.sourceTrashPath); put("commit", sourceCommit); putVault()
+        }
+        eventBus.publish(EventTypes.COMMIT_CREATED) {
+            put("commit", sourceCommit); put("path", r.sourceTrashPath); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
+        }
+        target.recordIncoming(agent, o, "$sourceVaultId:$from")
+        ToolResult.ok {
+            put("path", o.path); put("revision", o.revision); put("commit", o.commit)
+            put("toVault", targetVaultId)
+            put("sourceTrashPath", r.sourceTrashPath)
+            put("sourceCommit", sourceCommit)
+            if (text != cur.text) put("memoryStatus", "provisional")
+            putJsonArray("rewrittenBacklinks") { r.rewrittenBacklinks.forEach { add(it) } }
+        }
+    }
+
+    /**
+     * Gate a note arriving from another vault at [to] like a new [write] here: a `reject` content rule
+     * refuses it (the refusal is the second value), a `review` match or added personal data marks it
+     * provisional. Returns the text to store, or the refusal.
+     */
+    internal suspend fun prepareIncoming(agent: AgentIdentity, to: String, text: String): Pair<String?, ToolResult?> {
+        val rules = contentRuleGate(to, text, null)
+        contentRuleRejection(agent, "move", to, rules)?.let { return null to it }
+        val personal = personalDataGate(text, null)
+        return (if (personal.isEmpty() && rules.isEmpty()) text else markProvisional(text)) to null
+    }
+
+    /** Audit + events for a note that a cross-vault move added to this vault from [from] (`vault:path`). */
+    internal fun recordIncoming(agent: AgentIdentity, written: WriteOutcome.Success, from: String) {
+        audit.record(agent.agentId, "move", "ok", written.path, revision = written.revision, detail = "${written.commit}; from $from")
+        eventBus.publish(EventTypes.AGENT_ACTIVITY) {
+            put("agentId", agent.agentId); put("tool", "move"); put("path", written.path); put("commit", written.commit); putVault()
+        }
+        eventBus.publish(EventTypes.COMMIT_CREATED) {
+            put("commit", written.commit); put("path", written.path); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
+        }
+    }
+
     // ---- internals ----
 
     /** Rate-limit + role gate shared by every tool. Returns the guard failure, else runs [body]. */

@@ -455,6 +455,37 @@ class AppApiServer(
             post("/api/v1/file/move") {
                 val vc = vault() ?: return@post call.notFound("vault")
                 val req = call.receive<MoveRequestDto>()
+                if (req.toVault != null && req.toVault != vc.id) {
+                    // Into another vault: added there, soft-deleted here, links here rewritten to [[toVault:to]].
+                    // Two attributed commits (not atomic across repos); a failed source step soft-deletes the copy.
+                    val p = principal()
+                    val tv = vaults.resolve(req.toVault)?.takeIf { p.canRead(it.id) } ?: return@post call.notFound("vault")
+                    if (!p.canWrite(tv.id)) {
+                        return@post call.respond(HttpStatusCode.Forbidden, ErrorDto("forbidden", "no write access to vault '${tv.id}'"))
+                    }
+                    val cur = vc.engine.read(req.from) ?: return@post call.notFound(req.from)
+                    if (cur.revision != req.expectedRevision) {
+                        publishConflict(vc, cur.path)
+                        return@post call.respond(HttpStatusCode.Conflict, ConflictBodyDto(cur.path, req.expectedRevision, cur.revision, cur.text))
+                    }
+                    val r = dev.svod.engine.core.CrossVaultMove.apply(
+                        vc.engine, tv.engine, tv.id, req.from, req.to, cur.text, req.expectedRevision, p.author,
+                    )
+                    when (val o = r.outcome) {
+                        is WriteOutcome.Success -> {
+                            publishCommit(tv, o, "move", p.author)
+                            publishCommit(vc, WriteOutcome.Success(r.sourceTrashPath!!, cur.revision, r.sourceCommit!!), "move", p.author)
+                            call.respond(MoveResultDto(o.path, o.revision, o.commit, r.rewrittenBacklinks, tv.id, r.sourceTrashPath))
+                        }
+                        is WriteOutcome.Conflict -> {
+                            publishConflict(if (o.path == dev.svod.engine.core.VaultPath.of(req.to).value) tv else vc, o.path)
+                            call.respond(HttpStatusCode.Conflict, o.toConflictDto())
+                        }
+                        is WriteOutcome.NotFound -> call.notFound(o.path)
+                        is WriteOutcome.Blocked -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorDto("blocked", o.findings.joinToString(", ")))
+                    }
+                    return@post
+                }
                 val moved = vc.engine.moveWithLinks(req.from, req.to, req.expectedRevision, principal().author)
                 when (val o = moved.outcome) {
                     is WriteOutcome.Success -> {

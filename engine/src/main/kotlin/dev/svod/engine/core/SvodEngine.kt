@@ -249,6 +249,16 @@ class SvodEngine private constructor(
         return move(from, to, expectedRevision, author)
     }
 
+    /**
+     * The source half of a move into another vault ([CrossVaultMove]): soft-delete [from] into `.trash/`
+     * (checked against [expectedRevision]; null is a conflict for an existing note) and rewrite every
+     * link to it in this vault to the qualified `[[toVault:toPath]]`, all in ONE commit. On success the
+     * outcome's path is the `.trash/` path.
+     */
+    suspend fun moveOut(from: String, expectedRevision: Revision?, toVault: String, toPath: String, author: Author): TransactionalMove =
+        timed { actor.submit { doMoveOut(VaultPath.of(from), expectedRevision, toVault, VaultPath.of(toPath), author) } }
+            .also { notifyCommit(it.outcome) }
+
     /** Vault-relative paths of all user files (excludes dot-directories and engine internals). */
     suspend fun list(): List<String> = actor.submit {
         val out = ArrayList<String>()
@@ -593,6 +603,39 @@ class SvodEngine private constructor(
         }
         val commit = git.commitPaths(listOf(fromP.value, toP.value) + rewritten, message, author) ?: git.headId()!!
         return TransactionalMove(WriteOutcome.Success(toP.value, current, commit), rewritten.sorted())
+    }
+
+    private fun doMoveOut(fromP: VaultPath, expected: Revision?, toVault: String, toP: VaultPath, author: Author): TransactionalMove {
+        val from = fromP.resolveAgainst(root)
+        if (!Files.isRegularFile(from)) return TransactionalMove(WriteOutcome.NotFound(fromP.value))
+        val bytes = Files.readAllBytes(from)
+        val current = git.blobId(bytes)
+        if (current != expected) {
+            return TransactionalMove(WriteOutcome.Conflict(fromP.value, expected, current, String(bytes, UTF_8)))
+        }
+        // Snapshot every note BEFORE trashing so backlink detection sees the pre-move paths.
+        val notes = readAllNotesOnActor()
+        val rewriter = LinkRewriter(notes.keys)
+
+        val trashTarget = uniqueTrashTarget(fromP)
+        Files.createDirectories(trashTarget.parent)
+        Files.move(from, trashTarget, StandardCopyOption.ATOMIC_MOVE)
+        cleanupEmptyParents(from.parent)
+        val trashRel = root.relativize(trashTarget).toString().replace('\\', '/')
+
+        val rewritten = ArrayList<String>()
+        for ((path, content) in notes) {
+            if (path == fromP.value) continue
+            val (updated, changed) = rewriter.rewrite(content, fromP.value, toP.value, qualifier = toVault)
+            if (changed) {
+                AtomicFile.write(root.resolve(path), updated.toByteArray(UTF_8), crash)
+                rewritten.add(path)
+            }
+        }
+        val suffix = if (rewritten.isEmpty()) "" else " (+${rewritten.size} backlinks)"
+        val message = "move-out: ${fromP.value} -> $toVault:${toP.value} (trash: $trashRel)$suffix"
+        val commit = git.commitPaths(listOf(fromP.value, trashRel) + rewritten, message, author) ?: git.headId()!!
+        return TransactionalMove(WriteOutcome.Success(trashRel, current, commit), rewritten.sorted())
     }
 
     private fun readAllNotesOnActor(): Map<String, String> {
