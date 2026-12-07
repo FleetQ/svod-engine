@@ -57,14 +57,6 @@ class SvodEngine private constructor(
 
     fun onCommit(listener: (commit: String) -> Unit) { commitListener = listener }
 
-    /**
-     * Per-vault read-only policy (`vaults[].readOnly`, or POST /api/v1/vaults/{id}/read-only). A flag
-     * that the agent tool guard (SvodTools) and the App API guard (AppApiAuth) read to refuse writes;
-     * the engine itself does NOT enforce it, so the file watcher, sync and crash recovery still commit.
-     */
-    @Volatile
-    var readOnly: Boolean = false
-
     private fun notifyCommit(outcome: WriteOutcome) {
         if (outcome is WriteOutcome.Success) commitListener?.invoke(outcome.commit)
     }
@@ -404,6 +396,14 @@ class SvodEngine private constructor(
         val after = git.commitPaths(paths.toList(), "external: ingest working-tree changes", author)
         if (after != null && after != before) after else null
     }.also { commit -> if (commit != null) commitListener?.invoke(commit) }
+
+    /**
+     * Per-vault read-only policy (`vaults[].readOnly`, or POST /api/v1/vaults/{id}/read-only). A flag
+     * that the agent tool guard (SvodTools) and the App API guard (AppApiAuth) read to refuse writes;
+     * the engine itself does NOT enforce it, so the file watcher, sync and crash recovery still commit.
+     */
+    @Volatile
+    var readOnly: Boolean = false
 
     override fun close() {
         try { actor.close() } finally {
