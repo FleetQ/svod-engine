@@ -213,6 +213,10 @@ enforced *before* the engine is touched.
 - `write` / `delete` / `move` take an optional `expectedRevision` for optimistic concurrency —
   a mismatch returns a structured `conflict` (with current content), not a protocol error.
 - `move` rewrites all backlinks atomically.
+- `move` with `toVault` moves a note into another vault: it is added there and soft-deleted to
+  `.trash/` here, and links to it here become `[[toVault:to]]`. Two attributed commits (one per vault,
+  each with a `move` audit entry); the agent needs a writer grant on both vaults. Attachments are
+  copied byte for byte.
 - A session-based (2025-11-25) MCP client that goes away without closing its session is dropped
   after `"mcp": { "sessionIdleMinutes": 30 }` (default 30) without a request; when it comes back it
   gets 404 and re-initializes. Stateless (2026-07-28) requests keep no session.
@@ -389,7 +393,7 @@ versioned single source of truth for every client — currently **0.43.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
-  `file/move` · `file/restore` · `file/history` · `file/diff` · `file/revision` · `file/blame` · `file/links` ·
+  `file/move` (`toVault` moves a note into another vault) · `file/restore` · `file/history` · `file/diff` · `file/revision` · `file/blame` · `file/links` ·
   `trash` (list soft-deleted files) · `changes` (vault-wide change feed, paged)
 - **Discovery:** `search` (filter-only "browse by tag" when `q` is omitted) · `graph` · `tags`
 - **Graph (thematic):** `graph/communities` · `graph/community` · `graph/status` · `graph/rebuild`

@@ -19,8 +19,12 @@ class LinkRewriter(allPaths: Set<String>) {
     fun linksTo(content: String, fromPath: String): Boolean =
         WikiLinks.extract(content).any { pointsTo(it, fromPath) }
 
-    /** Rewrite links pointing at [fromPath] to point at [toPath]. Returns (newContent, changed). */
-    fun rewrite(content: String, fromPath: String, toPath: String): Pair<String, Boolean> {
+    /**
+     * Rewrite links pointing at [fromPath] to point at [toPath]. Returns (newContent, changed).
+     * With a [qualifier] (the note moved to another vault) every matching link becomes the
+     * qualified path form `[[qualifier:toPath]]`, since a basename may be ambiguous over there.
+     */
+    fun rewrite(content: String, fromPath: String, toPath: String, qualifier: String? = null): Pair<String, Boolean> {
         var changed = false
         val out = LINK.replace(content) { m ->
             val inner = m.groupValues[1]
@@ -28,7 +32,9 @@ class LinkRewriter(allPaths: Set<String>) {
             val suffix = inner.substring(targetPart.length) // "", "#h", "|alias", "#h|alias"
             if (pointsTo(targetPart, fromPath)) {
                 changed = true
-                "[[" + newTargetFor(targetPart, fromPath, toPath) + suffix + "]]"
+                val newTarget = if (qualifier != null) "$qualifier:" + toPath.removeSuffix(".md")
+                else newTargetFor(targetPart, fromPath, toPath)
+                "[[" + newTarget + suffix + "]]"
             } else {
                 m.value
             }

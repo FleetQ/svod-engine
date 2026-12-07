@@ -37,10 +37,16 @@ data class ConflictBodyDto(
 )
 
 @Serializable
-data class MoveRequestDto(val from: String, val to: String, val expectedRevision: String? = null)
+data class MoveRequestDto(val from: String, val to: String, val expectedRevision: String? = null, val toVault: String? = null)
 
 @Serializable
-data class MoveResultDto(val path: String, val revision: String, val commit: String, val rewrittenBacklinks: List<String>)
+data class MoveResultDto(
+    val path: String, val revision: String, val commit: String, val rewrittenBacklinks: List<String>,
+    /** Set for a move into another vault: that vault's id ([path]/[revision]/[commit] are there). */
+    val toVault: String? = null,
+    /** Set for a move into another vault: where the source copy went in the source vault's `.trash/`. */
+    val sourceTrashPath: String? = null,
+)
 
 @Serializable
 data class RestoreRequestDto(val trashPath: String, val to: String? = null)

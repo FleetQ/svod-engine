@@ -33,6 +33,7 @@ from this repository, and facts about Basic Memory come from its public pages (s
 | **Runtime** | Fully in-process on one JVM, with in-process embeddings. No Python and no separate server | ⚠️ A Python package with a local SQLite index |
 | **Search** | Hybrid BM25 + vector search fused with RRF | ⚠️ Full-text first. Check its docs for the current semantic search support |
 | **Replication** | Git transport between hosts | ⚠️ Its cloud product syncs between devices |
+| **Moving notes between vaults** | One MCP `move` (or App API `file/move`) call with `toVault`: an attributed commit in each vault, the source copy soft-deleted to `.trash/` and restorable, links in the source vault rewritten to `[[toVault:to]]` | ⚠️ Check its docs; not verified here |
 
 What this means in practice: Basic Memory v1.x reportedly closes some of the gap on write checks
 and authorship. The differences that remain are git history and review. Every Svod write is its

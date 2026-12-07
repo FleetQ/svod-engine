@@ -26,6 +26,14 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Moving a note between vaults: the MCP `move` tool and `POST /api/v1/file/move` take an optional `toVault`.
+  The note is written to `to` in that vault (refused when a note is already there), then soft-deleted to
+  `.trash/` in the source vault, checked against `expectedRevision`; links to it in the source vault become
+  `[[toVault:to]]` in the same commit. Two commits attributed to the caller, not atomic across repos: if the
+  source step fails, the new copy is soft-deleted again, so nothing is lost. Over MCP both vaults' audit logs
+  get a `move` entry and the agent needs a writer grant on both. `MoveResult` gains optional `toVault` and
+  `sourceTrashPath`; without `toVault` nothing changes. Attachments and other files that are not UTF-8
+  Markdown are copied byte for byte.
 - `svod-engine stdio [--url <mcp-url>]`: a built-in stdio bridge for MCP clients that only start local
   commands (Claude Desktop). It forwards newline-delimited JSON-RPC on stdin/stdout to a running engine's
   `/mcp` endpoint (`--url`, else `SVOD_MCP_URL`, else `http://127.0.0.1:7518/mcp`) with the bearer token from
