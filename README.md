@@ -290,6 +290,9 @@ Claude Code — run:
 claude mcp add --transport http svod-memory http://127.0.0.1:7518/mcp --header "Authorization: Bearer friday-write-token"
 ```
 
+Or install the Claude Code plugin (`/plugin install svod@svod`, see "Find Svod in MCP directories"),
+which reads the token from `SVOD_AGENT_TOKEN`.
+
 Codex CLI — add to `~/.codex/config.toml`:
 
 ```toml
@@ -771,12 +774,33 @@ set in every shell that runs `gemini` (e.g. export it from your shell profile), 
 If your Gemini CLI does not fill in the variable, use the `~/.gemini/settings.json` snippet under
 "Connecting an LLM agent" instead.
 
+**Claude Code plugin.** [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) and
+[`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) make the repo a Claude Code
+plugin marketplace with one plugin, `svod`. Set the token in your shell, start `claude`, then type
+inside Claude Code:
+
+```sh
+export SVOD_AGENT_TOKEN=<agent token>
+```
+
+```text
+/plugin marketplace add FleetQ/svod-engine
+/plugin install svod@svod
+```
+
+The plugin adds the `svod-memory` HTTP server at `http://127.0.0.1:7518/mcp` with the header
+`Authorization: Bearer ${SVOD_AGENT_TOKEN}`: the token is read from the environment and never stored
+in the plugin, so `SVOD_AGENT_TOKEN` must be set in every shell that starts `claude`. If your Claude
+Code does not fill in the variable, use the `claude mcp add` line under "Connecting an LLM agent"
+instead.
+
 [`llms.txt`](llms.txt) at the repo root is a short summary for AI assistants and crawlers: what
 Svod is, the MCP tools, how to install and connect, and links to the comparison and security pages.
 
-When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json` and in
-`gemini-extension.json` too — `McpDirectoryManifestTest` and `GeminiExtensionManifestTest` fail
-until they match. Also update the version in `llms.txt`, which `LlmsTxtConsistencyTest` checks.
+When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json`, in
+`gemini-extension.json`, in `.claude-plugin/plugin.json` and in `.claude-plugin/marketplace.json`
+too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and `ClaudeCodePluginManifestTest`
+fail until they match. Also update the version in `llms.txt`, which `LlmsTxtConsistencyTest` checks.
 
 ## Layout
 

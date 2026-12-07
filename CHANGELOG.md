@@ -18,6 +18,12 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Claude Code plugin marketplace: `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json` at the
+  repo root, so `/plugin marketplace add FleetQ/svod-engine` then `/plugin install svod@svod` connects Claude
+  Code to the local MCP endpoint. The plugin declares the `svod-memory` HTTP server inline and reads its token
+  from `SVOD_AGENT_TOKEN`; no token is stored in the repo and the plugin ships no hooks.
+  `ClaudeCodePluginManifestTest` keeps its version, server name, URL and docs in line with the engine. The App
+  API contract does not change.
 - Moving a note between vaults: the MCP `move` tool and `POST /api/v1/file/move` take an optional `toVault`.
   The note is written to `to` in that vault (refused when a note is already there), then soft-deleted to
   `.trash/` in the source vault, checked against `expectedRevision`; links to it in the source vault become
