@@ -340,7 +340,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .audit-head .verb { flex: 1 1 auto; }
 .audit-item .detail { overflow-wrap: anywhere; }
 .badge.outcome { color: var(--ink-dim); }
-.badge.outcome-blocked, .badge.outcome-denied, .badge.outcome-rate_limited {
+.badge.outcome-blocked, .badge.outcome-denied, .badge.outcome-rate_limited,
+.badge.outcome-read_only {
   color: var(--accent); border-color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .badge.outcome-internal_error { color: var(--bad); border-color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }

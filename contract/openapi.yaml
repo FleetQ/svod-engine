@@ -2812,7 +2812,7 @@ components:
         tsMs: { type: integer, format: int64, description: "Same instant as `ts`, in epoch milliseconds." }
         agentId: { type: string }
         tool: { type: string, description: "MCP tool (or App API action, e.g. conflicts.resolve) that was attempted." }
-        outcome: { type: string, description: "e.g. ok, blocked, conflict, denied, rate_limited, not_found, secret-override." }
+        outcome: { type: string, description: "e.g. ok, blocked, conflict, denied, rate_limited, read_only, not_found, secret-override." }
         path: { type: string, nullable: true }
         target: { type: string, nullable: true }
         revision: { type: string, nullable: true }

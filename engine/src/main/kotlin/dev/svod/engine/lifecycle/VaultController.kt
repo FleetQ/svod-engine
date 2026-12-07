@@ -140,13 +140,20 @@ class VaultController(
     override suspend fun setReadOnly(id: String, readOnly: Boolean): Boolean {
         val vc = vaults.context(id)?.takeIf { it.id == id }
             ?: throw VaultReadOnlySwitch.UnknownVault("unknown vault: $id")
+        val previous = vc.engine.readOnly
         vc.engine.readOnly = readOnly
-        configStore.update { cur ->
-            cur.copy(
-                vaults = cur.resolvedVaults().map { if (it.id == id) it.copy(readOnly = readOnly) else it },
-                vaultPath = null,
-                defaultVault = cur.defaultVaultId(),
-            )
+        try {
+            configStore.update { cur ->
+                cur.copy(
+                    vaults = cur.resolvedVaults().map { if (it.id == id) it.copy(readOnly = readOnly) else it },
+                    vaultPath = null,
+                    defaultVault = cur.defaultVaultId(),
+                )
+            }
+        } catch (e: Exception) {
+            // Keep the live flag in step with the persisted config when saving fails.
+            vc.engine.readOnly = previous
+            throw e
         }
         return readOnly
     }
