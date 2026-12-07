@@ -5,12 +5,15 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
  * Keeps docs/compare-reviewed-memory.md honest: its sections, its MCP tool count (the live tools/list), its App API
  * contract version, a non-empty "where the others fit better" section, linked, dated sources, and a ⚠️ plus a date
- * on every competitor table cell and every bullet that names a competitor.
+ * on every competitor table cell and every bullet that names a competitor. It also pins the install-paths row (its
+ * Svod cell checked against the repo's plugin marketplace and server.json), the latest ipiton research date in the
+ * sources, and a note on where agent-memory-mcp is ahead of Svod (Homebrew, drift_scan).
  */
 class CompareReviewedMemoryDocsConsistencyTest {
 
@@ -137,5 +140,47 @@ class CompareReviewedMemoryDocsConsistencyTest {
             }
         }
         assertTrue(bad.isEmpty(), "$PAGE Memmo and agent-memory-mcp cells must be marked ⚠️ with a YYYY-MM-DD date: $bad")
+    }
+
+    @Test
+    fun `the table has an install paths row backed by the repo`() {
+        val row = assertNotNull(
+            section("Where Svod differs").lines().firstOrNull { it.startsWith("| **Install paths** |") },
+            "$PAGE '## Where Svod differs' has no '| **Install paths** |' row",
+        )
+        val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
+        assertEquals(4, cells.size, "$PAGE Install paths row must have 4 cells: $row")
+        val svod = cells[1]
+        assertTrue("/plugin install svod@svod" in svod, "$PAGE Install paths Svod cell must name '/plugin install svod@svod'")
+        assertTrue("server.json" in svod, "$PAGE Install paths Svod cell must name 'server.json'")
+        // The Svod claims must be true of this repository.
+        listOf("server.json", "gemini-extension.json", ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json")
+            .forEach { assertTrue(Files.exists(repoRoot.resolve(it)), "$PAGE claims an install path but $it does not exist") }
+        val marketplace = Files.readString(repoRoot.resolve(".claude-plugin/marketplace.json"))
+        assertTrue(Regex(""""name"\s*:\s*"svod"""").findAll(marketplace).count() >= 2,
+            ".claude-plugin/marketplace.json must name the marketplace and the plugin 'svod' for 'svod@svod'")
+        val ipiton = cells[3]
+        assertTrue("⚠️" in ipiton && "2026-12-06" in ipiton, "$PAGE Install paths agent-memory-mcp cell must be ⚠️ and dated 2026-12-06")
+    }
+
+    @Test
+    fun `the ipiton source bullet carries the latest research date`() {
+        val bullets = section("Sources and date").lines().filter { it.startsWith("- ") && "ipiton/agent-memory-mcp" in it }
+        assertTrue(bullets.isNotEmpty(), "$PAGE '## Sources and date' has no ipiton/agent-memory-mcp bullet")
+        assertTrue(bullets.any { "2026-12-06" in it }, "$PAGE ipiton source bullet must carry 2026-12-06: $bullets")
+    }
+
+    @Test
+    fun `Where the others fit better notes where agent-memory-mcp is ahead`() {
+        val bullets = mutableListOf<StringBuilder>()
+        section("Where the others fit better").lines().drop(1).forEach { line ->
+            when {
+                line.startsWith("- ") -> bullets += StringBuilder(line)
+                line.startsWith("  ") && bullets.isNotEmpty() -> bullets.last().append(' ').append(line.trim())
+            }
+        }
+        val ahead = bullets.map { it.toString() }
+            .filter { "agent-memory-mcp" in it && "drift_scan" in it && "Homebrew" in it }
+        assertTrue(ahead.isNotEmpty(), "$PAGE '## Where the others fit better' needs a bullet naming agent-memory-mcp, drift_scan and Homebrew")
     }
 }
