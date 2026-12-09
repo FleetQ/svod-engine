@@ -567,7 +567,7 @@ nothing new leaves the file untouched, and text outside the markers is never cha
 has passed, `contradicts` links whose target is missing or whose two notes are both still active, `status: active`
 notes whose file has had no commit for `--stale-days N` days (default 180), provisional or needs-review notes with
 no commit for `--review-days N` days (default 7; the Memory review queue's rule, but `messy/` drafts are not linted), and broken
-`[[wikilinks]]`. Active notes whose text is the same after ignoring case, punctuation, whitespace and `<private>`
+`[[wikilinks]]`. Active notes that are not `private: true` and whose text is the same after ignoring case, punctuation, whitespace and `<private>`
 spans are reported as duplicates once per group, with the other paths listed. It prints
 only paths, link targets and dates, never note text; links inside `<private>` spans or in `private: true` notes
 are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
