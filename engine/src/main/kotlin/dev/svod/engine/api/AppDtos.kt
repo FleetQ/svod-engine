@@ -1,5 +1,6 @@
 package dev.svod.engine.api
 
+import dev.svod.engine.memory.VaultLint
 import kotlinx.serialization.Serializable
 
 /** Wire DTOs for the App API. Field names/shapes mirror `contract/openapi.yaml`. */
@@ -305,6 +306,50 @@ data class AuditPageDto(
     val skipped: Int,
     val nextBefore: Long? = null,
 )
+
+/** One lint finding, as in `svod-engine lint --json`: paths, link targets and dates only, never note bodies. */
+@Serializable
+data class LintFindingDto(
+    val check: String,
+    val level: String = "fail",
+    val path: String,
+    val message: String,
+    val fix: String,
+)
+
+@Serializable
+data class LintSummaryDto(
+    val total: Int,
+    val expired: Int,
+    val contradictions: Int,
+    val stale: Int,
+    val pendingReview: Int,
+    val brokenLinks: Int,
+    val staleDays: Int,
+    val reviewDays: Int,
+)
+
+/** `GET /api/v1/lint`: the `lint --json` report without `command`/`exitCode`. */
+@Serializable
+data class LintReportDto(val summary: LintSummaryDto, val findings: List<LintFindingDto>)
+
+/** Counts the same way as the CLI's `lintReport` (contradictions = dangling + unresolved). */
+fun lintReportDto(findings: List<VaultLint.Finding>, staleDays: Int, reviewDays: Int): LintReportDto {
+    fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
+    return LintReportDto(
+        LintSummaryDto(
+            total = findings.size,
+            expired = count(VaultLint.Kind.EXPIRED),
+            contradictions = count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION),
+            stale = count(VaultLint.Kind.STALE),
+            pendingReview = count(VaultLint.Kind.PENDING_REVIEW),
+            brokenLinks = count(VaultLint.Kind.BROKEN_LINK),
+            staleDays = staleDays,
+            reviewDays = reviewDays,
+        ),
+        findings.map { LintFindingDto(VaultLint.label(it.kind), "fail", it.path, it.detail, VaultLint.fix(it.kind)) },
+    )
+}
 
 /**
  * How to settle a sync conflict. `resolution` (0.36.0): `content` (default) writes [content] through

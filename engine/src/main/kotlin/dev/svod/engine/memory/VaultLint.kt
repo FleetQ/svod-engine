@@ -9,7 +9,8 @@ import java.time.Instant
 /**
  * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at`, `contradicts`
  * links whose target is missing or whose notes are both active, approved (`status: active`) notes with no commit for
- * a number of days, notes awaiting review for longer than `reviewDays`, and broken `[[wikilinks]]`.
+ * a number of days, notes awaiting review for longer than `reviewDays`, and broken `[[wikilinks]]`. On a running
+ * engine an admin gets the same report for any vault from `GET /api/v1/lint`.
  *
  * Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
  * cannot reach the output. Notes under messy/ or a dot-folder are skipped, as in [RulesExport.collect].
@@ -113,6 +114,26 @@ object VaultLint {
     private fun awaitsReview(doc: ParsedDoc, now: Long): Boolean =
         (doc.status == "provisional" || doc.needsReview) && doc.status != "revoked" && doc.supersededBy == null &&
             !(doc.expiresAt != null && doc.expiresAt <= now) && !doc.private
+
+    /** The check name a finding carries in the CLI and App API reports. */
+    fun label(kind: Kind): String = when (kind) {
+        Kind.EXPIRED -> "expired"
+        Kind.DANGLING_CONTRADICTS -> "dangling-contradicts"
+        Kind.UNRESOLVED_CONTRADICTION -> "contradiction"
+        Kind.STALE -> "stale"
+        Kind.PENDING_REVIEW -> "pending-review"
+        Kind.BROKEN_LINK -> "broken-link"
+    }
+
+    /** One-line fix per kind; exhaustive, so a new kind cannot be left without one. */
+    fun fix(kind: Kind): String = when (kind) {
+        Kind.EXPIRED -> "renew expires_at or delete the note"
+        Kind.DANGLING_CONTRADICTS -> "fix or remove the contradicts link"
+        Kind.UNRESOLVED_CONTRADICTION -> "resolve the contradiction and supersede one note"
+        Kind.STALE -> "review the note and re-approve it or archive it"
+        Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
+        Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
+    }
 
     /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */
     const val DEFAULT_REVIEW_DAYS = 7

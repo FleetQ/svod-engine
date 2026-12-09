@@ -451,25 +451,6 @@ private fun runExportRules(args: List<String>) {
     }
 }
 
-private val LINT_LABELS = mapOf(
-    VaultLint.Kind.EXPIRED to "expired",
-    VaultLint.Kind.DANGLING_CONTRADICTS to "dangling-contradicts",
-    VaultLint.Kind.UNRESOLVED_CONTRADICTION to "contradiction",
-    VaultLint.Kind.STALE to "stale",
-    VaultLint.Kind.PENDING_REVIEW to "pending-review",
-    VaultLint.Kind.BROKEN_LINK to "broken-link",
-)
-
-/** One-line fix per lint kind, used by the `--json` report; exhaustive, so a new kind cannot be left without one. */
-private fun lintFix(kind: VaultLint.Kind): String = when (kind) {
-    VaultLint.Kind.EXPIRED -> "renew expires_at or delete the note"
-    VaultLint.Kind.DANGLING_CONTRADICTS -> "fix or remove the contradicts link"
-    VaultLint.Kind.UNRESOLVED_CONTRADICTION -> "resolve the contradiction and supersede one note"
-    VaultLint.Kind.STALE -> "review the note and re-approve it or archive it"
-    VaultLint.Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
-    VaultLint.Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
-}
-
 /**
  * Lints the config's default vault ([SvodConfig.vault]) and returns the report lines and the exit code: 1 when there
  * are findings, else 0. Writes nothing to the vault. With [json] the lines are one JSON object
@@ -515,11 +496,11 @@ internal fun lintReport(
             putJsonArray("findings") {
                 findings.forEach { f ->
                     addJsonObject {
-                        put("check", LINT_LABELS.getValue(f.kind))
+                        put("check", VaultLint.label(f.kind))
                         put("level", "fail")
                         put("path", f.path)
                         put("message", f.detail)
-                        put("fix", lintFix(f.kind))
+                        put("fix", VaultLint.fix(f.kind))
                     }
                 }
             }
@@ -529,7 +510,7 @@ internal fun lintReport(
     val lines = ArrayList<String>()
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
         "$stale stale, $pendingReview pending review, $brokenLinks broken links)"
-    findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
+    findings.forEach { lines += "  ${VaultLint.label(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
 }
 
