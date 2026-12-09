@@ -67,6 +67,16 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `the Mem0 import row names the CLI subcommand`() {
+        val row = readme.lines().firstOrNull { it.startsWith("| **Mem0 import**") }
+        assertTrue(row != null, "README has no '**Mem0 import**' table row")
+        assertTrue(
+            "svod-engine import-mem0 <config.json> <export.json> [into] [--review]" in row,
+            "README '**Mem0 import**' row does not name the import-mem0 subcommand: $row",
+        )
+    }
+
+    @Test
     fun `the Connecting an LLM agent snippets equal the init output`() {
         val dir = Files.createTempDirectory("svod-readme")
         val config = dev.svod.engine.lifecycle.ConfigInit.generate(dir, "none", "friday-write-token")

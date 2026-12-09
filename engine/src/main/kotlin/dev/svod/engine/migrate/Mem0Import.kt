@@ -25,6 +25,11 @@ import java.nio.file.Path
  * `skipped` as `entry i: reason` and do not abort the import.
  *
  * Accepted shapes: a top-level array, or an object holding a `results` or `memories` array.
+ *
+ * With `review` (the CLI's `import-mem0 --review`) each note also gets `type: fact` (the `remember` tool's default
+ * type) and `status: provisional`, so it lands in the memory review queue (`awaitsReview` in
+ * memory/MemoryReview.kt) and stays out of default recall until a person approves it. Without it no type or status
+ * is written, so notes stay byte-identical to earlier imports (the App API import never sets it).
  */
 object Mem0Import {
 
@@ -37,6 +42,7 @@ object Mem0Import {
         engine: SvodEngine,
         author: Author = Author("mem0-import", "import@svod.localhost"),
         into: String = "mem0",
+        review: Boolean = false,
     ): ObsidianImport.Result {
         // An unreadable export is a bad `source` (400 at the API), not a server error, and is not
         // reported as invalid JSON.
@@ -79,7 +85,7 @@ object Mem0Import {
         val unchanged = ArrayList<String>()
         // Note texts are built per chunk, so only one chunk of them is in memory at a time.
         for (chunk in entries.chunked(CHUNK)) {
-            val batch = chunk.map { BatchEntry.Text("$prefix${it.id}.md", noteText(it.id, it.memory, it.obj)) }
+            val batch = chunk.map { BatchEntry.Text("$prefix${it.id}.md", noteText(it.id, it.memory, it.obj, review)) }
             val r = engine.writeBatch(batch, author, "import: mem0, ${batch.size} memories")
             imported += r.written; unchanged += r.unchanged; skipped += r.skipped
         }
@@ -88,7 +94,7 @@ object Mem0Import {
 
     private class Pending(val id: String, val memory: String, val obj: JsonObject)
 
-    private fun noteText(id: String, memory: String, obj: JsonObject): String {
+    private fun noteText(id: String, memory: String, obj: JsonObject, review: Boolean): String {
         // Cut at 80 chars without splitting a surrogate pair (an emoji at the boundary).
         val title = memory.trim().lineSequence().first().trim().let { line ->
             val cut = line.take(80)
@@ -99,6 +105,10 @@ object Mem0Import {
             "source" to "mem0",
             "mem0_id" to id,
         )
+        if (review) {
+            fm["type"] = "fact"
+            fm["status"] = "provisional"
+        }
         str(obj["created_at"])?.let { fm["created"] = it }
         str(obj["updated_at"])?.let { fm["updated"] = it }
         for (k in listOf("user_id", "agent_id", "app_id", "run_id")) str(obj[k])?.let { fm["mem0_$k"] = it }

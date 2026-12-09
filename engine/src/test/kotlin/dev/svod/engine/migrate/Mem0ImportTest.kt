@@ -95,6 +95,40 @@ class Mem0ImportTest {
     }
 
     @Test
+    fun `review import writes type fact and status provisional`() = runBlocking {
+        val src = export(sample)
+        engineOn().use { engine ->
+            val r = Mem0Import.import(src, engine, review = true)
+            assertEquals(listOf("mem0/a1b2-c3.md"), r.imported)
+            val doc = MarkdownChunker.parse(engine.read("mem0/a1b2-c3.md")!!.text)
+            assertEquals("fact", doc.frontmatter["type"])
+            assertEquals("provisional", doc.frontmatter["status"])
+            assertEquals("Prefers window seats", doc.frontmatter["title"])
+            assertEquals("mem0", doc.frontmatter["source"])
+            assertEquals("a1b2-c3", doc.frontmatter["mem0_id"])
+            assertEquals(listOf("mem0", "food", "travel-plans"), doc.frontmatter["tags"])
+        }
+    }
+
+    @Test
+    fun `default import writes no type or status and a review rerun does not overwrite`() = runBlocking {
+        val src = export(sample)
+        engineOn().use { engine ->
+            Mem0Import.import(src, engine)
+            val before = engine.read("mem0/a1b2-c3.md")!!.text
+            val doc = MarkdownChunker.parse(before)
+            assertTrue("type" !in doc.frontmatter && "status" !in doc.frontmatter, doc.frontmatter.toString())
+            val head = engine.head()
+
+            val again = Mem0Import.import(src, engine, review = true)
+            assertEquals(listOf("mem0/a1b2-c3.md"), again.skipped)
+            assertTrue(again.imported.isEmpty() && again.unchanged.isEmpty(), again.toString())
+            assertEquals(before, engine.read("mem0/a1b2-c3.md")!!.text)
+            assertEquals(head, engine.head())
+        }
+    }
+
+    @Test
     fun `malformed entries are reported as skipped and do not abort the import`() = runBlocking {
         val src = export(
             """

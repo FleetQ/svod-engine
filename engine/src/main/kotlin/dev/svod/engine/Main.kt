@@ -20,6 +20,7 @@ import dev.svod.engine.memory.RulesExport
 import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.migrate.BasicMemoryImport
 import dev.svod.engine.migrate.ClaudeMemoryImport
+import dev.svod.engine.migrate.Mem0Import
 import dev.svod.engine.migrate.NotionImport
 import dev.svod.engine.migrate.ObsidianImport
 import dev.svod.engine.security.SecretScanner
@@ -54,6 +55,9 @@ import kotlin.system.exitProcess
  * export under `into` (default `notion`), removing page ids from names and turning page links into wikilinks.
  * `svod-engine import-claude-memory <config.json> <memory-dir> [into]` imports a Claude Code memory folder under
  * `into` (default `claude-memory`), tagging each memory with its type and resolving `[[name]]` links; MEMORY.md is skipped.
+ * `svod-engine import-mem0 <config.json> <export.json> [into] [--review]` imports a Mem0 JSON export file, one note
+ * per memory under `into` (default `mem0`), like POST /api/v1/import with format mem0; `--review` also marks each
+ * note `type: fact`, `status: provisional` so it waits in the memory review queue until approved (see [Mem0Import]).
  *
  * First run: `svod-engine init [dir] [--embedder none|onnx-local]` writes a new `dir/config.json`
  * (default `~/svod`, one WRITE agent with a random token; never overwrites) and prints the MCP
@@ -80,7 +84,8 @@ import kotlin.system.exitProcess
  *
  * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]` reports expired notes,
  * dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes awaiting review for
- * more than `--review-days` days (default 7) and broken wikilinks in the default vault without writing anything;
+ * more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the default vault
+ * without writing anything;
  * exits 1 when anything is found, with the engine stopped (see [VaultLint]).
  *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
@@ -127,6 +132,7 @@ fun main(args: Array<String>) {
         is Command.ImportBasicMemory -> return runImportBasicMemory(cmd.args)
         is Command.ImportNotion -> return runImportNotion(cmd.args)
         is Command.ImportClaudeMemory -> return runImportClaudeMemory(cmd.args)
+        is Command.ImportMem0 -> return runImportMem0(cmd.args)
         is Command.Clone -> return runClone(cmd.args)
         is Command.Init -> return runInit(cmd.args)
         is Command.Doctor -> return runDoctor(cmd.args)
@@ -166,6 +172,7 @@ internal sealed interface Command {
     data class ImportBasicMemory(val args: List<String>) : Command
     data class ImportNotion(val args: List<String>) : Command
     data class ImportClaudeMemory(val args: List<String>) : Command
+    data class ImportMem0(val args: List<String>) : Command
     data class Clone(val args: List<String>) : Command
     data class Init(val args: List<String>) : Command
     data class Doctor(val args: List<String>) : Command
@@ -191,6 +198,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "import-basic-memory" -> Command.ImportBasicMemory(args.drop(1))
         first == "import-notion" -> Command.ImportNotion(args.drop(1))
         first == "import-claude-memory" -> Command.ImportClaudeMemory(args.drop(1))
+        first == "import-mem0" -> Command.ImportMem0(args.drop(1))
         first == "clone" -> Command.Clone(args.drop(1))
         first == "init" -> Command.Init(args.drop(1))
         first == "doctor" -> Command.Doctor(args.drop(1))
@@ -239,6 +247,8 @@ internal fun usageText(): String = """
     |      import an unzipped Notion Markdown & CSV export (default into: notion; CSVs skipped), then exit (engine stopped)
     |  svod-engine import-claude-memory <config.json> <memory-dir> [into]
     |      import a Claude Code memory folder (type → tag, [[name]] links resolved, MEMORY.md skipped), then exit (engine stopped)
+    |  svod-engine import-mem0 <config.json> <export.json> [into] [--review]
+    |      import a Mem0 JSON export, one note per memory (default into: mem0); --review marks them type fact, status provisional for the review queue, then exit (engine stopped)
     |  svod-engine clone <remote> <dest-dir> <vaultId> [local-branch] [--branch <sync-branch>]
     |      clone an existing synced vault onto this machine, then exit
     |  svod-engine --help | -h
@@ -458,6 +468,7 @@ private val LINT_LABELS = mapOf(
     VaultLint.Kind.STALE to "stale",
     VaultLint.Kind.PENDING_REVIEW to "pending-review",
     VaultLint.Kind.BROKEN_LINK to "broken-link",
+    VaultLint.Kind.DUPLICATE to "duplicate",
 )
 
 /** One-line fix per lint kind, used by the `--json` report; exhaustive, so a new kind cannot be left without one. */
@@ -468,6 +479,7 @@ private fun lintFix(kind: VaultLint.Kind): String = when (kind) {
     VaultLint.Kind.STALE -> "review the note and re-approve it or archive it"
     VaultLint.Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
     VaultLint.Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
+    VaultLint.Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
 }
 
 /**
@@ -497,6 +509,7 @@ internal fun lintReport(
     val stale = count(VaultLint.Kind.STALE)
     val pendingReview = count(VaultLint.Kind.PENDING_REVIEW)
     val brokenLinks = count(VaultLint.Kind.BROKEN_LINK)
+    val duplicates = count(VaultLint.Kind.DUPLICATE)
     val code = if (findings.isEmpty()) 0 else 1
     if (json) {
         val obj = buildJsonObject {
@@ -509,6 +522,7 @@ internal fun lintReport(
                 put("stale", stale)
                 put("pendingReview", pendingReview)
                 put("brokenLinks", brokenLinks)
+                put("duplicates", duplicates)
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
             }
@@ -528,7 +542,7 @@ internal fun lintReport(
     }
     val lines = ArrayList<String>()
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
-        "$stale stale, $pendingReview pending review, $brokenLinks broken links)"
+        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates)"
     findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
 }
@@ -768,6 +782,53 @@ private fun runImportNotion(args: List<String>) {
 private fun runImportClaudeMemory(args: List<String>) {
     require(args.size >= 2) { "usage: svod-engine import-claude-memory <config.json> <memory-dir> [into]" }
     runImportWith(args) { source, engine, into -> ClaudeMemoryImport.import(source, engine, into = into.ifEmpty { "claude-memory" }) }
+}
+
+/**
+ * Imports the Mem0 export file [export] into the config's default vault under [into] (default `mem0`) and returns the
+ * report lines and exit code 0. With [review] the notes are `type: fact`, `status: provisional` (the review queue).
+ * Run with the engine stopped.
+ */
+internal fun importMem0Report(config: SvodConfig, export: Path, into: String, review: Boolean): Pair<List<String>, Int> {
+    val vault = config.vault()
+    // SvodEngine.open would create and git-init a mistyped or unmounted vault path.
+    require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
+    require(Files.isRegularFile(export)) { "export is not a file: $export" }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    return SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        val r = runBlocking { Mem0Import.import(export, engine, into = into.ifEmpty { "mem0" }, review = review) }
+        val lines = ArrayList<String>()
+        lines += "import: ${r.imported.size} imported, ${r.unchanged.size} unchanged, ${r.skipped.size} skipped"
+        if (r.skipped.isNotEmpty()) lines += "  skipped (present-but-differs / blocked): ${r.skipped.joinToString(", ")}"
+        if (review && r.imported.isNotEmpty()) {
+            lines += "  ${r.imported.size} memories await review: GET /api/v1/memory/review or the app's review queue"
+        }
+        lines to 0
+    }
+}
+
+/** `svod-engine import-mem0 <config.json> <export.json> [into] [--review]`: engine stopped. */
+private fun runImportMem0(argv: List<String>) {
+    val usage = "usage: svod-engine import-mem0 <config.json> <export.json> [into] [--review]"
+    val review = "--review" in argv
+    val args = argv.filter { it != "--review" }
+    if (args.size !in 2..3 || args.any { it.startsWith("-") }) {
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        importMem0Report(config, Paths.get(args[1]), args.getOrNull(2) ?: "", review)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine import-mem0: ${e.message} — stop the engine first (or use POST /api/v1/import while it runs)")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine import-mem0: ${e.message}")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
 }
 
 private fun runImportWith(args: List<String>, run: suspend (Path, SvodEngine, String) -> ObsidianImport.Result) {
