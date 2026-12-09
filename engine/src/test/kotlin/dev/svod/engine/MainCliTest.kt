@@ -238,7 +238,8 @@ class MainCliTest {
                 assertTrue(engine.write("wait.md", "---\nstatus: provisional\n---\nbody\n", null, a) is WriteOutcome.Success)
             }
         }
-        val later = now + 8 * 86_400L
+        // From the wall clock after the commit, not `now`: the engine opens above can take longer than its 10 s margin.
+        val later = System.currentTimeMillis() / 1000 + 8 * 86_400L + 10
         val (laterLines, _) = lintReport(dirtyConfig, 180, later, json = true)
         val laterObj = Json.parseToJsonElement(laterLines.single()).jsonObject
         assertEquals(1, laterObj["summary"]!!.jsonObject["pendingReview"]!!.jsonPrimitive.int)

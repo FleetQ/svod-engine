@@ -80,7 +80,8 @@ import kotlin.system.exitProcess
  *
  * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]` reports expired notes,
  * dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes awaiting review for
- * more than `--review-days` days (default 7) and broken wikilinks in the default vault without writing anything; exits 1 when anything is found, with the engine stopped (see [VaultLint]).
+ * more than `--review-days` days (default 7) and broken wikilinks in the default vault without writing anything;
+ * exits 1 when anything is found, with the engine stopped (see [VaultLint]).
  *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
@@ -465,7 +466,7 @@ private fun lintFix(kind: VaultLint.Kind): String = when (kind) {
     VaultLint.Kind.DANGLING_CONTRADICTS -> "fix or remove the contradicts link"
     VaultLint.Kind.UNRESOLVED_CONTRADICTION -> "resolve the contradiction and supersede one note"
     VaultLint.Kind.STALE -> "review the note and re-approve it or archive it"
-    VaultLint.Kind.PENDING_REVIEW -> "approve or reject it in Memory review"
+    VaultLint.Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
     VaultLint.Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
 }
 
@@ -479,7 +480,7 @@ internal fun lintReport(
     staleDays: Int,
     nowEpoch: Long = System.currentTimeMillis() / 1000,
     json: Boolean = false,
-    reviewDays: Int = 7,
+    reviewDays: Int = VaultLint.DEFAULT_REVIEW_DAYS,
 ): Pair<List<String>, Int> {
     val vault = config.vault()
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
@@ -539,7 +540,7 @@ private fun runLint(rawArgs: List<String>) {
     val flag = argv.indexOf("--stale-days")
     val staleDays = if (flag < 0) 180 else argv.getOrNull(flag + 1)?.toIntOrNull()?.takeIf { it > 0 }
     val reviewFlag = argv.indexOf("--review-days")
-    val reviewDays = if (reviewFlag < 0) 7 else argv.getOrNull(reviewFlag + 1)?.toIntOrNull()?.takeIf { it > 0 }
+    val reviewDays = if (reviewFlag < 0) VaultLint.DEFAULT_REVIEW_DAYS else argv.getOrNull(reviewFlag + 1)?.toIntOrNull()?.takeIf { it > 0 }
     // Drop each flag and its value before the positional check.
     val dropped = listOf(flag, reviewFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
     val args = argv.filterIndexed { i, _ -> i !in dropped }

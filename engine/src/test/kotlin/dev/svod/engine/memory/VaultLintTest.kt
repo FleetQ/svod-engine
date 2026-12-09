@@ -115,7 +115,8 @@ class VaultLintTest {
         assertTrue(pending(7, now).isEmpty())
         // The default is 7 days.
         assertTrue(lint(at = now + 6 * 86_400L).none { it.kind == Kind.PENDING_REVIEW })
-        val later = now + 8 * 86_400L
+        // From the wall clock after the commits, so slow writes cannot eat `now`'s 10 s margin.
+        val later = System.currentTimeMillis() / 1000 + 8 * 86_400L + 10
         val found = lint(at = later).filter { it.kind == Kind.PENDING_REVIEW }
         assertEquals(listOf("exp.md", "flag.md", "prov.md"), found.map { it.path })
         assertTrue(found.all { it.detail == "awaiting review for 8 days" }, found.toString())

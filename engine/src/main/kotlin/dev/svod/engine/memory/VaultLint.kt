@@ -27,7 +27,7 @@ object VaultLint {
         engine: SvodEngine,
         staleDays: Int,
         nowEpoch: Long = System.currentTimeMillis() / 1000,
-        reviewDays: Int = 7,
+        reviewDays: Int = DEFAULT_REVIEW_DAYS,
     ): List<Finding> {
         val all = engine.readAllNotes()
         val notes = all.filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
@@ -106,8 +106,14 @@ object VaultLint {
         doc.status != "provisional" && doc.status != "revoked" && doc.supersededBy == null &&
             !(doc.expiresAt != null && doc.expiresAt <= now)
 
-    /** Same rule as the Memory review queue: provisional or needs-review, not revoked, superseded, expired or private. */
+    /**
+     * The Memory review queue's rule (provisional or needs-review, not revoked, superseded, expired or private);
+     * unlike the queue, lint never sees `messy/` drafts.
+     */
     private fun awaitsReview(doc: ParsedDoc, now: Long): Boolean =
         (doc.status == "provisional" || doc.needsReview) && doc.status != "revoked" && doc.supersededBy == null &&
             !(doc.expiresAt != null && doc.expiresAt <= now) && !doc.private
+
+    /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */
+    const val DEFAULT_REVIEW_DAYS = 7
 }

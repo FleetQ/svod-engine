@@ -566,7 +566,7 @@ nothing new leaves the file untouched, and text outside the markers is never cha
 `lint` checks the default vault without changing it and prints one line per finding: notes whose `expires_at`
 has passed, `contradicts` links whose target is missing or whose two notes are both still active, `status: active`
 notes whose file has had no commit for `--stale-days N` days (default 180), provisional or needs-review notes with
-no commit for `--review-days N` days (default 7; the same notes the Memory review queue shows), and broken
+no commit for `--review-days N` days (default 7; the Memory review queue's rule, but `messy/` drafts are not linted), and broken
 `[[wikilinks]]`. It prints
 only paths, link targets and dates, never note text; links inside `<private>` spans or in `private: true` notes
 are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
