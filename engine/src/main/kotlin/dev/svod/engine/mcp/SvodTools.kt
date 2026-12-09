@@ -588,8 +588,8 @@ class SvodTools(
      *
      * Order matters — neighbours are appended AFTER the ranked blocks and never displace one
      * (test E3), because a linked note is context for the answer, not the answer. Notes already
-     * packed are skipped (test E4). Neighbours follow recall's visibility, the same as resources and
-     * grep: a note recall would hide is never pulled in. Returns the new running token total.
+     * packed are skipped (test E4). Neighbours follow recall's visibility, the same as resources: a
+     * note recall would hide is never pulled in. Returns the new running token total.
      */
     private suspend fun expandViaGraph(blocks: MutableList<PackBlock>, startTotal: Int, tokenBudget: Int): Int {
         if (blocks.isEmpty()) return startTotal
@@ -609,17 +609,21 @@ class SvodTools(
             for (b in g.backlinks(seed)) if (b !in packed) candidates.putIfAbsent(b, seed)
         }
 
+        // Collected aside and appended only once every candidate is done: a failure mid-loop (the caller
+        // contains it, test E5) must leave [blocks] exactly as ranked, not half-expanded.
+        val added = ArrayList<PackBlock>()
         for ((path, via) in candidates) {
             if (total >= tokenBudget) break
-            // Neighbours follow recall's visibility, the same as resources and grep: the raw link graph
-            // also reaches private notes, sessions, messy/ drafts and hidden memories.
+            // Neighbours follow recall's visibility, the same as resources: the raw link graph also
+            // reaches private notes, sessions, messy/ drafts and hidden memories.
             val content = recallVisibleText(path) ?: continue
             val est = estimateTokens(content)
             if (total + est > tokenBudget) continue
             val prov = engine.history(path, 1).firstOrNull()
-            blocks.add(PackBlock(path, "", content, 0.0, prov?.commit, prov?.authorName, est, viaPath = via))
+            added.add(PackBlock(path, "", content, 0.0, prov?.commit, prov?.authorName, est, viaPath = via))
             total += est
         }
+        blocks.addAll(added)
         return total
     }
 

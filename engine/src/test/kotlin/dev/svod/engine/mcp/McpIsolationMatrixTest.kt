@@ -196,7 +196,7 @@ class McpIsolationMatrixTest {
     }
 
     @Test
-    fun `graph expansion never pulls a captured session, a messy draft or a provisional memory`() {
+    fun `graph expansion never pulls a captured session, a messy draft or a hidden memory`() {
         McpFixture().use { fx ->
             runBlocking {
                 val a = fx.write.author
@@ -204,12 +204,14 @@ class McpIsolationMatrixTest {
                 fx.engine.write("messy/sessions/s1.md", "# Session\nSESSION_TOKEN_5512", null, a)
                 fx.engine.write("messy/draft.md", "# Draft\nDRAFT_TOKEN_6613", null, a)
                 fx.engine.write("memory/fact/m1.md", "---\ntype: fact\nstatus: provisional\n---\nPROVISIONAL_TOKEN_7714 see [[hub.md]]", null, a)
+                fx.engine.write("memory/fact/m2.md", "---\ntype: fact\nstatus: revoked\n---\nREVOKED_TOKEN_7715 see [[hub.md]]", null, a)
                 val all = fx.expand()
                 val text = all.toString()
                 assertTrue(all.any { it["path"]!!.jsonPrimitive.content == "hub.md" }, "the hub must be found: $all")
                 assertFalse("SESSION_TOKEN_5512" in text, "captured session pulled in: $text")
                 assertFalse("DRAFT_TOKEN_6613" in text, "messy draft pulled in: $text")
                 assertFalse("PROVISIONAL_TOKEN_7714" in text, "provisional memory pulled in: $text")
+                assertFalse("REVOKED_TOKEN_7715" in text, "revoked memory pulled in: $text")
             }
         }
     }
