@@ -588,7 +588,8 @@ class SvodTools(
      *
      * Order matters — neighbours are appended AFTER the ranked blocks and never displace one
      * (test E3), because a linked note is context for the answer, not the answer. Notes already
-     * packed are skipped (test E4). Returns the new running token total.
+     * packed are skipped (test E4). Neighbours follow recall's visibility, the same as resources and
+     * grep: a note recall would hide is never pulled in. Returns the new running token total.
      */
     private suspend fun expandViaGraph(blocks: MutableList<PackBlock>, startTotal: Int, tokenBudget: Int): Int {
         if (blocks.isEmpty()) return startTotal
@@ -610,7 +611,9 @@ class SvodTools(
 
         for ((path, via) in candidates) {
             if (total >= tokenBudget) break
-            val content = engine.read(path)?.text?.let(dev.svod.engine.index.MarkdownChunker::stripPrivateSpans) ?: continue
+            // Neighbours follow recall's visibility, the same as resources and grep: the raw link graph
+            // also reaches private notes, sessions, messy/ drafts and hidden memories.
+            val content = recallVisibleText(path) ?: continue
             val est = estimateTokens(content)
             if (total + est > tokenBudget) continue
             val prov = engine.history(path, 1).firstOrNull()
@@ -1261,14 +1264,25 @@ class SvodTools(
      * note looks like a missing one; `rate_limited` when the call is refused.
      */
     suspend fun resourceNote(agent: AgentIdentity, path: String): ToolResult = guarded(agent, "read", write = false) {
-        // A `messy/` prefix would open the quarantine inside the index filter; resources never browse into it.
-        if (path.startsWith("messy/") && !index.includesMessyInRecall) return@guarded ToolResult.notFound(path)
+        val text = recallVisibleText(path) ?: return@guarded ToolResult.notFound(path)
+        ToolResult.ok { put("text", text) }
+    }
+
+    /**
+     * The text of [path] with `<private>` spans removed, or null when recall would not show the note:
+     * a quarantined `messy/` path, a note the index hides (sessions, `private: true`, revoked /
+     * provisional / superseded / expired memories), a missing note, or one made private since indexing.
+     * Resources and graph expansion share this check so neither can surface what recall hides.
+     */
+    private suspend fun recallVisibleText(path: String): String? {
+        // A `messy/` prefix would open the quarantine inside the index filter; never browse into it.
+        if (path.startsWith("messy/") && !index.includesMessyInRecall) return null
         // A prefix query: other notes may share [path] as a prefix, so do not cap below what it can match.
-        if (path !in index.enumerate(dev.svod.engine.index.SearchFilters(pathPrefix = path), ENUMERATE_CAP)) return@guarded ToolResult.notFound(path)
-        val text = engine.read(path)?.text ?: return@guarded ToolResult.notFound(path)
+        if (path !in index.enumerate(dev.svod.engine.index.SearchFilters(pathPrefix = path), ENUMERATE_CAP)) return null
+        val text = engine.read(path)?.text ?: return null
         // The index trails writes: a note made `private: true` since it was indexed is hidden by its live text.
-        if (dev.svod.engine.index.MarkdownChunker.isPrivateNote(text)) return@guarded ToolResult.notFound(path)
-        ToolResult.ok { put("text", dev.svod.engine.index.MarkdownChunker.stripPrivateSpans(text)) }
+        if (dev.svod.engine.index.MarkdownChunker.isPrivateNote(text)) return null
+        return dev.svod.engine.index.MarkdownChunker.stripPrivateSpans(text)
     }
 
     /**
