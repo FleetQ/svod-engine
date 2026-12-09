@@ -8,15 +8,15 @@ import java.time.Instant
 
 /**
  * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at`, `contradicts`
- * links whose target is missing or whose notes are both active, approved (`status: active`) notes with no commit for
- * a number of days, notes awaiting review for longer than `reviewDays`, and broken `[[wikilinks]]`.
+ * links whose target is missing or both active, approved notes with no commit for a number of days, notes awaiting
+ * review longer than `reviewDays`, broken `[[wikilinks]]`, and duplicate active notes (same normalized text).
  *
  * Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
  * cannot reach the output. Notes under messy/ or a dot-folder are skipped, as in [RulesExport.collect].
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK }
+    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -89,6 +89,21 @@ object VaultLint {
             // `[[#Heading]]` points into the note itself; there is no other note to miss.
             if (target.substringBefore('#').substringBefore('|').isBlank()) continue
             out += Finding(Kind.BROKEN_LINK, source, "[[$target]]")
+        }
+
+        // Active, non-private notes whose body matches after dropping private spans and normalizing case,
+        // punctuation and whitespace; reported once per group under the smallest path, listing only the other paths.
+        val groups = HashMap<String, MutableList<String>>()
+        for ((path, doc) in docs) {
+            if (doc.private || !active(doc, nowEpoch)) continue
+            val key = FactClassifier.normalize(MarkdownChunker.stripPrivateSpans(doc.body))
+            if (key.isEmpty()) continue
+            groups.getOrPut(key) { ArrayList() } += path
+        }
+        for (paths in groups.values) {
+            if (paths.size < 2) continue
+            val sorted = paths.sorted()
+            out += Finding(Kind.DUPLICATE, sorted.first(), "same text as " + sorted.drop(1).joinToString(", "))
         }
 
         return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))

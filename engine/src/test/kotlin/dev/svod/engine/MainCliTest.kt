@@ -194,6 +194,8 @@ class MainCliTest {
             runBlocking {
                 val a = Author("a", "a@example.com")
                 assertTrue(engine.write("old.md", "---\nexpires_at: ${now - 60}\n---\nsee [[missing-note]]\n", null, a) is WriteOutcome.Success)
+                assertTrue(engine.write("dup-a.md", "---\ntype: fact\n---\nShip on Mondays.\n", null, a) is WriteOutcome.Success)
+                assertTrue(engine.write("dup-b.md", "---\ntype: fact\n---\nship on mondays\n", null, a) is WriteOutcome.Success)
             }
         }
 
@@ -212,10 +214,16 @@ class MainCliTest {
         val obj = Json.parseToJsonElement(lines.single()).jsonObject
         assertEquals(1, obj["exitCode"]!!.jsonPrimitive.int)
         val summary = obj["summary"]!!.jsonObject
-        assertEquals(2, summary["total"]!!.jsonPrimitive.int)
+        assertEquals(3, summary["total"]!!.jsonPrimitive.int)
         assertEquals(1, summary["expired"]!!.jsonPrimitive.int)
         assertEquals(1, summary["brokenLinks"]!!.jsonPrimitive.int)
+        assertEquals(1, summary["duplicates"]!!.jsonPrimitive.int)
         val findings = obj["findings"]!!.jsonArray.map { it.jsonObject }
+        val dup = findings.single { it["check"]!!.jsonPrimitive.content == "duplicate" }
+        assertEquals("fail", dup["level"]!!.jsonPrimitive.content)
+        assertEquals("dup-a.md", dup["path"]!!.jsonPrimitive.content)
+        assertEquals("same text as dup-b.md", dup["message"]!!.jsonPrimitive.content)
+        assertTrue("supersede" in dup["fix"]!!.jsonPrimitive.content, dup.toString())
         val broken = findings.single { it["check"]!!.jsonPrimitive.content == "broken-link" }
         assertEquals("fail", broken["level"]!!.jsonPrimitive.content)
         assertEquals("old.md", broken["path"]!!.jsonPrimitive.content)
@@ -227,7 +235,7 @@ class MainCliTest {
         // The text report is unchanged when json is off.
         val (textLines, textCode) = lintReport(dirtyConfig, 180, now)
         assertEquals(1, textCode)
-        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links)", textLines.first())
+        assertEquals("lint: 3 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links, 1 duplicates)", textLines.first())
         assertEquals(7, summary["reviewDays"]!!.jsonPrimitive.int)
         assertEquals(0, summary["pendingReview"]!!.jsonPrimitive.int)
 
@@ -268,7 +276,7 @@ class MainCliTest {
 
         val (okLines, okCode) = lintReport(SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = clean.toString()))), 180, now)
         assertEquals(0, okCode, okLines.joinToString("\n"))
-        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 pending review, 0 broken links)", okLines.single())
+        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 pending review, 0 broken links, 0 duplicates)", okLines.single())
 
         val both = SvodConfig(
             vaultPath = stale.toString(),
@@ -276,7 +284,7 @@ class MainCliTest {
         )
         val (lines, code) = lintReport(both, 180, now)
         assertEquals(1, code, lines.joinToString("\n"))
-        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links)", lines.first())
+        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links, 0 duplicates)", lines.first())
         assertTrue(lines.any { it.startsWith("  expired  old.md  ") }, lines.joinToString("\n"))
         assertTrue(lines.any { it == "  broken-link  old.md  [[missing-note]]" }, lines.joinToString("\n"))
     }

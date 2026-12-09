@@ -122,8 +122,8 @@ class AuditFenceDocsConsistencyTest {
 
     @Test
     fun `the lint kind count matches VaultLint`() {
-        assertEquals(6, VaultLint.Kind.entries.size, "VaultLint kinds changed; update $PAGE F1 (e) and F2")
-        assertTrue("six finding kinds" in section("F1"), "$PAGE F1 must state VaultLint's six finding kinds")
+        assertEquals(7, VaultLint.Kind.entries.size, "VaultLint kinds changed; update $PAGE F1 (e) and F2")
+        assertTrue("seven finding kinds" in section("F1"), "$PAGE F1 must state VaultLint's seven finding kinds")
         VaultLint.Kind.entries.forEach { assertTrue("`${it.name}`" in section("F1"), "$PAGE F1 does not name lint kind ${it.name}") }
     }
 
