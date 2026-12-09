@@ -78,9 +78,10 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
- * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--json]` reports expired notes, dangling or unresolved
- * contradictions, approved notes unchanged for N days (default 180) and broken wikilinks in the default vault without
- * writing anything; exits 1 when anything is found, with the engine stopped (see [VaultLint]).
+ * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]` reports expired notes,
+ * dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes awaiting review for
+ * more than `--review-days` days (default 7) and broken wikilinks in the default vault without writing anything;
+ * exits 1 when anything is found, with the engine stopped (see [VaultLint]).
  *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
@@ -220,8 +221,8 @@ internal fun usageText(): String = """
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
-    |  svod-engine lint <config.json> [--stale-days N] [--json]
-    |      report expired notes, open contradictions, approved notes unchanged for N days (default 180) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
+    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]
+    |      report expired notes, open contradictions, approved notes unchanged for N days (default 180), notes awaiting review for more than --review-days days (default 7) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine audit-verify <config.json> [--json]
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
@@ -455,6 +456,7 @@ private val LINT_LABELS = mapOf(
     VaultLint.Kind.DANGLING_CONTRADICTS to "dangling-contradicts",
     VaultLint.Kind.UNRESOLVED_CONTRADICTION to "contradiction",
     VaultLint.Kind.STALE to "stale",
+    VaultLint.Kind.PENDING_REVIEW to "pending-review",
     VaultLint.Kind.BROKEN_LINK to "broken-link",
 )
 
@@ -464,6 +466,7 @@ private fun lintFix(kind: VaultLint.Kind): String = when (kind) {
     VaultLint.Kind.DANGLING_CONTRADICTS -> "fix or remove the contradicts link"
     VaultLint.Kind.UNRESOLVED_CONTRADICTION -> "resolve the contradiction and supersede one note"
     VaultLint.Kind.STALE -> "review the note and re-approve it or archive it"
+    VaultLint.Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
     VaultLint.Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
 }
 
@@ -477,6 +480,7 @@ internal fun lintReport(
     staleDays: Int,
     nowEpoch: Long = System.currentTimeMillis() / 1000,
     json: Boolean = false,
+    reviewDays: Int = VaultLint.DEFAULT_REVIEW_DAYS,
 ): Pair<List<String>, Int> {
     val vault = config.vault()
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
@@ -485,12 +489,13 @@ internal fun lintReport(
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
-        runBlocking { VaultLint.run(engine, staleDays, nowEpoch) }
+        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays) }
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
     val expired = count(VaultLint.Kind.EXPIRED)
     val contradictions = count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION)
     val stale = count(VaultLint.Kind.STALE)
+    val pendingReview = count(VaultLint.Kind.PENDING_REVIEW)
     val brokenLinks = count(VaultLint.Kind.BROKEN_LINK)
     val code = if (findings.isEmpty()) 0 else 1
     if (json) {
@@ -502,8 +507,10 @@ internal fun lintReport(
                 put("expired", expired)
                 put("contradictions", contradictions)
                 put("stale", stale)
+                put("pendingReview", pendingReview)
                 put("brokenLinks", brokenLinks)
                 put("staleDays", staleDays)
+                put("reviewDays", reviewDays)
             }
             putJsonArray("findings") {
                 findings.forEach { f ->
@@ -521,26 +528,31 @@ internal fun lintReport(
     }
     val lines = ArrayList<String>()
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
-        "$stale stale, $brokenLinks broken links)"
+        "$stale stale, $pendingReview pending review, $brokenLinks broken links)"
     findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
 }
 
-/** `svod-engine lint <config.json> [--stale-days N] [--json]`: read-only vault health report; engine stopped. */
+/** `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]`: read-only vault health report; engine stopped. */
 private fun runLint(rawArgs: List<String>) {
-    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--json]"
+    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]"
     val (json, argv) = splitJsonFlag(rawArgs)
     val flag = argv.indexOf("--stale-days")
     val staleDays = if (flag < 0) 180 else argv.getOrNull(flag + 1)?.toIntOrNull()?.takeIf { it > 0 }
-    val args = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
-    if (staleDays == null || args.size != 1 || args.any { it.startsWith("-") }) {
+    val reviewFlag = argv.indexOf("--review-days")
+    val reviewDays = if (reviewFlag < 0) VaultLint.DEFAULT_REVIEW_DAYS else argv.getOrNull(reviewFlag + 1)?.toIntOrNull()?.takeIf { it > 0 }
+    // Drop each flag and its value before the positional check.
+    val dropped = listOf(flag, reviewFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
+    val args = argv.filterIndexed { i, _ -> i !in dropped }
+    if (staleDays == null || reviewDays == null || args.size != 1 || args.any { it.startsWith("-") }) {
         if (flag >= 0 && staleDays == null) System.err.println("svod-engine lint: --stale-days needs a positive whole number")
+        if (reviewFlag >= 0 && reviewDays == null) System.err.println("svod-engine lint: --review-days needs a positive whole number")
         System.err.println(usage)
         exitProcess(2)
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        lintReport(config, staleDays, json = json)
+        lintReport(config, staleDays, json = json, reviewDays = reviewDays)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine lint: ${e.message} — stop the engine first (lint runs with the engine stopped)")
         exitProcess(2)
