@@ -98,6 +98,36 @@ class VaultLintTest {
     }
 
     @Test
+    fun `notes awaiting review longer than reviewDays are reported`() = runBlocking {
+        write("prov.md", note("status: provisional\n", "secret body"))
+        write("flag.md", note("status: active\nneeds-review: true\n"))
+        write("act.md", note("status: active\n"))
+        write("rev.md", note("status: revoked\nneeds-review: true\n"))
+        write("sup.md", note("status: provisional\nsuperseded_by: act.md\n"))
+        write("exp.md", note("status: provisional\nexpires_at: ${now + 30 * 86_400L}\n"))
+        write("priv.md", note("status: provisional\nprivate: true\n"))
+        write("messy/m.md", note("status: provisional\n"))
+
+        fun pending(reviewDays: Int, at: Long) = runBlocking {
+            VaultLint.run(engine, staleDays = 180, nowEpoch = at, reviewDays = reviewDays)
+        }.filter { it.kind == Kind.PENDING_REVIEW }
+
+        assertTrue(pending(7, now).isEmpty())
+        // The default is 7 days.
+        assertTrue(lint(at = now + 6 * 86_400L).none { it.kind == Kind.PENDING_REVIEW })
+        // From the wall clock after the commits, so slow writes cannot eat `now`'s 10 s margin.
+        val later = System.currentTimeMillis() / 1000 + 8 * 86_400L + 10
+        val found = lint(at = later).filter { it.kind == Kind.PENDING_REVIEW }
+        assertEquals(listOf("exp.md", "flag.md", "prov.md"), found.map { it.path })
+        assertTrue(found.all { it.detail == "awaiting review for 8 days" }, found.toString())
+        assertFalse(found.any { "secret" in it.detail })
+        assertTrue(pending(10, later).isEmpty())
+        // Once expired, a note no longer waits for review.
+        val muchLater = now + 40 * 86_400L
+        assertEquals(listOf("flag.md", "prov.md"), pending(7, muchLater).map { it.path })
+    }
+
+    @Test
     fun `broken wikilinks are reported with the raw target and output holds no note text`() = runBlocking {
         write("a.md", note("type: fact\n", "secret words <private>hidden</private> [[nowhere]] and [[b]]"))
         write("b.md", note("type: fact\n"))

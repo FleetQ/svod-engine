@@ -170,7 +170,7 @@ class MainCliTest {
             parseCommand(arrayOf("lint", "c.json", "--stale-days", "30")),
         )
         val u = usageText()
-        assertTrue("svod-engine lint <config.json> [--stale-days N] [--json]" in u, u)
+        assertTrue("svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]" in u, u)
     }
 
     @Test
@@ -227,7 +227,29 @@ class MainCliTest {
         // The text report is unchanged when json is off.
         val (textLines, textCode) = lintReport(dirtyConfig, 180, now)
         assertEquals(1, textCode)
-        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 1 broken links)", textLines.first())
+        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links)", textLines.first())
+        assertEquals(7, summary["reviewDays"]!!.jsonPrimitive.int)
+        assertEquals(0, summary["pendingReview"]!!.jsonPrimitive.int)
+
+        // A provisional note left in review for 8 days is reported with the default review limit of 7 days.
+        SvodEngine.open(dirty, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val a = Author("a", "a@example.com")
+                assertTrue(engine.write("wait.md", "---\nstatus: provisional\n---\nbody\n", null, a) is WriteOutcome.Success)
+            }
+        }
+        // From the wall clock after the commit, not `now`: the engine opens above can take longer than its 10 s margin.
+        val later = System.currentTimeMillis() / 1000 + 8 * 86_400L + 10
+        val (laterLines, _) = lintReport(dirtyConfig, 180, later, json = true)
+        val laterObj = Json.parseToJsonElement(laterLines.single()).jsonObject
+        assertEquals(1, laterObj["summary"]!!.jsonObject["pendingReview"]!!.jsonPrimitive.int)
+        val pending = laterObj["findings"]!!.jsonArray.map { it.jsonObject }
+            .single { it["check"]!!.jsonPrimitive.content == "pending-review" }
+        assertEquals("wait.md", pending["path"]!!.jsonPrimitive.content)
+        assertEquals("awaiting review for 8 days", pending["message"]!!.jsonPrimitive.content)
+        assertTrue("Memory review" in pending["fix"]!!.jsonPrimitive.content, pending.toString())
+        val (notYet, _) = lintReport(dirtyConfig, 180, later, reviewDays = 10, json = true)
+        assertEquals(0, Json.parseToJsonElement(notYet.single()).jsonObject["summary"]!!.jsonObject["pendingReview"]!!.jsonPrimitive.int)
     }
 
     @Test
@@ -246,7 +268,7 @@ class MainCliTest {
 
         val (okLines, okCode) = lintReport(SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = clean.toString()))), 180, now)
         assertEquals(0, okCode, okLines.joinToString("\n"))
-        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 broken links)", okLines.single())
+        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 pending review, 0 broken links)", okLines.single())
 
         val both = SvodConfig(
             vaultPath = stale.toString(),
@@ -254,7 +276,7 @@ class MainCliTest {
         )
         val (lines, code) = lintReport(both, 180, now)
         assertEquals(1, code, lines.joinToString("\n"))
-        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 1 broken links)", lines.first())
+        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links)", lines.first())
         assertTrue(lines.any { it.startsWith("  expired  old.md  ") }, lines.joinToString("\n"))
         assertTrue(lines.any { it == "  broken-link  old.md  [[missing-note]]" }, lines.joinToString("\n"))
     }

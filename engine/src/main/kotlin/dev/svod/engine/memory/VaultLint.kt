@@ -7,16 +7,16 @@ import dev.svod.engine.index.ParsedDoc
 import java.time.Instant
 
 /**
- * `svod-engine lint`: a read-only health report of the default vault. It finds notes whose `expires_at` has passed,
- * `contradicts` links whose target is missing or whose two notes are both still active, approved (`status: active`)
- * notes with no commit for a number of days, and broken `[[wikilinks]]`.
+ * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at`, `contradicts`
+ * links whose target is missing or whose notes are both active, approved (`status: active`) notes with no commit for
+ * a number of days, notes awaiting review for longer than `reviewDays`, and broken `[[wikilinks]]`.
  *
  * Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
  * cannot reach the output. Notes under messy/ or a dot-folder are skipped, as in [RulesExport.collect].
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, BROKEN_LINK }
+    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -27,6 +27,7 @@ object VaultLint {
         engine: SvodEngine,
         staleDays: Int,
         nowEpoch: Long = System.currentTimeMillis() / 1000,
+        reviewDays: Int = DEFAULT_REVIEW_DAYS,
     ): List<Finding> {
         val all = engine.readAllNotes()
         val notes = all.filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
@@ -67,6 +68,15 @@ object VaultLint {
             }
         }
 
+        for ((path, doc) in docs) {
+            if (!awaitsReview(doc, nowEpoch)) continue
+            val epoch = engine.history(path, 1).firstOrNull()?.epochSeconds ?: continue
+            val age = nowEpoch - epoch
+            if (age > reviewDays.toLong() * DAY_SECONDS) {
+                out += Finding(Kind.PENDING_REVIEW, path, "awaiting review for ${age / DAY_SECONDS} days")
+            }
+        }
+
         // Resolve over every vault file, as the link tool does (a link into messy/ or to an attachment such as
         // `![[diagram.png]]` works); report only linted sources. Link targets are printed, so they come from
         // private-stripped text, and a `private: true` note links nothing.
@@ -95,4 +105,15 @@ object VaultLint {
     private fun active(doc: ParsedDoc, now: Long): Boolean =
         doc.status != "provisional" && doc.status != "revoked" && doc.supersededBy == null &&
             !(doc.expiresAt != null && doc.expiresAt <= now)
+
+    /**
+     * The Memory review queue's rule (provisional or needs-review, not revoked, superseded, expired or private);
+     * unlike the queue, lint never sees `messy/` drafts.
+     */
+    private fun awaitsReview(doc: ParsedDoc, now: Long): Boolean =
+        (doc.status == "provisional" || doc.needsReview) && doc.status != "revoked" && doc.supersededBy == null &&
+            !(doc.expiresAt != null && doc.expiresAt <= now) && !doc.private
+
+    /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */
+    const val DEFAULT_REVIEW_DAYS = 7
 }
