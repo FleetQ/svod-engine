@@ -58,6 +58,15 @@ class CompareMem0DocsConsistencyTest {
     }
 
     @Test
+    fun `the import section names the import-mem0 subcommand and no longer says there is none`() {
+        val text = section("Importing")
+        assertTrue("svod-engine import-mem0" in text, "$PAGE '## Importing' does not name svod-engine import-mem0")
+        assertTrue("There is no CLI subcommand" !in page, "$PAGE still says there is no CLI subcommand")
+        val parsed = dev.svod.engine.parseCommand(arrayOf("import-mem0", "c.json", "e.json"))
+        assertTrue(parsed is dev.svod.engine.Command.ImportMem0, "import-mem0 is not a svod-engine subcommand: $parsed")
+    }
+
+    @Test
     fun `the import section names the mem0 format the contract accepts`() {
         val openapi = Files.readString(repoRoot.resolve("contract/openapi.yaml"))
         val lines = openapi.lines()

@@ -344,6 +344,46 @@ class MainCliTest {
     }
 
     @Test
+    fun `import-mem0 is parsed and listed in the usage`() {
+        assertEquals(
+            Command.ImportMem0(listOf("c", "e.json", "--review")),
+            parseCommand(arrayOf("import-mem0", "c", "e.json", "--review")),
+        )
+        val u = usageText()
+        assertTrue("svod-engine import-mem0 <config.json> <export.json> [into] [--review]" in u, u)
+    }
+
+    @Test
+    fun `importMem0Report imports into the config vault and refuses a missing vault or a directory source`() {
+        val dir = Files.createTempDirectory("svod-cli-mem0-")
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { }
+        val exportDir = Files.createTempDirectory("svod-cli-mem0-export-")
+        val export = exportDir.resolve("export.json")
+        Files.writeString(export, """[{"id":"m1","memory":"Likes tea"},{"id":"m2","memory":"Lives in Sofia"}]""")
+        val config = SvodConfig(vaultPath = dir.toString())
+
+        val (lines, code) = importMem0Report(config, export, "", review = true)
+        assertEquals(0, code)
+        assertEquals("import: 2 imported, 0 unchanged, 0 skipped", lines.first(), lines.joinToString("\n"))
+        assertTrue(lines.any { it.startsWith("  2 memories await review") }, lines.joinToString("\n"))
+        val text = Files.readString(dir.resolve("mem0/m1.md"))
+        assertTrue("type: fact" in text && "status: provisional" in text, text)
+
+        val (again, againCode) = importMem0Report(config, export, "", review = true)
+        assertEquals(0, againCode)
+        assertEquals("import: 0 imported, 2 unchanged, 0 skipped", again.first(), again.joinToString("\n"))
+        assertTrue(again.none { "await review" in it }, again.joinToString("\n"))
+
+        val out = Files.createTempDirectory("svod-cli-out-")
+        val missing = SvodConfig(vaultPath = out.resolve("no-such-vault").toString())
+        assertFailsWith<IllegalArgumentException> { importMem0Report(missing, export, "", review = false) }
+        assertFalse(Files.exists(out.resolve("no-such-vault")))
+        val e = assertFailsWith<IllegalArgumentException> { importMem0Report(config, exportDir, "", review = false) }
+        assertTrue("export is not a file" in (e.message ?: ""), e.message)
+        assertFailsWith<IllegalArgumentException> { importMem0Report(config, exportDir.resolve("nope.json"), "", review = false) }
+    }
+
+    @Test
     fun `version names the engine and the contract`() {
         assertEquals(
             "svod-engine ${SvodNode.ENGINE_VERSION} (App API contract ${ApiCompatibility.CURRENT_CONTRACT_VERSION})",
