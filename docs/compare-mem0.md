@@ -69,7 +69,18 @@ curl -X POST http://127.0.0.1:7517/api/v1/import \
   binds to 127.0.0.1 by default; a shared engine binds to the network and every caller presents a
   personal key.
 
-There is no CLI subcommand for the Mem0 import yet; use the App API call above.
+With the engine stopped, the CLI does the same import into the config's default vault:
+
+```bash
+svod-engine import-mem0 /path/to/config.json /path/to/mem0-export.json [into] [--review]
+```
+
+The vault lock is exclusive, so while the engine runs use the App API call above instead.
+
+- **`--review`:** each imported memory also gets `type: fact` and `status: provisional`. It goes
+  into the memory review queue, and agents do not recall it by default until a person approves it.
+- **Without `--review`** no type or status is written, the same as the App API import, so notes
+  from an earlier import stay unchanged on a re-run.
 
 ## Sources and date
 

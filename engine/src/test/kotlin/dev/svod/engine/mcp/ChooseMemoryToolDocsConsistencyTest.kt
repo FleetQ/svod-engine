@@ -153,6 +153,17 @@ class ChooseMemoryToolDocsConsistencyTest {
     }
 
     @Test
+    fun `the hosted-store situation names the import-mem0 command`() {
+        val lines = page.lines()
+        val start = lines.indexOfFirst { it.startsWith("### ") && "You are moving off a hosted store" in it }
+        assertTrue(start >= 0, "$PAGE has no '### You are moving off a hosted store' situation")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("#") } ?: lines.size
+        val text = lines.subList(start, end).joinToString("\n")
+        assertTrue("import-mem0" in text, "$PAGE hosted-store situation does not name svod-engine import-mem0")
+        assertTrue("There is no CLI subcommand" !in text, "$PAGE hosted-store situation still says there is no CLI subcommand")
+    }
+
+    @Test
     fun `any tool count on the guide equals the advertised tool list`() {
         val matches = Regex("""(\d+)(?:[\s-]+MCP)?[\s-]+tools\b""", RegexOption.IGNORE_CASE).findAll(page).toList()
         if (matches.isEmpty()) return
