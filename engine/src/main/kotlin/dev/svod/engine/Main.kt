@@ -80,7 +80,8 @@ import kotlin.system.exitProcess
  *
  * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]` reports expired notes,
  * dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes awaiting review for
- * more than `--review-days` days (default 7) and broken wikilinks in the default vault without writing anything;
+ * more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the default vault
+ * without writing anything;
  * exits 1 when anything is found, with the engine stopped (see [VaultLint]).
  *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
@@ -458,6 +459,7 @@ private val LINT_LABELS = mapOf(
     VaultLint.Kind.STALE to "stale",
     VaultLint.Kind.PENDING_REVIEW to "pending-review",
     VaultLint.Kind.BROKEN_LINK to "broken-link",
+    VaultLint.Kind.DUPLICATE to "duplicate",
 )
 
 /** One-line fix per lint kind, used by the `--json` report; exhaustive, so a new kind cannot be left without one. */
@@ -468,6 +470,7 @@ private fun lintFix(kind: VaultLint.Kind): String = when (kind) {
     VaultLint.Kind.STALE -> "review the note and re-approve it or archive it"
     VaultLint.Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
     VaultLint.Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
+    VaultLint.Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
 }
 
 /**
@@ -497,6 +500,7 @@ internal fun lintReport(
     val stale = count(VaultLint.Kind.STALE)
     val pendingReview = count(VaultLint.Kind.PENDING_REVIEW)
     val brokenLinks = count(VaultLint.Kind.BROKEN_LINK)
+    val duplicates = count(VaultLint.Kind.DUPLICATE)
     val code = if (findings.isEmpty()) 0 else 1
     if (json) {
         val obj = buildJsonObject {
@@ -509,6 +513,7 @@ internal fun lintReport(
                 put("stale", stale)
                 put("pendingReview", pendingReview)
                 put("brokenLinks", brokenLinks)
+                put("duplicates", duplicates)
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
             }
@@ -528,7 +533,7 @@ internal fun lintReport(
     }
     val lines = ArrayList<String>()
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
-        "$stale stale, $pendingReview pending review, $brokenLinks broken links)"
+        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates)"
     findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
 }

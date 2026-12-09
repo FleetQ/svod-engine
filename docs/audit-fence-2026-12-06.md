@@ -29,7 +29,7 @@ from a memory to its source.
 **(b) Expiry.**
 
 - `remember` takes `expiresAt` and stores it as `expires_at` (SvodMcpServer.kt:467, SvodTools.kt:853).
-- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:104-107).
+- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:120-123).
 - `svod-engine lint` reports an `EXPIRED` finding for an expired note that is not already revoked or superseded
   (VaultLint.kt:38-39).
 
@@ -53,11 +53,12 @@ from a memory to its source.
   then read a note and its last commit at that point without filtering. An `asOf` search reports no `withheld`
   counts (IndexService.kt:568).
 
-**(e) Lint.** `VaultLint` is read-only and has six finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
-`UNRESOLVED_CONTRADICTION`, `STALE`, `PENDING_REVIEW` and `BROKEN_LINK` (VaultLint.kt:19). `STALE` flags an
+**(e) Lint.** `VaultLint` is read-only and has seven finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
+`UNRESOLVED_CONTRADICTION`, `STALE`, `PENDING_REVIEW`, `BROKEN_LINK` and `DUPLICATE` (VaultLint.kt:19). `STALE` flags an
 `active` note with no commit for a number of days (VaultLint.kt:62-69). `PENDING_REVIEW` was added after the audit
 date: it flags a note still awaiting review (provisional or needs-review) with no commit for `--review-days` days
-(VaultLint.kt:71-78).
+(VaultLint.kt:71-78). `DUPLICATE`, also added later, groups active, non-private notes whose body is the same after
+dropping private spans and normalizing case, punctuation and whitespace, and lists only paths (VaultLint.kt:94-107).
 
 **(f) Rules export.** `svod-engine export-rules` writes active `policy`, `preference` and `procedure` notes into a
 managed section of an instructions file outside the vault (RulesExport.kt:12-25). It skips `messy/`, dot-folders,
@@ -93,7 +94,8 @@ rows. The review queue total saturates at 10,000 notes (MemoryReview.kt:118-119)
 
 Repo-side counts measured on 2026-12-06:
 
-- VaultLint finding kinds: 6 (VaultLint.kt:19; 5 on the audit date, `PENDING_REVIEW` was added later).
+- VaultLint finding kinds: 7 (VaultLint.kt:19; 5 on the audit date, `PENDING_REVIEW` and `DUPLICATE` were added
+  later).
 - `grep -rlE "source_ref|sourceRef|derived_from|derivedFrom" engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE 'tool\("(verify|synthesize)' engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE '"(verify|synthesize)"' engine/src/main/kotlin | wc -l` → 0.
