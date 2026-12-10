@@ -170,7 +170,7 @@ class MainCliTest {
             parseCommand(arrayOf("lint", "c.json", "--stale-days", "30")),
         )
         val u = usageText()
-        assertTrue("svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]" in u, u)
+        assertTrue("svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]" in u, u)
     }
 
     @Test
@@ -287,6 +287,41 @@ class MainCliTest {
         assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links, 0 duplicates)", lines.first())
         assertTrue(lines.any { it.startsWith("  expired  old.md  ") }, lines.joinToString("\n"))
         assertTrue(lines.any { it == "  broken-link  old.md  [[missing-note]]" }, lines.joinToString("\n"))
+    }
+
+    @Test
+    fun `lintReport with a code root reports missing-code-ref`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val vault = Files.createTempDirectory("svod-cli-lint-code-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val a = Author("a", "a@example.com")
+                assertTrue(engine.write("ref.md", "---\ntype: fact\n---\nBuilt in `src/gone/X.kt`.\n", null, a) is WriteOutcome.Success)
+            }
+        }
+        val dir = Files.createTempDirectory("svod-cli-code-root-")
+        val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())))
+
+        val (lines, code) = lintReport(config, 180, now, json = true, codeRoot = dir)
+        assertEquals(1, code, lines.joinToString("\n"))
+        val obj = Json.parseToJsonElement(lines.single()).jsonObject
+        val summary = obj["summary"]!!.jsonObject
+        assertEquals(1, summary["missingCodeRefs"]!!.jsonPrimitive.int)
+        assertEquals(dir.toAbsolutePath().toString(), summary["codeRoot"]!!.jsonPrimitive.content)
+        val f = obj["findings"]!!.jsonArray.map { it.jsonObject }.single()
+        assertEquals("missing-code-ref", f["check"]!!.jsonPrimitive.content)
+        assertEquals("ref.md", f["path"]!!.jsonPrimitive.content)
+        assertEquals("src/gone/X.kt (missing)", f["message"]!!.jsonPrimitive.content)
+
+        val (textLines, _) = lintReport(config, 180, now, codeRoot = dir)
+        assertTrue(textLines.first().endsWith(", 0 duplicates, 1 missing code refs)"), textLines.first())
+        // Without the flag nothing is checked and the summary has no codeRoot.
+        val (plain, plainCode) = lintReport(config, 180, now, json = true)
+        assertEquals(0, plainCode)
+        val plainSummary = Json.parseToJsonElement(plain.single()).jsonObject["summary"]!!.jsonObject
+        assertEquals(0, plainSummary["missingCodeRefs"]!!.jsonPrimitive.int)
+        assertFalse("codeRoot" in plainSummary)
+        assertFailsWith<IllegalArgumentException> { lintReport(config, 180, now, codeRoot = dir.resolve("nope")) }
     }
 
     @Test

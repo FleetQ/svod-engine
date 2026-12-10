@@ -538,7 +538,7 @@ svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your 
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
-svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks and duplicate notes (engine stopped)
+svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes and, with --code-root, missing code paths (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 ```
 
@@ -572,6 +572,13 @@ spans are reported as duplicates once per group, with the other paths listed. It
 only paths, link targets and dates, never note text; links inside `<private>` spans or in `private: true` notes
 are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
 findings and 2 on a usage or config error.
+
+`lint --code-root DIR` (opt-in) also checks for code drift: for each active note that is not `private: true`, every
+repo-relative file path written in inline backticks, with a `/` and a file extension (such as `` `src/app/Main.kt` ``
+or `` `src/app/Main.kt:42` ``), must still exist under `DIR`; a missing one is a `missing-code-ref` finding. Paths in
+fenced code blocks, URLs and other text with a `:` (beyond a `:42` line suffix), absolute, `~` and `..` paths and text in `<private>` spans are ignored, and only the note
+path and the named path are printed. No model is used and nothing is written. With `--json` the summary counts
+these as `missingCodeRefs` and adds `codeRoot`.
 
 From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.
 
@@ -645,7 +652,7 @@ For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-ver
 report they print one JSON object on one line:
 
 ```json
-{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"staleDays":180,"reviewDays":7},
+{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"missingCodeRefs":0,"staleDays":180,"reviewDays":7},
  "findings":[{"check":"broken-link","level":"fail","path":"old.md","message":"[[missing-note]]","fix":"create the target note or fix the wikilink"}]}
 ```
 
