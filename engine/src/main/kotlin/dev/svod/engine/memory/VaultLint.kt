@@ -111,13 +111,15 @@ object VaultLint {
         // dropped) that is not under the code root. Only the note path and the named path are reported.
         if (codeRoot != null) {
             val root = codeRoot.toAbsolutePath().normalize()
+            val exists = HashMap<String, Boolean>()
             for ((path, doc) in docs) {
                 if (doc.private || !active(doc, nowEpoch)) continue
                 for (ref in codeRefs(MarkdownChunker.stripPrivateSpans(doc.body))) {
-                    val target = runCatching { root.resolve(ref).normalize() }.getOrNull()
-                    if (target == null || !target.startsWith(root) || !java.nio.file.Files.exists(target)) {
-                        out += Finding(Kind.MISSING_CODE_REF, path, "$ref (missing)")
+                    val found = exists.getOrPut(ref) {
+                        val target = runCatching { root.resolve(ref).normalize() }.getOrNull()
+                        target != null && target.startsWith(root) && java.nio.file.Files.exists(target)
                     }
+                    if (!found) out += Finding(Kind.MISSING_CODE_REF, path, "$ref (missing)")
                 }
             }
         }
@@ -150,8 +152,9 @@ object VaultLint {
 
     /**
      * Repo-relative file paths named in single-backtick inline code outside ``` and ~~~ fenced blocks, with a
-     * `:line` or `:from-to` suffix dropped. A path needs a `/` and a file extension; URLs, absolute, `~` and `..`
-     * paths, whitespace and glob or template characters are not paths.
+     * `:line`, `:from-to`, `:line:col` or `#Lline(-Lline)` suffix dropped. A path needs a `/` and a file extension;
+     * URLs, absolute, `~` and `..` paths, whitespace, `:` (`C:/x`, `git@host:org/repo.git`) and glob or template
+     * characters are not paths.
      */
     internal fun codeRefs(body: String): Set<String> {
         val out = LinkedHashSet<String>()
@@ -164,7 +167,8 @@ object VaultLint {
                 continue
             }
             val open = FENCE_OPEN.find(t)
-            if (open != null) {
+            // A backtick fence's info string cannot hold a backtick, so "```x``` text" is inline code, not a fence.
+            if (open != null && !(open.value[0] == '`' && '`' in t.substring(open.value.length))) {
                 fence = open.value
                 continue
             }
@@ -177,14 +181,14 @@ object VaultLint {
     }
 
     private fun isCodePath(s: String): Boolean {
-        if (s.isEmpty() || s.any { it.isWhitespace() || it in "*?{}<>\$|" }) return false
-        if ("://" in s || s.startsWith("/") || s.startsWith("~") || '/' !in s) return false
+        if (s.isEmpty() || s.any { it.isWhitespace() || it in "*?{}<>\$|:" }) return false
+        if (s.startsWith("/") || s.startsWith("~") || '/' !in s) return false
         val segments = s.split('/')
         return segments.none { it == ".." } && FILE_NAME.matches(segments.last())
     }
 
     private val FENCE_OPEN = Regex("^(`{3,}|~{3,})")
     private val INLINE_CODE = Regex("`([^`]+)`")
-    private val LINE_SUFFIX = Regex(""":\d+(-\d+)?$""")
+    private val LINE_SUFFIX = Regex("""(:\d+([-:]\d+)?|#L\d+(-L\d+)?)$""")
     private val FILE_NAME = Regex(""".+\.[A-Za-z0-9]+""")
 }

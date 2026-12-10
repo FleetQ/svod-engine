@@ -29,7 +29,7 @@ from a memory to its source.
 **(b) Expiry.**
 
 - `remember` takes `expiresAt` and stores it as `expires_at` (SvodMcpServer.kt:467, SvodTools.kt:853).
-- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:135-138).
+- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:137-140).
 - `svod-engine lint` reports an `EXPIRED` finding for an expired note that is not already revoked or superseded
   (VaultLint.kt:39-40).
 
@@ -62,7 +62,7 @@ date: it flags a note still awaiting review (provisional or needs-review) with n
 dropping private spans and normalizing case, punctuation and whitespace, and lists only paths (VaultLint.kt:95-108).
 `MISSING_CODE_REF`, also added after the audit date, only runs with `--code-root`: it flags an active, non-private
 note whose inline code names a repo-relative file that is missing under that directory, and prints only the note
-path and the named path (VaultLint.kt:110-123).
+path and the named path (VaultLint.kt:110-125).
 
 **(f) Rules export.** `svod-engine export-rules` writes active `policy`, `preference` and `procedure` notes into a
 managed section of an instructions file outside the vault (RulesExport.kt:12-25). It skips `messy/`, dot-folders,

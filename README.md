@@ -576,7 +576,7 @@ findings and 2 on a usage or config error.
 `lint --code-root DIR` (opt-in) also checks for code drift: for each active note that is not `private: true`, every
 repo-relative file path written in inline backticks, with a `/` and a file extension (such as `` `src/app/Main.kt` ``
 or `` `src/app/Main.kt:42` ``), must still exist under `DIR`; a missing one is a `missing-code-ref` finding. Paths in
-fenced code blocks, URLs, absolute, `~` and `..` paths and text in `<private>` spans are ignored, and only the note
+fenced code blocks, URLs and other text with a `:` (beyond a `:42` line suffix), absolute, `~` and `..` paths and text in `<private>` spans are ignored, and only the note
 path and the named path are printed. No model is used and nothing is written. With `--json` the summary counts
 these as `missingCodeRefs` and adds `codeRoot`.
 

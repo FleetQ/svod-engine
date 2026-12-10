@@ -264,6 +264,10 @@ class VaultLintTest {
     fun `code ref extraction ignores fenced blocks, URLs and non-paths`() {
         assertEquals(setOf("src/a/B.kt"), VaultLint.codeRefs("see `src/a/B.kt` and `src/a/B.kt:42`"))
         assertEquals(setOf("src/a/C.kt"), VaultLint.codeRefs("lines `src/a/C.kt:3-9`"))
+        assertEquals(setOf("src/a/D.kt", "src/a/E.kt"), VaultLint.codeRefs("`src/a/D.kt:3:7` `src/a/E.kt#L3-L9`"))
+        assertEquals(emptySet<String>(),VaultLint.codeRefs("`git@github.com:org/repo.git` `C:/work/x.kt`"))
+        // "```x``` text" is inline code, not a fence opener, so later lines are still read.
+        assertEquals(setOf("src/a/F.kt"), VaultLint.codeRefs("```x``` text\n`src/a/F.kt`"))
         val body = listOf(
             "```",
             "`src/fenced/A.kt`",
