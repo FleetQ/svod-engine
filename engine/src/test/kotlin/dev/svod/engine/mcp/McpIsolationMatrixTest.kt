@@ -23,6 +23,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.TextResourceContents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -34,6 +35,7 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -121,6 +123,7 @@ class McpIsolationMatrixTest {
         } finally {
             server.stop()
             workIndex.close(); personalIndex.close(); workEngine.close(); personalEngine.close()
+            scope.cancel()
         }
     }
 
@@ -185,10 +188,13 @@ class McpIsolationMatrixTest {
         McpFixture().use { fx ->
             runBlocking {
                 val a = fx.write.author
-                fx.engine.write("hub.md", "# Hub\nzebra quokka narwhal topic\n[[secret.md]]", null, a)
+                fx.engine.write("hub.md", "# Hub\nzebra quokka narwhal topic\n[[secret.md]] [[open.md]]", null, a)
                 fx.engine.write("secret.md", "---\nprivate: true\n---\n# Secret\nPRIVATE_WHOLE_4411", null, a)
+                fx.engine.write("open.md", "# Open\nan ordinary visible neighbour", null, a)
                 val all = fx.expand()
                 assertTrue(all.any { it["path"]!!.jsonPrimitive.content == "hub.md" }, "the hub must be found: $all")
+                // Positive control: expansion actually ran, so the absence below is not vacuous.
+                assertTrue(all.any { it["path"]!!.jsonPrimitive.content == "open.md" }, "visible neighbour missing: $all")
                 assertFalse(all.any { it["path"]!!.jsonPrimitive.content == "secret.md" }, "private note pulled in: $all")
                 assertFalse("PRIVATE_WHOLE_4411" in all.toString(), all.toString())
             }
@@ -200,7 +206,8 @@ class McpIsolationMatrixTest {
         McpFixture().use { fx ->
             runBlocking {
                 val a = fx.write.author
-                fx.engine.write("hub.md", "# Hub\nzebra quokka narwhal topic\n[[messy/sessions/s1.md]] [[messy/draft.md]]", null, a)
+                fx.engine.write("hub.md", "# Hub\nzebra quokka narwhal topic\n[[messy/sessions/s1.md]] [[messy/draft.md]] [[open.md]]", null, a)
+                fx.engine.write("open.md", "# Open\nan ordinary visible neighbour", null, a)
                 fx.engine.write("messy/sessions/s1.md", "# Session\nSESSION_TOKEN_5512", null, a)
                 fx.engine.write("messy/draft.md", "# Draft\nDRAFT_TOKEN_6613", null, a)
                 fx.engine.write("memory/fact/m1.md", "---\ntype: fact\nstatus: provisional\n---\nPROVISIONAL_TOKEN_7714 see [[hub.md]]", null, a)
@@ -208,6 +215,7 @@ class McpIsolationMatrixTest {
                 val all = fx.expand()
                 val text = all.toString()
                 assertTrue(all.any { it["path"]!!.jsonPrimitive.content == "hub.md" }, "the hub must be found: $all")
+                assertTrue(all.any { it["path"]!!.jsonPrimitive.content == "open.md" }, "visible neighbour missing: $all")
                 assertFalse("SESSION_TOKEN_5512" in text, "captured session pulled in: $text")
                 assertFalse("DRAFT_TOKEN_6613" in text, "messy draft pulled in: $text")
                 assertFalse("PROVISIONAL_TOKEN_7714" in text, "provisional memory pulled in: $text")
@@ -224,8 +232,7 @@ class McpIsolationMatrixTest {
                 fx.engine.write("hub.md", "# Hub\nzebra quokka narwhal topic\n[[near.md]]", null, a)
                 fx.engine.write("near.md", "# Near\nvisible gardening text <private>SPAN_TOKEN_8815</private> tail", null, a)
                 val all = fx.expand()
-                val near = all.firstOrNull { it["path"]!!.jsonPrimitive.content == "near.md" }
-                assertTrue(near != null, "a visible neighbour must still be pulled in: $all")
+                val near = assertNotNull(all.firstOrNull { it["path"]!!.jsonPrimitive.content == "near.md" }, "a visible neighbour must still be pulled in: $all")
                 assertEquals(true, near["viaGraph"]?.jsonPrimitive?.boolean)
                 assertFalse("SPAN_TOKEN_8815" in all.toString(), all.toString())
                 assertTrue("visible gardening text" in near["content"]!!.jsonPrimitive.content, near.toString())

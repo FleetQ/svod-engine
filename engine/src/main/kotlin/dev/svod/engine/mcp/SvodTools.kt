@@ -584,7 +584,7 @@ class SvodTools(
      * remaining token budget. Order matters — neighbours are appended AFTER the ranked blocks and never
      * displace one (test E3), because a linked note is context for the answer, not the answer. Notes
      * already packed are skipped (test E4), and neighbours follow recall's visibility, the same as
-     * resources and grep. Returns the new running token total.
+     * resources ([recallVisibleText]). Returns the new running token total.
      */
     private suspend fun expandViaGraph(blocks: MutableList<PackBlock>, startTotal: Int, tokenBudget: Int): Int {
         if (blocks.isEmpty()) return startTotal
