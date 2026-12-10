@@ -170,7 +170,7 @@ class MainCliTest {
             parseCommand(arrayOf("lint", "c.json", "--stale-days", "30")),
         )
         val u = usageText()
-        assertTrue("svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]" in u, u)
+        assertTrue("svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]" in u, u)
     }
 
     @Test
@@ -194,6 +194,8 @@ class MainCliTest {
             runBlocking {
                 val a = Author("a", "a@example.com")
                 assertTrue(engine.write("old.md", "---\nexpires_at: ${now - 60}\n---\nsee [[missing-note]]\n", null, a) is WriteOutcome.Success)
+                assertTrue(engine.write("dup-a.md", "---\ntype: fact\n---\nShip on Mondays.\n", null, a) is WriteOutcome.Success)
+                assertTrue(engine.write("dup-b.md", "---\ntype: fact\n---\nship on mondays\n", null, a) is WriteOutcome.Success)
             }
         }
 
@@ -212,10 +214,16 @@ class MainCliTest {
         val obj = Json.parseToJsonElement(lines.single()).jsonObject
         assertEquals(1, obj["exitCode"]!!.jsonPrimitive.int)
         val summary = obj["summary"]!!.jsonObject
-        assertEquals(2, summary["total"]!!.jsonPrimitive.int)
+        assertEquals(3, summary["total"]!!.jsonPrimitive.int)
         assertEquals(1, summary["expired"]!!.jsonPrimitive.int)
         assertEquals(1, summary["brokenLinks"]!!.jsonPrimitive.int)
+        assertEquals(1, summary["duplicates"]!!.jsonPrimitive.int)
         val findings = obj["findings"]!!.jsonArray.map { it.jsonObject }
+        val dup = findings.single { it["check"]!!.jsonPrimitive.content == "duplicate" }
+        assertEquals("fail", dup["level"]!!.jsonPrimitive.content)
+        assertEquals("dup-a.md", dup["path"]!!.jsonPrimitive.content)
+        assertEquals("same text as dup-b.md", dup["message"]!!.jsonPrimitive.content)
+        assertTrue("supersede" in dup["fix"]!!.jsonPrimitive.content, dup.toString())
         val broken = findings.single { it["check"]!!.jsonPrimitive.content == "broken-link" }
         assertEquals("fail", broken["level"]!!.jsonPrimitive.content)
         assertEquals("old.md", broken["path"]!!.jsonPrimitive.content)
@@ -227,7 +235,7 @@ class MainCliTest {
         // The text report is unchanged when json is off.
         val (textLines, textCode) = lintReport(dirtyConfig, 180, now)
         assertEquals(1, textCode)
-        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links)", textLines.first())
+        assertEquals("lint: 3 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links, 1 duplicates)", textLines.first())
         assertEquals(7, summary["reviewDays"]!!.jsonPrimitive.int)
         assertEquals(0, summary["pendingReview"]!!.jsonPrimitive.int)
 
@@ -268,7 +276,7 @@ class MainCliTest {
 
         val (okLines, okCode) = lintReport(SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = clean.toString()))), 180, now)
         assertEquals(0, okCode, okLines.joinToString("\n"))
-        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 pending review, 0 broken links)", okLines.single())
+        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 pending review, 0 broken links, 0 duplicates)", okLines.single())
 
         val both = SvodConfig(
             vaultPath = stale.toString(),
@@ -276,9 +284,44 @@ class MainCliTest {
         )
         val (lines, code) = lintReport(both, 180, now)
         assertEquals(1, code, lines.joinToString("\n"))
-        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links)", lines.first())
+        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links, 0 duplicates)", lines.first())
         assertTrue(lines.any { it.startsWith("  expired  old.md  ") }, lines.joinToString("\n"))
         assertTrue(lines.any { it == "  broken-link  old.md  [[missing-note]]" }, lines.joinToString("\n"))
+    }
+
+    @Test
+    fun `lintReport with a code root reports missing-code-ref`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val vault = Files.createTempDirectory("svod-cli-lint-code-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val a = Author("a", "a@example.com")
+                assertTrue(engine.write("ref.md", "---\ntype: fact\n---\nBuilt in `src/gone/X.kt`.\n", null, a) is WriteOutcome.Success)
+            }
+        }
+        val dir = Files.createTempDirectory("svod-cli-code-root-")
+        val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())))
+
+        val (lines, code) = lintReport(config, 180, now, json = true, codeRoot = dir)
+        assertEquals(1, code, lines.joinToString("\n"))
+        val obj = Json.parseToJsonElement(lines.single()).jsonObject
+        val summary = obj["summary"]!!.jsonObject
+        assertEquals(1, summary["missingCodeRefs"]!!.jsonPrimitive.int)
+        assertEquals(dir.toAbsolutePath().toString(), summary["codeRoot"]!!.jsonPrimitive.content)
+        val f = obj["findings"]!!.jsonArray.map { it.jsonObject }.single()
+        assertEquals("missing-code-ref", f["check"]!!.jsonPrimitive.content)
+        assertEquals("ref.md", f["path"]!!.jsonPrimitive.content)
+        assertEquals("src/gone/X.kt (missing)", f["message"]!!.jsonPrimitive.content)
+
+        val (textLines, _) = lintReport(config, 180, now, codeRoot = dir)
+        assertTrue(textLines.first().endsWith(", 0 duplicates, 1 missing code refs)"), textLines.first())
+        // Without the flag nothing is checked and the summary has no codeRoot.
+        val (plain, plainCode) = lintReport(config, 180, now, json = true)
+        assertEquals(0, plainCode)
+        val plainSummary = Json.parseToJsonElement(plain.single()).jsonObject["summary"]!!.jsonObject
+        assertEquals(0, plainSummary["missingCodeRefs"]!!.jsonPrimitive.int)
+        assertFalse("codeRoot" in plainSummary)
+        assertFailsWith<IllegalArgumentException> { lintReport(config, 180, now, codeRoot = dir.resolve("nope")) }
     }
 
     @Test
@@ -341,6 +384,46 @@ class MainCliTest {
         assertFalse(Files.exists(dir.resolve("made.md")))
         assertTrue(Files.exists(dir.resolve(".trash/made.md")))
         assertTrue(Files.exists(dir.resolve("keep.md")))
+    }
+
+    @Test
+    fun `import-mem0 is parsed and listed in the usage`() {
+        assertEquals(
+            Command.ImportMem0(listOf("c", "e.json", "--review")),
+            parseCommand(arrayOf("import-mem0", "c", "e.json", "--review")),
+        )
+        val u = usageText()
+        assertTrue("svod-engine import-mem0 <config.json> <export.json> [into] [--review]" in u, u)
+    }
+
+    @Test
+    fun `importMem0Report imports into the config vault and refuses a missing vault or a directory source`() {
+        val dir = Files.createTempDirectory("svod-cli-mem0-")
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { }
+        val exportDir = Files.createTempDirectory("svod-cli-mem0-export-")
+        val export = exportDir.resolve("export.json")
+        Files.writeString(export, """[{"id":"m1","memory":"Likes tea"},{"id":"m2","memory":"Lives in Sofia"}]""")
+        val config = SvodConfig(vaultPath = dir.toString())
+
+        val (lines, code) = importMem0Report(config, export, "", review = true)
+        assertEquals(0, code)
+        assertEquals("import: 2 imported, 0 unchanged, 0 skipped", lines.first(), lines.joinToString("\n"))
+        assertTrue(lines.any { it.startsWith("  2 memories await review") }, lines.joinToString("\n"))
+        val text = Files.readString(dir.resolve("mem0/m1.md"))
+        assertTrue("type: fact" in text && "status: provisional" in text, text)
+
+        val (again, againCode) = importMem0Report(config, export, "", review = true)
+        assertEquals(0, againCode)
+        assertEquals("import: 0 imported, 2 unchanged, 0 skipped", again.first(), again.joinToString("\n"))
+        assertTrue(again.none { "await review" in it }, again.joinToString("\n"))
+
+        val out = Files.createTempDirectory("svod-cli-out-")
+        val missing = SvodConfig(vaultPath = out.resolve("no-such-vault").toString())
+        assertFailsWith<IllegalArgumentException> { importMem0Report(missing, export, "", review = false) }
+        assertFalse(Files.exists(out.resolve("no-such-vault")))
+        val e = assertFailsWith<IllegalArgumentException> { importMem0Report(config, exportDir, "", review = false) }
+        assertTrue("export is not a file" in (e.message ?: ""), e.message)
+        assertFailsWith<IllegalArgumentException> { importMem0Report(config, exportDir.resolve("nope.json"), "", review = false) }
     }
 
     @Test

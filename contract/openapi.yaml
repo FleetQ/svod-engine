@@ -2798,7 +2798,7 @@ components:
     LintSummary:
       type: object
       description: ADDITIVE in 0.43.x. Finding counts; `contradictions` counts dangling and unresolved ones.
-      required: [total, expired, contradictions, stale, pendingReview, brokenLinks, staleDays, reviewDays]
+      required: [total, expired, contradictions, stale, pendingReview, brokenLinks, duplicates, staleDays, reviewDays]
       properties:
         total: { type: integer }
         expired: { type: integer }
@@ -2806,6 +2806,7 @@ components:
         stale: { type: integer }
         pendingReview: { type: integer }
         brokenLinks: { type: integer }
+        duplicates: { type: integer, description: "Active notes whose normalized text repeats another active note's." }
         staleDays: { type: integer, description: "The staleDays the report used." }
         reviewDays: { type: integer, description: "The reviewDays the report used." }
 
@@ -2816,7 +2817,7 @@ components:
       properties:
         check:
           type: string
-          enum: [expired, dangling-contradicts, contradiction, stale, pending-review, broken-link]
+          enum: [expired, dangling-contradicts, contradiction, stale, pending-review, broken-link, duplicate]
         level: { type: string, enum: [fail] }
         path: { type: string }
         message: { type: string }

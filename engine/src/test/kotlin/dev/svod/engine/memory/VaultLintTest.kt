@@ -159,9 +159,9 @@ class VaultLintTest {
     @Test
     fun `a contradicts target under messy is not missing, and a list of targets is checked one by one`() = runBlocking {
         write("messy/draft.md", note("type: fact\n"))
-        write("new.md", note("type: fact\n"))
-        write("a.md", note("contradicts: messy/draft.md\n"))
-        write("b.md", note("contradicts:\n  - new.md\n  - gone.md\n"))
+        write("new.md", note("type: fact\n", "new body"))
+        write("a.md", note("contradicts: messy/draft.md\n", "a body"))
+        write("b.md", note("contradicts:\n  - new.md\n  - gone.md\n", "b body"))
 
         assertEquals(
             listOf(
@@ -186,6 +186,47 @@ class VaultLintTest {
     }
 
     @Test
+    fun `two identical active notes give one duplicate finding listing the other path`() = runBlocking {
+        write("b.md", note("type: fact\n", "Deploys happen on Fridays."))
+        write("a.md", note("type: fact\n", "Deploys happen on Fridays."))
+        assertEquals(listOf(Finding(Kind.DUPLICATE, "a.md", "same text as b.md")), lint())
+
+        write("c.md", note("type: fact\n", "Deploys happen on Fridays."))
+        assertEquals(listOf(Finding(Kind.DUPLICATE, "a.md", "same text as b.md, c.md")), lint())
+    }
+
+    @Test
+    fun `notes differing only in case, punctuation or whitespace are duplicates`() = runBlocking {
+        write("x.md", note("type: fact\ntitle: One\n", "Deploy on Fridays."))
+        write("y.md", note("type: policy\ntitle: Two\n", "deploy  on fridays!"))
+        write("z.md", note("type: fact\n", "deploy on mondays"))
+        assertEquals(listOf(Finding(Kind.DUPLICATE, "x.md", "same text as y.md")), lint())
+    }
+
+    @Test
+    fun `private, superseded, revoked, provisional, expired and messy notes are not duplicates`() = runBlocking {
+        val text = "the same memory text"
+        write("live.md", note("type: fact\n", text))
+        write("priv.md", note("type: fact\nprivate: true\n", text))
+        write("sup.md", note("type: fact\nsuperseded_by: live.md\n", text))
+        write("rev.md", note("type: fact\nstatus: revoked\n", text))
+        write("prov.md", note("type: fact\nstatus: provisional\n", text))
+        write("exp.md", note("type: fact\nexpires_at: ${now - 5}\n", text))
+        write("messy/m.md", note("type: fact\n", text))
+        assertTrue(lint().none { it.kind == Kind.DUPLICATE }, lint().toString())
+    }
+
+    @Test
+    fun `duplicate findings hold no note text`() = runBlocking {
+        write("p.md", note("type: fact\n", "secret codename <private>hidden</private>"))
+        write("q.md", note("type: fact\n", "secret codename <private>other</private>"))
+        val findings = lint()
+        assertEquals(listOf(Finding(Kind.DUPLICATE, "p.md", "same text as q.md")), findings)
+        val text = findings.joinToString("\n") { "${it.path} ${it.detail}" }
+        assertFalse("secret" in text || "hidden" in text, text)
+    }
+
+    @Test
     fun `lint writes nothing`() = runBlocking {
         write("exp.md", note("expires_at: ${now - 5}\n", "[[nowhere]]"))
         val before = engine.history("exp.md", 10).size
@@ -193,6 +234,67 @@ class VaultLintTest {
         lint()
         assertEquals(before, engine.history("exp.md", 10).size)
         assertEquals(head, engine.headCommitEpochSeconds())
+    }
+
+    private fun codeRoot(vararg files: String): java.nio.file.Path {
+        val root = java.nio.file.Files.createTempDirectory("svod-code-root")
+        files.forEach { f ->
+            val p = root.resolve(f)
+            java.nio.file.Files.createDirectories(p.parent)
+            java.nio.file.Files.writeString(p, "x")
+        }
+        return root
+    }
+
+    @Test
+    fun `missing code refs are reported only for active notes under a code root`() = runBlocking {
+        val root = codeRoot("src/app/Foo.kt")
+        write("ok.md", note("type: fact\n", "The entry point is `src/app/Foo.kt:12`."))
+        write("gone.md", note("type: fact\n", "secret detail: config lives in `src/old/Config.kt`."))
+        // Without a code root the check does not run.
+        assertTrue(lint().none { it.kind == Kind.MISSING_CODE_REF })
+
+        val findings = runBlocking { VaultLint.run(engine, 180, now, codeRoot = root) }
+        assertEquals(listOf(Finding(Kind.MISSING_CODE_REF, "gone.md", "src/old/Config.kt (missing)")), findings)
+        val text = findings.joinToString("\n") { "${it.path} ${it.detail}" }
+        assertFalse("secret" in text, text)
+    }
+
+    @Test
+    fun `code ref extraction ignores fenced blocks, URLs and non-paths`() {
+        assertEquals(setOf("src/a/B.kt"), VaultLint.codeRefs("see `src/a/B.kt` and `src/a/B.kt:42`"))
+        assertEquals(setOf("src/a/C.kt"), VaultLint.codeRefs("lines `src/a/C.kt:3-9`"))
+        assertEquals(setOf("src/a/D.kt", "src/a/E.kt"), VaultLint.codeRefs("`src/a/D.kt:3:7` `src/a/E.kt#L3-L9`"))
+        assertEquals(emptySet<String>(),VaultLint.codeRefs("`git@github.com:org/repo.git` `C:/work/x.kt`"))
+        // "```x``` text" is inline code, not a fence opener, so later lines are still read.
+        assertEquals(setOf("src/a/F.kt"), VaultLint.codeRefs("```x``` text\n`src/a/F.kt`"))
+        val body = listOf(
+            "```",
+            "`src/fenced/A.kt`",
+            "```",
+            "~~~kotlin",
+            "`src/tilde/A.kt`",
+            "~~~",
+            "`https://example.com/a/b.html` `/abs/path.kt` `~/home/x.kt` `../up/x.kt` `a/../b.kt`",
+            "`src/*.kt` `src/{a,b}.kt` `src/\$x/a.kt` `src/a b/c.kt` `README.md` `src/noext` `a|b/c.kt`",
+            "`docs/guide.md`",
+        ).joinToString("\n")
+        assertEquals(setOf("docs/guide.md"), VaultLint.codeRefs(body))
+    }
+
+    @Test
+    fun `missing code refs skip provisional, revoked, superseded, expired, private and messy notes`() = runBlocking {
+        val root = codeRoot()
+        val body = "uses `src/old/Gone.kt`"
+        write("live.md", note("type: fact\n", "public <private>`src/secret/Hidden.kt`</private>"))
+        write("prov.md", note("type: fact\nstatus: provisional\n", body))
+        write("rev.md", note("type: fact\nstatus: revoked\n", body))
+        write("sup.md", note("type: fact\nsuperseded_by: live.md\n", body))
+        write("exp.md", note("type: fact\nexpires_at: ${now - 5}\n", body))
+        write("priv.md", note("type: fact\nprivate: true\n", body))
+        write("messy/m.md", note("type: fact\n", body))
+        val findings = runBlocking { VaultLint.run(engine, 180, now, codeRoot = root) }
+        assertTrue(findings.none { it.kind == Kind.MISSING_CODE_REF }, findings.toString())
     }
 
     @Test

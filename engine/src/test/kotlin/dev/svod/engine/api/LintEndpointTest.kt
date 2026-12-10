@@ -91,6 +91,7 @@ class LintEndpointTest {
             assertEquals(1, s["brokenLinks"]!!.jsonPrimitive.int)
             assertEquals(0, s["contradictions"]!!.jsonPrimitive.int)
             assertEquals(0, s["stale"]!!.jsonPrimitive.int)
+            assertEquals(0, s["duplicates"]!!.jsonPrimitive.int)
             assertEquals(180, s["staleDays"]!!.jsonPrimitive.int)
             val findings = j["findings"]!!.jsonArray.map { it.jsonObject }
             val expired = findings.single { it["check"]!!.jsonPrimitive.content == "expired" }

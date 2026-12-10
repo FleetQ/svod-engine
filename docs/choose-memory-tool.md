@@ -33,7 +33,8 @@ A Basic Memory project imports directly with `svod-engine import-basic-memory`; 
 ### You are moving off a hosted store (Mem0, Supermemory)
 
 Svod imports a Mem0 JSON export into a vault, one note per memory, through the local App API.
-There is no CLI subcommand for it yet. See
+Run `svod-engine import-mem0` with the engine stopped, or call the App API while it runs; add
+`--review` to approve the imported memories before agents use them. See
 [Importing an existing Mem0 export](compare-mem0.md#importing-an-existing-mem0-export).
 Svod has no Supermemory import format; [Moving off Supermemory](migrate-from-supermemory.md)
 shows how to bring those memories over as Markdown files with the existing import.

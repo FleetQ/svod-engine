@@ -325,6 +325,7 @@ data class LintSummaryDto(
     val stale: Int,
     val pendingReview: Int,
     val brokenLinks: Int,
+    val duplicates: Int,
     val staleDays: Int,
     val reviewDays: Int,
 )
@@ -344,6 +345,7 @@ fun lintReportDto(findings: List<VaultLint.Finding>, staleDays: Int, reviewDays:
             stale = count(VaultLint.Kind.STALE),
             pendingReview = count(VaultLint.Kind.PENDING_REVIEW),
             brokenLinks = count(VaultLint.Kind.BROKEN_LINK),
+            duplicates = count(VaultLint.Kind.DUPLICATE),
             staleDays = staleDays,
             reviewDays = reviewDays,
         ),

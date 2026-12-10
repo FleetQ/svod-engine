@@ -8,16 +8,17 @@ import java.time.Instant
 
 /**
  * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at`, `contradicts`
- * links whose target is missing or whose notes are both active, approved (`status: active`) notes with no commit for
- * a number of days, notes awaiting review for longer than `reviewDays`, and broken `[[wikilinks]]`. On a running
- * engine an admin gets the same report for any vault from `GET /api/v1/lint`.
+ * links whose target is missing or both active, approved notes with no commit for a number of days, notes awaiting
+ * review longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes (same normalized text) and, only
+ * with a `codeRoot` (`--code-root`), active notes whose inline code names a repo-relative file missing under it.
+ * On a running engine an admin gets the same report for any vault from `GET /api/v1/lint`.
  *
  * Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
  * cannot reach the output. Notes under messy/ or a dot-folder are skipped, as in [RulesExport.collect].
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK }
+    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -29,6 +30,7 @@ object VaultLint {
         staleDays: Int,
         nowEpoch: Long = System.currentTimeMillis() / 1000,
         reviewDays: Int = DEFAULT_REVIEW_DAYS,
+        codeRoot: java.nio.file.Path? = null,
     ): List<Finding> {
         val all = engine.readAllNotes()
         val notes = all.filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
@@ -92,6 +94,38 @@ object VaultLint {
             out += Finding(Kind.BROKEN_LINK, source, "[[$target]]")
         }
 
+        // Active, non-private notes whose body matches after dropping private spans and normalizing case,
+        // punctuation and whitespace; reported once per group under the smallest path, listing only the other paths.
+        val groups = HashMap<String, MutableList<String>>()
+        for ((path, doc) in docs) {
+            if (doc.private || !active(doc, nowEpoch)) continue
+            val key = FactClassifier.normalize(MarkdownChunker.stripPrivateSpans(doc.body))
+            if (key.isEmpty()) continue
+            groups.getOrPut(key) { ArrayList() } += path
+        }
+        for (paths in groups.values) {
+            if (paths.size < 2) continue
+            val sorted = paths.sorted()
+            out += Finding(Kind.DUPLICATE, sorted.first(), "same text as " + sorted.drop(1).joinToString(", "))
+        }
+
+        // Opt-in drift check: active, non-private notes naming a repo-relative file (inline code, private spans
+        // dropped) that is not under the code root. Only the note path and the named path are reported.
+        if (codeRoot != null) {
+            val root = codeRoot.toAbsolutePath().normalize()
+            val exists = HashMap<String, Boolean>()
+            for ((path, doc) in docs) {
+                if (doc.private || !active(doc, nowEpoch)) continue
+                for (ref in codeRefs(MarkdownChunker.stripPrivateSpans(doc.body))) {
+                    val found = exists.getOrPut(ref) {
+                        val target = runCatching { root.resolve(ref).normalize() }.getOrNull()
+                        target != null && target.startsWith(root) && java.nio.file.Files.exists(target)
+                    }
+                    if (!found) out += Finding(Kind.MISSING_CODE_REF, path, "$ref (missing)")
+                }
+            }
+        }
+
         return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))
     }
 
@@ -123,6 +157,8 @@ object VaultLint {
         Kind.STALE -> "stale"
         Kind.PENDING_REVIEW -> "pending-review"
         Kind.BROKEN_LINK -> "broken-link"
+        Kind.DUPLICATE -> "duplicate"
+        Kind.MISSING_CODE_REF -> "missing-code-ref"
     }
 
     /** One-line fix per kind; exhaustive, so a new kind cannot be left without one. */
@@ -133,8 +169,52 @@ object VaultLint {
         Kind.STALE -> "review the note and re-approve it or archive it"
         Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
         Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
+        Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
+        Kind.MISSING_CODE_REF -> "update or retire the note: the file it names is gone from the code root"
     }
 
     /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */
     const val DEFAULT_REVIEW_DAYS = 7
+
+    /**
+     * Repo-relative file paths named in single-backtick inline code outside ``` and ~~~ fenced blocks, with a
+     * `:line`, `:from-to`, `:line:col` or `#Lline(-Lline)` suffix dropped. A path needs a `/` and a file extension;
+     * URLs, absolute, `~` and `..` paths, whitespace, `:` (`C:/x`, `git@host:org/repo.git`) and glob or template
+     * characters are not paths.
+     */
+    internal fun codeRefs(body: String): Set<String> {
+        val out = LinkedHashSet<String>()
+        var fence: String? = null
+        for (line in body.lines()) {
+            val t = line.trim()
+            val openFence = fence
+            if (openFence != null) {
+                if (t.length >= openFence.length && t.all { it == openFence[0] }) fence = null
+                continue
+            }
+            val open = FENCE_OPEN.find(t)
+            // A backtick fence's info string cannot hold a backtick, so "```x``` text" is inline code, not a fence.
+            if (open != null && !(open.value[0] == '`' && '`' in t.substring(open.value.length))) {
+                fence = open.value
+                continue
+            }
+            for (m in INLINE_CODE.findAll(line)) {
+                val ref = m.groupValues[1].trim().replace(LINE_SUFFIX, "")
+                if (isCodePath(ref)) out += ref
+            }
+        }
+        return out
+    }
+
+    private fun isCodePath(s: String): Boolean {
+        if (s.isEmpty() || s.any { it.isWhitespace() || it in "*?{}<>\$|:" }) return false
+        if (s.startsWith("/") || s.startsWith("~") || '/' !in s) return false
+        val segments = s.split('/')
+        return segments.none { it == ".." } && FILE_NAME.matches(segments.last())
+    }
+
+    private val FENCE_OPEN = Regex("^(`{3,}|~{3,})")
+    private val INLINE_CODE = Regex("`([^`]+)`")
+    private val LINE_SUFFIX = Regex("""(:\d+([-:]\d+)?|#L\d+(-L\d+)?)$""")
+    private val FILE_NAME = Regex(""".+\.[A-Za-z0-9]+""")
 }
