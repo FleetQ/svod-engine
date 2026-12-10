@@ -29,9 +29,9 @@ from a memory to its source.
 **(b) Expiry.**
 
 - `remember` takes `expiresAt` and stores it as `expires_at` (SvodMcpServer.kt:467, SvodTools.kt:853).
-- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:119-122).
+- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:137-140).
 - `svod-engine lint` reports an `EXPIRED` finding for an expired note that is not already revoked or superseded
-  (VaultLint.kt:38-39).
+  (VaultLint.kt:39-40).
 
 **(c) Supersede chains and contradictions.**
 
@@ -42,7 +42,7 @@ from a memory to its source.
   predecessor and revokes it with `superseded_by` (SvodTools.kt:1098-1104), except that a provisional procedure
   only names it until approval (SvodTools.kt:838-839), and CONTRADICTION keeps both notes linked by `contradicts`
   (SvodTools.kt:1014-1015, SvodTools.kt:1129-1130).
-- Lint reports `DANGLING_CONTRADICTS` and `UNRESOLVED_CONTRADICTION` (VaultLint.kt:43-60).
+- Lint reports `DANGLING_CONTRADICTS` and `UNRESOLVED_CONTRADICTION` (VaultLint.kt:44-61).
 
 **(d) Recall hides retired notes.**
 
@@ -53,12 +53,16 @@ from a memory to its source.
   then read a note and its last commit at that point without filtering. An `asOf` search reports no `withheld`
   counts (IndexService.kt:568).
 
-**(e) Lint.** `VaultLint` is read-only and has seven finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
-`UNRESOLVED_CONTRADICTION`, `STALE`, `PENDING_REVIEW`, `BROKEN_LINK` and `DUPLICATE` (VaultLint.kt:19). `STALE` flags an
-`active` note with no commit for a number of days (VaultLint.kt:62-69). `PENDING_REVIEW` was added after the audit
+**(e) Lint.** `VaultLint` is read-only and has eight finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
+`UNRESOLVED_CONTRADICTION`, `STALE`, `PENDING_REVIEW`, `BROKEN_LINK`, `DUPLICATE` and `MISSING_CODE_REF`
+(VaultLint.kt:19). `STALE` flags an
+`active` note with no commit for a number of days (VaultLint.kt:63-70). `PENDING_REVIEW` was added after the audit
 date: it flags a note still awaiting review (provisional or needs-review) with no commit for `--review-days` days
-(VaultLint.kt:71-78). `DUPLICATE`, also added later, groups active, non-private notes whose body is the same after
-dropping private spans and normalizing case, punctuation and whitespace, and lists only paths (VaultLint.kt:94-107).
+(VaultLint.kt:72-79). `DUPLICATE`, also added later, groups active, non-private notes whose body is the same after
+dropping private spans and normalizing case, punctuation and whitespace, and lists only paths (VaultLint.kt:95-108).
+`MISSING_CODE_REF`, also added after the audit date, only runs with `--code-root`: it flags an active, non-private
+note whose inline code names a repo-relative file that is missing under that directory, and prints only the note
+path and the named path (VaultLint.kt:110-125).
 
 **(f) Rules export.** `svod-engine export-rules` writes active `policy`, `preference` and `procedure` notes into a
 managed section of an instructions file outside the vault (RulesExport.kt:12-25). It skips `messy/`, dot-folders,
@@ -80,7 +84,7 @@ are files, one per match).
 |---|---|---|
 | provisional notes | `grep -rlE '^status: *provisional' --include='*.md' .` | not checked: no vault data in the checkout |
 | notes with needs-review | `grep -rlE '^needs-?[rR]eview: *true' --include='*.md' .`, or `MemoryReview.list` (App API review queue total) | not checked: no vault data in the checkout |
-| expired notes | `svod-engine lint` `EXPIRED` findings (VaultLint.kt:38-39) | not checked: no vault data in the checkout |
+| expired notes | `svod-engine lint` `EXPIRED` findings (VaultLint.kt:39-40) | not checked: no vault data in the checkout |
 | revoked notes | `grep -rlE '^status: *revoked' --include='*.md' .` | not checked: no vault data in the checkout |
 | superseded notes | `grep -rlE '^superseded_by:' --include='*.md' .` | not checked: no vault data in the checkout |
 | notes with contradicts | `grep -rlE '^contradicts:' --include='*.md' .`; lint `UNRESOLVED_CONTRADICTION` for live pairs | not checked: no vault data in the checkout |
@@ -89,13 +93,13 @@ are files, one per match).
 The grep rows read frontmatter lines only roughly (a body line can match, a quoted value such as
 `status: "provisional"` does not) and count every folder, `messy/` included; lint and the review queue parse the
 frontmatter properly. Lint skips `messy/` and dot-folders and does not report an expired note that is already
-revoked or superseded (VaultLint.kt:33, VaultLint.kt:38), so its `EXPIRED` count is not on the same base as the grep
+revoked or superseded (VaultLint.kt:34, VaultLint.kt:39), so its `EXPIRED` count is not on the same base as the grep
 rows. The review queue total saturates at 10,000 notes (MemoryReview.kt:118-119).
 
 Repo-side counts measured on 2026-12-06:
 
-- VaultLint finding kinds: 7 (VaultLint.kt:19; 5 on the audit date, `PENDING_REVIEW` and `DUPLICATE` were added
-  later).
+- VaultLint finding kinds: 8 (VaultLint.kt:19; 5 on the audit date, `PENDING_REVIEW`, `DUPLICATE` and
+  `MISSING_CODE_REF` were added later).
 - `grep -rlE "source_ref|sourceRef|derived_from|derivedFrom" engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE 'tool\("(verify|synthesize)' engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE '"(verify|synthesize)"' engine/src/main/kotlin | wc -l` → 0.

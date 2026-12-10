@@ -82,10 +82,11 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
- * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]` reports expired notes,
- * dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes awaiting review for
- * more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the default vault
- * without writing anything;
+ * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]` reports
+ * expired notes, dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes
+ * awaiting review for more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the
+ * default vault, and with `--code-root` active notes naming a repo-relative file missing under DIR, without writing
+ * anything;
  * exits 1 when anything is found, with the engine stopped (see [VaultLint]).
  *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
@@ -229,8 +230,9 @@ internal fun usageText(): String = """
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
-    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]
+    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]
     |      report expired notes, open contradictions, approved notes unchanged for N days (default 180), notes awaiting review for more than --review-days days (default 7) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
+    |      --code-root DIR also reports active notes naming a backticked repo-relative file path that is missing under DIR
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine audit-verify <config.json> [--json]
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
@@ -469,6 +471,7 @@ private val LINT_LABELS = mapOf(
     VaultLint.Kind.PENDING_REVIEW to "pending-review",
     VaultLint.Kind.BROKEN_LINK to "broken-link",
     VaultLint.Kind.DUPLICATE to "duplicate",
+    VaultLint.Kind.MISSING_CODE_REF to "missing-code-ref",
 )
 
 /** One-line fix per lint kind, used by the `--json` report; exhaustive, so a new kind cannot be left without one. */
@@ -480,12 +483,14 @@ private fun lintFix(kind: VaultLint.Kind): String = when (kind) {
     VaultLint.Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
     VaultLint.Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
     VaultLint.Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
+    VaultLint.Kind.MISSING_CODE_REF -> "update or retire the note: the file it names is gone from the code root"
 }
 
 /**
  * Lints the config's default vault ([SvodConfig.vault]) and returns the report lines and the exit code: 1 when there
  * are findings, else 0. Writes nothing to the vault. With [json] the lines are one JSON object
  * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}`; the exit code is the same.
+ * With [codeRoot] (`--code-root`), active notes naming a repo-relative file missing under it are reported too.
  */
 internal fun lintReport(
     config: SvodConfig,
@@ -493,15 +498,17 @@ internal fun lintReport(
     nowEpoch: Long = System.currentTimeMillis() / 1000,
     json: Boolean = false,
     reviewDays: Int = VaultLint.DEFAULT_REVIEW_DAYS,
+    codeRoot: Path? = null,
 ): Pair<List<String>, Int> {
     val vault = config.vault()
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
     // existing directory that is not a vault yet.
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
+    if (codeRoot != null) require(Files.isDirectory(codeRoot)) { "code root not found: $codeRoot" }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
-        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays) }
+        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays, codeRoot) }
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
     val expired = count(VaultLint.Kind.EXPIRED)
@@ -510,6 +517,7 @@ internal fun lintReport(
     val pendingReview = count(VaultLint.Kind.PENDING_REVIEW)
     val brokenLinks = count(VaultLint.Kind.BROKEN_LINK)
     val duplicates = count(VaultLint.Kind.DUPLICATE)
+    val missingCodeRefs = count(VaultLint.Kind.MISSING_CODE_REF)
     val code = if (findings.isEmpty()) 0 else 1
     if (json) {
         val obj = buildJsonObject {
@@ -523,8 +531,10 @@ internal fun lintReport(
                 put("pendingReview", pendingReview)
                 put("brokenLinks", brokenLinks)
                 put("duplicates", duplicates)
+                put("missingCodeRefs", missingCodeRefs)
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
+                if (codeRoot != null) put("codeRoot", codeRoot.toAbsolutePath().toString())
             }
             putJsonArray("findings") {
                 findings.forEach { f ->
@@ -542,31 +552,39 @@ internal fun lintReport(
     }
     val lines = ArrayList<String>()
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
-        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates)"
+        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates" +
+        (if (codeRoot != null) ", $missingCodeRefs missing code refs)" else ")")
     findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
 }
 
-/** `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]`: read-only vault health report; engine stopped. */
+/**
+ * `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]`: read-only vault
+ * health report; engine stopped. `--code-root` also checks repo-relative file paths named in active notes.
+ */
 private fun runLint(rawArgs: List<String>) {
-    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]"
+    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]"
     val (json, argv) = splitJsonFlag(rawArgs)
     val flag = argv.indexOf("--stale-days")
     val staleDays = if (flag < 0) 180 else argv.getOrNull(flag + 1)?.toIntOrNull()?.takeIf { it > 0 }
     val reviewFlag = argv.indexOf("--review-days")
     val reviewDays = if (reviewFlag < 0) VaultLint.DEFAULT_REVIEW_DAYS else argv.getOrNull(reviewFlag + 1)?.toIntOrNull()?.takeIf { it > 0 }
+    val codeFlag = argv.indexOf("--code-root")
+    val codeRootArg = if (codeFlag < 0) null else argv.getOrNull(codeFlag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") }
+    val codeRootMissing = codeFlag >= 0 && codeRootArg == null
     // Drop each flag and its value before the positional check.
-    val dropped = listOf(flag, reviewFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
+    val dropped = listOf(flag, reviewFlag, codeFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
     val args = argv.filterIndexed { i, _ -> i !in dropped }
-    if (staleDays == null || reviewDays == null || args.size != 1 || args.any { it.startsWith("-") }) {
+    if (staleDays == null || reviewDays == null || codeRootMissing || args.size != 1 || args.any { it.startsWith("-") }) {
         if (flag >= 0 && staleDays == null) System.err.println("svod-engine lint: --stale-days needs a positive whole number")
         if (reviewFlag >= 0 && reviewDays == null) System.err.println("svod-engine lint: --review-days needs a positive whole number")
+        if (codeRootMissing) System.err.println("svod-engine lint: --code-root needs a directory")
         System.err.println(usage)
         exitProcess(2)
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        lintReport(config, staleDays, json = json, reviewDays = reviewDays)
+        lintReport(config, staleDays, json = json, reviewDays = reviewDays, codeRoot = codeRootArg?.let { Paths.get(it) })
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine lint: ${e.message} — stop the engine first (lint runs with the engine stopped)")
         exitProcess(2)
