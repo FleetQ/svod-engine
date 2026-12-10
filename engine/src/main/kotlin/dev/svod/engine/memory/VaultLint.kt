@@ -11,9 +11,7 @@ import java.time.Instant
  * links whose target is missing or both active, approved notes with no commit for a number of days, notes awaiting
  * review longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes (same normalized text) and, only
  * with a `codeRoot` (`--code-root`), active notes whose inline code names a repo-relative file missing under it.
- * On a running engine an admin gets the same report for any vault from `GET /api/v1/lint`.
- *
- * Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
+ * Also served to admins by `GET /api/v1/lint`. Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
  * cannot reach the output. Notes under messy/ or a dot-folder are skipped, as in [RulesExport.collect].
  */
 object VaultLint {
