@@ -539,6 +539,7 @@ svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md f
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
 svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks and duplicate notes (engine stopped)
+svod-engine lint ~/svod/config.json --unrecalled-days 90 # also list active notes context_pack has not returned in 90 days
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 ```
 
@@ -572,6 +573,13 @@ spans are reported as duplicates once per group, with the other paths listed. It
 only paths, link targets and dates, never note text; links inside `<private>` spans or in `private: true` notes
 are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
 findings and 2 on a usage or config error.
+
+`--unrecalled-days N` (off by default) also lists, at level `warn`, active notes that are not `private: true`,
+are older than N days and that `context_pack` has not returned in the last N days, so you can review and prune
+memory nobody uses. The engine counts how often each note is returned by `context_pack` (not `search`, `read` or
+answers with `asOf`) in `.svod/recall/stats.json`: outside git, owner-only, holding only paths, counts and dates,
+never note text. The check stays quiet until tracking has run for N days. Without the flag the report, JSON summary
+and exit codes are unchanged.
 
 From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.
 

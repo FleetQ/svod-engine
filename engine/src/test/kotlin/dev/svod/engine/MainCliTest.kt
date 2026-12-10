@@ -170,7 +170,8 @@ class MainCliTest {
             parseCommand(arrayOf("lint", "c.json", "--stale-days", "30")),
         )
         val u = usageText()
-        assertTrue("svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]" in u, u)
+        assertTrue("svod-engine lint <config.json> [--stale-days N] [--review-days N] [--unrecalled-days N] [--json]" in u, u)
+        assertTrue("--unrecalled-days N also lists" in u, u)
     }
 
     @Test
@@ -258,6 +259,52 @@ class MainCliTest {
         assertTrue("Memory review" in pending["fix"]!!.jsonPrimitive.content, pending.toString())
         val (notYet, _) = lintReport(dirtyConfig, 180, later, reviewDays = 10, json = true)
         assertEquals(0, Json.parseToJsonElement(notYet.single()).jsonObject["summary"]!!.jsonObject["pendingReview"]!!.jsonPrimitive.int)
+    }
+
+    @Test
+    fun `lintReport with unrecalledDays reports unrecalled notes at warn level`() {
+        val wall = System.currentTimeMillis() / 1000
+        val vault = Files.createTempDirectory("svod-cli-lint-unrecalled-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                assertTrue(engine.write("quiet.md", "---\ntype: fact\n---\nnobody asks\n", null, Author("a", "a@example.com")) is WriteOutcome.Success)
+            }
+        }
+        dev.svod.engine.memory.RecallStats.record(vault, listOf("other.md"), wall - 60)
+        val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())))
+        val at = wall + 40 * 86_400L
+
+        // Without the option: summary keys and text line as before, no unrecalled finding, exit 0.
+        val (plain, plainCode) = lintReport(config, 180, at, json = true)
+        assertEquals(0, plainCode, plain.joinToString("\n"))
+        val plainSummary = Json.parseToJsonElement(plain.single()).jsonObject["summary"]!!.jsonObject
+        assertEquals(
+            listOf("total", "expired", "contradictions", "stale", "pendingReview", "brokenLinks", "duplicates", "staleDays", "reviewDays"),
+            plainSummary.keys.toList(),
+        )
+        val (plainText, _) = lintReport(config, 180, at)
+        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 pending review, 0 broken links, 0 duplicates)", plainText.first())
+
+        val (lines, code) = lintReport(config, 180, at, json = true, unrecalledDays = 30)
+        assertEquals(1, code, lines.joinToString("\n"))
+        val obj = Json.parseToJsonElement(lines.single()).jsonObject
+        val summary = obj["summary"]!!.jsonObject
+        assertEquals(1, summary["unrecalled"]!!.jsonPrimitive.int)
+        assertEquals(30, summary["unrecalledDays"]!!.jsonPrimitive.int)
+        val f = obj["findings"]!!.jsonArray.single().jsonObject
+        assertEquals("unrecalled", f["check"]!!.jsonPrimitive.content)
+        assertEquals("warn", f["level"]!!.jsonPrimitive.content)
+        assertEquals("quiet.md", f["path"]!!.jsonPrimitive.content)
+        assertEquals("never recalled", f["message"]!!.jsonPrimitive.content)
+        assertTrue("archive" in f["fix"]!!.jsonPrimitive.content, f.toString())
+
+        val (text, textCode) = lintReport(config, 180, at, unrecalledDays = 30)
+        assertEquals(1, textCode)
+        assertEquals(
+            "lint: 1 findings (0 expired, 0 contradictions, 0 stale, 0 pending review, 0 broken links, 0 duplicates, 1 unrecalled)",
+            text.first(),
+        )
+        assertEquals("  unrecalled  quiet.md  never recalled", text[1])
     }
 
     @Test

@@ -562,6 +562,13 @@ class SvodTools(
                     total = runCatching { expandViaGraph(blocks, total, tokenBudget) }.getOrDefault(total)
                 }
             }
+            // Recall counts for `lint --unrecalled-days`: current packs only (asOf answers are about the past).
+            // Best effort: a stats failure never changes the answer.
+            if (asOfEpoch == null && blocks.isNotEmpty()) {
+                runCatching {
+                    dev.svod.engine.memory.RecallStats.record(engine.root, blocks.map { it.path }.distinct(), System.currentTimeMillis() / 1000)
+                }
+            }
             ToolResult.ok {
                 put("query", query.text); put("mode", mode)
                 put("tokenBudget", tokenBudget); put("estimatedTokens", total)

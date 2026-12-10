@@ -82,7 +82,7 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
- * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]` reports expired notes,
+ * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--unrecalled-days N] [--json]` reports expired notes,
  * dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes awaiting review for
  * more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the default vault
  * without writing anything;
@@ -229,8 +229,9 @@ internal fun usageText(): String = """
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
-    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]
+    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--unrecalled-days N] [--json]
     |      report expired notes, open contradictions, approved notes unchanged for N days (default 180), notes awaiting review for more than --review-days days (default 7) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
+    |      --unrecalled-days N also lists active notes context_pack has not returned in N days (warn level; quiet until tracking has run N days)
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine audit-verify <config.json> [--json]
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
@@ -469,6 +470,7 @@ private val LINT_LABELS = mapOf(
     VaultLint.Kind.PENDING_REVIEW to "pending-review",
     VaultLint.Kind.BROKEN_LINK to "broken-link",
     VaultLint.Kind.DUPLICATE to "duplicate",
+    VaultLint.Kind.UNRECALLED to "unrecalled",
 )
 
 /** One-line fix per lint kind, used by the `--json` report; exhaustive, so a new kind cannot be left without one. */
@@ -480,6 +482,7 @@ private fun lintFix(kind: VaultLint.Kind): String = when (kind) {
     VaultLint.Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
     VaultLint.Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
     VaultLint.Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
+    VaultLint.Kind.UNRECALLED -> "review whether the note is still useful; archive, revoke or merge it"
 }
 
 /**
@@ -493,6 +496,7 @@ internal fun lintReport(
     nowEpoch: Long = System.currentTimeMillis() / 1000,
     json: Boolean = false,
     reviewDays: Int = VaultLint.DEFAULT_REVIEW_DAYS,
+    unrecalledDays: Int? = null,
 ): Pair<List<String>, Int> {
     val vault = config.vault()
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
@@ -501,7 +505,7 @@ internal fun lintReport(
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
-        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays) }
+        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays, unrecalledDays) }
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
     val expired = count(VaultLint.Kind.EXPIRED)
@@ -510,6 +514,7 @@ internal fun lintReport(
     val pendingReview = count(VaultLint.Kind.PENDING_REVIEW)
     val brokenLinks = count(VaultLint.Kind.BROKEN_LINK)
     val duplicates = count(VaultLint.Kind.DUPLICATE)
+    val unrecalled = count(VaultLint.Kind.UNRECALLED)
     val code = if (findings.isEmpty()) 0 else 1
     if (json) {
         val obj = buildJsonObject {
@@ -525,12 +530,16 @@ internal fun lintReport(
                 put("duplicates", duplicates)
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
+                if (unrecalledDays != null) {
+                    put("unrecalled", unrecalled)
+                    put("unrecalledDays", unrecalledDays)
+                }
             }
             putJsonArray("findings") {
                 findings.forEach { f ->
                     addJsonObject {
                         put("check", LINT_LABELS.getValue(f.kind))
-                        put("level", "fail")
+                        put("level", if (f.kind == VaultLint.Kind.UNRECALLED) "warn" else "fail")
                         put("path", f.path)
                         put("message", f.detail)
                         put("fix", lintFix(f.kind))
@@ -542,31 +551,36 @@ internal fun lintReport(
     }
     val lines = ArrayList<String>()
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
-        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates)"
+        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates" +
+        (if (unrecalledDays != null) ", $unrecalled unrecalled)" else ")")
     findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
 }
 
-/** `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]`: read-only vault health report; engine stopped. */
+/** `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--unrecalled-days N] [--json]`: read-only vault health report; engine stopped. */
 private fun runLint(rawArgs: List<String>) {
-    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--json]"
+    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--unrecalled-days N] [--json]"
     val (json, argv) = splitJsonFlag(rawArgs)
     val flag = argv.indexOf("--stale-days")
     val staleDays = if (flag < 0) 180 else argv.getOrNull(flag + 1)?.toIntOrNull()?.takeIf { it > 0 }
     val reviewFlag = argv.indexOf("--review-days")
     val reviewDays = if (reviewFlag < 0) VaultLint.DEFAULT_REVIEW_DAYS else argv.getOrNull(reviewFlag + 1)?.toIntOrNull()?.takeIf { it > 0 }
+    val unrecalledFlag = argv.indexOf("--unrecalled-days")
+    val unrecalledDays = if (unrecalledFlag < 0) null else argv.getOrNull(unrecalledFlag + 1)?.toIntOrNull()?.takeIf { it > 0 }
     // Drop each flag and its value before the positional check.
-    val dropped = listOf(flag, reviewFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
+    val dropped = listOf(flag, reviewFlag, unrecalledFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
     val args = argv.filterIndexed { i, _ -> i !in dropped }
-    if (staleDays == null || reviewDays == null || args.size != 1 || args.any { it.startsWith("-") }) {
+    val badUnrecalled = unrecalledFlag >= 0 && unrecalledDays == null
+    if (staleDays == null || reviewDays == null || badUnrecalled || args.size != 1 || args.any { it.startsWith("-") }) {
         if (flag >= 0 && staleDays == null) System.err.println("svod-engine lint: --stale-days needs a positive whole number")
         if (reviewFlag >= 0 && reviewDays == null) System.err.println("svod-engine lint: --review-days needs a positive whole number")
+        if (badUnrecalled) System.err.println("svod-engine lint: --unrecalled-days needs a positive whole number")
         System.err.println(usage)
         exitProcess(2)
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        lintReport(config, staleDays, json = json, reviewDays = reviewDays)
+        lintReport(config, staleDays, json = json, reviewDays = reviewDays, unrecalledDays = unrecalledDays)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine lint: ${e.message} — stop the engine first (lint runs with the engine stopped)")
         exitProcess(2)

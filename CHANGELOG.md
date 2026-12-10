@@ -18,6 +18,12 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Recall counts and unused-memory lint: `context_pack` now counts how often it returns each note in
+  `.svod/recall/stats.json` (per vault, outside git, owner-only; paths, counts and dates only; `asOf` packs are
+  not counted). `svod-engine lint --unrecalled-days N` lists, at level `warn`, active non-private notes older than
+  N days that were not returned in the last N days (JSON check `unrecalled`, summary `unrecalled` and
+  `unrecalledDays`); it stays quiet until tracking has run N days. Without the flag lint output is unchanged. The
+  App API contract does not change.
 - Claude Code plugin marketplace: `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json` at the
   repo root, so `/plugin marketplace add FleetQ/svod-engine` then `/plugin install svod@svod` connects Claude
   Code to the local MCP endpoint. The plugin declares the `svod-memory` HTTP server inline and reads its token

@@ -10,13 +10,15 @@ import java.time.Instant
  * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at`, `contradicts`
  * links whose target is missing or both active, approved notes with no commit for a number of days, notes awaiting
  * review longer than `reviewDays`, broken `[[wikilinks]]`, and duplicate active notes (same normalized text).
+ * With `unrecalledDays` it also lists active, non-private notes older than that which `context_pack` has not returned
+ * in that many days ([RecallStats]); this stays quiet until recall tracking has run that long.
  *
  * Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
  * cannot reach the output. Notes under messy/ or a dot-folder are skipped, as in [RulesExport.collect].
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE }
+    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, UNRECALLED }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -28,6 +30,7 @@ object VaultLint {
         staleDays: Int,
         nowEpoch: Long = System.currentTimeMillis() / 1000,
         reviewDays: Int = DEFAULT_REVIEW_DAYS,
+        unrecalledDays: Int? = null,
     ): List<Finding> {
         val all = engine.readAllNotes()
         val notes = all.filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
@@ -104,6 +107,23 @@ object VaultLint {
             if (paths.size < 2) continue
             val sorted = paths.sorted()
             out += Finding(Kind.DUPLICATE, sorted.first(), "same text as " + sorted.drop(1).joinToString(", "))
+        }
+
+        // Opt-in: active notes `context_pack` has not returned for N days. Quiet until tracking has run N days, and
+        // a note younger than N days has had no chance to be recalled yet.
+        if (unrecalledDays != null) {
+            val cutoff = nowEpoch - unrecalledDays.toLong() * DAY_SECONDS
+            val stats = RecallStats.load(engine.root)
+            if (stats != null && stats.since > 0 && stats.since <= cutoff) {
+                for ((path, doc) in docs) {
+                    if (doc.private || !active(doc, nowEpoch)) continue
+                    val epoch = engine.history(path, 1).firstOrNull()?.epochSeconds ?: continue
+                    if (epoch >= cutoff) continue
+                    val entry = stats.notes[path]
+                    if (entry == null) out += Finding(Kind.UNRECALLED, path, "never recalled")
+                    else if (entry.lastAt < cutoff) out += Finding(Kind.UNRECALLED, path, "last recalled ${Instant.ofEpochSecond(entry.lastAt)}")
+                }
+            }
         }
 
         return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))

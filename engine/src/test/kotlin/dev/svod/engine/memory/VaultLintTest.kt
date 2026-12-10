@@ -246,4 +246,59 @@ class VaultLintTest {
             kinds,
         )
     }
+
+    private val day = 86_400L
+
+    private fun unrecalled(days: Int?, at: Long) =
+        runBlocking { VaultLint.run(engine, 180, at, unrecalledDays = days) }.filter { it.kind == Kind.UNRECALLED }
+
+    @Test
+    fun `unrecalled is off without the option, even with a stats file`() = runBlocking {
+        write("a.md", note("type: fact\n", "alpha"))
+        RecallStats.record(engine.root, listOf("other.md"), now - 400 * day)
+        assertEquals(emptyList(), unrecalled(null, now + 40 * day))
+    }
+
+    @Test
+    fun `unrecalled lists active notes not packed within N days`() = runBlocking {
+        write("never.md", note("type: fact\n", "never body"))
+        write("old.md", note("type: fact\n", "old body"))
+        write("recent.md", note("type: fact\n", "recent body"))
+        write("private.md", note("type: fact\nprivate: true\n", "private body"))
+        write("revoked.md", note("status: revoked\n", "revoked body"))
+        write("prov.md", note("status: provisional\n", "prov body"))
+        write("messy/m.md", note("type: fact\n", "messy body"))
+        val at = now + 40 * day
+        RecallStats.record(engine.root, listOf("old.md"), now)
+        RecallStats.record(engine.root, listOf("recent.md"), now + 35 * day)
+
+        assertEquals(
+            listOf(
+                Finding(Kind.UNRECALLED, "never.md", "never recalled"),
+                Finding(Kind.UNRECALLED, "old.md", "last recalled ${java.time.Instant.ofEpochSecond(now)}"),
+            ),
+            unrecalled(30, at),
+        )
+    }
+
+    @Test
+    fun `unrecalled stays quiet until tracking has run N days`() = runBlocking {
+        write("a.md", note("type: fact\n", "alpha"))
+        // No stats file at all.
+        assertEquals(emptyList(), unrecalled(30, now + 40 * day))
+        // Tracking started 20 days before `at`, less than the 30 asked for.
+        RecallStats.record(engine.root, listOf("other.md"), now + 20 * day)
+        assertEquals(emptyList(), unrecalled(30, now + 40 * day))
+    }
+
+    @Test
+    fun `unrecalled skips notes younger than N days`() = runBlocking {
+        val wall = System.currentTimeMillis() / 1000
+        RecallStats.record(engine.root, listOf("other.md"), wall - 1000)
+        write("young.md", note("type: fact\n", "young"))
+        // Cutoff is 100 s before the commit: the note is younger than one day at `at`.
+        assertEquals(emptyList(), unrecalled(1, wall + day - 100))
+        // A day later it is old enough and never recalled.
+        assertEquals(listOf("young.md"), unrecalled(1, wall + 2 * day + 100).map { it.path })
+    }
 }
