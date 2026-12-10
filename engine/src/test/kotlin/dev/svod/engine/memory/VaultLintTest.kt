@@ -236,6 +236,63 @@ class VaultLintTest {
         assertEquals(head, engine.headCommitEpochSeconds())
     }
 
+    private fun codeRoot(vararg files: String): java.nio.file.Path {
+        val root = java.nio.file.Files.createTempDirectory("svod-code-root")
+        files.forEach { f ->
+            val p = root.resolve(f)
+            java.nio.file.Files.createDirectories(p.parent)
+            java.nio.file.Files.writeString(p, "x")
+        }
+        return root
+    }
+
+    @Test
+    fun `missing code refs are reported only for active notes under a code root`() = runBlocking {
+        val root = codeRoot("src/app/Foo.kt")
+        write("ok.md", note("type: fact\n", "The entry point is `src/app/Foo.kt:12`."))
+        write("gone.md", note("type: fact\n", "secret detail: config lives in `src/old/Config.kt`."))
+        // Without a code root the check does not run.
+        assertTrue(lint().none { it.kind == Kind.MISSING_CODE_REF })
+
+        val findings = runBlocking { VaultLint.run(engine, 180, now, codeRoot = root) }
+        assertEquals(listOf(Finding(Kind.MISSING_CODE_REF, "gone.md", "src/old/Config.kt (missing)")), findings)
+        val text = findings.joinToString("\n") { "${it.path} ${it.detail}" }
+        assertFalse("secret" in text, text)
+    }
+
+    @Test
+    fun `code ref extraction ignores fenced blocks, URLs and non-paths`() {
+        assertEquals(setOf("src/a/B.kt"), VaultLint.codeRefs("see `src/a/B.kt` and `src/a/B.kt:42`"))
+        assertEquals(setOf("src/a/C.kt"), VaultLint.codeRefs("lines `src/a/C.kt:3-9`"))
+        val body = listOf(
+            "```",
+            "`src/fenced/A.kt`",
+            "```",
+            "~~~kotlin",
+            "`src/tilde/A.kt`",
+            "~~~",
+            "`https://example.com/a/b.html` `/abs/path.kt` `~/home/x.kt` `../up/x.kt` `a/../b.kt`",
+            "`src/*.kt` `src/{a,b}.kt` `src/\$x/a.kt` `src/a b/c.kt` `README.md` `src/noext` `a|b/c.kt`",
+            "`docs/guide.md`",
+        ).joinToString("\n")
+        assertEquals(setOf("docs/guide.md"), VaultLint.codeRefs(body))
+    }
+
+    @Test
+    fun `missing code refs skip provisional, revoked, superseded, expired, private and messy notes`() = runBlocking {
+        val root = codeRoot()
+        val body = "uses `src/old/Gone.kt`"
+        write("live.md", note("type: fact\n", "public <private>`src/secret/Hidden.kt`</private>"))
+        write("prov.md", note("type: fact\nstatus: provisional\n", body))
+        write("rev.md", note("type: fact\nstatus: revoked\n", body))
+        write("sup.md", note("type: fact\nsuperseded_by: live.md\n", body))
+        write("exp.md", note("type: fact\nexpires_at: ${now - 5}\n", body))
+        write("priv.md", note("type: fact\nprivate: true\n", body))
+        write("messy/m.md", note("type: fact\n", body))
+        val findings = runBlocking { VaultLint.run(engine, 180, now, codeRoot = root) }
+        assertTrue(findings.none { it.kind == Kind.MISSING_CODE_REF }, findings.toString())
+    }
+
     @Test
     fun `findings are sorted by kind then path`() = runBlocking {
         write("z.md", note("expires_at: ${now - 5}\n", "[[nowhere]]"))
