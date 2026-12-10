@@ -566,7 +566,7 @@ class SvodTools(
             // Best effort: a stats failure never changes the answer.
             if (asOfEpoch == null && blocks.isNotEmpty()) {
                 runCatching {
-                    dev.svod.engine.memory.RecallStats.record(engine.root, blocks.map { it.path }.distinct(), System.currentTimeMillis() / 1000)
+                    dev.svod.engine.memory.RecallStats.record(engine.root, blocks.map { it.path }, System.currentTimeMillis() / 1000)
                 }
             }
             ToolResult.ok {

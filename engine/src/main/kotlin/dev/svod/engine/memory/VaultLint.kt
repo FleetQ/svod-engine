@@ -117,11 +117,13 @@ object VaultLint {
             if (stats != null && stats.since > 0 && stats.since <= cutoff) {
                 for ((path, doc) in docs) {
                     if (doc.private || !active(doc, nowEpoch)) continue
+                    val entry = stats.notes[path]
+                    // Recalled within the window: no finding, so skip the git history lookup.
+                    if (entry != null && entry.lastAt >= cutoff) continue
                     val epoch = engine.history(path, 1).firstOrNull()?.epochSeconds ?: continue
                     if (epoch >= cutoff) continue
-                    val entry = stats.notes[path]
                     if (entry == null) out += Finding(Kind.UNRECALLED, path, "never recalled")
-                    else if (entry.lastAt < cutoff) out += Finding(Kind.UNRECALLED, path, "last recalled ${Instant.ofEpochSecond(entry.lastAt)}")
+                    else out += Finding(Kind.UNRECALLED, path, "last recalled ${Instant.ofEpochSecond(entry.lastAt)}")
                 }
             }
         }
