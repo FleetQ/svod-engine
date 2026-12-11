@@ -15,6 +15,10 @@ any of them. For a side-by-side comparison of the two tools, see
   breaking release: its MCP server is reported to expose only tools whose names start with `bm_`,
   and its cloud sync is reported to be replaced by explicit pull and push commands. If you are
   reconfiguring your agents and sync for v1.0 anyway, it is a good moment to compare alternatives.
+  Basic Memory v1.1.0 (reported 2026-12-06) is reported to break things again: some MCP tool names
+  were changed with no alias kept for the old names (for example, `bm_project` is reported to be
+  split into several new ones), and auto-update is reported to install only patch releases, so
+  upgrading to v1.1 means editing your agent configs a second time.
 - **History for every write.** Svod commits each write to git with the agent as the author, so
   `git log`, diff and restore of any earlier revision work on your agent's memory.
 - **One in-process JVM.** The Svod engine, its index and its embeddings run in one JVM process.
@@ -47,6 +51,8 @@ The import is a faithful copy of the project folder, with one targeted rewrite o
 - **Different MCP tools.** Your agents use Svod's MCP tools instead of the `bm_` ones. For example,
   the `search`, `read`, `write` and `remember` tools cover finding, reading, writing and storing
   typed memories. Ask your client for the engine's tools/list to see every tool it offers.
+  Svod's 23 MCP tools are advertised by tools/list, and the tool count on these pages is
+  test-checked.
 - **Search by meaning needs an embedder.** A vault created with
   `svod-engine init --embedder onnx-local` searches by meaning with an in-process model. Without an
   embedder, search is by keyword only.
@@ -101,11 +107,13 @@ svod-engine import-basic-memory <config.json> <basic-memory-dir> [into]
 ## Sources and date
 
 Written in 2026-12. The Basic Memory facts on this page (the v1.0 release and its date, the `bm_`
-tool names, pull and push replacing cloud sync, the default project folder and the index database
-location) could not be fetched when this page was written, so each is marked ⚠️. Confirm them on
-Basic Memory's own pages before you rely on them:
+tool names, pull and push replacing cloud sync, the v1.1.0 release and its date, its renamed `bm_`
+names with no aliases, auto-update installing only patch releases, the default project folder and
+the index database location) could not be fetched when this page was written, so each is marked
+⚠️. Confirm them on Basic Memory's own pages before you rely on them:
 
 - Basic Memory docs: <https://docs.basicmemory.com>
+- Basic Memory releases: <https://github.com/basicmachines-co/basic-memory/releases>, v1.0 (reported 2026-10-29), v1.1.0 (reported 2026-12-06), checked 2026-12-09
 - Basic Memory changelog and repository: <https://github.com/basicmachines-co/basic-memory>
 - Svod facts: this repository's [README](../README.md) and
   [Svod vs Basic Memory](compare-basic-memory.md)

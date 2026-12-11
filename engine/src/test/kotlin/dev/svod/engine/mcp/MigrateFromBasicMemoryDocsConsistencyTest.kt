@@ -215,4 +215,35 @@ class MigrateFromBasicMemoryDocsConsistencyTest {
             .map { "line ${lineOf(page, it.range.first)}: '${it.value}'" }
         assertTrue(wrong.isEmpty(), "$PAGE tool counts must be $count (tools/list): $wrong")
     }
+
+    @Test
+    fun `Why move reports both breaking releases`() {
+        val why = section(page, "Why move", PAGE)
+        listOf("2026-10-29", "2026-12-06", "alias", "patch").forEach {
+            assertTrue(it in why, "$PAGE '## Why move' must mention '$it'")
+        }
+        val bullets = mutableListOf<StringBuilder>()
+        why.lines().drop(1).forEach { line ->
+            when {
+                line.startsWith("- ") -> bullets += StringBuilder(line)
+                line.startsWith("  ") && bullets.isNotEmpty() -> bullets.last().append(' ').append(line.trim())
+            }
+        }
+        val breaking = bullets.map { it.toString() }.filter { "2026-12-06" in it }
+        assertTrue(breaking.isNotEmpty(), "$PAGE '## Why move' must have a bullet dating v1.1.0 2026-12-06")
+        breaking.forEach { bullet ->
+            listOf("2026-10-29", "alias", "patch", "⚠️").forEach {
+                assertTrue(it in bullet, "$PAGE '## Why move' v1.1.0 bullet must contain '$it': $bullet")
+            }
+        }
+        val sources = section(page, "Sources and date", PAGE)
+        val release = sources.lines().filter {
+            it.startsWith("- ") && "https://github.com/basicmachines-co/basic-memory/releases" in it
+        }
+        assertTrue(release.isNotEmpty(), "$PAGE '## Sources and date' must link Basic Memory's releases page")
+        listOf("2026-10-29", "2026-12-06", "2026-12-09").forEach { date ->
+            assertTrue(release.any { date in it }, "$PAGE release source bullet must name $date: $release")
+        }
+        assertTrue("v1.1.0" in sources && "patch" in sources, "$PAGE '## Sources and date' must list v1.1.0 and patch-only auto-update as reported facts")
+    }
 }
