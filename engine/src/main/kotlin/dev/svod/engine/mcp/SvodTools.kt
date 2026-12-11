@@ -472,20 +472,17 @@ class SvodTools(
     }
 
     /**
-     * Assemble a token-budgeted, cited context block from hybrid retrieval — the agent-memory recall
-     * primitive. Runs the same hybrid search (BM25 + kNN + RRF + any reranker), then DEDUPS to one
-     * block per note (so a single note can't dominate), and greedily fills up to [tokenBudget] in
-     * score order. Each block carries PROVENANCE (the latest commit + author that touched the note).
-     * Token cost is a char/4 heuristic — no tokenizer dependency. At least the top block is always
-     * returned, even if it alone exceeds the budget. Degrades with search (keyword-only if semantic is down).
-     */
-    /**
-     * Assemble a cited context block. Two modes:
-     *  - **Path B** (default, ranked): hybrid search, dedup-per-note, token-budgeted.
+     * Assemble a token-budgeted, cited context block — the agent-memory recall primitive. Two modes:
+     *  - **Path B** (default, ranked): the same hybrid search (BM25 + kNN + RRF + any reranker), deduped to
+     *    one block per note (so a single note can't dominate), greedily filled up to [tokenBudget] in score
+     *    order; at least the top block is always returned, even if it alone exceeds the budget. Degrades
+     *    with search (keyword-only if semantic is down).
      *  - **Path A** ([enumerate]=true): the "rule book" — EVERY note matching the query's filters
      *    (type/tag/prefix + the default lifecycle hiding), in full, unranked, deterministic by path,
      *    ignoring the token budget (capped at [ENUMERATE_CAP] notes for safety). Use with a `type`
      *    or `tags` filter to load all active policies/preferences verbatim every turn.
+     * Each block carries PROVENANCE (the latest commit + author that touched the note). Token cost is a
+     * char/4 heuristic — no tokenizer dependency.
      */
     suspend fun contextPack(
         agent: AgentIdentity,
@@ -584,11 +581,10 @@ class SvodTools(
 
     /**
      * Ниво 1 recall expansion: pull the 1-hop wikilink neighbourhood of the strongest hits into the
-     * remaining token budget.
-     *
-     * Order matters — neighbours are appended AFTER the ranked blocks and never displace one
-     * (test E3), because a linked note is context for the answer, not the answer. Notes already
-     * packed are skipped (test E4). Returns the new running token total.
+     * remaining token budget. Order matters — neighbours are appended AFTER the ranked blocks and never
+     * displace one (test E3), because a linked note is context for the answer, not the answer. Notes
+     * already packed are skipped (test E4), and neighbours follow recall's visibility, the same as
+     * resources ([recallVisibleText]). Returns the new running token total.
      */
     private suspend fun expandViaGraph(blocks: MutableList<PackBlock>, startTotal: Int, tokenBudget: Int): Int {
         if (blocks.isEmpty()) return startTotal
@@ -608,15 +604,19 @@ class SvodTools(
             for (b in g.backlinks(seed)) if (b !in packed) candidates.putIfAbsent(b, seed)
         }
 
+        // Collected aside and appended only once every candidate is done: a failure mid-loop (the caller
+        // contains it, test E5) must leave [blocks] exactly as ranked, not half-expanded.
+        val added = ArrayList<PackBlock>()
         for ((path, via) in candidates) {
             if (total >= tokenBudget) break
-            val content = engine.read(path)?.text?.let(dev.svod.engine.index.MarkdownChunker::stripPrivateSpans) ?: continue
+            val content = recallVisibleText(path) ?: continue
             val est = estimateTokens(content)
             if (total + est > tokenBudget) continue
             val prov = engine.history(path, 1).firstOrNull()
-            blocks.add(PackBlock(path, "", content, 0.0, prov?.commit, prov?.authorName, est, viaPath = via))
+            added.add(PackBlock(path, "", content, 0.0, prov?.commit, prov?.authorName, est, viaPath = via))
             total += est
         }
+        blocks.addAll(added)
         return total
     }
 
@@ -1261,14 +1261,25 @@ class SvodTools(
      * note looks like a missing one; `rate_limited` when the call is refused.
      */
     suspend fun resourceNote(agent: AgentIdentity, path: String): ToolResult = guarded(agent, "read", write = false) {
-        // A `messy/` prefix would open the quarantine inside the index filter; resources never browse into it.
-        if (path.startsWith("messy/") && !index.includesMessyInRecall) return@guarded ToolResult.notFound(path)
+        val text = recallVisibleText(path) ?: return@guarded ToolResult.notFound(path)
+        ToolResult.ok { put("text", text) }
+    }
+
+    /**
+     * The text of [path] with `<private>` spans removed, or null when recall would not show the note:
+     * a quarantined `messy/` path, a note the index hides (sessions, `private: true`, revoked /
+     * provisional / superseded / expired memories), a missing note, or one made private since indexing.
+     * Resources and graph expansion share this check so neither can surface what recall hides.
+     */
+    private suspend fun recallVisibleText(path: String): String? {
+        // A `messy/` prefix would open the quarantine inside the index filter; never browse into it.
+        if (path.startsWith("messy/") && !index.includesMessyInRecall) return null
         // A prefix query: other notes may share [path] as a prefix, so do not cap below what it can match.
-        if (path !in index.enumerate(dev.svod.engine.index.SearchFilters(pathPrefix = path), ENUMERATE_CAP)) return@guarded ToolResult.notFound(path)
-        val text = engine.read(path)?.text ?: return@guarded ToolResult.notFound(path)
+        if (path !in index.enumerate(dev.svod.engine.index.SearchFilters(pathPrefix = path), ENUMERATE_CAP)) return null
+        val text = engine.read(path)?.text ?: return null
         // The index trails writes: a note made `private: true` since it was indexed is hidden by its live text.
-        if (dev.svod.engine.index.MarkdownChunker.isPrivateNote(text)) return@guarded ToolResult.notFound(path)
-        ToolResult.ok { put("text", dev.svod.engine.index.MarkdownChunker.stripPrivateSpans(text)) }
+        if (dev.svod.engine.index.MarkdownChunker.isPrivateNote(text)) return null
+        return dev.svod.engine.index.MarkdownChunker.stripPrivateSpans(text)
     }
 
     /**

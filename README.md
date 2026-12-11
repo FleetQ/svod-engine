@@ -816,10 +816,11 @@ instead.
 [`llms.txt`](llms.txt) at the repo root is a short summary for AI assistants and crawlers: what
 Svod is, the MCP tools, how to install and connect, and links to the comparison and security pages.
 
-When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json`, in
-`gemini-extension.json`, in `.claude-plugin/plugin.json` and in `.claude-plugin/marketplace.json`
-too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and `ClaudeCodePluginManifestTest`
-fail until they match. Also update the version in `llms.txt`, which `LlmsTxtConsistencyTest` checks.
+The engine version is written in `engine/build.gradle.kts` (`SvodNode.ENGINE_VERSION` is generated from it). When
+bumping it, bump `version` in `server.json`, in `gemini-extension.json`, in `.claude-plugin/plugin.json` and in
+`.claude-plugin/marketplace.json` too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and
+`ClaudeCodePluginManifestTest` fail until they match. `llms.txt` and this README state no version number, which
+`LlmsTxtConsistencyTest` and `ReadmeConsistencyTest` check. These five files are `version_files` in `.harness/release.json`.
 
 ## Layout
 
@@ -835,7 +836,7 @@ For security reviews and questionnaires, see [`docs/security-overview.md`](docs/
 
 ## Status
 
-**v1.35.0 — stable, production.** Integrity core → hybrid index → MCP → App API/contract/graph/
+**Stable, production.** The current version is the [latest release](https://github.com/FleetQ/svod-engine/releases/latest). Integrity core → hybrid index → MCP → App API/contract/graph/
 watcher → lifecycle → reference viewer → multi-host sync → hardening → multi-vault + Obsidian
 import → backup/DR + ops surface → external sources (prune + auto-sync) → non-blocking keyword-first
 indexing + pluggable embedders (local-onnx / local-ollama / remote-openai) → restart robustness
