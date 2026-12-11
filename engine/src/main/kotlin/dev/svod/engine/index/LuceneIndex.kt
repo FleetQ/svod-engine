@@ -1,5 +1,6 @@
 package dev.svod.engine.index
 
+import dev.svod.engine.memory.SESSIONS_PREFIX
 import org.apache.lucene.analysis.standard.StandardAnalyzer
 import org.apache.lucene.document.Document
 import org.apache.lucene.document.Field
@@ -80,6 +81,9 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
      * vector — none, once embedding has caught up — instead of all of them. This runs twice on the
      * boot path, so on a large vault the difference is felt at startup.
      *
+     * `messy/sessions/` paths are skipped: they are never embedded (see IndexService), so they would
+     * otherwise be reported as backlog forever.
+     *
      * `vec` and `vecBytes` are written together in [upsertFile] (one `if (vector != null)` branch)
      * and a schema change forces a full reindex, so testing the kNN field is equivalent to testing
      * the stored copy.
@@ -90,6 +94,7 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
         val q = BooleanQuery.Builder()
             .add(MatchAllDocsQuery(), BooleanClause.Occur.MUST)
             .add(FieldExistsQuery(VEC_FIELD), BooleanClause.Occur.MUST_NOT)
+            .add(PrefixQuery(Term("path", SESSIONS_PREFIX)), BooleanClause.Occur.MUST_NOT)
             .build()
         val td = s.search(q, n)
         val sf = s.storedFields()

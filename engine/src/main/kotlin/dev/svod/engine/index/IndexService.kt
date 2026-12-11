@@ -811,7 +811,7 @@ class IndexService(
         if (doc.chunks.isEmpty()) return null
         val emb = embedder
 
-        val chunkDocs = if (!emb.isActive) {
+        val chunkDocs = if (!emb.isActive || !embeddable(path)) {
             doc.chunks.map { LuceneIndex.ChunkDoc(it, null) }
         } else {
             val reusable = if (force) emptyMap() else index.existingVectors(path)
@@ -827,6 +827,9 @@ class IndexService(
         }
         return FileDocs(blob, doc.tags, doc.created, memoryMetaOf(doc), chunkDocs)
     }
+
+    /** Search excludes `messy/sessions/` unconditionally, so vectors there are never read: skip embedding them. */
+    private fun embeddable(path: String): Boolean = !path.startsWith(dev.svod.engine.memory.SESSIONS_PREFIX)
 
     /** Apply prepared docs to Lucene (MUST run on [exec]). Null prep ⇒ delete the path. */
     private fun applyDocs(path: String, prep: FileDocs?) {
@@ -854,7 +857,7 @@ class IndexService(
         if (doc.private) return null // `private: true` ⇒ never embed (mirrors prepare(); caller deletes the path)
         if (doc.chunks.isEmpty()) return null
         val reusable = if (force) emptyMap() else index.existingVectors(path)
-        val toEmbed = doc.chunks.filter { it.contentHash !in reusable }
+        val toEmbed = if (embeddable(path)) doc.chunks.filter { it.contentHash !in reusable } else emptyList()
         return EmbedPlan(path, blob, doc.tags, doc.created, memoryMetaOf(doc), doc.chunks, reusable, toEmbed)
     }
 
