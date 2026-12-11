@@ -174,14 +174,14 @@ class ReadmeConsistencyTest {
     }
 
     @Test
-    fun `the Status section names the current engine version`() {
-        // VersionConsistencyTest pins this constant to the Gradle version
-        val version = dev.svod.engine.lifecycle.SvodNode.ENGINE_VERSION
+    fun `the Status section states no engine version that could go stale`() {
+        // The version is written only in engine/build.gradle.kts and the four manifests (.harness/release.json)
         val first = section("Status").lines().drop(1).first { it.isNotBlank() }
         assertEquals(
-            version, Regex("""^\*\*v(\S+)""").find(first)?.groupValues?.get(1),
-            "README '## Status' must start with **v$version (engine version), starts with: '$first'",
+            null, Regex("""\bv\d+\.\d+\.\d+""").find(first)?.value,
+            "README '## Status' must not name an engine version (it went stale between releases), starts with: '$first'",
         )
+        assertTrue("releases/latest" in first, "README '## Status' must point to the latest release, starts with: '$first'")
     }
 
     @Test

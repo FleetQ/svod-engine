@@ -8,7 +8,8 @@ is an atomic, attributed git commit you can diff, blame and roll back. Agents co
 a local HTTP/WebSocket App API. Search is hybrid (keyword BM25 + semantic vectors, fused with RRF).
 One serialized writer and optimistic concurrency mean a stale write is rejected with a conflict, never
 silently overwritten. Svod is an alternative to opaque agent-memory stores (Mem0 / Letta / Zep), not a
-note-taking app and not a vector database. Licensed Apache-2.0. Current engine version: v1.35.0.
+note-taking app and not a vector database. Licensed Apache-2.0. Current engine version: the latest release at
+https://github.com/FleetQ/svod-engine/releases/latest.
 
 ## MCP tools
 
