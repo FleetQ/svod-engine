@@ -18,6 +18,12 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Restoring an earlier version of a note in one step: `POST /api/v1/file/revert {path, revision, expectedRevision}`
+  writes the bytes of `path` as they were at commit `revision` back as one new commit by the caller; history is
+  never rewritten. It checks `expectedRevision` like `PUT /api/v1/file` (409 with the current state; omitted
+  re-creates a deleted note), refuses detected secrets (422), answers 404 for an unknown revision or one where
+  the path did not exist, and follows the vault grants (403 for a reader). The reference web viewer's diff
+  pane gets a "Restore this version" button that uses it.
 - Claude Code plugin marketplace: `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json` at the
   repo root, so `/plugin marketplace add FleetQ/svod-engine` then `/plugin install svod@svod` connects Claude
   Code to the local MCP endpoint. The plugin declares the `svod-memory` HTTP server inline and reads its token

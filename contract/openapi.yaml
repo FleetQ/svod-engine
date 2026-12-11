@@ -184,6 +184,37 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /api/v1/file/revert:
+    post:
+      tags: [files]
+      summary: Restore an earlier version of a note as a new commit
+      description: >
+        Since 0.43.0. Writes path's content at revision back as a new commit by the caller; history is not rewritten.
+        `expectedRevision` is checked like PUT /api/v1/file (409 with the current state when stale; null/omitted
+        means the note must not exist now, which re-creates a deleted note). An unknown revision, or one at which
+        the path did not exist, is 404. Content with a detected secret is refused with 422. A reader gets 403.
+      operationId: revertFile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevertRequest" }
+      responses:
+        "200":
+          description: Reverted (a no-op success when the content is already identical)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WriteResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422":
+          description: Refused because the content contains a detected secret
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /api/v1/file/history:
     get:
       tags: [files]
@@ -1911,6 +1942,19 @@ components:
       properties:
         trashPath: { type: string }
         to: { type: string, nullable: true }
+
+    RevertRequest:
+      type: object
+      required: [path, revision]
+      properties:
+        path: { type: string }
+        revision:
+          type: string
+          description: Commit id (or ref) whose version of `path` is written back.
+        expectedRevision:
+          type: string
+          nullable: true
+          description: Blob revision the client last saw; null/omitted means the note must not exist now (re-create a deleted note).
 
     TreeNode:
       type: object

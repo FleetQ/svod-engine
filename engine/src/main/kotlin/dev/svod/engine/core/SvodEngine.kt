@@ -159,6 +159,15 @@ class SvodEngine private constructor(
         actor.submit { doRestore(trashRelPath, to, author) }.also(::notifyCommit)
 
     /**
+     * Restore an earlier version: write the bytes of [path] as they were at commit [revision] back as ONE new commit
+     * by [author]. History is never rewritten. Same optimistic concurrency ([expectedRevision], null = must not exist)
+     * and secret scan as [write]; binary-safe. An unknown/malformed [revision], or one where [path] did not exist,
+     * is [WriteOutcome.NotFound]. Reverting to identical content is a no-op success.
+     */
+    suspend fun revertTo(path: String, revision: String, expectedRevision: Revision?, author: Author): WriteOutcome =
+        timed { actor.submit { doRevert(VaultPath.of(path), revision, expectedRevision, author) } }.also(::notifyCommit)
+
+    /**
      * Permanently remove a trashed file ([trashRelPath] under `.trash/`) in one attributed commit. The file
      * stays in git history. A path outside `.trash/` (or `.trash/` itself) is refused with
      * [IllegalArgumentException]; the caller decides who may purge.
@@ -430,6 +439,25 @@ class SvodEngine private constructor(
         val bytes = content.toByteArray(UTF_8)
         AtomicFile.write(target, bytes, crash)
         val commit = git.commitPaths(listOf(vp.value), "write: ${vp.value}", author) ?: git.headId()!!
+        return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
+    }
+
+    private fun doRevert(vp: VaultPath, revision: String, expected: Revision?, author: Author): WriteOutcome {
+        val bytes = runCatching { git.readAtRevision(vp.value, revision) }.getOrNull()
+            ?: return WriteOutcome.NotFound("${vp.value}@$revision")
+        val secrets = secretScanner.scan(String(bytes, UTF_8))
+        if (secrets.isNotEmpty()) {
+            return WriteOutcome.Blocked(vp.value, secrets.map { "${it.rule} (line ${it.line})" })
+        }
+        val target = vp.resolveAgainst(root)
+        val exists = Files.isRegularFile(target)
+        val current = if (exists) git.blobId(Files.readAllBytes(target)) else null
+        if (current != expected) {
+            val live = if (exists) String(Files.readAllBytes(target), UTF_8) else null
+            return WriteOutcome.Conflict(vp.value, expected, current, live)
+        }
+        AtomicFile.write(target, bytes, crash)
+        val commit = git.commitPaths(listOf(vp.value), "revert: ${vp.value} to ${revision.take(12)}", author) ?: git.headId()!!
         return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
     }
 

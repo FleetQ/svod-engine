@@ -53,7 +53,8 @@ index. The result:
   or rolls back the partial write and cleans orphan temp files. `git fsck` stays clean.
 - **Everything is attributable.** Each commit is authored by the specific agent (or the UI, or
   an external editor) that made it. "Which agent wrote this, and when?" is `git log`.
-- **Wrong memory is fixable.** Bad note? `git revert`, restore a prior revision, or edit it in
+- **Wrong memory is fixable.** Bad note? `git revert`, restore a prior revision in one step
+  (`POST /api/v1/file/revert`, or the web viewer's "Restore this version" button), or edit it in
   Obsidian. A misbehaving agent? `svod-engine undo-agent` reverts everything it changed since a
   point in one new commit. The agent sees the corrected state next read.
 - **You are never locked in.** Export is the git tree. Import is a copy through the writer.
@@ -404,7 +405,7 @@ versioned single source of truth for every client — currently **0.43.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
-  `file/move` (`toVault` moves a note into another vault) · `file/restore` · `file/history` · `file/diff` · `file/revision` · `file/blame` · `file/links` ·
+  `file/move` (`toVault` moves a note into another vault) · `file/restore` · `file/revert` (writes an earlier revision back as a new commit) · `file/history` · `file/diff` · `file/revision` · `file/blame` · `file/links` ·
   `trash` (list soft-deleted files) · `changes` (vault-wide change feed, paged)
 - **Discovery:** `search` (filter-only "browse by tag" when `q` is omitted) · `graph` · `tags`
 - **Graph (thematic):** `graph/communities` · `graph/community` · `graph/status` · `graph/rebuild`

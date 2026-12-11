@@ -236,6 +236,35 @@ class PrincipalAuthTest {
     }
 
     @Test
+    fun `file revert - a reader is 403 and the note is unchanged, an editor reverts as themselves`(): Unit = runBlocking {
+        Fixture().use { fx ->
+            fun revOf(path: String) = Regex("\"revision\":\"([0-9a-f]+)\"").find(fx.get("/api/v1/file?vault=a&path=$path", "k-admin").body())!!.groupValues[1]
+            assertEquals(200, fx.write("a", "rv.md", "# one", key = "k-admin").statusCode())
+            val first = fx.a.engine.head()!!
+            val v1 = revOf("rv.md")
+            val second = fx.req("PUT", "/api/v1/file?vault=a&path=rv.md", "k-admin", """{"content":"# two","expectedRevision":"$v1"}""")
+            assertEquals(200, second.statusCode(), second.body())
+            val v2 = revOf("rv.md")
+            val head = fx.a.engine.head()
+            val body = """{"path":"rv.md","revision":"$first","expectedRevision":"$v2"}"""
+
+            val denied = fx.req("POST", "/api/v1/file/revert?vault=a", "k-reader", body)
+            assertEquals(403, denied.statusCode(), denied.body())
+            assertTrue("forbidden" in denied.body(), denied.body())
+            assertEquals(head, fx.a.engine.head(), "a forbidden revert must not move HEAD")
+            assertEquals("# two", fx.a.engine.read("rv.md")!!.text)
+            assertEquals(404, fx.req("POST", "/api/v1/file/revert?vault=b", "k-editor", body).statusCode(), "no grant on vault b")
+
+            val ok = fx.req("POST", "/api/v1/file/revert?vault=a", "k-editor", body)
+            assertEquals(200, ok.statusCode(), ok.body())
+            assertEquals("# one", fx.a.engine.read("rv.md")!!.text)
+            val c = fx.a.engine.history("rv.md").first()
+            assertEquals("Мария", c.authorName)
+            assertEquals("maria@co", c.authorEmail)
+        }
+    }
+
+    @Test
     fun `editor writes as the person, and the commit event names them`(): Unit = runBlocking {
         Fixture().use { fx ->
             val received = CopyOnWriteArrayList<String>()

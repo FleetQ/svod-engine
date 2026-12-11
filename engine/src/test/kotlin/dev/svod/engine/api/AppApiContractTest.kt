@@ -496,11 +496,32 @@ class AppApiContractTest {
     }
 
     @Test
+    fun `file revert responses conform to the contract`() = runBlocking {
+        ApiFixture.create().use { fx ->
+            val ui = Author("ui", "ui@svod.local")
+            val v1 = fx.engine.write("vault/r.md", "# v1", null, ui) as dev.svod.engine.core.WriteOutcome.Success
+            Thread.sleep(1100)
+            val v2 = fx.engine.write("vault/r.md", "# v2", v1.revision, ui) as dev.svod.engine.core.WriteOutcome.Success
+            val ap = "/api/v1"
+            val ok = fx.post("$ap/file/revert", """{"path":"vault/r.md","revision":"${v1.commit}","expectedRevision":"${v2.revision}"}""")
+            assertEquals(200, ok.statusCode(), ok.body())
+            validate("$ap/file/revert", Request.Method.POST, 200, ok.body())
+            val stale = fx.post("$ap/file/revert", """{"path":"vault/r.md","revision":"${v1.commit}","expectedRevision":"${v2.revision}"}""")
+            assertEquals(409, stale.statusCode(), stale.body())
+            validate("$ap/file/revert", Request.Method.POST, 409, stale.body())
+            val missing = fx.post("$ap/file/revert", """{"path":"vault/r.md","revision":"${"0".repeat(40)}","expectedRevision":"${v1.revision}"}""")
+            assertEquals(404, missing.statusCode(), missing.body())
+            validate("$ap/file/revert", Request.Method.POST, 404, missing.body())
+        }
+    }
+
+    @Test
     fun `every path declared in the contract is implemented`() {
         val openApi = OpenAPIV3Parser().read(specPath.toString())
         val declared = openApi.paths.keys.toSet()
         val implemented = setOf(
             "/health", "/ready", "/api/v1/tree", "/api/v1/trash", "/api/v1/file", "/api/v1/file/move", "/api/v1/file/restore",
+            "/api/v1/file/revert",
             "/api/v1/file/history", "/api/v1/file/diff", "/api/v1/file/revision", "/api/v1/file/links",
             "/api/v1/file/blame",
             "/api/v1/changes",

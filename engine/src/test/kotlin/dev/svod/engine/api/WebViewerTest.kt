@@ -162,6 +162,46 @@ class WebViewerTest {
         }
     }
 
+    @Test
+    fun `the bundled viewer can restore an earlier version from the diff pane same-origin`(): Unit = runBlocking {
+        val viewer = Paths.get(System.getProperty("user.dir")).parent.resolve("examples/web-viewer")
+        val vault = Files.createTempDirectory("svod-viewer-")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val engine = SvodEngine.open(vault, scope)
+        val index = IndexService(vault, vault.resolve(".svod").resolve("index"), NoneEmbedder).start()
+        val api = AppApiServer(
+            engine, index, EventBus(),
+            config = AppApiServer.Config(webViewerPath = viewer.toString()),
+        ).start(0)
+        try {
+            val page = get(api.port, "/").body()
+            val btn = Regex("""<button[^>]*id="revertBtn"[^>]*>""").find(page)?.value ?: error("no <button id=\"revertBtn\"> in index.html")
+            assertTrue(btn.contains("class=\"hidden\""), "the restore button starts hidden: $btn")
+            val diffHead = page.indexOf("id=\"diffHeading\"")
+            assertTrue(diffHead in 0 until page.indexOf("id=\"revertBtn\""), "the restore button sits in the diff pane")
+            val js = get(api.port, "/app.js").body()
+            for (s in listOf("/api/v1/file/revert", "expectedRevision", "revertBtn")) {
+                assertTrue(js.contains(s), "app.js must contain $s")
+            }
+
+            val ui = Author("ui", "ui@svod.local")
+            val v1 = engine.write("n.md", "# one", null, ui) as dev.svod.engine.core.WriteOutcome.Success
+            val v2 = engine.write("n.md", "# two", v1.revision, ui) as dev.svod.engine.core.WriteOutcome.Success
+            val body = """{"path":"n.md","revision":"${v1.commit}","expectedRevision":"${v2.revision}"}"""
+            val r = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:${api.port}/api/v1/file/revert"))
+                    .header("Content-Type", "application/json")
+                    .header("Origin", "http://127.0.0.1:${api.port}")
+                    .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+            assertEquals(200, r.statusCode(), r.body())
+            assertEquals("# one", engine.read("n.md")!!.text)
+        } finally {
+            api.stop(); index.close(); engine.close()
+        }
+    }
+
     private fun <T> withBundledViewer(block: (port: Int) -> T): T {
         val viewer = Paths.get(System.getProperty("user.dir")).parent.resolve("examples/web-viewer")
         assertTrue(Files.isRegularFile(viewer.resolve("index.html")), "bundled viewer at $viewer")
