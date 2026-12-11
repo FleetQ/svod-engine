@@ -1,5 +1,8 @@
 package dev.svod.engine.api
 
+import com.atlassian.oai.validator.OpenApiInteractionValidator
+import com.atlassian.oai.validator.model.Request
+import com.atlassian.oai.validator.model.SimpleResponse
 import dev.svod.engine.core.Author
 import dev.svod.engine.events.EventBus
 import dev.svod.engine.lifecycle.SvodConfig
@@ -16,6 +19,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
+import java.nio.file.Paths
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -151,6 +155,27 @@ class LintEndpointTest {
             for (word in listOf("secret-target", "hidden-target", "SECRETWORD")) {
                 assertFalse(word in res.body(), "$word leaked: ${res.body()}")
             }
+        }
+    }
+
+    @Test
+    fun `a vault holding a secret gives no secret finding over HTTP and the response conforms to the contract`(): Unit = runBlocking {
+        // Built at runtime so no key literal is committed; the fixture engine runs with secret scanning off.
+        val token = "gh" + "p_" + ('a'..'z').joinToString("") + "0123456789"
+        Fx().use { fx ->
+            fx.team.engine.write("keys.md", "# Keys\nstill here\ntoken: $token\n", null, author)
+            val res = fx.get("?vault=team")
+            assertEquals(200, res.statusCode(), res.body())
+            assertFalse(token in res.body(), "the secret leaked: ${res.body()}")
+            val j = obj(res.body())
+            assertFalse(j["findings"]!!.jsonArray.any { it.jsonObject["check"]!!.jsonPrimitive.content == "secret" }, res.body())
+            assertFalse("secrets" in j["summary"]!!.jsonObject.keys, res.body())
+
+            val spec = Paths.get(System.getProperty("user.dir")).parent.resolve("contract/openapi.yaml")
+            val validator = OpenApiInteractionValidator.createForSpecificationUrl(spec.toUri().toString()).build()
+            val resp = SimpleResponse.Builder(200).withContentType("application/json").withBody(res.body()).build()
+            val report = validator.validateResponse("/api/v1/lint", Request.Method.GET, resp)
+            assertFalse(report.hasErrors(), "contract violation on GET /api/v1/lint: ${report.messages}")
         }
     }
 
