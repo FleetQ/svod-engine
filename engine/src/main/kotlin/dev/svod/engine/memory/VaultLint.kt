@@ -9,14 +9,14 @@ import java.time.Instant
 /**
  * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at`, `contradicts`
  * links whose target is missing or both active, approved notes with no commit for a number of days, notes awaiting
- * review longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes (same normalized text) and, only
- * with a `codeRoot` (`--code-root`), active notes whose inline code names a repo-relative file missing under it.
- * Also served to admins by `GET /api/v1/lint`. Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
- * cannot reach the output. Notes under messy/ or a dot-folder are skipped, as in [RulesExport.collect].
+ * review longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes, leaked secrets (`SecretScanner`
+ * rule, any note) and, with `codeRoot` (`--code-root`), active notes naming a repo-relative file missing under it.
+ * Also served to admins by `GET /api/v1/lint`. Nothing is written. Findings hold only paths, link targets, dates and
+ * rule ids, never note text, so no key or `<private>` span reaches the output. messy/ and dot-folders are skipped.
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF }
+    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, SECRET }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -124,6 +124,12 @@ object VaultLint {
             }
         }
 
+        // Leaked secrets in the raw text (frontmatter and private spans included, so line numbers match the file),
+        // whatever the note's status: a revoked or private note still holds the key in the tree and in git history.
+        for ((path, raw) in notes) {
+            for (f in SCANNER.scan(raw)) out += Finding(Kind.SECRET, path, "${f.rule} on line ${f.line}")
+        }
+
         return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))
     }
 
@@ -157,6 +163,7 @@ object VaultLint {
         Kind.BROKEN_LINK -> "broken-link"
         Kind.DUPLICATE -> "duplicate"
         Kind.MISSING_CODE_REF -> "missing-code-ref"
+        Kind.SECRET -> "secret"
     }
 
     /** One-line fix per kind; exhaustive, so a new kind cannot be left without one. */
@@ -169,6 +176,7 @@ object VaultLint {
         Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
         Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
         Kind.MISSING_CODE_REF -> "update or retire the note: the file it names is gone from the code root"
+        Kind.SECRET -> "rotate the credential, then remove it from the note; it stays in git history"
     }
 
     /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */
@@ -215,4 +223,7 @@ object VaultLint {
     private val INLINE_CODE = Regex("`([^`]+)`")
     private val LINE_SUFFIX = Regex("""(:\d+([-:]\d+)?|#L\d+(-L\d+)?)$""")
     private val FILE_NAME = Regex(""".+\.[A-Za-z0-9]+""")
+
+    /** Always on: lint reports keys already in the vault whatever the `secretScanning` write setting is. */
+    private val SCANNER = dev.svod.engine.security.SecretScanner(true)
 }

@@ -187,6 +187,11 @@ not a running, unlocked host.
 - Imported text files that trip the scanner are skipped, and incoming synced files are
   quarantined as conflicts rather than written
   ([`sync/SyncEngine.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncEngine.kt)).
+- `svod-engine lint` runs the same rules read-only over notes already in the vault, whatever
+  `secretScanning` is set to, to find keys in notes written before the scan was on, imported, or
+  edited in Obsidian. Each `secret` finding gives the note path, rule id and line, never the
+  matched value. It does not scan git history, `messy/` drafts or binary files, and removing a key
+  from a note leaves it in git history, so rotate the credential.
 - The rules are tuned for few false positives, so they are not a complete DLP control.
 
 ## Personal data review

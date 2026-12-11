@@ -468,6 +468,7 @@ private fun runExportRules(args: List<String>) {
  * are findings, else 0. Writes nothing to the vault. With [json] the lines are one JSON object
  * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}`; the exit code is the same.
  * With [codeRoot] (`--code-root`), active notes naming a repo-relative file missing under it are reported too.
+ * Leaked secrets are always checked, whatever `secretScanning` is; the report holds the rule id and line, never the value.
  */
 internal fun lintReport(
     config: SvodConfig,
@@ -495,6 +496,7 @@ internal fun lintReport(
     val brokenLinks = count(VaultLint.Kind.BROKEN_LINK)
     val duplicates = count(VaultLint.Kind.DUPLICATE)
     val missingCodeRefs = count(VaultLint.Kind.MISSING_CODE_REF)
+    val secrets = count(VaultLint.Kind.SECRET)
     val code = if (findings.isEmpty()) 0 else 1
     if (json) {
         val obj = buildJsonObject {
@@ -508,6 +510,7 @@ internal fun lintReport(
                 put("pendingReview", pendingReview)
                 put("brokenLinks", brokenLinks)
                 put("duplicates", duplicates)
+                put("secrets", secrets)
                 put("missingCodeRefs", missingCodeRefs)
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
@@ -529,7 +532,8 @@ internal fun lintReport(
     }
     val lines = ArrayList<String>()
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
-        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates" +
+        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates, " +
+        "$secrets secrets" +
         (if (codeRoot != null) ", $missingCodeRefs missing code refs)" else ")")
     findings.forEach { lines += "  ${VaultLint.label(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
