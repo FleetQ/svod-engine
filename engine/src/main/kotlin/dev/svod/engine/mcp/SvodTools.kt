@@ -1134,6 +1134,19 @@ class SvodTools(
         return frontmatterFences(fm) + content + "\n"
     }
 
+    // ---- restoring a soft-deleted note (kept below the lines docs/audit-fence-2026-12-06.md cites) ----
+
+    /** Undo a soft delete: move [trashPath] (under `.trash/`) back to its original path, or to [to]. */
+    suspend fun restore(agent: AgentIdentity, trashPath: String, to: String?): ToolResult =
+        guarded(agent, "restore", write = true) {
+            try {
+                outcomeResult("restore", agent, engine.restore(trashPath, to, agent.author), trashPath, to)
+            } catch (e: IllegalArgumentException) {
+                audit.record(agent.agentId, "restore", "bad_request", trashPath, to, detail = e.message)
+                ToolResult.badRequest(e.message ?: "invalid restore")
+            }
+        }
+
     // ---- moving a note into another vault ----
 
     /** The engine behind these tools, for a move into another vault ([moveToVault]). */

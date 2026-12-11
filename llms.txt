@@ -13,11 +13,11 @@ https://github.com/FleetQ/svod-engine/releases/latest.
 
 ## MCP tools
 
-MCP (23 tools). The per-agent bearer token authenticates the agent and becomes the git commit author;
+MCP (24 tools). The per-agent bearer token authenticates the agent and becomes the git commit author;
 its role (`WRITE` / `READ_ONLY`) gates every call.
 
 - Read tools: `read` `list` `tree` `grep` `search` `context_pack` `history` `recent_changes` `diff` `get_revision` `blame` `link` `graph_query` `graph_communities` `graph_community` `graph_status`
-- Write tools: `write` `edit` `delete` `move` `promote` `remember` `extract_memories`
+- Write tools: `write` `edit` `delete` `restore` `move` `promote` `remember` `extract_memories`
 - Resources (read-only, recall's visibility): `svod://rules` (active policies and preferences) and `svod://note/{path}` (one note)
 
 ## Install and connect

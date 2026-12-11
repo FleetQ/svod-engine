@@ -31,7 +31,7 @@ about Svod come from this repository. The facts about agentmemory come from rese
 | **Access control** | Per-agent bearer tokens, a WRITE or READ_ONLY role per agent, and an optional `tools` allowlist | ⚠️ Not checked (as of 2026-12-04) |
 | **Audit** | An append-only, hash-chained audit log of MCP actions, checked read-only by `svod-engine audit-verify` | ⚠️ Not documented as a tamper-evident audit log (as of 2026-12-04) |
 | **Restore** | Every change is a git commit: read any earlier version with `get_revision`, compare with `diff`; leaving is a `git clone` | ⚠️ Not checked (as of 2026-12-04) |
-| **Agent interface** | 23 MCP tools, usable from any MCP-capable agent | ⚠️ Hooks and plugins for coding agents, plus MCP (as of 2026-12-04) |
+| **Agent interface** | 24 MCP tools, usable from any MCP-capable agent | ⚠️ Hooks and plugins for coding agents, plus MCP (as of 2026-12-04) |
 
 What this means in practice: if you want coding-agent memory a person can open, review, correct and
 diff, with "which agent wrote this, when, and what did it say before?" answered by git, Svod does
