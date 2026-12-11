@@ -11,7 +11,7 @@ import java.time.Instant
  * links whose target is missing or both active, approved notes with no commit for a number of days, notes awaiting
  * review longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes (same normalized text) and, only
  * with a `codeRoot` (`--code-root`), active notes whose inline code names a repo-relative file missing under it.
- * Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
+ * Also served to admins by `GET /api/v1/lint`. Nothing is written. Findings hold only paths, link targets and dates, never note bodies, so a `<private>` span
  * cannot reach the output. Notes under messy/ or a dot-folder are skipped, as in [RulesExport.collect].
  */
 object VaultLint {
@@ -146,6 +146,30 @@ object VaultLint {
     private fun awaitsReview(doc: ParsedDoc, now: Long): Boolean =
         (doc.status == "provisional" || doc.needsReview) && doc.status != "revoked" && doc.supersededBy == null &&
             !(doc.expiresAt != null && doc.expiresAt <= now) && !doc.private
+
+    /** The check name a finding carries in the CLI and App API reports. */
+    fun label(kind: Kind): String = when (kind) {
+        Kind.EXPIRED -> "expired"
+        Kind.DANGLING_CONTRADICTS -> "dangling-contradicts"
+        Kind.UNRESOLVED_CONTRADICTION -> "contradiction"
+        Kind.STALE -> "stale"
+        Kind.PENDING_REVIEW -> "pending-review"
+        Kind.BROKEN_LINK -> "broken-link"
+        Kind.DUPLICATE -> "duplicate"
+        Kind.MISSING_CODE_REF -> "missing-code-ref"
+    }
+
+    /** One-line fix per kind; exhaustive, so a new kind cannot be left without one. */
+    fun fix(kind: Kind): String = when (kind) {
+        Kind.EXPIRED -> "renew expires_at or delete the note"
+        Kind.DANGLING_CONTRADICTS -> "fix or remove the contradicts link"
+        Kind.UNRESOLVED_CONTRADICTION -> "resolve the contradiction and supersede one note"
+        Kind.STALE -> "review the note and re-approve it or archive it"
+        Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
+        Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
+        Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
+        Kind.MISSING_CODE_REF -> "update or retire the note: the file it names is gone from the code root"
+    }
 
     /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */
     const val DEFAULT_REVIEW_DAYS = 7

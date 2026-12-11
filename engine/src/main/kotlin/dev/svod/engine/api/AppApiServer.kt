@@ -784,6 +784,21 @@ class AppApiServer(
                     page.total, page.skipped, page.nextBefore,
                 ))
             }
+            // Engine-admin only (ADMIN_ROUTES); read-only: VaultLint writes nothing to the vault.
+            get("/api/v1/lint") {
+                val vc = vault() ?: return@get call.notFound("vault")
+                val q = call.request.queryParameters
+                val staleDays = q["staleDays"]?.let { raw ->
+                    raw.trim().toIntOrNull()?.takeIf { it > 0 } ?: return@get call.badRequest("staleDays must be a positive whole number")
+                } ?: 180
+                val reviewDays = q["reviewDays"]?.let { raw ->
+                    raw.trim().toIntOrNull()?.takeIf { it > 0 } ?: return@get call.badRequest("reviewDays must be a positive whole number")
+                } ?: dev.svod.engine.memory.VaultLint.DEFAULT_REVIEW_DAYS
+                val findings = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dev.svod.engine.memory.VaultLint.run(vc.engine, staleDays, reviewDays = reviewDays)
+                }
+                call.respond(lintReportDto(findings, staleDays, reviewDays))
+            }
             post("/api/v1/conflicts/resolve") {
                 val vc = vault() ?: return@post call.notFound("vault")
                 val req = call.receive<ResolveConflictRequestDto>()
