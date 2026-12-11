@@ -221,6 +221,21 @@ val generateSerializationMetadata by tasks.registering {
     }
 }
 sourceSets.main { resources.srcDir(layout.buildDirectory.dir("generated/native-metadata")) }
+
+// The Gradle `version` above is the only place the engine version is written. SvodNode.ENGINE_VERSION is this generated
+// constant, so the two cannot drift, and a release changes one Kotlin-side file (the harness release step may touch at most 5).
+val generateEngineVersion by tasks.registering {
+    val v = version.toString()
+    val outDir = layout.buildDirectory.dir("generated/engine-version")
+    inputs.property("version", v)
+    outputs.dir(outDir)
+    doLast {
+        val f = outDir.get().file("dev/svod/engine/lifecycle/GradleVersion.kt").asFile
+        f.parentFile.mkdirs()
+        f.writeText("package dev.svod.engine.lifecycle\n\n// Generated from `version` in engine/build.gradle.kts. Do not edit.\ninternal const val GRADLE_VERSION = \"$v\"\n")
+    }
+}
+kotlin.sourceSets.main { kotlin.srcDir(generateEngineVersion) }
 tasks.processResources { dependsOn(generateSerializationMetadata) }
 
 tasks.test {
