@@ -64,7 +64,8 @@ dropping private spans and normalizing case, punctuation and whitespace, and lis
 note whose inline code names a repo-relative file that is missing under that directory, and prints only the note
 path and the named path (VaultLint.kt:110-125). `SECRET`, also added after the audit date, runs `SecretScanner` over
 the raw text of every linted note whatever the `secretScanning` setting is, and reports only the rule id and line
-number, never the matched value (VaultLint.kt:127-131).
+number, never the matched value (VaultLint.kt:127-131). It runs only from the CLI (`scanSecrets`); the
+`GET /api/v1/lint` route does not scan for secrets.
 
 **(f) Rules export.** `svod-engine export-rules` writes active `policy`, `preference` and `procedure` notes into a
 managed section of an instructions file outside the vault (RulesExport.kt:12-25). It skips `messy/`, dot-folders,

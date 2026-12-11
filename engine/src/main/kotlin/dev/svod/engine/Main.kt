@@ -486,7 +486,7 @@ internal fun lintReport(
     if (codeRoot != null) require(Files.isDirectory(codeRoot)) { "code root not found: $codeRoot" }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
-        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays, codeRoot) }
+        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays, codeRoot, scanSecrets = true) }
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
     val expired = count(VaultLint.Kind.EXPIRED)

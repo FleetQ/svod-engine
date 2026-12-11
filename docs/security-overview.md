@@ -191,7 +191,8 @@ not a running, unlocked host.
   `secretScanning` is set to, to find keys in notes written before the scan was on, imported, or
   edited in Obsidian. Each `secret` finding gives the note path, rule id and line, never the
   matched value. It does not scan git history, `messy/` drafts or binary files, and removing a key
-  from a note leaves it in git history, so rotate the credential.
+  from a note leaves it in git history, so rotate the credential. This is CLI only: the App API
+  route `GET /api/v1/lint` does not run the secret scan.
 - The rules are tuned for few false positives, so they are not a complete DLP control.
 
 ## Personal data review

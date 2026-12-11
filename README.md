@@ -575,7 +575,8 @@ checked, and removing the key from the note does not remove it from git history,
 only paths, link targets, dates and rule ids, never note text; links inside `<private>` spans or in `private: true` notes
 are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
 findings and 2 on a usage or config error. On a running engine an admin can call
-`GET /api/v1/lint?vault=<id>` instead, which returns the same findings as `lint --json` for any vault.
+`GET /api/v1/lint?vault=<id>` instead, which returns the same findings as `lint --json` for any vault, except
+that it does not run the secret scan: it returns no `secret` findings and no `secrets` count, so use the CLI for that.
 
 `lint --code-root DIR` (opt-in) also checks for code drift: for each active note that is not `private: true`, every
 repo-relative file path written in inline backticks, with a `/` and a file extension (such as `` `src/app/Main.kt` ``
