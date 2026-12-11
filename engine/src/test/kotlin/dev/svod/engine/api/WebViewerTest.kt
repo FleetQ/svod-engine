@@ -176,13 +176,21 @@ class WebViewerTest {
         try {
             val page = get(api.port, "/").body()
             val btn = Regex("""<button[^>]*id="revertBtn"[^>]*>""").find(page)?.value ?: error("no <button id=\"revertBtn\"> in index.html")
-            assertTrue(btn.contains("class=\"hidden\""), "the restore button starts hidden: $btn")
+            // The native `hidden` attribute really hides it (style.css has no generic .hidden class rule).
+            assertTrue(Regex("""\shidden(\s|>|=)""").containsMatchIn(btn), "the restore button starts with the hidden attribute: $btn")
+            assertTrue("class=\"hidden\"" !in btn, "a bare .hidden class hides nothing in this viewer: $btn")
+            val css = get(api.port, "/style.css").body()
+            assertTrue(Regex("""#revertBtn[^{]*\{[^}]*display""").find(css) == null, "no CSS display rule may override [hidden] on #revertBtn")
             val diffHead = page.indexOf("id=\"diffHeading\"")
             assertTrue(diffHead in 0 until page.indexOf("id=\"revertBtn\""), "the restore button sits in the diff pane")
             val js = get(api.port, "/app.js").body()
-            for (s in listOf("/api/v1/file/revert", "expectedRevision", "revertBtn")) {
+            for (s in listOf("/api/v1/file/revert", "expectedRevision", "\$(\"revertBtn\").hidden = true", "\$(\"revertBtn\").hidden = false")) {
                 assertTrue(js.contains(s), "app.js must contain $s")
             }
+            val showDiff = functionBody(js, "async function showDiff")
+            assertTrue(showDiff.indexOf("\$(\"revertBtn\").hidden = true") in 0 until showDiff.indexOf("\$(\"revertBtn\").hidden = false"),
+                "showDiff hides the button before loading and shows it only after rendering")
+            assertTrue("classList.add(\"hidden\")" !in showDiff && "classList.remove(\"hidden\")" !in showDiff, "showDiff must not toggle a no-op class")
 
             val ui = Author("ui", "ui@svod.local")
             val v1 = engine.write("n.md", "# one", null, ui) as dev.svod.engine.core.WriteOutcome.Success

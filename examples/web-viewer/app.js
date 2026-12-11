@@ -142,7 +142,7 @@
   async function showDiff(path, commit) {
     const seq = ++diffSeq;
     diffShown = null;
-    $("revertBtn").classList.add("hidden");
+    $("revertBtn").hidden = true;
     $("revertMsg").textContent = "";
     $("diff").setAttribute("aria-busy", "true");
     const render = (text, added) => {
@@ -150,7 +150,7 @@
       renderDiff(text, added);
       if (text !== "loading…" && text !== "(diff unavailable)") {
         diffShown = { path, commit };
-        $("revertBtn").classList.remove("hidden");
+        $("revertBtn").hidden = false;
       }
     };
     $("diffPath").textContent = path + " @ " + commit.slice(0, 8);

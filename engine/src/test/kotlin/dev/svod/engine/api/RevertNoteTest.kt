@@ -105,6 +105,22 @@ class RevertNoteTest {
     }
 
     @Test
+    fun `reverting to a version that holds a secret is 422 and nothing is committed`(): Unit = runBlocking {
+        ApiFixture(scanSecrets = true).use { fx ->
+            // Built at runtime so this file holds no secret literal; writeBytes does not scan, so the old version can hold it.
+            val leaked = "# cfg\napi_key = \"" + "abcd1234efgh5678ijkl9012mnop\"\n"
+            val w1 = fx.engine.writeBytes("leak.md", leaked.toByteArray(), null, ui) as WriteOutcome.Success
+            val w2 = fx.engine.write("leak.md", "# cfg\nclean", w1.revision, ui) as WriteOutcome.Success
+            val head = fx.engine.head()
+            val r = fx.post("/api/v1/file/revert", """{"path":"leak.md","revision":"${w1.commit}","expectedRevision":"${w2.revision}"}""")
+            assertEquals(422, r.statusCode(), r.body())
+            assertTrue("blocked" in r.body(), r.body())
+            assertEquals(head, fx.engine.head())
+            assertEquals("# cfg\nclean", fx.engine.read("leak.md")!!.text)
+        }
+    }
+
+    @Test
     fun `engine revertTo restores the exact old bytes of a binary file`(): Unit = runBlocking {
         ApiFixture().use { fx ->
             val old = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x00, 0xFF.toByte(), 0xFE.toByte(), 0x80.toByte())
