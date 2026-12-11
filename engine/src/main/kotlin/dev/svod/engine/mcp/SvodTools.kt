@@ -1140,12 +1140,28 @@ class SvodTools(
     suspend fun restore(agent: AgentIdentity, trashPath: String, to: String?): ToolResult =
         guarded(agent, "restore", write = true) {
             try {
-                outcomeResult("restore", agent, engine.restore(trashPath, to, agent.author), trashPath, to)
+                // Canonical form: the engine commits the path as given, so `.trash/a.md/` or `.trash/x/../a.md`
+                // would move the file but leave its `.trash/` entry staged in git.
+                val tp = dev.svod.engine.core.VaultPath.ofHistory(trashPath).value
+                val dest = to ?: restoreTarget(tp)
+                outcomeResult("restore", agent, engine.restore(tp, dest, agent.author), tp, dest)
             } catch (e: IllegalArgumentException) {
                 audit.record(agent.agentId, "restore", "bad_request", trashPath, to, detail = e.message)
                 ToolResult.badRequest(e.message ?: "invalid restore")
             }
         }
+
+    /**
+     * Where [trashPath] goes back to: its path inside `.trash/`, except that a path deleted again while an
+     * earlier copy sat in the trash is trashed as `<name>.N`, whose original path the delete commit records.
+     * Null (outside `.trash/`) leaves the refusal to the engine.
+     */
+    private suspend fun restoreTarget(trashPath: String): String? {
+        if (!trashPath.startsWith(".trash/")) return null
+        val inTrash = trashPath.removePrefix(".trash/")
+        if (!TRASH_COPY_SUFFIX.containsMatchIn(inTrash)) return inTrash
+        return engine.listTrash().firstOrNull { it.path == trashPath }?.originalPath ?: inTrash
+    }
 
     // ---- moving a note into another vault ----
 
@@ -1431,6 +1447,9 @@ class SvodTools(
 
         /** Upper bound on `extract_memories`' maxMemories. */
         const val EXTRACT_MAX_MEMORIES = 20
+
+        /** The `.N` a repeated soft delete of one path appends to the trashed copy's file name. */
+        val TRASH_COPY_SUFFIX = Regex("""\.\d+$""")
 
         const val CONTENT_RULE_MESSAGE = "the note matched a content rule and waits for a person's review in the Memory review queue"
 

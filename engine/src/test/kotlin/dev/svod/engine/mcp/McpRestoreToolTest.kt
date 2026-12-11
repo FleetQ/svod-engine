@@ -68,6 +68,39 @@ class McpRestoreToolTest {
     }
 
     @Test
+    fun `a second trashed copy of one path restores to that path, not to its suffixed trash name`() {
+        McpFixture().use { fx ->
+            runBlocking {
+                val w1 = fx.tools.write(fx.write, "notes/c.md", "# first", expectedRevision = null)
+                val first = fx.tools.delete(fx.write, "notes/c.md", w1.str("revision")).str("path")!!
+                val w2 = fx.tools.write(fx.write, "notes/c.md", "# second", expectedRevision = null)
+                val second = fx.tools.delete(fx.write, "notes/c.md", w2.str("revision")).str("path")!!
+                assertNotEquals(first, second)
+
+                val r = fx.tools.restore(fx.write, second, null)
+                assertEquals("ok", r.status, r.toString())
+                assertEquals("notes/c.md", r.str("path"))
+                assertEquals("# second", Files.readString(fx.root.resolve("notes/c.md")))
+            }
+        }
+    }
+
+    @Test
+    fun `a non-canonical trash path is restored and committed under its canonical form`() {
+        McpFixture().use { fx ->
+            runBlocking {
+                val w = fx.tools.write(fx.write, "d.md", "# d", expectedRevision = null)
+                val trashPath = fx.tools.delete(fx.write, "d.md", w.str("revision")).str("path")!!
+
+                val r = fx.tools.restore(fx.write, "$trashPath/", null)
+                assertEquals("ok", r.status, r.toString())
+                assertEquals("d.md", r.str("path"))
+                assertEquals(null, fx.engine.bytesAtRevision(trashPath, "HEAD"), "the trash entry must leave git too")
+            }
+        }
+    }
+
+    @Test
     fun `restore refuses bad paths, missing trash and read-only agents`() {
         McpFixture().use { fx ->
             runBlocking {
