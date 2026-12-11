@@ -235,6 +235,16 @@ class SvodConfigTest {
     }
 
     @Test
+    fun `with denyPrivateRemotes a webhook must name a public https host`() {
+        for (bad in listOf("http://hooks.example.com/x", "https://127.0.0.1/x")) {
+            val errs = base().copy(denyPrivateRemotes = true, webhooks = listOf(hook(url = bad))).validate()
+            assertTrue(errs.any { it.startsWith("webhooks[0].url") && "denyPrivateRemotes" in it }, "'$bad': $errs")
+        }
+        val ok = base().copy(denyPrivateRemotes = true, webhooks = listOf(hook())).validate()
+        assertTrue(ok.none { it.startsWith("webhooks[") }, ok.toString())
+    }
+
+    @Test
     fun `webhook events, secretRef, format and timeout are checked`() {
         val empty = base().copy(webhooks = listOf(hook(events = emptyList()))).validate()
         assertTrue(empty.any { it.startsWith("webhooks[0].events") }, empty.toString())

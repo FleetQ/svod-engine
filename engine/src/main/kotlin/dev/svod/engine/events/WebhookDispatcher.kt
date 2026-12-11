@@ -56,6 +56,8 @@ class WebhookDispatcher(
     private class Active(val index: Int, val hook: SvodConfig.WebhookSettings, val secret: ByteArray?) {
         val events = hook.events.toSet()
         val queue = Channel<SvodEvent>(QUEUE_CAPACITY, BufferOverflow.DROP_OLDEST)
+        /** scheme://host[:port] for logs, computed once. */
+        val target = safeUrl(hook.url)
     }
 
     /** Resolve secrets, then subscribe; returns once the collector is subscribed. */
@@ -64,12 +66,14 @@ class WebhookDispatcher(
         if (jobs.isNotEmpty()) return
         val active = hooks.mapIndexedNotNull { i, h ->
             val secret = h.secretRef?.let { ref ->
-                try {
-                    dev.svod.engine.security.Secrets.resolve(ref).toByteArray(Charsets.UTF_8)
-                } catch (e: Exception) {
-                    log.warn("webhook #{} skipped: its secretRef cannot be resolved", i)
+                // A blank secret cannot key an HMAC (SecretKeySpec refuses an empty key): skip the hook
+                // rather than fail every delivery or send it unsigned.
+                val resolved = try { dev.svod.engine.security.Secrets.resolve(ref) } catch (e: Exception) { null }
+                if (resolved.isNullOrEmpty()) {
+                    log.warn("webhook #{} skipped: its secretRef cannot be resolved or is empty", i)
                     return@mapIndexedNotNull null
                 }
+                resolved.toByteArray(Charsets.UTF_8)
             }
             Active(i, h, secret)
         }
@@ -94,7 +98,7 @@ class WebhookDispatcher(
 
     private suspend fun deliver(a: Active, ev: SvodEvent) {
         val body = bodyFor(a.hook.format, ev).toString().toByteArray(Charsets.UTF_8)
-        val target = safeUrl(a.hook.url)
+        val target = a.target
         val request = try {
             HttpRequest.newBuilder(URI(a.hook.url.trim()))
                 .timeout(Duration.ofSeconds(a.hook.timeoutSeconds.toLong()))
@@ -154,12 +158,15 @@ class WebhookDispatcher(
             val agent = str("agentId") ?: str("author")
             val commit = str("commit")
             if (format == "slack") {
+                // Slack reads `<…>` as a mention or link (`<!channel>`, `<https://x|label>`): a note path is
+                // agent-chosen, so escape its control characters as Slack documents.
+                fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 val text = buildString {
-                    append("Svod: ").append(ev.type)
-                    vault?.let { append(" in vault '").append(it).append('\'') }
-                    path?.let { append(": ").append(it) }
-                    agent?.let { append(" by ").append(it) }
-                    commit?.let { append(" (commit ").append(it.take(12)).append(')') }
+                    append("Svod: ").append(esc(ev.type))
+                    vault?.let { append(" in vault '").append(esc(it)).append('\'') }
+                    path?.let { append(": ").append(esc(it)) }
+                    agent?.let { append(" by ").append(esc(it)) }
+                    commit?.let { append(" (commit ").append(esc(it.take(12))).append(')') }
                 }
                 return buildJsonObject { put("text", text) }
             }

@@ -621,6 +621,15 @@ data class SvodConfig(
         if (!uri.isAbsolute || uri.scheme.lowercase() !in setOf("http", "https")) return "must be an absolute http or https URL"
         if (uri.rawUserInfo != null || uri.rawAuthority?.contains('@') == true) return "must not embed credentials; use secretRef to sign deliveries"
         if (uri.host.isNullOrBlank()) return "must name a host"
+        // With denyPrivateRemotes every delivery first passes RemoteGuard, which only accepts an https
+        // URL naming a DNS host; refuse here what it would refuse on every event at runtime.
+        if (denyPrivateRemotes) {
+            try {
+                dev.svod.engine.sync.RemoteGuard.hostOf(url.trim())
+            } catch (e: dev.svod.engine.sync.RemoteGuard.Refused) {
+                return "must name a public https host while denyPrivateRemotes is on (${e.message})"
+            }
+        }
         return null
     }
 

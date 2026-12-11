@@ -159,6 +159,13 @@ class WebhookDispatcherTest {
     }
 
     @Test
+    fun `slack text escapes mention and link markup from an agent-chosen path`() {
+        val ev = SvodEvent(EventTypes.COMMIT_CREATED, 0, kotlinx.serialization.json.buildJsonObject { put("path", "notes/<!channel>&.md") })
+        val text = WebhookDispatcher.bodyFor("slack", ev)["text"]!!.jsonPrimitive.content
+        assertTrue("notes/&lt;!channel&gt;&amp;.md" in text && "<" !in text, text)
+    }
+
+    @Test
     fun `a hook whose secret cannot be resolved is skipped and the others still deliver`() = runBlocking {
         Stub().use { broken ->
             Stub().use { ok ->
