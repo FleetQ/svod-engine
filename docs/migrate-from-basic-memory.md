@@ -13,12 +13,12 @@ any of them. For a side-by-side comparison of the two tools, see
 
 - ⚠️ **You have to redo your setup anyway.** Basic Memory v1.0 (2026-10-29) is reported to be a
   breaking release: its MCP server is reported to expose only tools whose names start with `bm_`,
-  and its cloud sync is reported to be replaced by explicit pull and push commands. If you are
-  reconfiguring your agents and sync for v1.0 anyway, it is a good moment to compare alternatives.
-  Basic Memory v1.1.0 (reported 2026-12-06) is reported to break things again: some MCP tool names
-  were changed with no alias kept for the old names (for example, `bm_project` is reported to be
-  split into several new ones), and auto-update is reported to install only patch releases, so
-  upgrading to v1.1 means editing your agent configs a second time.
+  and its cloud sync is reported to be replaced by explicit pull and push commands. Basic Memory
+  v1.1.0 (reported 2026-12-06) is reported to break things again: some MCP tool names were changed
+  with no alias kept for the old names (for example, `bm_project` is reported to be split into
+  several new ones), and auto-update is reported to install only patch releases, so upgrading to
+  v1.1 means editing your agent configs a second time. If you are reconfiguring your agents and
+  sync anyway, it is a good moment to compare alternatives.
 - **History for every write.** Svod commits each write to git with the agent as the author, so
   `git log`, diff and restore of any earlier revision work on your agent's memory.
 - **One in-process JVM.** The Svod engine, its index and its embeddings run in one JVM process.
@@ -113,7 +113,7 @@ the index database location) could not be fetched when this page was written, so
 ⚠️. Confirm them on Basic Memory's own pages before you rely on them:
 
 - Basic Memory docs: <https://docs.basicmemory.com>
-- Basic Memory releases: <https://github.com/basicmachines-co/basic-memory/releases>, v1.0 (reported 2026-10-29), v1.1.0 (reported 2026-12-06), checked 2026-12-09
+- Basic Memory releases: <https://github.com/basicmachines-co/basic-memory/releases>, v1.0 (reported 2026-10-29), v1.1.0 (reported 2026-12-06), as relayed in research notes of 2026-12-09 (not fetched directly)
 - Basic Memory changelog and repository: <https://github.com/basicmachines-co/basic-memory>
 - Svod facts: this repository's [README](../README.md) and
   [Svod vs Basic Memory](compare-basic-memory.md)

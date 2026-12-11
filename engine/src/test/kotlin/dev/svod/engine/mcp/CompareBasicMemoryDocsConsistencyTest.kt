@@ -179,13 +179,13 @@ class CompareBasicMemoryDocsConsistencyTest {
 
     @Test
     fun `the v1_1 breaking tool rename is reported, marked and dated`() {
-        val candidates = tableRows().map { it.drop(1).joinToString(" ") } +
-            SECTIONS.flatMap { bullets(it) }
-        val rename = candidates.filter { text ->
-            Regex("""renam""", RegexOption.IGNORE_CASE).containsMatchIn(text) &&
-                ("MCP" in text || "`bm_" in text) && "alias" in text && "patch" in text
-        }
-        assertTrue(rename.isNotEmpty(), "$PAGE must report the v1.1.0 MCP tool rename (no aliases) and patch-only auto-update")
+        // Only the Basic Memory cell (last) of each row: the Svod cell must not satisfy the checks below.
+        val candidates = tableRows().map { it.last() } + SECTIONS.flatMap { bullets(it) }
+        val rename = candidates.filter { it.contains("renam", ignoreCase = true) }
+        assertTrue(
+            rename.any { ("MCP" in it || "`bm_" in it) && "alias" in it && "patch" in it },
+            "$PAGE must report the v1.1.0 MCP tool rename (no aliases) and patch-only auto-update",
+        )
         rename.forEach { text ->
             assertTrue("⚠️" in text, "$PAGE tool rename claim must be marked ⚠️: $text")
             assertTrue("2026-12-06" in text, "$PAGE tool rename claim must carry the reported release date 2026-12-06: $text")
@@ -193,7 +193,7 @@ class CompareBasicMemoryDocsConsistencyTest {
         val sources = section("Sources and date")
         assertTrue("2026-12-09" in sources, "$PAGE '## Sources and date' must say when the v1.1.0 facts were rechecked (2026-12-09)")
         assertTrue(
-            Regex("""renam""", RegexOption.IGNORE_CASE).containsMatchIn(sources) && "patch" in sources,
+            sources.contains("renam", ignoreCase = true) && "patch" in sources,
             "$PAGE '## Sources and date' must list the tool rename and patch-only auto-update among the reported facts",
         )
     }

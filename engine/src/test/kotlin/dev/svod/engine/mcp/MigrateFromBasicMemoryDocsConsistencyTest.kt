@@ -37,6 +37,18 @@ class MigrateFromBasicMemoryDocsConsistencyTest {
         return lines.slice(start until end).joinToString("\n")
     }
 
+    /** The `- ` bullets of a [section] text (heading line dropped), each joined with its indented continuation lines. */
+    private fun bulletsOf(section: String): List<String> {
+        val bullets = mutableListOf<StringBuilder>()
+        section.lines().drop(1).forEach { line ->
+            when {
+                line.startsWith("- ") -> bullets += StringBuilder(line)
+                line.startsWith("  ") && bullets.isNotEmpty() -> bullets.last().append(' ').append(line.trim())
+            }
+        }
+        return bullets.map { it.toString() }
+    }
+
     /** The page's code: the bodies of fenced blocks plus every inline `code` span outside them. */
     private fun codeOf(text: String): List<String> {
         val out = mutableListOf<String>()
@@ -222,14 +234,8 @@ class MigrateFromBasicMemoryDocsConsistencyTest {
         listOf("2026-10-29", "2026-12-06", "alias", "patch").forEach {
             assertTrue(it in why, "$PAGE '## Why move' must mention '$it'")
         }
-        val bullets = mutableListOf<StringBuilder>()
-        why.lines().drop(1).forEach { line ->
-            when {
-                line.startsWith("- ") -> bullets += StringBuilder(line)
-                line.startsWith("  ") && bullets.isNotEmpty() -> bullets.last().append(' ').append(line.trim())
-            }
-        }
-        val breaking = bullets.map { it.toString() }.filter { "2026-12-06" in it }
+        assertTrue("2026-12-04" !in page, "$PAGE must date Basic Memory v1.1.0 2026-12-06, not 2026-12-04")
+        val breaking = bulletsOf(why).filter { "2026-12-06" in it }
         assertTrue(breaking.isNotEmpty(), "$PAGE '## Why move' must have a bullet dating v1.1.0 2026-12-06")
         breaking.forEach { bullet ->
             listOf("2026-10-29", "alias", "patch", "⚠️").forEach {

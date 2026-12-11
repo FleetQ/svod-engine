@@ -36,8 +36,8 @@ from this repository, and facts about Basic Memory come from its public pages (s
 | **Moving notes between vaults** | One MCP `move` (or App API `file/move`) call with `toVault`: an attributed commit in each vault, the source copy soft-deleted to `.trash/` and restorable, links in the source vault rewritten to `[[toVault:to]]` | ⚠️ Check its docs; not verified here |
 | **Tool names** | The 23 MCP tools are advertised by tools/list, and the tool count in these docs is checked against that list by tests | ⚠️ reported in v1.1.0, 2026-12-06 (research 2026-12-09): some `bm_` MCP tools renamed (e.g. `bm_project` split into several tools) with no aliases for the old names, so existing agent configs break. Auto-update now installs only patch releases |
 
-If the reports are right, v1.1.0 is Basic Memory's second breaking release in about five weeks,
-after v1.0 on 2026-10-29.
+⚠️ If the reports are right, v1.1.0 (2026-12-06) is Basic Memory's second breaking release in
+about five weeks, after v1.0 on 2026-10-29.
 
 What this means in practice: Basic Memory v1.x reportedly closes some of the gap on write checks
 and authorship. The differences that remain are git history and review. Every Svod write is its
@@ -83,5 +83,6 @@ prices and features change, so confirm on the project's own pages before you rel
 The v1.0 and v1.1 facts (`expected_checksum`, the beta review queue, read-only mode, the `/changes`
 feed, author stamps, locked notes, the v1.1.0 `bm_` tool renames with no aliases for the old names,
 and auto-update installing only patch releases) are taken from Basic Memory's release notes as
-reported, were rechecked on 2026-12-09, and were not independently verified. The other ⚠️ cells were not confirmed against Basic Memory's
-documentation when this page was written. Corrections are welcome.
+reported (last relayed in research notes of 2026-12-09) and were not independently verified. The
+other ⚠️ cells were not confirmed against Basic Memory's documentation when this page was written.
+Corrections are welcome.
