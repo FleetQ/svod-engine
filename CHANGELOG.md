@@ -18,6 +18,18 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Outbound webhooks (opt-in, config only): `webhooks: [{url, events, secretRef?, format?, timeoutSeconds?}]`.
+  For each listed event (`commit.created`, `conflict`, `agent.activity`, `memory.review_pending`,
+  `sync.finished`, `source.synced`) the engine POSTs a metadata-only JSON body `{type, ts, vault, path, agent,
+  commit}`, never note text; `format: "slack"` posts `{text}` to a Slack incoming webhook. With `secretRef` (a
+  `Secrets` ref) the body is signed in `X-Svod-Signature: sha256=<hex HMAC-SHA256>`. Delivery is best-effort:
+  IO errors, 429 and 5xx are retried up to 3 times, redirects are not followed, `denyPrivateRemotes` applies
+  the remote host check, and a slow receiver never blocks a write. `validate()` refuses non-http(s) URLs, URLs
+  with credentials, unknown events or formats and raw secrets. Read at startup; a change needs a restart.
+- New live event `memory.review_pending` `{vault, path, commit, agentId, tool, reason}` on `GET /api/v1/events`
+  (contract additive): an agent's MCP `remember`, `write`, `edit` or cross-vault `move` was stored
+  `provisional` and waits in the Memory review queue. `reason` is `requireReview`, `extracted`,
+  `personalData` or `contentRule`.
 - Claude Code plugin marketplace: `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json` at the
   repo root, so `/plugin marketplace add FleetQ/svod-engine` then `/plugin install svod@svod` connects Claude
   Code to the local MCP endpoint. The plugin declares the `svod-memory` HTTP server inline and reads its token

@@ -1335,8 +1335,11 @@ paths:
       operationId: events
       description: >
         Upgrade to a WebSocket. The server pushes JSON-encoded Event objects. Event types:
-        file.changed, index.updated, index.progress, commit.created, conflict, engine.status,
-        agent.activity, source.synced, sync.started, sync.progress, sync.finished. index.progress
+        file.changed, index.updated, index.progress, commit.created, conflict, memory.review_pending,
+        engine.status, agent.activity, source.synced, sync.started, sync.progress, sync.finished.
+        memory.review_pending (0.43.0) fires when an agent's MCP write is stored provisional and waits
+        in the Memory review queue, carrying { vault, path, commit, agentId, tool, reason } (reason =
+        requireReview | extracted | personalData | contentRule). index.progress
         carries { vault, done, total, state } during background embedding (throttled emit).
         source.synced fires when a source's auto-sync watcher runs, carrying { vault, sourceId,
         created, updated, conflicts, deleted } (counts). Two-way sync (0.35.0), one set per cycle:
@@ -3027,7 +3030,7 @@ components:
       properties:
         type:
           type: string
-          enum: [file.changed, index.updated, index.progress, commit.created, conflict, engine.status, agent.activity, source.synced, sync.started, sync.progress, sync.finished]
+          enum: [file.changed, index.updated, index.progress, commit.created, conflict, memory.review_pending, engine.status, agent.activity, source.synced, sync.started, sync.progress, sync.finished]
         ts: { type: integer, format: int64 }
         data: { type: object, additionalProperties: true }
 

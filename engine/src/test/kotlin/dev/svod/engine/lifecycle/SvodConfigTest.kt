@@ -199,6 +199,64 @@ class SvodConfigTest {
         val e = kotlin.runCatching { SvodConfig.loadOrThrowValidated(file) }.exceptionOrNull()
         assertTrue(e != null && "broken" in (e.message ?: ""), e.toString())
     }
+
+    private fun hook(
+        url: String = "https://hooks.example.com/svod",
+        events: List<String> = listOf("commit.created"),
+        secretRef: String? = null,
+        format: String = "json",
+        timeoutSeconds: Int = 5,
+    ) = SvodConfig.WebhookSettings(url, events, secretRef, format, timeoutSeconds)
+
+    @Test
+    fun `webhooks default empty and a valid list validates and round-trips`() {
+        assertEquals(emptyList(), base().webhooks)
+        val cfg = base().copy(webhooks = listOf(
+            hook(events = SvodConfig.WEBHOOK_EVENTS, secretRef = "env:SVOD_HOOK_SECRET"),
+            hook(url = "http://127.0.0.1:9000/in", events = listOf("memory.review_pending", "conflict"), format = "slack"),
+        ))
+        assertEquals(emptyList(), cfg.validate())
+        val reloaded = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString(SvodConfig.serializer(), SvodConfig.toJson(cfg))
+        assertEquals(cfg.webhooks, reloaded.webhooks)
+    }
+
+    @Test
+    fun `webhook urls must be absolute http(s) without credentials`() {
+        for (bad in listOf("ftp://hooks.example.com/x", "file:///etc/passwd", "", "  ", "hooks.example.com/x", "https:///nohost")) {
+            val errs = base().copy(webhooks = listOf(hook(url = bad))).validate()
+            assertTrue(errs.any { it.startsWith("webhooks[0].url") }, "'$bad' must be rejected: $errs")
+        }
+        val creds = base().copy(webhooks = listOf(hook(url = "https://user:hunter2@hooks.example.com/x?token=SECRETQ"))).validate()
+        assertTrue(creds.any { it.startsWith("webhooks[0].url") && "credentials" in it }, creds.toString())
+        assertTrue(creds.none { "hunter2" in it || "SECRETQ" in it }, "errors never echo credentials or the query: $creds")
+        val query = base().copy(webhooks = listOf(hook(url = "gopher://h.example.com/x?token=SECRETQ"))).validate()
+        assertTrue(query.isNotEmpty() && query.none { "SECRETQ" in it }, query.toString())
+    }
+
+    @Test
+    fun `webhook events, secretRef, format and timeout are checked`() {
+        val empty = base().copy(webhooks = listOf(hook(events = emptyList()))).validate()
+        assertTrue(empty.any { it.startsWith("webhooks[0].events") }, empty.toString())
+        val unknown = base().copy(webhooks = listOf(hook(events = listOf("commit.created", "file.changed")))).validate()
+        assertTrue(unknown.any { "'file.changed'" in it }, unknown.toString())
+        val raw = base().copy(webhooks = listOf(hook(secretRef = "s3cr3t-raw-value"))).validate()
+        assertTrue(raw.any { it.startsWith("webhooks[0].secretRef") }, raw.toString())
+        assertTrue(raw.none { "s3cr3t-raw-value" in it }, "a raw secret is never echoed: $raw")
+        val blank = base().copy(webhooks = listOf(hook(secretRef = ""))).validate()
+        assertTrue(blank.any { it.startsWith("webhooks[0].secretRef") }, blank.toString())
+        for (ok in listOf("env:X", "file:/tmp/x", "keychain:svod/hook")) {
+            assertEquals(emptyList(), base().copy(webhooks = listOf(hook(secretRef = ok))).validate(), ok)
+        }
+        val fmt = base().copy(webhooks = listOf(hook(format = "teams"))).validate()
+        assertTrue(fmt.any { it.startsWith("webhooks[0].format") }, fmt.toString())
+        for (t in listOf(0, 31)) {
+            val errs = base().copy(webhooks = listOf(hook(timeoutSeconds = t))).validate()
+            assertTrue(errs.any { it.startsWith("webhooks[0].timeoutSeconds") }, errs.toString())
+        }
+        val second = base().copy(webhooks = listOf(hook(), hook(format = "xml"))).validate()
+        assertTrue(second.single().startsWith("webhooks[1].format"), second.toString())
+    }
 }
 
 class AdminKeyWarningTest {

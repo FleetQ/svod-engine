@@ -8,13 +8,19 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 
-/** Live event types surfaced over the App API WebSocket (see contract `Event.type`). */
+/**
+ * Live event types surfaced over the App API WebSocket (see contract `Event.type`) and, for the
+ * types an operator subscribes to, to the configured webhooks ([WebhookDispatcher]).
+ * [MEMORY_REVIEW_PENDING] is published when an agent's MCP write is stored `provisional` and waits
+ * in the Memory review queue.
+ */
 object EventTypes {
     const val FILE_CHANGED = "file.changed"
     const val INDEX_UPDATED = "index.updated"
     const val INDEX_PROGRESS = "index.progress"
     const val COMMIT_CREATED = "commit.created"
     const val CONFLICT = "conflict"
+    const val MEMORY_REVIEW_PENDING = "memory.review_pending"
     const val ENGINE_STATUS = "engine.status"
     const val AGENT_ACTIVITY = "agent.activity"
     const val SOURCE_SYNCED = "source.synced"
