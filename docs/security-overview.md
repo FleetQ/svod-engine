@@ -346,6 +346,16 @@ The engine makes no outbound connections except these:
   engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
   in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)
   ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)).
+- **Operator-configured webhooks (opt-in).** Off by default. Only an admin editing the config file
+  sets the URLs (`webhooks[].url`); they are read at startup. For each event a hook lists, the
+  engine POSTs a small JSON body with metadata only (event type, time, vault, note path, agent id,
+  commit), never note text
+  ([`events/WebhookDispatcher.kt`](../engine/src/main/kotlin/dev/svod/engine/events/WebhookDispatcher.kt)).
+  The signing secret is a reference (`secretRef`, `env:` / `file:` / `keychain:`), never the
+  secret itself, and a URL with credentials in it is refused. Redirects are not followed. With
+  `denyPrivateRemotes` on, each request first passes the same host check as git remotes
+  (`RemoteGuard`), but without the TLS address pinning git transport has, so DNS rebinding
+  between the check and the connection is not closed for webhooks.
 - **Endpoint checks.** `SvodConfig.validate()` does not restrict the embedder, reranker, summary
   or extraction endpoints to loopback, and it does not require HTTPS for them. Ollama endpoints
   are plain `http://` by default, so pointing one at another host sends note text unencrypted

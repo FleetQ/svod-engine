@@ -36,6 +36,8 @@ class SvodNode private constructor(
     private val sourceWatch: dev.svod.engine.sources.SourceWatchManager,
     private val ready: AtomicBoolean,
     private val ownsScope: CoroutineScope,
+    /** Outbound webhooks (config `webhooks`); null when none are configured. Read at startup only. */
+    private val webhooks: dev.svod.engine.events.WebhookDispatcher? = null,
 ) : AutoCloseable {
 
     val appApiPort: Int get() = api.port
@@ -63,6 +65,7 @@ class SvodNode private constructor(
         runCatching { syncScheduler.stop() }
         runCatching { graphScheduler.stop() }
         runCatching { sourceWatch.stop() }
+        runCatching { webhooks?.stop() }
         runCatching { api.stop() }
         runCatching { mcp.stop() }
         // 2. close every vault: watcher + peers, then index, then the engine (drains the queue).
@@ -104,7 +107,15 @@ class SvodNode private constructor(
             // UI shows "edited on <machineA> vs <machineB>". An explicit config.hostId still wins.
             val hostId = HostIdentity.resolve(config.hostId)
             val vaults = VaultManager.open(config, workScope, eventBus, hostId)
+            // Opt-in outbound webhooks: metadata-only POSTs for the events each hook lists. Subscribed
+            // before any scheduler, server or watcher below can publish, so no startup event is missed.
+            var webhooks: dev.svod.engine.events.WebhookDispatcher? = null
             try {
+                webhooks = config.webhooks.takeIf { it.isNotEmpty() }?.let { hooks ->
+                    dev.svod.engine.events.WebhookDispatcher(
+                        workScope, eventBus, hooks, dev.svod.engine.sync.RemoteGuard(config.denyPrivateRemotes),
+                    ).also { it.start() }
+                }
                 // Per-agent vault scoping: each vault has its own tool set (own engine/index/audit).
                 // A call selects its target vault (default = the agent's first grant); the MCP layer
                 // enforces the agent's grant, so a multi-grant agent can reach every granted vault and
@@ -363,8 +374,9 @@ class SvodNode private constructor(
 
                 ready.set(true)
                 eventBus.publish(dev.svod.engine.events.EventTypes.ENGINE_STATUS) { put("status", "ready") }
-                return SvodNode(config, vaults, eventBus, mcp, api, backup, sourceScheduler, backupScheduler, syncScheduler, graphScheduler, sourceWatch, ready, workScope)
+                return SvodNode(config, vaults, eventBus, mcp, api, backup, sourceScheduler, backupScheduler, syncScheduler, graphScheduler, sourceWatch, ready, workScope, webhooks)
             } catch (t: Throwable) {
+                runCatching { webhooks?.stop() }
                 vaults.close()
                 throw t
             }

@@ -435,7 +435,33 @@ client: it shows base / ours / theirs side by side and resolves with keep ours (
 theirs (`acceptIncoming`) or an edited merge (`content`).
 
 The WebSocket streams `agent.activity` / `commit.created` / `index.updated` / `index.progress` /
-`file.changed` / `conflict` / `engine.status` live — what powers the "watch your agents think" feed.
+`file.changed` / `conflict` / `memory.review_pending` / `engine.status` live — what powers the "watch your
+agents think" feed. `memory.review_pending` fires when an agent's write waits in the Memory review queue.
+
+### Webhooks
+
+Opt-in, set in the engine config file by an admin (read at startup; restart to apply). Each entry POSTs a
+small JSON body for the events it lists, with metadata only, never note text:
+
+```json
+"webhooks": [
+  {"url": "https://hooks.example.com/svod", "events": ["commit.created", "memory.review_pending"],
+   "secretRef": "env:SVOD_WEBHOOK_SECRET"},
+  {"url": "https://hooks.slack.com/services/<T…>/<B…>/<token>", "events": ["memory.review_pending", "conflict"],
+   "format": "slack"}
+]
+```
+
+- **Events:** `commit.created` · `conflict` · `agent.activity` · `memory.review_pending` · `sync.finished` ·
+  `source.synced`.
+- **Body** (`format: "json"`, the default): `{"type", "ts", "vault", "path", "agent", "commit"}` (fields the
+  event lacks are left out). `format: "slack"` posts `{"text": "…"}` for a Slack incoming webhook.
+- **Headers:** `X-Svod-Event`, `X-Svod-Delivery` (a UUID, the same on retries) and, with `secretRef` (an
+  `env:` / `file:` / `keychain:` ref, never the secret), `X-Svod-Signature: sha256=<hex>`. To verify, compute
+  HMAC-SHA256 of the raw request body with the secret and compare it to the hex in constant time.
+- **Delivery:** best-effort; IO errors, 429 and 5xx are retried up to 3 times with backoff, other 4xx are not,
+  redirects are not followed, and a slow receiver never blocks a write. With `denyPrivateRemotes` the URL
+  must name a public HTTPS host.
 
 ---
 
