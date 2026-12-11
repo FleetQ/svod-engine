@@ -564,7 +564,7 @@ svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your 
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
-svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes and, with --code-root, missing code paths (engine stopped)
+svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 ```
 
@@ -594,11 +594,15 @@ has passed, `contradicts` links whose target is missing or whose two notes are b
 notes whose file has had no commit for `--stale-days N` days (default 180), provisional or needs-review notes with
 no commit for `--review-days N` days (default 7; the Memory review queue's rule, but `messy/` drafts are not linted), and broken
 `[[wikilinks]]`. Active notes that are not `private: true` and whose text is the same after ignoring case, punctuation, whitespace and `<private>`
-spans are reported as duplicates once per group, with the other paths listed. It prints
-only paths, link targets and dates, never note text; links inside `<private>` spans or in `private: true` notes
+spans are reported as duplicates once per group, with the other paths listed. Any linted note whose current text
+matches a pre-commit secret-scan rule is a `secret` finding, even with `secretScanning` off (keys written before the
+scan was on, imported, or edited in Obsidian); only the rule id and line are printed, `messy/` drafts are not
+checked, and removing the key from the note does not remove it from git history, so rotate it. It prints
+only paths, link targets, dates and rule ids, never note text; links inside `<private>` spans or in `private: true` notes
 are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
 findings and 2 on a usage or config error. On a running engine an admin can call
-`GET /api/v1/lint?vault=<id>` instead, which returns the same findings as `lint --json` for any vault.
+`GET /api/v1/lint?vault=<id>` instead, which returns the same findings as `lint --json` for any vault, except
+that it does not run the secret scan: it returns no `secret` findings and no `secrets` count, so use the CLI for that.
 
 `lint --code-root DIR` (opt-in) also checks for code drift: for each active note that is not `private: true`, every
 repo-relative file path written in inline backticks, with a `/` and a file extension (such as `` `src/app/Main.kt` ``
@@ -679,7 +683,7 @@ For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-ver
 report they print one JSON object on one line:
 
 ```json
-{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"missingCodeRefs":0,"staleDays":180,"reviewDays":7},
+{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"staleDays":180,"reviewDays":7},
  "findings":[{"check":"broken-link","level":"fail","path":"old.md","message":"[[missing-note]]","fix":"create the target note or fix the wikilink"}]}
 ```
 
@@ -739,8 +743,8 @@ a working, dependency-free reference you can crib from.)
 | **Store of record** | Git repo of Markdown | Vector + KV store | DB + vector store; ⚠️ git-backed Context Repositories (newer) | Markdown files + SQLite index | ⚠️ temporal knowledge graph (Graphiti) + vector search | Markdown files | Embeddings |
 | **Human-readable / editable** | ✅ any editor | ❌ opaque | ⚠️ via API | ✅ any editor | ❌ opaque | ✅ | ❌ |
 | **Full version history / diff** | ✅ git | ❌ | ⚠️ via git-backed Context Repositories (newer, opt-in) | ⚠️ DIY (your own git/sync) | ⚠️ partial | ❌ (last save) | ❌ |
-| **Per-change provenance (who/when)** | ✅ commit author | ⚠️ | ⚠️ | ⚠️ author stamps (v1.1, 2026-12-04) | ⚠️ | ❌ | ❌ |
-| **Human approval before agents use a memory** | ✅ per-agent `requireReview` → Memory review queue | ⚠️ not checked | ⚠️ not checked | ⚠️ beta review queue, own agents only (v1.1, 2026-12-04) | ⚠️ Agent Skills approval in dashboard (2026-11-30) | n/a | n/a |
+| **Per-change provenance (who/when)** | ✅ commit author | ⚠️ | ⚠️ | ⚠️ author stamps (v1.1, 2026-12-06) | ⚠️ | ❌ | ❌ |
+| **Human approval before agents use a memory** | ✅ per-agent `requireReview` → Memory review queue | ⚠️ not checked | ⚠️ not checked | ⚠️ beta review queue, own agents only (v1.1, 2026-12-06) | ⚠️ Agent Skills approval in dashboard (2026-11-30) | n/a | n/a |
 | **Never-lose-files guarantee** | ✅ atomic + soft-delete + recovery | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
 | **Concurrency control** | ✅ single writer + optimistic revision | ⚠️ | ⚠️ | ⚠️ expected_checksum on writes (v1.0, 2026-10-29) | ⚠️ | ❌ | ⚠️ |
 | **Conflict surfaced, not auto-merged** | ✅ | ❌ | ❌ | ⚠️ checksum conflict reported (v1.0, 2026-10-29) | ❌ | n/a | ❌ |
