@@ -443,21 +443,25 @@ class SvodEngine private constructor(
     }
 
     private fun doRevert(vp: VaultPath, revision: String, expected: Revision?, author: Author): WriteOutcome {
-        val bytes = runCatching { git.readAtRevision(vp.value, revision) }.getOrNull()
+        // Resolve once: the commit message names the commit id, never the caller's raw ref text (HEAD~1, a branch, …).
+        val commitId = runCatching { git.resolveRev(revision) }.getOrNull()
+            ?: return WriteOutcome.NotFound("${vp.value}@$revision")
+        val bytes = runCatching { git.readAtRevision(vp.value, commitId) }.getOrNull()
             ?: return WriteOutcome.NotFound("${vp.value}@$revision")
         val secrets = secretScanner.scan(String(bytes, UTF_8))
         if (secrets.isNotEmpty()) {
             return WriteOutcome.Blocked(vp.value, secrets.map { "${it.rule} (line ${it.line})" })
         }
         val target = vp.resolveAgainst(root)
-        val exists = Files.isRegularFile(target)
-        val current = if (exists) git.blobId(Files.readAllBytes(target)) else null
+        val liveBytes = if (Files.isRegularFile(target)) Files.readAllBytes(target) else null
+        val current = liveBytes?.let(git::blobId)
         if (current != expected) {
-            val live = if (exists) String(Files.readAllBytes(target), UTF_8) else null
+            // Like writeBytes: binary live content isn't returned (a lossy UTF-8 decode would be meaningless).
+            val live = liveBytes?.let { runCatching { UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(it)).toString() }.getOrNull() }
             return WriteOutcome.Conflict(vp.value, expected, current, live)
         }
         AtomicFile.write(target, bytes, crash)
-        val commit = git.commitPaths(listOf(vp.value), "revert: ${vp.value} to ${revision.take(12)}", author) ?: git.headId()!!
+        val commit = git.commitPaths(listOf(vp.value), "revert: ${vp.value} to ${commitId.take(12)}", author) ?: git.headId()!!
         return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
     }
 

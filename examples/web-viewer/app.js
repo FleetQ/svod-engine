@@ -145,10 +145,13 @@
     $("revertBtn").hidden = true;
     $("revertMsg").textContent = "";
     $("diff").setAttribute("aria-busy", "true");
+    // Nothing to restore for a `.trash/` path (that is POST /file/restore) or a commit that deleted the note.
+    const restorable = (text) => !path.startsWith(".trash/") && text !== "loading…" &&
+      text !== "(diff unavailable)" && !/^\+\+\+ \/dev\/null$/m.test(text);
     const render = (text, added) => {
       if (seq !== diffSeq) return;
       renderDiff(text, added);
-      if (text !== "loading…" && text !== "(diff unavailable)") {
+      if (restorable(text)) {
         diffShown = { path, commit };
         $("revertBtn").hidden = false;
       }
@@ -184,8 +187,9 @@
   }
 
   // "Restore this version": write the note back as it was right after the selected commit, as a NEW commit
-  // (POST /api/v1/file/revert). History is never rewritten. expectedRevision is the live blob (null when the
-  // note is deleted now, which re-creates it), so an edit made meanwhile is a 409, never clobbered.
+  // (POST /api/v1/file/revert). History is never rewritten. expectedRevision is the live blob read at click time
+  // (null when the note is deleted now, which re-creates it): restoring replaces whatever the note holds now, and
+  // only an edit landing between that read and the revert is a 409.
   async function revertShown() {
     if (!diffShown) return;
     const { path, commit } = diffShown;
@@ -196,6 +200,8 @@
     msg.textContent = `restoring ${path} to ${commit.slice(0, 8)}…`;
     try {
       const cur = await api(`${engine}/api/v1/file?path=${encodeURIComponent(path)}`);
+      // The endpoint changed meanwhile: api() would now send the new engine's key to the old one.
+      if (base !== engine) return;
       let expectedRevision = null;
       if (cur.ok) expectedRevision = (await cur.json()).revision;
       else if (cur.status !== 404) { msg.textContent = await errorText(cur, "restore failed"); return; }
@@ -1202,6 +1208,12 @@
     conflictDrafts.clear();
     trashMsg.textContent = "";
     auditMsg.textContent = "";
+    // The diff on screen is the previous engine's: "Restore this version" must not send its commit to the new one.
+    ++diffSeq;
+    $("diff").removeAttribute("aria-busy");
+    diffShown = null;
+    $("revertBtn").hidden = true;
+    $("revertMsg").textContent = "";
     // Its rows too: a resolve clicked on one would be sent to the new engine. A list request still
     // in flight to the old engine must not draw them back.
     showLoading();
