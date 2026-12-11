@@ -4,6 +4,7 @@ import dev.svod.engine.core.Author
 import dev.svod.engine.core.FileContent
 import dev.svod.engine.core.GuardedWrite
 import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.VaultPath
 import dev.svod.engine.core.WriteOutcome
 import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.MarkdownChunker
@@ -215,21 +216,27 @@ object MemoryReview {
         return ReviewOutcome.Written(engine.write(path, text, expected, author), action.status)
     }
 
-    /** The `consolidates:` paths of [doc]; a YAML list or one (comma-separated) string are both accepted. */
+    /**
+     * The `consolidates:` paths of [doc], normalized as the engine resolves them (invalid ones dropped);
+     * a YAML list or one (comma-separated) string are both accepted.
+     */
     private fun consolidatesOf(doc: ParsedDoc): List<String> {
         val raw = doc.frontmatter["consolidates"] ?: return emptyList()
         val items = if (raw is Iterable<*>) raw.mapNotNull { it?.toString() } else raw.toString().split(',')
-        return items.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        return items.mapNotNull { VaultPath.ofOrNull(it.trim())?.value }.distinct()
     }
 
     /**
      * The note at [target] when approving the consolidation [path] should retire it: it exists, is not
-     * [path] itself, is not a captured session and is not already retired (revoked or superseded_by).
+     * [path] itself, is not a captured session, is a memory note (frontmatter `status` or `type`) and is not
+     * already retired (revoked or superseded_by).
      */
     private suspend fun retireable(engine: SvodEngine, path: String, target: String): Triple<String, FileContent, ParsedDoc>? {
         if (target == path || target.startsWith(SESSIONS_PREFIX)) return null
         val file = runCatching { engine.read(target) }.getOrNull() ?: return null
+        if (file.path == VaultPath.ofOrNull(path)?.value) return null
         val d = MarkdownChunker.parse(file.text)
+        if ("status" !in d.frontmatter && "type" !in d.frontmatter) return null
         if (d.status == "revoked" || d.supersededBy != null) return null
         return Triple(target, file, d)
     }

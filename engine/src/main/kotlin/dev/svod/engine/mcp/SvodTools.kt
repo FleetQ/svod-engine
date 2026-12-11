@@ -857,7 +857,11 @@ class SvodTools(
          */
         consolidates: String? = null,
     ): ToolResult = guarded(agent, "remember", write = true) {
-        val sources = consolidates?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct().orEmpty()
+        // Normalized the way the engine resolves them, so `/messy/sessions/x.md` or `a.md` + `/a.md` cannot slip past the checks.
+        val sources = consolidates?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty().map { p ->
+            dev.svod.engine.core.VaultPath.ofOrNull(p)?.value
+                ?: return@guarded ToolResult.badRequest("consolidates lists an invalid path: $p")
+        }.distinct()
         rememberUnguarded(agent, content, type, subject, confidence, source, status, into, supersedes, expiresAt, sources)
     }
 
@@ -952,22 +956,15 @@ class SvodTools(
 
         // A consolidation names the notes it would replace; they are checked before anything is scanned or sent.
         val consolidating = consolidates.isNotEmpty()
+        var held: Map<String, String> = emptyMap()
         if (consolidating) {
             if (consolidates.size < 2 || consolidates.size > CONSOLIDATE_MAX) {
                 return ToolResult.badRequest("consolidates must list 2 to $CONSOLIDATE_MAX distinct memory paths, got ${consolidates.size}")
             }
             if (!supersedes.isNullOrBlank()) return ToolResult.badRequest("pass either supersedes or consolidates, not both")
-            for (p in consolidates) {
-                if (p == path) return ToolResult.badRequest("consolidates must not list the memory's own path $path")
-                if (p.startsWith(dev.svod.engine.memory.SESSIONS_PREFIX)) {
-                    return ToolResult.badRequest("consolidates must not list a captured session: $p")
-                }
-                val src = runCatching { engine.read(p) }.getOrNull() ?: return ToolResult.notFound(p)
-                val d = dev.svod.engine.index.MarkdownChunker.parse(src.text)
-                if (d.status == "revoked" || d.supersededBy != null) {
-                    return ToolResult.badRequest("consolidates lists $p, which is already revoked or superseded")
-                }
-            }
+            val (revisions, refusal) = consolidationSources(path, consolidates)
+            refusal?.let { return it }
+            held = revisions
         }
 
         // Secret-scan BEFORE classification. The engine scans again on write, but classification may
@@ -1011,10 +1008,13 @@ class SvodTools(
             }
 
             val plan = if (consolidating) {
-                // Each source is held at the revision read now; one that moves makes the write Stale.
-                // Nothing is revoked here: approving the merged note does that (MemoryReview.apply).
-                val revisions = LinkedHashMap<String, String>()
-                for (p in consolidates) revisions[p] = (engine.read(p) ?: return ToolResult.notFound(p)).revision
+                // Each source is held at the revision it was checked at; one that moves makes the write Stale,
+                // and the retry checks it again. Nothing is revoked here: approving the merged note does that
+                // (MemoryReview.apply).
+                val revisions = if (attempt == 0) held else consolidationSources(path, consolidates).let { (r, refusal) ->
+                    refusal?.let { return it }
+                    r
+                }
                 ClassificationPlan(Classification.UPDATE, null, 1.0, "caller-declared consolidation", revisions)
             } else if (!supersedes.isNullOrBlank()) {
                 // The caller already declared the relationship; inferring one would only second-guess it.
@@ -1112,6 +1112,31 @@ class SvodTools(
             }
         }
         return ToolResult.internalError("remember: classification did not converge")
+    }
+
+    /**
+     * The current revision of every consolidation source in [sources], or the refusal for the first one that
+     * cannot be merged into [path]: [path] itself, a captured session, a missing note, a note that is not a
+     * memory (no `status` or `type` frontmatter) or one already revoked or superseded.
+     */
+    private suspend fun consolidationSources(path: String, sources: List<String>): Pair<Map<String, String>, ToolResult?> {
+        val revisions = LinkedHashMap<String, String>()
+        for (p in sources) {
+            if (p == path) return revisions to ToolResult.badRequest("consolidates must not list the memory's own path $path")
+            if (p.startsWith(dev.svod.engine.memory.SESSIONS_PREFIX)) {
+                return revisions to ToolResult.badRequest("consolidates must not list a captured session: $p")
+            }
+            val src = runCatching { engine.read(p) }.getOrNull() ?: return revisions to ToolResult.notFound(p)
+            val d = dev.svod.engine.index.MarkdownChunker.parse(src.text)
+            if ("status" !in d.frontmatter && "type" !in d.frontmatter) {
+                return revisions to ToolResult.badRequest("consolidates lists $p, which is not a memory note")
+            }
+            if (d.status == "revoked" || d.supersededBy != null) {
+                return revisions to ToolResult.badRequest("consolidates lists $p, which is already revoked or superseded")
+            }
+            revisions[p] = src.revision
+        }
+        return revisions to null
     }
 
     /**

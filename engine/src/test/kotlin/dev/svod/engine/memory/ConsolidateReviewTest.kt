@@ -177,6 +177,28 @@ class ConsolidateReviewTest {
     }
 
     @Test
+    fun `approval never retires a page that is not a memory or a session spelled with a leading slash`() {
+        Fixture().use { fx ->
+            seed(fx)
+            val page = "docs/readme.md"
+            fx.note(page, "title: Readme", "Not a memory.")
+            val session = "messy/sessions/s1.md"
+            fx.note(session, "type: episode\nstatus: active", "A session.")
+            val merged = "memory/fact/merged.md"
+            fx.note(merged, "type: fact\nstatus: provisional\nconsolidates:\n- /$A\n- $page\n- /$session", MERGED)
+            val pageBefore = fx.text(page)
+            val sessionBefore = fx.text(session)
+
+            val outcome = runBlocking { MemoryReview.apply(fx.engine, merged, MemoryReview.Action.APPROVE, null, reviewer) }
+            assertTrue(outcome is MemoryReview.ReviewOutcome.Written && outcome.outcome is WriteOutcome.Success, outcome.toString())
+            assertEquals("revoked", fx.doc(A).status)
+            assertEquals(merged, fx.doc(A).supersededBy)
+            assertEquals(pageBefore, fx.text(page))
+            assertEquals(sessionBefore, fx.text(session))
+        }
+    }
+
+    @Test
     fun `invalid consolidations are refused and write nothing`() {
         Fixture().use { fx ->
             seed(fx)
@@ -185,6 +207,8 @@ class ConsolidateReviewTest {
             fx.note(superseded, "type: fact\nstatus: active\nsuperseded_by: $A", "A replaced note.")
             val session = "messy/sessions/s1.md"
             fx.note(session, "type: episode\nstatus: active", "A session.")
+            val page = "docs/readme.md"
+            fx.note(page, "title: Readme", "Not a memory.")
             val selfPath = "memory/fact/" + dev.svod.engine.index.sha256Hex("fact\n$MERGED").take(12) + ".md"
             fx.note(selfPath, "type: fact\nstatus: active", "Something else entirely at that path.")
             val many = (1..21).map { "memory/fact/m$it.md" }
@@ -200,6 +224,10 @@ class ConsolidateReviewTest {
                 "$A,$superseded" to "bad_request",
                 "$A,$selfPath" to "bad_request",
                 "$A,$session" to "bad_request",
+                "$A,/$session" to "bad_request",
+                "$A,/$A" to "bad_request",
+                "$A,$page" to "bad_request",
+                "$A,../$B" to "bad_request",
             )
             for ((list, expected) in cases) {
                 val r = propose(fx, list)
