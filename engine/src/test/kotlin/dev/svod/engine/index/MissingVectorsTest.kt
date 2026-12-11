@@ -84,4 +84,13 @@ class MissingVectorsTest {
         idx.commit()
         assertEquals(emptyList(), idx.pathsMissingVectors())
     }
+
+    @Test
+    fun `captured session transcripts are never backlog`() = withIndex { idx ->
+        idx.upsertFile("messy/sessions/s.md", "blob-s", emptyList(), null, listOf(LuceneIndex.ChunkDoc(chunk("transcript"), null)))
+        idx.upsertFile("todo.md", "blob-t", emptyList(), null, listOf(LuceneIndex.ChunkDoc(chunk("beta"), null)))
+        idx.commit()
+
+        assertEquals(listOf("todo.md"), idx.pathsMissingVectors())
+    }
 }
