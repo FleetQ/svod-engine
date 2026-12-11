@@ -411,7 +411,7 @@ versioned single source of truth for every client — currently **0.43.0**):
 - **People & agents** ([ADR-0019](docs/adr/0019-app-api-principals.md),
   [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md)): `me` · `users` · `users/{id}` ·
   `users/{id}/key` · `agents` · `agents/{id}` · `stats` (engine admin only) ·
-  `audit` (agent audit trail, engine admin only)
+  `audit` (agent audit trail, engine admin only) · `lint` (vault health report, engine admin only)
 - **Memory:** `memory/review` (GET queue / POST approve, decline, reopen) · `memory/rulebook` ·
   `memory/capture` · `memory/sessions` · `memory/sessions/mark-distilled` · `memory/proposals` ·
   `memory/proposals/{id}` · `memory/dashboard`
@@ -571,7 +571,8 @@ no commit for `--review-days N` days (default 7; the Memory review queue's rule,
 spans are reported as duplicates once per group, with the other paths listed. It prints
 only paths, link targets and dates, never note text; links inside `<private>` spans or in `private: true` notes
 are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
-findings and 2 on a usage or config error.
+findings and 2 on a usage or config error. On a running engine an admin can call
+`GET /api/v1/lint?vault=<id>` instead, which returns the same findings as `lint --json` for any vault.
 
 `lint --code-root DIR` (opt-in) also checks for code drift: for each active note that is not `private: true`, every
 repo-relative file path written in inline backticks, with a `/` and a file extension (such as `` `src/app/Main.kt` ``
