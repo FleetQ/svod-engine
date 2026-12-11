@@ -83,6 +83,8 @@ object MemoryReview {
         val supersedes: String?,
         val needsReview: Boolean,
         val revision: String,
+        /** Paths this proposed memory merges (`consolidates:`); empty when it merges none. */
+        val consolidates: List<String> = emptyList(),
     )
 
     data class RulebookItem(val path: String, val title: String, val type: String, val subject: String?, val summary: String)
@@ -156,7 +158,8 @@ object MemoryReview {
     /**
      * Apply [action] to the memory at [path] as a frontmatter rewrite committed by [author]. Approving a
      * procedure also revokes the live, reviewed procedure its `supersedes` names ([liveProcedure]) with
-     * superseded_by=[path], in the same commit; declining or reopening never touches it.
+     * superseded_by=[path], in the same commit; declining or reopening never touches it. Approving a note with
+     * `consolidates:` likewise revokes every listed note that is still live ([retireable]) in that commit.
      */
     suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author): ReviewOutcome =
         apply(engine, path, action, expectedRevision, author, retried = false)
@@ -182,15 +185,25 @@ object MemoryReview {
         val live = if (action == Action.APPROVE && doc.type == FactClassifier.PROCEDURE_TYPE) {
             liveProcedure(engine, path, supersedesOf(doc))
         } else null
-        if (live != null) {
-            val (target, old, oldDoc) = live
-            val files = linkedMapOf(path to text, target to revoked(old.text, oldDoc, path))
-            val guards = linkedMapOf<String, String?>(path to expected, target to old.revision)
-            val outcome = when (val w = engine.writeGuarded(files, guards, author, "memory review: approve $path (supersedes $target)")) {
+        // Approving a consolidation retires every note it lists that is still live, in the same commit.
+        val merged = if (action == Action.APPROVE) {
+            consolidatesOf(doc).mapNotNull { retireable(engine, path, it) }.filter { it.first != live?.first }
+        } else emptyList()
+        val targets = listOfNotNull(live) + merged
+        if (targets.isNotEmpty()) {
+            val files = linkedMapOf(path to text)
+            val guards = linkedMapOf<String, String?>(path to expected)
+            for ((target, old, oldDoc) in targets) {
+                files[target] = revoked(old.text, oldDoc, path)
+                guards[target] = old.revision
+            }
+            val message = if (merged.isEmpty()) "memory review: approve $path (supersedes ${live!!.first})"
+            else "memory review: approve $path (consolidates ${merged.size})"
+            val outcome = when (val w = engine.writeGuarded(files, guards, author, message)) {
                 is GuardedWrite.Applied -> WriteOutcome.Success(path, w.revisions[path]!!, w.commit)
-                // Only the old version moved, not the note under review: re-read it once rather than
+                // Only an old note moved, not the note under review: re-read it once rather than
                 // answering with a conflict on a path the reviewer never sent.
-                is GuardedWrite.Stale -> if (w.path == target && !retried) {
+                is GuardedWrite.Stale -> if (w.path != path && !retried) {
                     return apply(engine, path, action, expectedRevision, author, retried = true)
                 } else {
                     WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
@@ -200,6 +213,25 @@ object MemoryReview {
             return ReviewOutcome.Written(outcome, action.status)
         }
         return ReviewOutcome.Written(engine.write(path, text, expected, author), action.status)
+    }
+
+    /** The `consolidates:` paths of [doc]; a YAML list or one (comma-separated) string are both accepted. */
+    private fun consolidatesOf(doc: ParsedDoc): List<String> {
+        val raw = doc.frontmatter["consolidates"] ?: return emptyList()
+        val items = if (raw is Iterable<*>) raw.mapNotNull { it?.toString() } else raw.toString().split(',')
+        return items.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    /**
+     * The note at [target] when approving the consolidation [path] should retire it: it exists, is not
+     * [path] itself, is not a captured session and is not already retired (revoked or superseded_by).
+     */
+    private suspend fun retireable(engine: SvodEngine, path: String, target: String): Triple<String, FileContent, ParsedDoc>? {
+        if (target == path || target.startsWith(SESSIONS_PREFIX)) return null
+        val file = runCatching { engine.read(target) }.getOrNull() ?: return null
+        val d = MarkdownChunker.parse(file.text)
+        if (d.status == "revoked" || d.supersededBy != null) return null
+        return Triple(target, file, d)
     }
 
     private fun supersedesOf(doc: ParsedDoc): String? =
@@ -285,6 +317,7 @@ object MemoryReview {
             supersedes = stringOf(doc, "supersedes"),
             needsReview = doc.needsReview,
             revision = revision,
+            consolidates = consolidatesOf(doc),
         )
     }
 

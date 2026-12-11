@@ -1205,6 +1205,7 @@ class AppApiServer(
                     MemoryReviewItemDto(
                         it.path, it.title, it.excerpt, it.type, it.status, it.subject, it.confidence, it.source,
                         it.created, it.contradicts, it.supersedes, it.needsReview, it.revision,
+                        it.consolidates.takeIf { c -> c.isNotEmpty() },
                     )
                 }))
             }

@@ -1626,6 +1626,8 @@ paths:
         `status: active`, decline → `status: revoked` (both drop `needs-review`), reopen →
         `status: provisional` (the undo of either). Every action stamps `reviewed_at` and `reviewed_by`.
         Only memory notes (frontmatter `status` or `type`, not under `messy/sessions/`) are reviewable.
+        Approving a memory with `consolidates` also revokes every listed note that is not already retired
+        (setting its `superseded_by` to the approved path) in the same commit; decline and reopen never touch them.
         The review queue has no MCP tool. That is a default for agents that follow it, not a security
         boundary: MCP `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter.
         Readers get 403.
@@ -3081,6 +3083,7 @@ components:
         supersedes: { type: string, nullable: true, description: Path of the memory this one replaced }
         needsReview: { type: boolean }
         revision: { type: string, description: Pass back as expectedRevision }
+        consolidates: { type: array, items: { type: string }, nullable: true, description: Paths this proposed memory merges; approving it revokes them with superseded_by }
 
     MemoryReviewList:
       type: object

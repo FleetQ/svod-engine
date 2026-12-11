@@ -107,6 +107,8 @@ data class MemoryReviewItemDto(
     val supersedes: String? = null,
     val needsReview: Boolean,
     val revision: String,
+    /** Paths this proposed memory merges; approving it revokes them. Null when it merges none. */
+    val consolidates: List<String>? = null,
 )
 
 @Serializable

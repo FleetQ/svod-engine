@@ -463,6 +463,37 @@ class MemoryReviewApiTest {
     }
 
     @Test
+    fun `A10 a consolidation lists its sources and approving it retires them`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val a = "memory/fact/a.md"
+            val b = "memory/fact/b.md"
+            val merged = "memory/fact/merged.md"
+            val plain = "memory/fact/plain.md"
+            note(fx, a, "type: fact\nstatus: active", "The API listens on port 8080.")
+            note(fx, b, "type: fact\nstatus: active", "Port 8080 is where the API listens.")
+            note(fx, merged, "type: fact\nstatus: provisional\nconsolidates:\n- $a\n- $b", "The API listens on port 8080.")
+            note(fx, plain, "type: fact\nstatus: provisional", "Nothing to merge here.")
+            fx.index.waitIdle()
+
+            val listed = items(review(fx)).associateBy { it.s("path")!! }
+            assertEquals(listOf(a, b), listed[merged]!!["consolidates"]!!.jsonArray.map { it.jsonPrimitive.content })
+            val plainField = listed[plain]!!["consolidates"]
+            assertTrue(plainField == null || plainField is kotlinx.serialization.json.JsonNull, plainField.toString())
+
+            val r = act(fx, merged, "approve")
+            assertEquals(200, r.statusCode(), r.body())
+            val commit = obj(r.body()).s("commit")
+            for (p in listOf(a, b)) {
+                val d = MarkdownChunker.parse(fx.engine.read(p)!!.text)
+                assertEquals("revoked", d.status)
+                assertEquals(merged, d.supersededBy)
+                assertEquals(commit, fx.engine.history(p).first().commit)
+            }
+            assertEquals("active", MarkdownChunker.parse(fx.engine.read(merged)!!.text).status)
+        }
+    }
+
+    @Test
     fun `A9 declining a provisional procedure leaves the version it supersedes active`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->
             val v1 = "memory/procedure/v1.md"

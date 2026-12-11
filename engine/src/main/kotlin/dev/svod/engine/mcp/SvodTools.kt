@@ -851,8 +851,14 @@ class SvodTools(
         source: String?, status: String?, into: String?, supersedes: String?,
         /** ISO instant or date (start of day UTC); must be in the future. Stored as `expires_at`. */
         expiresAt: String? = null,
+        /**
+         * Comma-separated memory paths this memory merges. The merged note is always stored `provisional`
+         * with `consolidates:`; approving it (MemoryReview.apply) revokes the listed notes.
+         */
+        consolidates: String? = null,
     ): ToolResult = guarded(agent, "remember", write = true) {
-        rememberUnguarded(agent, content, type, subject, confidence, source, status, into, supersedes, expiresAt)
+        val sources = consolidates?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct().orEmpty()
+        rememberUnguarded(agent, content, type, subject, confidence, source, status, into, supersedes, expiresAt, sources)
     }
 
     /**
@@ -926,6 +932,7 @@ class SvodTools(
         agent: AgentIdentity, content: String, type: String?, subject: String?, confidence: Double?,
         source: String?, status: String?, into: String?, supersedes: String?,
         expiresAt: String? = null,
+        consolidates: List<String> = emptyList(),
     ): ToolResult {
         if (content.isBlank()) return ToolResult.badRequest("content must not be blank")
         val expires = expiresAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -942,6 +949,26 @@ class SvodTools(
         val dir = (into ?: "memory").trim('/').ifEmpty { "memory" }
         val hash = dev.svod.engine.index.sha256Hex("$t\n${content.trim()}").take(12)
         val path = "$dir/$t/$hash.md"
+
+        // A consolidation names the notes it would replace; they are checked before anything is scanned or sent.
+        val consolidating = consolidates.isNotEmpty()
+        if (consolidating) {
+            if (consolidates.size < 2 || consolidates.size > CONSOLIDATE_MAX) {
+                return ToolResult.badRequest("consolidates must list 2 to $CONSOLIDATE_MAX distinct memory paths, got ${consolidates.size}")
+            }
+            if (!supersedes.isNullOrBlank()) return ToolResult.badRequest("pass either supersedes or consolidates, not both")
+            for (p in consolidates) {
+                if (p == path) return ToolResult.badRequest("consolidates must not list the memory's own path $path")
+                if (p.startsWith(dev.svod.engine.memory.SESSIONS_PREFIX)) {
+                    return ToolResult.badRequest("consolidates must not list a captured session: $p")
+                }
+                val src = runCatching { engine.read(p) }.getOrNull() ?: return ToolResult.notFound(p)
+                val d = dev.svod.engine.index.MarkdownChunker.parse(src.text)
+                if (d.status == "revoked" || d.supersededBy != null) {
+                    return ToolResult.badRequest("consolidates lists $p, which is already revoked or superseded")
+                }
+            }
+        }
 
         // Secret-scan BEFORE classification. The engine scans again on write, but classification may
         // embed the content with a REMOTE provider or hand it to an LLM — content that must never
@@ -960,7 +987,8 @@ class SvodTools(
         val rules = contentRuleGate(path, scanned, previous)
         contentRuleRejection(agent, "remember", path, rules)?.let { return it }
         val personal = if (!personalDataScanner.enabled) emptyList() else personalDataGate(scanned, previous)
-        val st = if (personal.isNotEmpty() || rules.isNotEmpty()) "provisional" else callerStatus ?: defaultStatusFor(t, agent)
+        // A consolidation always waits for a person: only approval retires the notes it lists.
+        val st = if (consolidating || personal.isNotEmpty() || rules.isNotEmpty()) "provisional" else callerStatus ?: defaultStatusFor(t, agent)
         val selfFindings = selfContainmentScanner.scan(content)
         // An unreviewed procedure must not retire the approved one: it names it, a person's approval replaces it.
         val deferSupersede = t == FactClassifier.PROCEDURE_TYPE && st == "provisional"
@@ -982,7 +1010,13 @@ class SvodTools(
                 }
             }
 
-            val plan = if (!supersedes.isNullOrBlank()) {
+            val plan = if (consolidating) {
+                // Each source is held at the revision read now; one that moves makes the write Stale.
+                // Nothing is revoked here: approving the merged note does that (MemoryReview.apply).
+                val revisions = LinkedHashMap<String, String>()
+                for (p in consolidates) revisions[p] = (engine.read(p) ?: return ToolResult.notFound(p)).revision
+                ClassificationPlan(Classification.UPDATE, null, 1.0, "caller-declared consolidation", revisions)
+            } else if (!supersedes.isNullOrBlank()) {
                 // The caller already declared the relationship; inferring one would only second-guess it.
                 val old = engine.read(supersedes)
                     ?: return ToolResult.notFound(supersedes)
@@ -1015,6 +1049,7 @@ class SvodTools(
                 supersedes = related?.path?.takeIf { plan.classification == Classification.UPDATE },
                 needsReview = plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty(),
                 expiresAt = expires,
+                consolidates = consolidates,
             )
             val files = LinkedHashMap<String, String>()
             files[path] = note
@@ -1045,6 +1080,7 @@ class SvodTools(
                         if (plan.classification == Classification.UPDATE && related != null) {
                             put(if (deferSupersede) "pendingSupersede" else "superseded", related.path)
                         }
+                        if (consolidating) putJsonArray("pendingConsolidate") { consolidates.forEach { add(it) } }
                         if (plan.classification == Classification.CONTRADICTION && related != null) {
                             put("contradicts", related.path)
                             put("message", "kept both memories; neither was overwritten")
@@ -1119,6 +1155,8 @@ class SvodTools(
         /** Classification could not be settled; the note is persisted flagged for a human. */
         needsReview: Boolean = false,
         expiresAt: java.time.Instant? = null,
+        /** Paths this memory merges; approving it revokes them. */
+        consolidates: List<String> = emptyList(),
     ): String {
         val fm = LinkedHashMap<String, Any?>()
         fm["type"] = type
@@ -1128,6 +1166,7 @@ class SvodTools(
         source?.takeIf { it.isNotBlank() }?.let { fm["source"] = it }
         contradicts?.let { fm["contradicts"] = it }
         supersedes?.let { fm["supersedes"] = it }
+        if (consolidates.isNotEmpty()) fm["consolidates"] = consolidates.toList()
         if (needsReview) fm["needs-review"] = true
         expiresAt?.let { fm["expires_at"] = it.toString() }
         fm["created"] = java.time.Instant.now().toString()
@@ -1418,6 +1457,9 @@ class SvodTools(
 
         /** Upper bound on `extract_memories`' maxMemories. */
         const val EXTRACT_MAX_MEMORIES = 20
+
+        /** Most memory paths one consolidation may merge. */
+        const val CONSOLIDATE_MAX = 20
 
         const val CONTENT_RULE_MESSAGE = "the note matched a content rule and waits for a person's review in the Memory review queue"
 

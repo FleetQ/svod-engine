@@ -5,6 +5,15 @@ independently of the engine; each entry notes the contract version it ships.
 
 ## Unreleased (App API contract 0.43.0, additive)
 
+### Added
+
+- Consolidation proposals: MCP `remember` takes an optional `consolidates` (2 to 20 comma-separated memory
+  paths) to propose one merged memory in place of repeats. The merged note is always stored `provisional` with
+  `consolidates:` in its frontmatter (returned as `pendingConsolidate`) and the listed notes stay as they are.
+  Approving it through `POST /api/v1/memory/review` activates it and revokes every listed note that is not
+  already retired, setting its `superseded_by`, in one commit under the reviewer's name. Declining it changes
+  no listed note. `GET /api/v1/memory/review` items carry the new optional `consolidates` array.
+
 ### Changed
 
 - Procedures wait for review: an agent with `requireReview` (its own, else `memory.requireReview`) now has a
