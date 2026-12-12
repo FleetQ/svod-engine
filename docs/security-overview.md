@@ -290,7 +290,9 @@ not a running, unlocked host.
 
 ## Deletion and retention
 
-- Delete is a soft delete: a commit that moves the note under `.trash/`. Restore moves it back.
+- Delete is a soft delete: a commit that moves the note under `.trash/`. Restore moves it back. People
+  restore through the App API and web viewer; WRITER agents restore through the MCP `restore` tool. Either
+  way the restore is a commit credited to the caller, and an MCP restore also gets an audit log entry.
 - An admin **purge** removes a trashed note from the working tree in a `purge:` commit
   (`doPurge` in [`core/SvodEngine.kt`](../engine/src/main/kotlin/dev/svod/engine/core/SvodEngine.kt)).
 - **Purged content stays in git history** and in any sync or backup remotes. Erasing it fully
