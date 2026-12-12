@@ -51,6 +51,14 @@ want procedures (how-to memory) that a person approves, see [Svod vs Zep](compar
 coding-agent memory, where automatic capture through hooks is weighed against reviewed writes, see
 [Svod vs agentmemory](compare-agentmemory.md).
 
+### Several agents or people share one memory
+
+One Svod vault serves many agents: each agent gets its own bearer token, and the git commit
+author records who wrote each change. People get roles and per-vault grants, and an agent can be
+bound to the person behind it; see [ADR-0020](adr/0020-team-sharing-users-and-roles.md). Set
+`requireReview` on an agent to hold its writes until a person approves them. See
+[Svod vs Engram](compare-engram.md) for another shared Markdown + git memory.
+
 ## When Svod is not the right pick
 
 - **You want a fully hosted SaaS with zero ops.** There is no hosted Svod product; Mem0, Letta
@@ -72,6 +80,7 @@ coding-agent memory, where automatic capture through hooks is weighed against re
 
 - [Svod vs agentmemory](compare-agentmemory.md)
 - [Svod vs Basic Memory](compare-basic-memory.md)
+- [Svod vs Engram](compare-engram.md)
 - [Svod vs Hindsight](compare-hindsight.md)
 - [Svod vs Letta Context Repositories](compare-letta.md)
 - [Svod vs Mem0](compare-mem0.md)
