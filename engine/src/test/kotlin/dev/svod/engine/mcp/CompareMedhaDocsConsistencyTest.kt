@@ -84,7 +84,13 @@ class CompareMedhaDocsConsistencyTest {
         val NAMED_TOOLS = listOf("write", "delete", "history", "get_revision", "extract_memories")
 
         /** Svod's known gaps (docs/security-overview.md '## Known gaps') the gaps section must name. */
-        val GAPS = listOf("SSO", "SCIM", "expiry", "outside anchor", "Purge does not rewrite git history", "SOC 2")
+        val GAPS = listOf(
+            "SSO", "SCIM", "expiry", "outside anchor", "cut lines off the end", "rotation or retention",
+            "encryption at rest", "Purge does not rewrite git history", "secret scan has exceptions", "SOC 2",
+        )
+
+        /** Substrings that would make an advertised tool a way for an agent to bring back a deleted note. */
+        val RESTORE_WORDS = listOf("restore", "undelete", "untrash", "undo")
 
         val DATE = Regex("""\b\d{4}-\d{2}-\d{2}\b""")
 
@@ -105,7 +111,7 @@ class CompareMedhaDocsConsistencyTest {
         val intro = page.lines().drop(1).takeWhile { !it.startsWith("## ") }.joinToString(" ")
         assertTrue("Medha is reported" in intro, "$PAGE introduction must describe Medha as reported")
         assertTrue("mimir-mcp" in intro, "$PAGE introduction must name mimir-mcp, Medha's former name")
-        assertTrue("⚠️" in intro && DATE.containsMatchIn(intro), "$PAGE introduction's Medha facts must be marked ⚠️ with a date")
+        assertTrue("⚠️" in intro && RESEARCH_DATE in intro, "$PAGE introduction's Medha facts must be marked ⚠️ with $RESEARCH_DATE")
     }
 
     @Test
@@ -139,9 +145,9 @@ class CompareMedhaDocsConsistencyTest {
         val bad = rows.filter { row ->
             val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
             val theirs = cells.getOrNull(2).orEmpty()
-            cells.size != 3 || "⚠️" !in theirs || !DATE.containsMatchIn(theirs)
+            cells.size != 3 || "⚠️" !in theirs || RESEARCH_DATE !in theirs
         }
-        assertTrue(bad.isEmpty(), "$PAGE Medha cells must be marked ⚠️ with a YYYY-MM-DD date: $bad")
+        assertTrue(bad.isEmpty(), "$PAGE Medha cells must be marked ⚠️ with $RESEARCH_DATE: $bad")
     }
 
     @Test
@@ -149,16 +155,16 @@ class CompareMedhaDocsConsistencyTest {
         val bullets = bullets("Where Medha is ahead")
         assertTrue(bullets.size >= 2, "$PAGE '## Where Medha is ahead' needs at least two '- ' bullets")
         assertTrue(bullets.any { "SSO" in it || "SAML" in it }, "$PAGE '## Where Medha is ahead' must name SSO or SAML")
-        val bad = bullets.filter { "⚠️" !in it || !DATE.containsMatchIn(it) }
-        assertTrue(bad.isEmpty(), "$PAGE 'Where Medha is ahead' bullets must be marked ⚠️ with a YYYY-MM-DD date: $bad")
+        val bad = bullets.filter { "⚠️" !in it || RESEARCH_DATE !in it }
+        assertTrue(bad.isEmpty(), "$PAGE 'Where Medha is ahead' bullets must be marked ⚠️ with $RESEARCH_DATE: $bad")
     }
 
     @Test
     fun `every Medha mention in What both share is marked and dated`() {
         val items = bullets("What both share")
         assertTrue(items.isNotEmpty(), "$PAGE '## What both share' has no bullets")
-        val bad = items.filter { "Medha" in it && ("⚠️" !in it || !DATE.containsMatchIn(it)) }
-        assertTrue(bad.isEmpty(), "$PAGE Medha facts in 'What both share' must be marked ⚠️ with a date: $bad")
+        val bad = items.filter { "Medha" in it && ("⚠️" !in it || RESEARCH_DATE !in it) }
+        assertTrue(bad.isEmpty(), "$PAGE Medha facts in 'What both share' must be marked ⚠️ with $RESEARCH_DATE: $bad")
     }
 
     @Test
@@ -182,7 +188,8 @@ class CompareMedhaDocsConsistencyTest {
 
     @Test
     fun `the page does not claim an MCP restore tool`() {
-        assertTrue("restore" !in ADVERTISED_TOOLS, "tools/list now has a restore tool; update $PAGE")
+        val restoreTools = ADVERTISED_TOOLS.filter { tool -> RESTORE_WORDS.any { it in tool.lowercase() } }
+        assertTrue(restoreTools.isEmpty(), "tools/list now has a restore-like tool $restoreTools; update $PAGE")
         assertTrue("`restore`" !in page, "$PAGE must not name `restore` as a Svod tool")
         val restoreRow = section("Governance controls side by side").lines()
             .firstOrNull { it.startsWith("| **Soft delete and restore**") }.orEmpty()

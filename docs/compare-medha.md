@@ -14,7 +14,7 @@ this page was written (see [Sources and date](#sources-and-date)), so every one 
 ## What both share
 
 - **One git commit per memory change.** Every Svod create, update, delete and move is a commit
-  (via jgit) whose author is the agent. ⚠️ Medha is reported to commit each memory change to git
+  (via jgit) whose author is the agent (or the person bound to it). ⚠️ Medha is reported to commit each memory change to git
   (as of 2026-12-07).
 - **Soft delete.** Svod's `delete` moves the note to `.trash/` plus a commit, so it can be brought
   back. ⚠️ Medha is reported to soft-delete memories (as of 2026-12-07).
@@ -56,10 +56,15 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
 - **No SSO** (SAML, OIDC) and no SCIM provisioning. People authenticate with personal keys.
 - **No key or token expiry.** Keys stay valid until revoked or rotated.
 - **The audit hash chain has no outside anchor.** Someone with write access to the audit log can
-  rewrite it in full and `audit-verify` will not notice; copy the log or its last hash off the
-  machine regularly.
+  rewrite it in full or cut lines off the end and `audit-verify` will not notice; copy the log or
+  its last hash off the machine regularly.
+- **No audit log rotation or retention.** The audit log files grow until the operator rotates them.
+- **No encryption at rest** by Svod. Rely on full-disk or volume encryption on the host
+  ([Encryption at rest](security-overview.md#encryption-at-rest)).
 - **Purge does not rewrite git history.** A purged note stays in git history and in sync or backup
   remotes; erasing it fully means rewriting git history outside Svod.
+- **The secret scan has exceptions.** Session transcripts stored through the memory capture API,
+  and binary files, are committed without scanning, so credentials in them reach git history.
 - **No SOC 2 or ISO 27001 attestation.** Svod is software you run yourself.
 
 Svod's agent interface is 23 MCP tools; none of them restores a deleted note.
