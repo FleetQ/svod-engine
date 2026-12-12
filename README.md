@@ -776,8 +776,14 @@ dependency. The engine stays vendor-agnostic (see
 [`server.json`](server.json) at the repo root is the manifest for the official
 [MCP Registry](https://registry.modelcontextprotocol.io). Publishing is a manual step for the
 maintainer: install `mcp-publisher`, run `mcp-publisher login github`, then `mcp-publisher publish`
-from the repo root. The same title, description and links can be reused when listing Svod on
-glama.ai, mcpservers.org and mcp.directory.
+from the repo root.
+
+[`glama.json`](glama.json) at the repo root lets the listed maintainers claim the Svod listing on
+glama.ai: sign in to glama.ai with a GitHub account named in `maintainers`, then claim the server. The
+listing's title, description and links come from the repo and `server.json`.
+
+For mcpservers.org and mcp.directory, the title, description and links in `server.json` are still
+reused by hand.
 
 The manifest describes the local endpoint `http://127.0.0.1:7518/mcp` (streamable HTTP) with an
 `Authorization: Bearer <agent token>` header; tokens come from the `agents` list in your svod config
@@ -827,6 +833,7 @@ bumping it, bump `version` in `server.json`, in `gemini-extension.json`, in `.cl
 `.claude-plugin/marketplace.json` too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and
 `ClaudeCodePluginManifestTest` fail until they match. `llms.txt` and this README state no version number, which
 `LlmsTxtConsistencyTest` and `ReadmeConsistencyTest` check. These five files are `version_files` in `.harness/release.json`.
+`glama.json` has no version: `GlamaManifestTest` checks only its schema and `maintainers`.
 
 ## Layout
 
