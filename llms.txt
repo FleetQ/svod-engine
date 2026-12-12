@@ -39,6 +39,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
 - [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
 - [MCP Registry manifest](server.json): server.json for MCP directories
+- [Glama manifest](glama.json): glama.json for claiming the glama.ai listing
 - [License](LICENSE): Apache-2.0
 
 ## Comparisons
@@ -54,3 +55,4 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Zep](docs/compare-zep.md): comparison
 - [Svod vs agentmemory](docs/compare-agentmemory.md): comparison
 - [Svod vs Statewave](docs/compare-statewave.md): comparison
+- [Svod vs Medha](docs/compare-medha.md): comparison
