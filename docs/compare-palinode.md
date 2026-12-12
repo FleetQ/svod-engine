@@ -28,18 +28,19 @@ every one of them is marked ⚠️ together with that date.
 | **Store of record** | Markdown files in a git repository, written through a single writer with atomic writes | ⚠️ Markdown in git reported (as of 2026-12-09) |
 | **Version history and diff** | `history` lists a note's commits, `get_revision` reads it at any commit, `diff` compares revisions | ⚠️ Diff tools for agents reported (as of 2026-12-09) |
 | **Line attribution** | `blame` attributes each line at HEAD to the commit that last changed it, with author, date and the `Svod-Agent` when present | ⚠️ Blame reported (as of 2026-12-09) |
-| **Rollback** | `restore` brings back a soft-deleted note; `svod-engine undo-agent` previews, then reverts, everything one agent changed since a commit or date | ⚠️ Rollback tools for agents reported (as of 2026-12-09) |
+| **Rollback** | No one-call rollback tool: an agent reads an earlier version with `get_revision` and writes it back with `write`, and `restore` brings back a soft-deleted note; `svod-engine undo-agent` previews, then reverts, everything one agent changed since a commit or date | ⚠️ Rollback tools for agents reported (as of 2026-12-09) |
 | **Human approval** | Per agent: with `agents[].requireReview`, an agent's fact, policy and procedure memories wait in the Memory review queue until a person approves them | ⚠️ Not checked (as of 2026-12-09) |
 | **Access control** | A bearer token per agent, read-only or write roles, and per-vault grants with `reader` / `writer` / `maintainer` roles | ⚠️ Not checked (as of 2026-12-09) |
 | **Content and secret rules** | Opt-in `secretScanning`, `personalDataScanning` and `contentRules` refuse an agent write or send it to review | ⚠️ Not checked (as of 2026-12-09) |
-| **Multi-host sync** | Replication over git transport with a frontmatter-aware structured merge and a designated merge authority; real conflicts are surfaced | ⚠️ Not checked (as of 2026-12-09) |
+| **Multi-host sync** | Symmetric replication over git transport with a frontmatter-aware structured merge; real conflicts are surfaced, never auto-resolved | ⚠️ Not checked (as of 2026-12-09) |
 | **Licence** | Apache-2.0 | ⚠️ Not checked (as of 2026-12-09) |
 
 ## Where Palinode is ahead
 
 - ⚠️ **Rollback as an agent tool.** Palinode is reported to let an agent roll back memory itself
-  (as of 2026-12-09). In Svod an agent can only `restore` a soft-deleted note; reverting an agent's
-  changes is a person running `svod-engine undo-agent`.
+  (as of 2026-12-09). Svod has no rollback tool: an agent rolls a note back by reading an earlier
+  version with `get_revision` and writing it again, or uses `restore` for a soft-deleted note;
+  reverting everything one agent changed is a person running `svod-engine undo-agent`.
 - ⚠️ **Ships often.** Palinode is reported to release frequently (as of 2026-12-09), so new
   features may arrive faster.
 
@@ -56,23 +57,30 @@ every one of them is marked ⚠️ together with that date.
 - **Content and secret rules.** Opt-in `secretScanning` checks note writes for secrets before
   commit, `personalDataScanning` sends writes that add personal data to review, and `contentRules`
   refuse a matching write or send it to review.
-- **Multi-host merge authority.** Vaults replicate across machines over git with a structured merge
-  (YAML keys union, body via git 3-way); a designated merge authority keeps history deterministic.
+- **Multi-host sync.** Vaults replicate across machines over git with a structured merge (YAML keys
+  union, body via git 3-way); every engine reconciles the shared sync ref itself, and real conflicts
+  are surfaced, never auto-resolved.
 
 Svod's agent interface is 24 MCP tools.
 
 ## Where Svod has gaps
 
-These come from [Known gaps](security-overview.md#known-gaps) in the security overview:
+These come from the security overview, mostly its [Known gaps](security-overview.md#known-gaps):
 
+- **No encryption at rest** by Svod. Rely on full-disk or volume encryption on the host
+  ([Encryption at rest](security-overview.md#encryption-at-rest)).
 - **The audit hash chain has no outside anchor.** Someone with write access to the audit log can
-  rewrite it and `audit-verify` will not notice; copy the log or its last hash off the machine.
+  rewrite it or cut lines off the end and `audit-verify` will not notice; copy the log or its last
+  hash off the machine.
+- **No audit log rotation or retention.** The audit log files grow until the operator rotates them.
 - **Purge does not rewrite git history.** A purged note stays in git history and in sync or backup
   remotes.
+- **The secret scan has exceptions.** Session transcripts stored through memory capture, and binary
+  files, are committed without scanning, even with `secretScanning` on.
 - **No SSO** (SAML, OIDC) and no SCIM provisioning. People authenticate with personal keys.
 - **No key or token expiry.** Keys stay valid until revoked or rotated.
-- **Personal-data scanning is a review aid**, not a security boundary.
-- **No SOC 2 or ISO 27001 attestation.** Svod is software you run yourself.
+- **Personal-data scanning and content rules are review aids**, not a security boundary.
+- **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself.
 
 ## Sources and date
 

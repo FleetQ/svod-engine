@@ -81,12 +81,13 @@ class ComparePalinodeDocsConsistencyTest {
         )
 
         /** Svod tools the page relies on; each must be named on the page and exist in tools/list. */
-        val NAMED_TOOLS = listOf("history", "get_revision", "diff", "blame")
+        val NAMED_TOOLS = listOf("history", "get_revision", "diff", "blame", "write", "restore")
 
         /** Svod's known gaps (docs/security-overview.md '## Known gaps') the gaps section must name. */
         val GAPS = listOf(
-            "outside anchor", "SSO", "SCIM", "expiry", "not a security boundary", "SOC 2",
-            "Purge does not rewrite git history",
+            "No encryption at rest", "outside anchor", "cut lines off the end", "SSO", "SCIM", "expiry",
+            "not a security boundary", "SOC 2", "rotation or retention", "Purge does not rewrite git history",
+            "secret scan has exceptions",
         )
 
         /** Wording that ties an encryption statement to the host-level encryption the security overview describes. */
@@ -209,6 +210,16 @@ class ComparePalinodeDocsConsistencyTest {
             .filter { (_, line) -> "encrypt" in line.lowercase() && !ENCRYPTION_BASIS.containsMatchIn(line) }
             .map { (i, line) -> "line ${i + 1}: '${line.trim()}'" }
         assertTrue(bad.isEmpty(), "$PAGE lines mentioning encryption must say host volume or full-disk or link security-overview.md: $bad")
+        assertTrue(
+            "security-overview.md#encryption-at-rest" in page,
+            "$PAGE must link docs/security-overview.md#encryption-at-rest",
+        )
+    }
+
+    @Test
+    fun `the page does not claim a merge authority the shipped sync lacks`() {
+        // SyncEngine is symmetric (no authority/replica); see docs/runbook-central-instance.md section 10.
+        assertTrue("merge authority" !in page.lowercase(), "$PAGE must not claim a designated merge authority")
     }
 
     @Test
