@@ -367,5 +367,5 @@ button:disabled { opacity: 0.5; cursor: default; }
   .search-form input, .search-form select, .search-form button { min-height: 44px; font-size: 16px; }
   .search-form, .search-row { gap: 8px; }
   .merge-edit { font-size: 16px; }
-  .offline button { min-height: 44px; padding: 10px 20px; font-size: 16px; }
+  .offline button { min-height: 44px; padding: 10px 16px; font-size: 16px; }
 }
