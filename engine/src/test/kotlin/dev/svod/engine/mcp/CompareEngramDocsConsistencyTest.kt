@@ -1,5 +1,7 @@
 package dev.svod.engine.mcp
 
+import dev.svod.engine.Command
+import dev.svod.engine.parseCommand
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -9,7 +11,7 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps docs/compare-engram.md honest: its sections, its MCP tool count and tool names (the live tools/list), the
- * Svod facts it relies on, a "where Engram fits better" section that admits Svod has no SSO and no hosted tier,
+ * svod-engine subcommands and Svod facts it relies on, a ⚠️ plus a date on the introduction's Engram facts, a "where Engram fits better" section that admits Svod has no SSO and no hosted tier,
  * linked, dated sources, a ⚠️ plus a date on every Engram table cell and every bullet that names Engram, relative
  * links that resolve, and links to it from the decision guide, README '## How it compares' and llms.txt.
  */
@@ -129,6 +131,27 @@ class CompareEngramDocsConsistencyTest {
     }
 
     @Test
+    fun `every svod-engine subcommand the page names exists`() {
+        val commands = Regex("""`svod-engine ([a-z][a-z-]*)""").findAll(page).map { it.groupValues[1] }.toList()
+        assertTrue("undo-agent" in commands, "$PAGE must name `svod-engine undo-agent`")
+        assertTrue("lint" in commands, "$PAGE must name `svod-engine lint`")
+        val bad = commands.filter { cmd ->
+            when (parseCommand(arrayOf(cmd))) {
+                is Command.Run, is Command.Unknown, Command.Help, Command.Version -> true
+                else -> false
+            }
+        }
+        assertTrue(bad.isEmpty(), "$PAGE names svod-engine subcommands that do not exist: $bad")
+    }
+
+    @Test
+    fun `the Engram facts in the introduction are marked and dated`() {
+        val intro = page.lines().drop(1).takeWhile { !it.startsWith("## ") }.joinToString(" ")
+        assertTrue("Engram" in intro && "reported" in intro, "$PAGE introduction must describe Engram as reported")
+        assertTrue("⚠️" in intro && RESEARCH_DATE in intro, "$PAGE introduction's Engram facts must be marked ⚠️ with $RESEARCH_DATE")
+    }
+
+    @Test
     fun `the Svod column names history, rollback, restore, provenance, review and roles`() {
         val table = section("Where Svod differs")
         listOf(
@@ -141,7 +164,13 @@ class CompareEngramDocsConsistencyTest {
 
     @Test
     fun `every Engram cell in the comparison table is marked and dated`() {
-        val rows = section("Where Svod differs").lines().filter { it.startsWith("| **") }
+        val lines = section("Where Svod differs").lines()
+        assertTrue(lines.any { it.trim() == "| | Svod | Engram |" }, "$PAGE table header must be '| | Svod | Engram |'")
+        // Every body row (not the header or the |---| separator) must use the bold-aspect form checked below.
+        val body = lines.filter { it.startsWith("|") && it.trim() != "| | Svod | Engram |" && !it.startsWith("|---") }
+        val unbolded = body.filter { !it.startsWith("| **") }
+        assertTrue(unbolded.isEmpty(), "$PAGE comparison rows must start with '| **aspect**': $unbolded")
+        val rows = body
         assertTrue(rows.size >= 7, "$PAGE '## Where Svod differs' needs a comparison table, found ${rows.size} rows")
         // Rows are `| **aspect** | Svod | Engram |`; a missing cell must not let another pass.
         val bad = rows.filter { row ->
@@ -213,7 +242,12 @@ class CompareEngramDocsConsistencyTest {
     @Test
     fun `the page is linked from the guide, README and llms txt`() {
         val guide = Files.readString(repoRoot.resolve("docs/choose-memory-tool.md"))
-        assertTrue("](compare-engram.md" in guide, "docs/choose-memory-tool.md does not link compare-engram.md")
+        listOf("Find your situation", "All comparison pages").forEach { heading ->
+            assertTrue(
+                "](compare-engram.md)" in section(guide, heading, "docs/choose-memory-tool.md"),
+                "docs/choose-memory-tool.md '## $heading' does not link compare-engram.md",
+            )
+        }
         val readme = section(Files.readString(repoRoot.resolve("README.md")), "How it compares", "README")
         assertTrue("](docs/compare-engram.md)" in readme, "README '## How it compares' does not link docs/compare-engram.md")
         val llms = section(Files.readString(repoRoot.resolve("llms.txt")), "Comparisons", "llms.txt")

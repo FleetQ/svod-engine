@@ -1,8 +1,7 @@
 # Svod vs Engram
 
-Both Svod and Engram (rwnalds/engram) are reported to let several agents, or several people with
-their agents, share one memory vault of Markdown files in git (⚠️ for Engram, as reported
-2026-12-11). This page compares the two for teams that share one memory and tries to be fair.
+Svod lets several agents, or several people with their agents, share one memory vault of Markdown
+files in git. ⚠️ Engram (rwnalds/engram) is reported to do the same (as reported 2026-12-11). This page compares the two for teams that share one memory and tries to be fair.
 Facts about Svod come from this repository. The facts about Engram come from research notes of
 2026-12-11. They were not checked against Engram's own pages yet (see
 [Sources and date](#sources-and-date)), so each one is marked ⚠️ with that date.
@@ -23,7 +22,7 @@ Facts about Svod come from this repository. The facts about Engram come from res
 |---|---|---|
 | **History and rollback** | Every change is a git commit; `history` and `diff` work on every note, and `svod-engine undo-agent` reverts one agent's changes since a commit or a date | ⚠️ Not checked (as of 2026-12-11) |
 | **Delete and restore** | `delete` is a soft delete that moves the note to `.trash/` with a commit; the `restore` MCP tool brings it back | ⚠️ Not checked (as of 2026-12-11) |
-| **Who wrote it** | Each agent has its own bearer token and becomes the git commit author; every MCP action goes to a hash-chained, append-only audit log | ⚠️ A token per agent; commit authorship and audit log not checked (as of 2026-12-11) |
+| **Who wrote it** | Each agent has its own bearer token and becomes the git commit author (an agent bound to a person commits as that person with a `Svod-Agent:` trailer); every MCP write, and every refused or rate-limited call, goes to a hash-chained, append-only audit log | ⚠️ A token per agent; commit authorship and audit log not checked (as of 2026-12-11) |
 | **Review** | Set per agent with `requireReview`; held facts, policies and procedures wait in the Memory review queue until a person approves them | ⚠️ Not checked (as of 2026-12-11) |
 | **Roles and access** | People are users with roles and per-vault grants, and agents can be bound to a person ([ADR-0020](adr/0020-team-sharing-users-and-roles.md)) | ⚠️ Google sign-in; roles not checked (as of 2026-12-11) |
 | **Search** | Hybrid search: BM25 full-text plus vectors, fused with RRF | ⚠️ Reported as MiniSearch full-text search only (as of 2026-12-11) |
