@@ -142,8 +142,9 @@
     const seq = ++diffSeq;
     $("diff").setAttribute("aria-busy", "true");
     const render = (text, added) => { if (seq === diffSeq) renderDiff(text, added); };
-    $("diffPath").textContent = path + " @ " + commit.slice(0, 8);
-    $("diff").setAttribute("aria-label", "Diff of " + path + " @ " + commit.slice(0, 8));
+    const where = path + " @ " + commit.slice(0, 8);
+    $("diffPath").textContent = where;
+    $("diff").setAttribute("aria-label", "Diff of " + where);
     render("loading…");
     try {
       const url = `${base}/api/v1/file/diff?path=${encodeURIComponent(path)}` +

@@ -269,9 +269,8 @@ class WebViewerTest {
         withBundledViewer { port ->
             val page = get(port, "/").body()
             for ((id, label) in listOf("noteContent" to "Note content", "diff" to "Diff")) {
-                val start = page.indexOf("<pre id=\"$id\"")
-                assertTrue(start >= 0, "index.html must have <pre id=\"$id\">")
-                val tag = page.substring(start, page.indexOf('>', start) + 1)
+                val tag = Regex("""<pre[^>]*id="$id"[^>]*>""").find(page)?.value
+                    ?: error("no <pre id=\"$id\"> in index.html")
                 for (attr in listOf("tabindex=\"0\"", "role=\"region\"", "aria-label=\"$label\"")) {
                     assertTrue(tag.contains(attr), "#$id must carry $attr, got: $tag")
                 }
