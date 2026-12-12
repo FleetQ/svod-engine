@@ -756,6 +756,8 @@ Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-
 
 Buying on governance (access policies, audit receipts, tenant isolation)? See [Svod vs Statewave](docs/compare-statewave.md).
 
+Want git-audited shared memory with one commit per change? See [Svod vs Medha](docs/compare-medha.md).
+
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
 ---
