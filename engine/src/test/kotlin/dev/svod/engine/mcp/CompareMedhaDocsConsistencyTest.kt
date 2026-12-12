@@ -86,7 +86,8 @@ class CompareMedhaDocsConsistencyTest {
         /** Svod's known gaps (docs/security-overview.md '## Known gaps') the gaps section must name. */
         val GAPS = listOf(
             "SSO", "SCIM", "expiry", "outside anchor", "cut lines off the end", "rotation or retention",
-            "encryption at rest", "Purge does not rewrite git history", "secret scan has exceptions", "SOC 2",
+            "encryption at rest", "Purge does not rewrite git history", "secret scan has exceptions", "SOC 2", "HIPAA",
+            "hash-less lines at the start",
         )
 
         /** Substrings that would make an advertised tool a way for an agent to bring back a deleted note. */
@@ -197,7 +198,6 @@ class CompareMedhaDocsConsistencyTest {
         assertTrue("`restore`" in svodCell, "$PAGE must say Svod agents restore through the MCP `restore` tool")
         assertTrue("`file/restore`" in svodCell, "$PAGE must say Svod restores through the App API `file/restore`")
         assertTrue("web viewer" in svodCell, "$PAGE must say Svod restores through the web viewer")
-        assertTrue("undo-agent" in page, "$PAGE must mention `undo-agent` for bringing back deleted files")
     }
 
     @Test

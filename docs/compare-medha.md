@@ -14,8 +14,9 @@ this page was written (see [Sources and date](#sources-and-date)), so every one 
 ## What both share
 
 - **One git commit per memory change.** Every Svod create, update, delete and move is a commit
-  (via jgit) whose author is the agent (or the person bound to it). ⚠️ Medha is reported to commit each memory change to git
-  (as of 2026-12-07).
+  (via jgit) whose author is the agent (or the person bound to it); a move between vaults is one
+  commit in each vault. ⚠️ Medha is reported to commit each memory change to git (as of
+  2026-12-07).
 - **Soft delete and restore.** Svod's `delete` moves the note to `.trash/` plus a commit, and the
   agent can bring it back with `restore`. ⚠️ Medha is reported to soft-delete memories and to have
   restore tools (as of 2026-12-07).
@@ -32,7 +33,7 @@ this page was written (see [Sources and date](#sources-and-date)), so every one 
 | | Svod | Medha |
 |---|---|---|
 | **Store of record** | Markdown files in a git repository | ⚠️ Git repository reported (as of 2026-12-07) |
-| **Commit per memory change** | One jgit commit per create/update/delete/move, authored by the agent (or the person bound to it) | ⚠️ One commit per memory change reported (as of 2026-12-07) |
+| **Commit per memory change** | One jgit commit per create/update/delete/move (a move between vaults makes one in each vault), authored by the agent (or the person bound to it) | ⚠️ One commit per memory change reported (as of 2026-12-07) |
 | **Soft delete and restore** | `delete` soft-deletes to `.trash/` with a commit; the MCP `restore` tool takes that `.trash/` path and moves the note back in one commit credited to the agent; people can also restore through the App API `file/restore` or the web viewer | ⚠️ Soft delete and a restore tool reported (as of 2026-12-07) |
 | **History** | `history` lists a note's commits; `get_revision` reads the content at any of them | ⚠️ History tools reported (as of 2026-12-07) |
 | **Optimistic locking** | An optional revision (the git blob hash) on `write`; a stale one is refused with a structured conflict, never a silent overwrite | ⚠️ Optimistic locking reported (as of 2026-12-07) |
@@ -59,8 +60,9 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
 - **No SSO** (SAML, OIDC) and no SCIM provisioning. People authenticate with personal keys.
 - **No key or token expiry.** Keys stay valid until revoked or rotated.
 - **The audit hash chain has no outside anchor.** Someone with write access to the audit log can
-  rewrite it in full or cut lines off the end and `audit-verify` will not notice; copy the log or
-  its last hash off the machine regularly.
+  rewrite it in full, cut lines off the end, or add made-up hash-less lines at the start of the
+  file, and `audit-verify` will not notice; copy the log or its last hash off the machine
+  regularly.
 - **No audit log rotation or retention.** The audit log files grow until the operator rotates them.
 - **No encryption at rest** by Svod. Rely on full-disk or volume encryption on the host
   ([Encryption at rest](security-overview.md#encryption-at-rest)).
@@ -68,7 +70,7 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
   remotes; erasing it fully means rewriting git history outside Svod.
 - **The secret scan has exceptions.** Session transcripts stored through the memory capture API,
   and binary files, are committed without scanning, so credentials in them reach git history.
-- **No SOC 2 or ISO 27001 attestation.** Svod is software you run yourself.
+- **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself.
 
 Svod's agent interface is 24 MCP tools; none of them rolls a note back to an earlier version in
 one call.
