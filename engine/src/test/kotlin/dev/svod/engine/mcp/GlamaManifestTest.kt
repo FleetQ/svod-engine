@@ -59,16 +59,19 @@ class GlamaManifestTest {
         }
         val loginRule = Regex("^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
         for (login in logins) {
-            assertFalse(login.isBlank(), "maintainers must not contain a blank entry")
             assertTrue(loginRule.matches(login), "'$login' is not a valid GitHub login")
         }
-        assertEquals(logins.size, logins.toSet().size, "maintainers must not repeat a login")
+        // GitHub logins are case-insensitive, so "Alice" and "alice" are the same account.
+        assertEquals(logins.size, logins.map { it.lowercase() }.toSet().size, "maintainers must not repeat a login")
     }
 
     @Test
     fun `glama json carries no token or endpoint secrets`() {
+        val extra = manifest().keys - setOf("\$schema", "maintainers")
+        assertTrue(extra.isEmpty(), "glama.json is a claim manifest only; unexpected fields: $extra")
         val text = manifestText()
         assertFalse("friday-" in text, "glama.json must not contain a sample token")
+        assertFalse("127.0.0.1" in text || "/mcp\"" in text, "glama.json must not carry the MCP endpoint")
         assertFalse("Bearer " in text, "glama.json is a claim manifest only and must not carry an Authorization header")
     }
 

@@ -785,7 +785,7 @@ listing's title, description and links come from the repo and `server.json`.
 For mcpservers.org and mcp.directory, the title, description and links in `server.json` are still
 reused by hand.
 
-The manifest describes the local endpoint `http://127.0.0.1:7518/mcp` (streamable HTTP) with an
+`server.json` describes the local endpoint `http://127.0.0.1:7518/mcp` (streamable HTTP) with an
 `Authorization: Bearer <agent token>` header; tokens come from the `agents` list in your svod config
 and are never stored in the manifest. Binaries are on the
 [Releases page](https://github.com/FleetQ/svod-engine/releases/latest).
@@ -833,7 +833,8 @@ bumping it, bump `version` in `server.json`, in `gemini-extension.json`, in `.cl
 `.claude-plugin/marketplace.json` too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and
 `ClaudeCodePluginManifestTest` fail until they match. `llms.txt` and this README state no version number, which
 `LlmsTxtConsistencyTest` and `ReadmeConsistencyTest` check. These five files are `version_files` in `.harness/release.json`.
-`glama.json` has no version: `GlamaManifestTest` checks only its schema and `maintainers`.
+`glama.json` has no version: `GlamaManifestTest` checks its schema, its `maintainers`, that it holds no other
+fields (no token or endpoint), and that this README and `llms.txt` link it.
 
 ## Layout
 
