@@ -51,7 +51,7 @@ The import is a faithful copy of the project folder, with one targeted rewrite o
 - **Different MCP tools.** Your agents use Svod's MCP tools instead of the `bm_` ones. For example,
   the `search`, `read`, `write` and `remember` tools cover finding, reading, writing and storing
   typed memories. Ask your client for the engine's tools/list to see every tool it offers.
-  Svod's 23 MCP tools are advertised by tools/list, and the tool count on these pages is
+  Svod's 24 MCP tools are advertised by tools/list, and the tool count on these pages is
   test-checked.
 - **Search by meaning needs an embedder.** A vault created with
   `svod-engine init --embedder onnx-local` searches by meaning with an in-process model. Without an
