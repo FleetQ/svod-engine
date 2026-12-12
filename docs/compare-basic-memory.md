@@ -34,7 +34,7 @@ from this repository, and facts about Basic Memory come from its public pages (s
 | **Search** | Hybrid BM25 + vector search fused with RRF | ⚠️ Full-text first. Check its docs for the current semantic search support |
 | **Replication** | Git transport between hosts | ⚠️ Its cloud product syncs between devices |
 | **Moving notes between vaults** | One MCP `move` (or App API `file/move`) call with `toVault`: an attributed commit in each vault, the source copy soft-deleted to `.trash/` and restorable, links in the source vault rewritten to `[[toVault:to]]` | ⚠️ Check its docs; not verified here |
-| **Tool names** | The 23 MCP tools are advertised by tools/list, and the tool count in these docs is checked against that list by tests | ⚠️ reported in v1.1.0, 2026-12-06 (research 2026-12-09): some `bm_` MCP tools renamed (e.g. `bm_project` split into several tools) with no aliases for the old names, so existing agent configs break. Auto-update now installs only patch releases |
+| **Tool names** | The 24 MCP tools are advertised by tools/list, and the tool count in these docs is checked against that list by tests | ⚠️ reported in v1.1.0, 2026-12-06 (research 2026-12-09): some `bm_` MCP tools renamed (e.g. `bm_project` split into several tools) with no aliases for the old names, so existing agent configs break. Auto-update now installs only patch releases |
 
 ⚠️ If the reports are right, v1.1.0 (2026-12-06) is Basic Memory's second breaking release in
 about five weeks, after v1.0 on 2026-10-29.

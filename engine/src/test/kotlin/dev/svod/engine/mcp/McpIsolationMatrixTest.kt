@@ -54,6 +54,7 @@ class McpIsolationMatrixTest {
         "write" to mapOf("path" to "notes/new.md", "content" to "written from work"),
         "edit" to mapOf("path" to "notes/secret.md", "oldString" to personalToken, "newString" to "changed"),
         "delete" to mapOf("path" to "notes/secret.md"),
+        "restore" to mapOf("trashPath" to ".trash/notes/secret.md"),
         "move" to mapOf("from" to "notes/secret.md", "to" to "notes/moved.md"),
         "promote" to mapOf("from" to "messy/draft.md", "to" to "notes/promoted.md"),
         "search" to mapOf("query" to personalToken),

@@ -18,6 +18,11 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- MCP `restore` tool (WRITER role): `restore(trashPath, to?, vault?)` brings a soft-deleted note back from
+  `.trash/` (the path `delete` returned) to its original path, or to `to` when that path is taken; a taken
+  target is a conflict. The restore is one commit credited to the agent and gets an audit entry. MCP now
+  advertises 24 tools; READ_ONLY agents do not see it and READER grants are refused. The App API contract does
+  not change.
 - Claude Code plugin marketplace: `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json` at the
   repo root, so `/plugin marketplace add FleetQ/svod-engine` then `/plugin install svod@svod` connects Claude
   Code to the local MCP endpoint. The plugin declares the `svod-memory` HTTP server inline and reads its token
