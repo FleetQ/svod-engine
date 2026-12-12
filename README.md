@@ -779,8 +779,8 @@ maintainer: install `mcp-publisher`, run `mcp-publisher login github`, then `mcp
 from the repo root.
 
 [`glama.json`](glama.json) at the repo root lets the listed maintainers claim the Svod listing on
-glama.ai: sign in to glama.ai with a GitHub account named in `maintainers`, then claim the server. The
-listing's title, description and links come from the repo and `server.json`.
+glama.ai: sign in to glama.ai with a GitHub account named in `maintainers`, then claim the server. Once
+claimed, check the listing's title, description and links against `server.json`.
 
 For mcpservers.org and mcp.directory, the title, description and links in `server.json` are still
 reused by hand.
