@@ -80,6 +80,32 @@ class WebViewerConflictsTest {
         }
     }
 
+    /** The body of a function in app.js, from its declaration to the function's closing brace. */
+    private fun functionBody(source: String, declaration: String): String {
+        val js = source.replace("\r\n", "\n")
+        val start = js.indexOf(declaration)
+        assertTrue(start >= 0, "app.js must define $declaration")
+        val end = js.indexOf("\n  }\n", start)
+        assertTrue(end > start, "no end for $declaration in app.js")
+        return js.substring(start, end)
+    }
+
+    @Test
+    fun `three-way merge panels are focusable and named per side`(): Unit = withViewer(ConflictStore()) { _, port ->
+        val body = functionBody(get(port, "/app.js").body(), "function openConflictRow")
+        for (s in listOf(
+            "pre.tabIndex = 0",
+            "pre.setAttribute(\"role\", \"region\")",
+            "pre.setAttribute(\"aria-label\", `\${side} for \${c.path}`)",
+            "[\"base\", \"Base\", c.base]",
+            "[\"ours (this machine)\", \"Ours\", c.ours]",
+            "[\"theirs (incoming)\", \"Theirs\", c.theirs]",
+        )) {
+            assertTrue(body.contains(s), "openConflictRow must contain: $s")
+        }
+        assertTrue("pre.innerHTML" !in body, "merge panels must not set innerHTML")
+    }
+
     @Test
     fun `the pane reads the fields the conflicts endpoint serves`(): Unit {
         val store = ConflictStore()

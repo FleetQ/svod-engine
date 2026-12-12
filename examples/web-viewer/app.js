@@ -143,6 +143,7 @@
     $("diff").setAttribute("aria-busy", "true");
     const render = (text, added) => { if (seq === diffSeq) renderDiff(text, added); };
     $("diffPath").textContent = path + " @ " + commit.slice(0, 8);
+    $("diff").setAttribute("aria-label", "Diff of " + path + " @ " + commit.slice(0, 8));
     render("loading…");
     try {
       const url = `${base}/api/v1/file/diff?path=${encodeURIComponent(path)}` +
@@ -298,6 +299,7 @@
     $("note").classList.remove("hidden");
     revealPane("noteHeading");
     $("notePath").textContent = path;
+    $("noteContent").setAttribute("aria-label", "Note " + path);
     $("noteMeta").textContent = "";
     $("noteContent").textContent = "loading…";
     $("noteContent").setAttribute("aria-busy", "true");
@@ -613,12 +615,16 @@
 
     const grid = document.createElement("div");
     grid.className = "merge3";
-    for (const [label, text] of [["base", c.base], ["ours (this machine)", c.ours], ["theirs (incoming)", c.theirs]]) {
+    for (const [label, side, text] of [["base", "Base", c.base], ["ours (this machine)", "Ours", c.ours], ["theirs (incoming)", "Theirs", c.theirs]]) {
       const col = document.createElement("div");
       const h = document.createElement("div");
       h.className = "muted";
       h.textContent = label;
       const pre = document.createElement("pre");
+      // Focusable and named so keyboard users can scroll it; setAttribute keeps the path as plain text.
+      pre.tabIndex = 0;
+      pre.setAttribute("role", "region");
+      pre.setAttribute("aria-label", `${side} for ${c.path}`);
       // textContent only: a conflict's text is untrusted note content.
       if (text == null) { pre.textContent = "(absent on this side)"; pre.classList.add("absent"); }
       else pre.textContent = text;

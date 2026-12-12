@@ -265,6 +265,30 @@ class WebViewerTest {
     }
 
     @Test
+    fun `note and diff panels are focusable named regions`() {
+        withBundledViewer { port ->
+            val page = get(port, "/").body()
+            for ((id, label) in listOf("noteContent" to "Note content", "diff" to "Diff")) {
+                val start = page.indexOf("<pre id=\"$id\"")
+                assertTrue(start >= 0, "index.html must have <pre id=\"$id\">")
+                val tag = page.substring(start, page.indexOf('>', start) + 1)
+                for (attr in listOf("tabindex=\"0\"", "role=\"region\"", "aria-label=\"$label\"")) {
+                    assertTrue(tag.contains(attr), "#$id must carry $attr, got: $tag")
+                }
+            }
+            val js = get(port, "/app.js").body()
+            assertTrue(
+                functionBody(js, "async function showDiff").contains("\$(\"diff\").setAttribute(\"aria-label\", \"Diff of \""),
+                "showDiff must name #diff after the note it shows",
+            )
+            assertTrue(
+                functionBody(js, "async function openNote").contains("\$(\"noteContent\").setAttribute(\"aria-label\", \"Note \""),
+                "openNote must name #noteContent after the note it shows",
+            )
+        }
+    }
+
+    @Test
     fun `search, note and diff failures show a plain message and a retry`() {
         withBundledViewer { port ->
             val js = get(port, "/app.js").body()
