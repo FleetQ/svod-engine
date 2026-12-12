@@ -111,7 +111,7 @@ gains Sync conflicts, Trash and Audit log panes.
 - Per-agent tool visibility: a READ_ONLY agent is offered only read tools in `tools/list` and cannot reach a
   writing tool, and the optional `agents[].tools` allowlist narrows an agent to the named MCP tools within its
   role; tools outside the list fail like unknown tools.
-- `search` and `context_pack` report a `withheld` count per reason (`revoked`, `superseded`, `expired`,
+- `search` and `context_pack` (and the App API search response) report a `withheld` count per reason (`revoked`, `superseded`, `expired`,
   `provisional`) when lifecycle hiding removed matching notes, plus a `hint` to retry with `includeAll=true`,
   so an agent knows a miss may be hidden memory rather than none.
 - Agent audit log: agent actions are appended to `.svod/audit/audit.log` as hash-chained entries (each carries
@@ -138,8 +138,9 @@ gains Sync conflicts, Trash and Audit log panes.
 - `extract_memories` reads two more export formats: `github-pr` (the JSON of
   `gh pr view <n> --json number,title,body,author,comments,reviews`; bot, empty and template-only entries are
   dropped) and `claude-code` (a Claude Code session JSONL; only user prompts and assistant text are kept).
-- MCP resources: the server serves `resources/list`, `resources/templates/list` and `resources/read`, with one
-  `svod://note/{path}` resource per note recall would show the agent in its main vault.
+- MCP resources: the server serves `resources/list`, `resources/templates/list` and `resources/read`: `svod://rules`
+  (the active policies and preferences) comes first, followed by one `svod://note/{path}` resource per note
+  recall would show the agent in its main vault.
 - One-click installs: `svod-engine init` also prints an Add to Cursor (`cursor://`) and an Install in VS Code
   (`vscode:mcp/install`) link. Both use the editor's own scheme, so the token never passes through a web redirect.
 - Custom content rules (`contentRules`, off by default): operator regex rules, optionally limited to folders,
