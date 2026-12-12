@@ -104,7 +104,7 @@ class WebViewerTouchTargetsTest {
 
     @Test
     fun `the desktop layout is unchanged`() {
-        val css = css()
+        val css = css().replace("\r\n", "\n") // a CRLF checkout must not hide the multi-line merge-edit rule
         val (_, block, end) = touchBlock(css)
         assertFalse(block.contains("!important"), "the touch block wins by source order, not !important")
         assertTrue(css.substring(end + 1).isBlank(), "the touch block sits after every other rule")
