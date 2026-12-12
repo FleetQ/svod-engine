@@ -111,20 +111,21 @@ gains Sync conflicts, Trash and Audit log panes.
 - Per-agent tool visibility: a READ_ONLY agent is offered only read tools in `tools/list` and cannot reach a
   writing tool, and the optional `agents[].tools` allowlist narrows an agent to the named MCP tools within its
   role; tools outside the list fail like unknown tools.
-- `search` and `context_pack` (and the App API search response) report a `withheld` count per reason (`revoked`, `superseded`, `expired`,
-  `provisional`) when lifecycle hiding removed matching notes, plus a `hint` to retry with `includeAll=true`,
-  so an agent knows a miss may be hidden memory rather than none.
+- `search` and `context_pack` (and the App API search response) report a `withheld` count per reason
+  (`revoked`, `superseded`, `expired`, `provisional`) when lifecycle hiding removed matching notes, plus a
+  `hint` to retry with `includeAll=true`, so an agent knows a miss may be hidden memory rather than none.
 - Agent audit log: agent actions are appended to `.svod/audit/audit.log` as hash-chained entries (each carries
   the previous entry's hash). Admin-only `GET /api/v1/audit` pages through it (filters `agent`, `outcome`,
   `since`, `before`, `limit`), `svod-engine audit-verify <config.json>` checks each vault's chain read-only and
   exits 1 at the first broken line, and the reference web viewer has an admin Audit log pane.
 - `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR]` (engine stopped, writes
-  nothing) reports expired notes, dangling or unresolved contradictions, approved notes unchanged for N days
-  (default 180), notes waiting in review longer than `--review-days` (default 7, `PENDING_REVIEW`), broken
-  wikilinks, duplicate active notes (`DUPLICATE`), with `--code-root` active notes naming a repo-relative file
-  missing under DIR (`MISSING_CODE_REF`), and leaked secrets already in the vault (`SECRET`). It exits 1 when
-  anything is found. Admin-only `GET /api/v1/lint?vault=…[&staleDays=…&reviewDays=…]` runs the same check on a
-  running engine, without the secret scan.
+  nothing) reports, by check name: `expired` notes, `dangling-contradicts` and unresolved `contradiction`,
+  `stale` approved notes unchanged for N days (default 180), `pending-review` notes waiting in review longer
+  than `--review-days` (default 7), `broken-link` wikilinks, `duplicate` active notes, with `--code-root`
+  `missing-code-ref` (an active note naming a repo-relative file missing under DIR), and `secret` (leaked
+  secrets already in the vault). It exits 1 when anything is found. Admin-only
+  `GET /api/v1/lint[?vault=…&staleDays=…&reviewDays=…]` (all optional; `vault` defaults to the default vault)
+  runs the same checks on a running engine, without the code-root and secret checks.
 - `--json` on `lint`, `doctor` and `audit-verify` prints one JSON object
   `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}` instead of text; exit codes stay
   the same.
