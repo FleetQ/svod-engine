@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps docs/compare-medha.md honest: it is linked from README, the decision guide and llms.txt; every Svod
- * tool and CLI subcommand it names exists; it claims no MCP restore tool; its tool count matches tools/list; it
+ * tool and CLI subcommand it names exists; it describes the MCP restore tool; its tool count matches tools/list; it
  * lists Svod's known gaps; and every Medha fact is marked ⚠️ with a date.
  */
 class CompareMedhaDocsConsistencyTest {
@@ -81,7 +81,7 @@ class CompareMedhaDocsConsistencyTest {
         )
 
         /** Svod tools the page relies on; each must be named on the page and exist in tools/list. */
-        val NAMED_TOOLS = listOf("write", "delete", "history", "get_revision", "extract_memories")
+        val NAMED_TOOLS = listOf("write", "delete", "restore", "history", "get_revision", "extract_memories")
 
         /** Svod's known gaps (docs/security-overview.md '## Known gaps') the gaps section must name. */
         val GAPS = listOf(
@@ -187,16 +187,16 @@ class CompareMedhaDocsConsistencyTest {
     }
 
     @Test
-    fun `the page does not claim an MCP restore tool`() {
+    fun `the page describes Svod's restore paths as they are`() {
         val restoreTools = ADVERTISED_TOOLS.filter { tool -> RESTORE_WORDS.any { it in tool.lowercase() } }
-        assertTrue(restoreTools.isEmpty(), "tools/list now has a restore-like tool $restoreTools; update $PAGE")
-        assertTrue("`restore`" !in page, "$PAGE must not name `restore` as a Svod tool")
+        assertTrue(restoreTools == listOf("restore"), "tools/list restore-like tools are now $restoreTools; update $PAGE")
+        assertTrue("no MCP restore tool" !in page, "$PAGE must not say Svod has no MCP restore tool")
         val restoreRow = section("Governance controls side by side").lines()
             .firstOrNull { it.startsWith("| **Soft delete and restore**") }.orEmpty()
         val svodCell = restoreRow.trim().removePrefix("|").removeSuffix("|").split('|').getOrNull(1).orEmpty()
+        assertTrue("`restore`" in svodCell, "$PAGE must say Svod agents restore through the MCP `restore` tool")
         assertTrue("`file/restore`" in svodCell, "$PAGE must say Svod restores through the App API `file/restore`")
         assertTrue("web viewer" in svodCell, "$PAGE must say Svod restores through the web viewer")
-        assertTrue("no MCP restore tool" in svodCell, "$PAGE must say Svod has no MCP restore tool")
         assertTrue("undo-agent" in page, "$PAGE must mention `undo-agent` for bringing back deleted files")
     }
 

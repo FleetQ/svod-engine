@@ -16,8 +16,9 @@ this page was written (see [Sources and date](#sources-and-date)), so every one 
 - **One git commit per memory change.** Every Svod create, update, delete and move is a commit
   (via jgit) whose author is the agent (or the person bound to it). ⚠️ Medha is reported to commit each memory change to git
   (as of 2026-12-07).
-- **Soft delete.** Svod's `delete` moves the note to `.trash/` plus a commit, so it can be brought
-  back. ⚠️ Medha is reported to soft-delete memories (as of 2026-12-07).
+- **Soft delete and restore.** Svod's `delete` moves the note to `.trash/` plus a commit, and the
+  agent can bring it back with `restore`. ⚠️ Medha is reported to soft-delete memories and to have
+  restore tools (as of 2026-12-07).
 - **History.** Svod's `history` lists the commits that touched a note and `get_revision` reads it
   at any of them. ⚠️ Medha is reported to have history tools (as of 2026-12-07).
 - **Optimistic locking.** Svod's `write` takes an optional `expectedRevision`; a stale revision
@@ -32,7 +33,7 @@ this page was written (see [Sources and date](#sources-and-date)), so every one 
 |---|---|---|
 | **Store of record** | Markdown files in a git repository | ⚠️ Git repository reported (as of 2026-12-07) |
 | **Commit per memory change** | One jgit commit per create/update/delete/move, authored by the agent (or the person bound to it) | ⚠️ One commit per memory change reported (as of 2026-12-07) |
-| **Soft delete and restore** | `delete` soft-deletes to `.trash/` with a commit; restore is the App API `file/restore` or the web viewer, and there is no MCP restore tool | ⚠️ Soft delete and a restore tool reported (as of 2026-12-07) |
+| **Soft delete and restore** | `delete` soft-deletes to `.trash/` with a commit; the MCP `restore` tool takes that `.trash/` path and moves the note back in one commit credited to the agent; people can also restore through the App API `file/restore` or the web viewer | ⚠️ Soft delete and a restore tool reported (as of 2026-12-07) |
 | **History** | `history` lists a note's commits; `get_revision` reads the content at any of them | ⚠️ History tools reported (as of 2026-12-07) |
 | **Optimistic locking** | An optional revision (the git blob hash) on `write`; a stale one is refused with a structured conflict, never a silent overwrite | ⚠️ Optimistic locking reported (as of 2026-12-07) |
 | **Human approval** | Per agent: with `agents[].requireReview` (agents without one follow `memory.requireReview`), an agent's fact, policy and procedure memories wait in the Memory review queue until a person approves them; memories from `extract_memories` always wait | ⚠️ Not reported (as of 2026-12-07) |
@@ -45,9 +46,11 @@ this page was written (see [Sources and date](#sources-and-date)), so every one 
 
 - ⚠️ **SSO via SAML.** Medha is reported to support SAML single sign-on (as of 2026-12-07). Svod
   has no SSO; people authenticate with personal keys.
-- ⚠️ **Restore as an MCP tool.** Medha is reported to give agents a restore tool they can call
-  themselves (as of 2026-12-07). In Svod an agent cannot undo a delete through MCP; a person
-  restores it through the App API `file/restore`, the web viewer or `svod-engine undo-agent`.
+- ⚠️ **Possibly a one-call rollback to an earlier version.** Medha's restore tools are reported
+  alongside its history tools (as of 2026-12-07); if they roll a memory back to an earlier
+  version, that is a single tool call. Svod's `restore` only undoes a soft delete: to go back to
+  an earlier version an agent reads it with `get_revision` and writes it back with `write`, and a
+  person can revert all of one agent's changes with `svod-engine undo-agent`.
 
 ## Where Svod has gaps
 
@@ -67,7 +70,8 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
   and binary files, are committed without scanning, so credentials in them reach git history.
 - **No SOC 2 or ISO 27001 attestation.** Svod is software you run yourself.
 
-Svod's agent interface is 23 MCP tools; none of them restores a deleted note.
+Svod's agent interface is 24 MCP tools; none of them rolls a note back to an earlier version in
+one call.
 
 ## Sources and date
 
