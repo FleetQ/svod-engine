@@ -62,11 +62,39 @@
 
   // In the one-column layout the picked note or diff sits far below the list: bring its heading into
   // view and move focus there. The multi-column layout keeps focus where it is.
-  function revealPane(headingId) {
+  // `from` is the row that opened the pane; its "Back to …" link returns scroll and focus to that row.
+  const backFor = { noteHeading: { btn: "noteBack", row: null }, diffHeading: { btn: "diffBack", row: null } };
+  // The back link is updated in every layout (style.css hides it in the multi-column ones), so after a
+  // resize or rotation into one column it points at the row opened last, not an older one.
+  function revealPane(headingId, from) {
+    const back = backFor[headingId];
+    if (from) {
+      back.row = from;
+      const btn = $(back.btn);
+      btn.textContent = from.closest("#searchResults") ? "Back to results"
+        : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
+      btn.hidden = false;
+    }
     if (!oneColumn.matches) return;
     const h = $(headingId);
     h.scrollIntoView({ block: "start" });
     h.focus({ preventScroll: true });
+  }
+
+  for (const [headingId, back] of Object.entries(backFor)) {
+    $(back.btn).addEventListener("click", () => {
+      const row = back.row;
+      if (row && row.isConnected) {
+        row.scrollIntoView({ block: "nearest" });
+        row.focus({ preventScroll: true });
+        return;
+      }
+      // The row is gone (a new search, the feed trimmed, another note opened): go somewhere fixed.
+      back.row = null;
+      $(back.btn).hidden = true;
+      const noteOpen = !$("note").classList.contains("hidden");
+      (headingId === "diffHeading" && noteOpen ? $("noteHeading") : $("searchQuery")).focus();
+    });
   }
 
   function setConnected(on) {
@@ -132,7 +160,7 @@
     document.querySelectorAll(".item.active, .history .commit.active").forEach((e) => e.classList.remove("active"));
     li.classList.add("active");
     showDiff(path, commit);
-    revealPane("diffHeading");
+    revealPane("diffHeading", li);
   }
 
   // Shared by the feed and a note's history: diff a commit against its parent.
@@ -285,7 +313,7 @@
         }
         document.querySelectorAll(".result.active").forEach((x) => x.classList.remove("active"));
         li.classList.add("active");
-        openNote(h.path);
+        openNote(h.path, li);
       });
       searchResults.append(li);
     }
@@ -294,11 +322,11 @@
   // Only the latest opened note may render, so a slow earlier note can't overwrite (or append its
   // history to) the one the user picked last.
   let noteSeq = 0;
-  async function openNote(path) {
+  async function openNote(path, from) {
     const seq = ++noteSeq;
     const p = encodeURIComponent(path);
     $("note").classList.remove("hidden");
-    revealPane("noteHeading");
+    revealPane("noteHeading", from);
     $("notePath").textContent = path;
     $("noteContent").setAttribute("aria-label", "Note " + path);
     $("noteMeta").textContent = "";
