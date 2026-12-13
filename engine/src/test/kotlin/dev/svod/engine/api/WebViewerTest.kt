@@ -177,13 +177,23 @@ class WebViewerTest {
             val page = get(api.port, "/").body()
             val btn = Regex("""<button[^>]*id="revertBtn"[^>]*>""").find(page)?.value
                 ?: error("no <button id=\"revertBtn\"> in index.html")
-            assertTrue(btn.contains("class=\"hidden\""), "#revertBtn must start hidden, got: $btn")
+            // The hidden attribute, not a class: style.css has no generic .hidden rule.
+            assertTrue(Regex("""\shidden[\s>]""").containsMatchIn(btn), "#revertBtn must start with the hidden attribute, got: $btn")
+            val css = get(api.port, "/style.css").body()
+            val buttonRule = Regex("""(?m)^button\s*\{[^}]*}""").find(css)?.value ?: error("no button rule in style.css")
+            assertTrue("display" !in buttonRule, "a display on every button would override [hidden]: $buttonRule")
+            assertTrue("revertBtn" !in css, "style.css must not give #revertBtn a display that defeats [hidden]")
             val diffHead = page.substring(page.indexOf("id=\"diffHeading\""), page.indexOf("id=\"diff\" "))
             assertTrue(diffHead.contains("id=\"revertBtn\""), "#revertBtn must sit in the diff pane's head")
             val js = get(api.port, "/app.js").body()
             for (s in listOf("/api/v1/file/revert", "expectedRevision", "revertBtn")) {
                 assertTrue(js.contains(s), "app.js must contain $s")
             }
+            val diffFn = functionBody(js, "async function showDiff")
+            val hide = diffFn.indexOf("\$(\"revertBtn\").hidden = true")
+            val show = diffFn.indexOf("\$(\"revertBtn\").hidden = false")
+            assertTrue(hide >= 0 && show > hide, "showDiff must hide #revertBtn first and show it only once a diff renders")
+            assertTrue("classList.remove(\"hidden\")" !in diffFn, "showDiff must toggle the hidden attribute")
 
             val ui = Author("ui", "ui@svod.local")
             val w1 = engine.write("n/r.md", "# one", null, ui) as dev.svod.engine.core.WriteOutcome.Success

@@ -103,6 +103,53 @@ class RevertNoteTest {
     }
 
     @Test
+    fun `old content holding a secret is blocked with 422 and nothing is written`() {
+        ApiFixture(scanSecrets = true).use { fx ->
+            val author = Author("Ui", "ui@example.test")
+            val dashes = "-----"
+            val secret = "${dashes}BEGIN PRIVATE KEY$dashes\nMIIabc\n${dashes}END PRIVATE KEY$dashes\n"
+            // writeBytes does not scan, so it can plant the secret the revert must refuse to bring back.
+            val (c1, b2) = runBlocking {
+                val w1 = assertIs<WriteOutcome.Success>(fx.engine.writeBytes("n/key.md", secret.toByteArray(), null, author))
+                val w2 = assertIs<WriteOutcome.Success>(fx.engine.write("n/key.md", "clean now\n", w1.revision, author))
+                w1.commit to w2.revision
+            }
+            val p = ApiFixture.enc("n/key.md")
+            val before = historySize(fx, p)
+            val r = fx.post("/api/v1/file/revert", """{"path":"n/key.md","revision":"$c1","expectedRevision":"$b2"}""")
+            assertEquals(422, r.statusCode(), r.body())
+            assertEquals("blocked", json(r.body()).str("error"))
+            assertEquals("clean now\n", json(fx.get("/api/v1/file?path=$p").body()).str("content"))
+            assertEquals(before, historySize(fx, p))
+        }
+    }
+
+    @Test
+    fun `a path that was a folder at the revision is 404 and writes nothing`() {
+        ApiFixture.create().use { fx ->
+            val w = fx.put("/api/v1/file?path=${ApiFixture.enc("dir/a.md")}", """{"content":"inside\n"}""")
+            assertEquals(200, w.statusCode(), w.body())
+            val c1 = json(w.body()).str("commit")
+            val head = runBlocking { fx.engine.head() }
+            val r = fx.post("/api/v1/file/revert", """{"path":"dir","revision":"$c1"}""")
+            assertEquals(404, r.statusCode(), r.body())
+            assertEquals(head, runBlocking { fx.engine.head() }, "no commit")
+            assertTrue(java.nio.file.Files.isDirectory(fx.root.resolve("dir")), "the folder is untouched")
+            assertEquals("inside\n", json(fx.get("/api/v1/file?path=${ApiFixture.enc("dir/a.md")}").body()).str("content"))
+
+            // The folder is gone now: the old git tree must still not be written out as a file named "dir".
+            val del = fx.delete("/api/v1/file?path=${ApiFixture.enc("dir/a.md")}&expectedRevision=${json(w.body()).str("revision")}")
+            assertEquals(200, del.statusCode(), del.body())
+            java.nio.file.Files.deleteIfExists(fx.root.resolve("dir")) // the emptied temp folder, if the delete left it
+            val head2 = runBlocking { fx.engine.head() }
+            val again = fx.post("/api/v1/file/revert", """{"path":"dir","revision":"$c1"}""")
+            assertEquals(404, again.statusCode(), again.body())
+            assertEquals(head2, runBlocking { fx.engine.head() }, "no commit")
+            assertTrue(!java.nio.file.Files.exists(fx.root.resolve("dir")), "no file named dir")
+        }
+    }
+
+    @Test
     fun `missing path or revision is 400`() {
         ApiFixture.create().use { fx ->
             val n = twoVersions(fx)

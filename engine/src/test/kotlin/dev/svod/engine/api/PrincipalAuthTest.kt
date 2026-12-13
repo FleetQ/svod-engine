@@ -177,6 +177,13 @@ class PrincipalAuthTest {
             assertEquals(head, fx.a.engine.head(), "a refused revert must not commit")
             assertEquals("# two", fx.a.engine.read("r.md")!!.text)
 
+            // No grant on vault b: indistinguishable from an unknown vault, and b gets no commit.
+            val bHead = fx.b.engine.head()
+            val hiddenVault = fx.req("POST", "/api/v1/file/revert?vault=b", "k-editor", body)
+            assertEquals(404, hiddenVault.statusCode(), hiddenVault.body())
+            assertTrue("\"not_found\"" in hiddenVault.body(), hiddenVault.body())
+            assertEquals(bHead, fx.b.engine.head())
+
             val ok = fx.req("POST", "/api/v1/file/revert?vault=a", "k-editor", body)
             assertEquals(200, ok.statusCode(), ok.body())
             assertEquals("# one", fx.a.engine.read("r.md")!!.text)

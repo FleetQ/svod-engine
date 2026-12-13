@@ -444,12 +444,14 @@ class SvodEngine private constructor(
 
     private fun doRevert(vp: VaultPath, revision: String, expected: Revision?, author: Author): WriteOutcome {
         val bytes = runCatching { git.readAtRevision(vp.value, revision) }.getOrNull()
+            ?.takeUnless { wasFolderAt(vp.value, revision, it) }
             ?: return WriteOutcome.NotFound("${vp.value}@$revision")
+        val target = vp.resolveAgainst(root)
+        if (Files.isDirectory(target)) return WriteOutcome.NotFound(vp.value)
         val secrets = secretScanner.scan(String(bytes, UTF_8))
         if (secrets.isNotEmpty()) {
             return WriteOutcome.Blocked(vp.value, secrets.map { "${it.rule} (line ${it.line})" })
         }
-        val target = vp.resolveAgainst(root)
         val exists = Files.isRegularFile(target)
         val current = if (exists) git.blobId(Files.readAllBytes(target)) else null
         if (current != expected) {
@@ -459,6 +461,19 @@ class SvodEngine private constructor(
         AtomicFile.write(target, bytes, crash)
         val commit = git.commitPaths(listOf(vp.value), "revert: ${vp.value} to ${revision.take(12)}", author) ?: git.headId()!!
         return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
+    }
+
+    /**
+     * readAtRevision also returns a folder's raw git tree. A tree starts with "<octal mode> <name>\0"; it is a
+     * folder when that first entry exists under [path] at [revision] (a file cannot have children).
+     */
+    private fun wasFolderAt(path: String, revision: String, bytes: ByteArray): Boolean {
+        val sp = bytes.indexOf(' '.code.toByte())
+        val nul = bytes.indexOf(0.toByte())
+        if (sp <= 0 || nul <= sp + 1) return false
+        if (!(0 until sp).all { bytes[it].toInt() in '0'.code..'7'.code }) return false
+        val name = String(bytes, sp + 1, nul - sp - 1, UTF_8)
+        return runCatching { git.readAtRevision("$path/$name", revision) }.getOrNull() != null
     }
 
     private fun doWriteBytes(vp: VaultPath, bytes: ByteArray, expected: Revision?, author: Author): WriteOutcome {
