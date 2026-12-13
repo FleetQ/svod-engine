@@ -116,6 +116,73 @@ class FileWatcherTest {
         }
     }
 
+    private fun writeWorkspace(root: Path, text: String = "{\"main\":{}}") {
+        Files.createDirectories(root.resolve(".obsidian"))
+        Files.writeString(root.resolve(".obsidian/workspace.json"), text)
+    }
+
+    @Test
+    fun `path-scoped ingest skips an untracked path that gitignore lists`() = runBlocking {
+        Rig(Files.createTempDirectory("svod-watch-")).use { rig ->
+            Files.writeString(rig.root.resolve(".gitignore"), ".obsidian/workspace*.json\n")
+            assertNotNull(rig.engine.ingestExternalChanges(listOf(".gitignore")))
+            val head = rig.engine.head()
+            writeWorkspace(rig.root)
+            assertNull(rig.engine.ingestExternalChanges(listOf(".obsidian/workspace.json")))
+            assertEquals(head, rig.engine.head(), "no commit for an ignored file")
+            assertEquals(0, rig.engine.history(".obsidian/workspace.json").size)
+        }
+    }
+
+    @Test
+    fun `a gitignore change applies in the same ingest`() = runBlocking {
+        Rig(Files.createTempDirectory("svod-watch-")).use { rig ->
+            Files.writeString(rig.root.resolve(".gitignore"), ".obsidian/workspace*.json\n")
+            writeWorkspace(rig.root)
+            assertNotNull(rig.engine.ingestExternalChanges(listOf(".gitignore", ".obsidian/workspace.json")))
+            assertEquals("external", rig.engine.history(".gitignore").first().authorName)
+            assertEquals(0, rig.engine.history(".obsidian/workspace.json").size)
+        }
+    }
+
+    @Test
+    fun `a note edit in the same batch as an ignored file still commits`() = runBlocking {
+        Rig(Files.createTempDirectory("svod-watch-")).use { rig ->
+            Files.writeString(rig.root.resolve(".gitignore"), ".obsidian/workspace*.json\n")
+            rig.engine.ingestExternalChanges(listOf(".gitignore"))
+            Files.createDirectories(rig.root.resolve("notes"))
+            Files.writeString(rig.root.resolve("notes/a.md"), "# A\n")
+            writeWorkspace(rig.root)
+            assertNotNull(rig.engine.ingestExternalChanges(listOf("notes/a.md", ".obsidian/workspace.json")))
+            assertEquals("external", rig.engine.history("notes/a.md").first().authorName)
+            assertEquals(0, rig.engine.history(".obsidian/workspace.json").size)
+        }
+    }
+
+    @Test
+    fun `an ignored file that is already tracked still commits`() = runBlocking {
+        Rig(Files.createTempDirectory("svod-watch-")).use { rig ->
+            writeWorkspace(rig.root)
+            assertNotNull(rig.engine.ingestExternalChanges(listOf(".obsidian/workspace.json")))
+            Files.writeString(rig.root.resolve(".gitignore"), ".obsidian/workspace*.json\n")
+            rig.engine.ingestExternalChanges(listOf(".gitignore"))
+            writeWorkspace(rig.root, "{\"main\":{\"x\":1}}")
+            assertNotNull(rig.engine.ingestExternalChanges(listOf(".obsidian/workspace.json")), "tracked file commits as in git")
+            assertEquals(2, rig.engine.history(".obsidian/workspace.json").size)
+        }
+    }
+
+    @Test
+    fun `engine writes still commit a path that gitignore lists`() = runBlocking {
+        Rig(Files.createTempDirectory("svod-watch-")).use { rig ->
+            Files.writeString(rig.root.resolve(".gitignore"), "drafts/\n")
+            rig.engine.ingestExternalChanges(listOf(".gitignore"))
+            val out = rig.engine.write("drafts/x.md", "# X\n", expectedRevision = null, author = Author("ui", "ui@svod.local"))
+            assertEquals(true, out is dev.svod.engine.core.WriteOutcome.Success)
+            assertEquals(1, rig.engine.history("drafts/x.md").size)
+        }
+    }
+
     private suspend fun <T> eventually(timeoutMs: Long, block: suspend () -> T?): T? =
         withTimeoutOrNull(timeoutMs) { var r = block(); while (r == null) { delay(100); r = block() }; r }
 }

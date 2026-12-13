@@ -399,11 +399,13 @@ class SvodEngine private constructor(
      * full-tree `add .`/`status` walk, which is ~tens of seconds on a large vault and was blocking the
      * write-actor on every engine write). The full-scan [ingestExternalChanges] above stays for
      * post-sync ingest (a merge can touch arbitrary paths the caller doesn't enumerate).
+     *
+     * Untracked paths that `.gitignore` lists are skipped (as the full-tree ingest does); tracked paths commit.
      */
     suspend fun ingestExternalChanges(paths: Collection<String>, author: Author = Author.EXTERNAL): String? = actor.submit {
         cleanOrphanTmp()
         val before = git.headId()
-        val after = git.commitPaths(paths.toList(), "external: ingest working-tree changes", author)
+        val after = git.commitPaths(paths.toList(), "external: ingest working-tree changes", author, skipIgnoredUntracked = true)
         if (after != null && after != before) after else null
     }.also { commit -> if (commit != null) commitListener?.invoke(commit) }
 

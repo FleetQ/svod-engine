@@ -288,7 +288,8 @@ class ObsidianGuideDocsTest {
         listOf(".git/", ".svod/", ".trash/", ".obsidian/", ".gitignore").forEach { assertBackticked(open, it, "## Open your vault in Obsidian") }
         val watcher = Files.readString(engineDir.resolve("src/main/kotlin/dev/svod/engine/watch/FileWatcher.kt"))
         assertTrue("""top == ".git" || top == ".svod"""" in watcher, "FileWatcher's ignore rule changed; update $PAGE '## Open your vault in Obsidian'")
-        assertTrue("does not read `.gitignore`" in open, "$PAGE must say the watcher does not read `.gitignore`")
+        assertTrue(".obsidian/workspace*.json" in open, "$PAGE must recommend ignoring .obsidian/workspace*.json")
+        assertTrue("git rm --cached" in open, "$PAGE must say how to untrack an already-committed file")
 
         withEngine { e, root ->
             // An edit made on disk (as Obsidian does) is committed as `external`.
@@ -298,14 +299,13 @@ class ObsidianGuideDocsTest {
             val last = e.history("notes/a.md").first()
             assertEquals(Author.EXTERNAL.name, last.authorName)
 
-            // The watcher's path-scoped ingest commits Obsidian's workspace file even when .gitignore lists it.
+            // The watcher's path-scoped ingest skips Obsidian's workspace file when .gitignore lists it.
             Files.writeString(root.resolve(".gitignore"), ".obsidian/workspace*.json\n")
             Files.createDirectories(root.resolve(".obsidian"))
             Files.writeString(root.resolve(".obsidian/workspace.json"), "{\"main\":{}}")
             assertNotNull(e.ingestExternalChanges(listOf(".gitignore", ".obsidian/workspace.json")), "the workspace change produced no commit")
             val ws = e.history(".obsidian/workspace.json")
-            assertTrue(ws.isNotEmpty(), "commitPaths now honours .gitignore; $PAGE may recommend ignoring .obsidian/workspace*.json")
-            assertEquals(Author.EXTERNAL.name, ws.first().authorName)
+            assertTrue(ws.isEmpty(), "the path-scoped ingest skips untracked files that .gitignore lists")
         }
     }
 }
