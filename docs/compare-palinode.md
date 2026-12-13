@@ -70,8 +70,9 @@ These come from the security overview, mostly its [Known gaps](security-overview
 - **No encryption at rest** by Svod. Rely on full-disk or volume encryption on the host
   ([Encryption at rest](security-overview.md#encryption-at-rest)).
 - **The audit hash chain has no outside anchor.** Someone with write access to the audit log can
-  rewrite it or cut lines off the end and `audit-verify` will not notice; copy the log or its last
-  hash off the machine.
+  rewrite it or cut lines off the end and `audit-verify` will not notice, and made-up
+  hash-less lines at the start of the file are not detected either; copy the log or its last hash
+  off the machine.
 - **No audit log rotation or retention.** The audit log files grow until the operator rotates them.
 - **Purge does not rewrite git history.** A purged note stays in git history and in sync or backup
   remotes.

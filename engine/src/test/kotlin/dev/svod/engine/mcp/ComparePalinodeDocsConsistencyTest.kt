@@ -11,7 +11,8 @@ import kotlin.test.assertTrue
 /**
  * Keeps docs/compare-palinode.md honest: it is linked from README, the decision guide and llms.txt; every Svod
  * tool and CLI subcommand it names exists; its tool count matches tools/list; any encryption wording matches
- * docs/security-overview.md; it lists Svod's known gaps; and every Palinode fact is marked ⚠️ with a date.
+ * docs/security-overview.md; its "no one-call rollback tool" claim matches tools/list; it lists Svod's known gaps;
+ * and every Palinode fact is marked ⚠️ with the research date.
  */
 class ComparePalinodeDocsConsistencyTest {
 
@@ -87,8 +88,11 @@ class ComparePalinodeDocsConsistencyTest {
         val GAPS = listOf(
             "No encryption at rest", "outside anchor", "cut lines off the end", "SSO", "SCIM", "expiry",
             "not a security boundary", "SOC 2", "rotation or retention", "Purge does not rewrite git history",
-            "secret scan has exceptions",
+            "secret scan has exceptions", "HIPAA", "hash-less lines at the start",
         )
+
+        /** Substrings that would make an advertised tool a way for an agent to roll a note back in one call. */
+        val ROLLBACK_WORDS = listOf("rollback", "roll_back", "revert", "undo")
 
         /** Wording that ties an encryption statement to the host-level encryption the security overview describes. */
         val ENCRYPTION_BASIS = Regex("""\bhost volume\b|\bfull-disk\b|security-overview\.md""", RegexOption.IGNORE_CASE)
@@ -111,7 +115,7 @@ class ComparePalinodeDocsConsistencyTest {
     fun `the Palinode facts in the introduction are marked and dated`() {
         val intro = page.lines().drop(1).takeWhile { !it.startsWith("## ") }.joinToString(" ")
         assertTrue("Palinode is reported" in intro, "$PAGE introduction must describe Palinode as reported")
-        assertTrue("⚠️" in intro && DATE.containsMatchIn(intro), "$PAGE introduction's Palinode facts must be marked ⚠️ with a date")
+        assertTrue("⚠️" in intro && RESEARCH_DATE in intro, "$PAGE introduction's Palinode facts must be marked ⚠️ with $RESEARCH_DATE")
     }
 
     @Test
@@ -145,33 +149,41 @@ class ComparePalinodeDocsConsistencyTest {
         val bad = rows.filter { row ->
             val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
             val theirs = cells.getOrNull(2).orEmpty()
-            cells.size != 3 || "⚠️" !in theirs || !DATE.containsMatchIn(theirs)
+            cells.size != 3 || "⚠️" !in theirs || RESEARCH_DATE !in theirs
         }
-        assertTrue(bad.isEmpty(), "$PAGE Palinode cells must be marked ⚠️ with a YYYY-MM-DD date: $bad")
+        assertTrue(bad.isEmpty(), "$PAGE Palinode cells must be marked ⚠️ with $RESEARCH_DATE: $bad")
     }
 
     @Test
     fun `the Where Palinode is ahead section is not empty and every bullet is marked and dated`() {
         val bullets = bullets("Where Palinode is ahead")
         assertTrue(bullets.size >= 2, "$PAGE '## Where Palinode is ahead' needs at least two '- ' bullets")
-        val bad = bullets.filter { "⚠️" !in it || !DATE.containsMatchIn(it) }
-        assertTrue(bad.isEmpty(), "$PAGE 'Where Palinode is ahead' bullets must be marked ⚠️ with a YYYY-MM-DD date: $bad")
+        val bad = bullets.filter { "⚠️" !in it || RESEARCH_DATE !in it }
+        assertTrue(bad.isEmpty(), "$PAGE 'Where Palinode is ahead' bullets must be marked ⚠️ with $RESEARCH_DATE: $bad")
     }
 
     @Test
     fun `every Palinode mention in What both share is marked and dated`() {
         val items = bullets("What both share")
         assertTrue(items.isNotEmpty(), "$PAGE '## What both share' has no bullets")
-        val bad = items.filter { "Palinode" in it && ("⚠️" !in it || !DATE.containsMatchIn(it)) }
-        assertTrue(bad.isEmpty(), "$PAGE Palinode facts in 'What both share' must be marked ⚠️ with a date: $bad")
+        val bad = items.filter { "Palinode" in it && ("⚠️" !in it || RESEARCH_DATE !in it) }
+        assertTrue(bad.isEmpty(), "$PAGE Palinode facts in 'What both share' must be marked ⚠️ with $RESEARCH_DATE: $bad")
     }
 
     @Test
     fun `every Palinode mention in Where Svod differs is marked and dated`() {
         val items = bullets("Where Svod differs")
         assertTrue(items.size >= 2, "$PAGE '## Where Svod differs' needs at least two '- ' bullets")
-        val bad = items.filter { "Palinode" in it && ("⚠️" !in it || !DATE.containsMatchIn(it)) }
-        assertTrue(bad.isEmpty(), "$PAGE Palinode facts in 'Where Svod differs' must be marked ⚠️ with a date: $bad")
+        val bad = items.filter { "Palinode" in it && ("⚠️" !in it || RESEARCH_DATE !in it) }
+        assertTrue(bad.isEmpty(), "$PAGE Palinode facts in 'Where Svod differs' must be marked ⚠️ with $RESEARCH_DATE: $bad")
+    }
+
+    @Test
+    fun `the page describes Svod's rollback path as it is`() {
+        val rollbackTools = ADVERTISED_TOOLS.filter { tool -> ROLLBACK_WORDS.any { it in tool.lowercase() } }
+        assertTrue(rollbackTools.isEmpty(), "tools/list now has rollback-like tools $rollbackTools; update $PAGE")
+        assertTrue("No one-call rollback tool" in page, "$PAGE must say Svod has no one-call rollback tool")
+        assertTrue("restore" in ADVERTISED_TOOLS, "tools/list no longer has `restore`; update $PAGE")
     }
 
     @Test
