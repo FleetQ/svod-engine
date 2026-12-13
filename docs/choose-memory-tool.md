@@ -55,10 +55,10 @@ coding-agent memory, where automatic capture through hooks is weighed against re
 ### Several agents or people share one memory
 
 One Svod vault serves many agents: each agent gets its own bearer token, and the git commit
-author records who wrote each change. People get roles and per-vault grants, and an agent can be
-bound to the person behind it; see [ADR-0020](adr/0020-team-sharing-users-and-roles.md). Set
-`requireReview` on an agent to hold the facts, policies and procedures it remembers until a person
-approves them. See
+author records who wrote each change. People get personal keys and per-vault grants, and an agent
+can be bound to the person behind it and given a role per vault; see
+[ADR-0020](adr/0020-team-sharing-users-and-roles.md). Set `requireReview` on an agent to hold the
+facts, policies and procedures it remembers until a person approves them. See
 [Svod vs Engram](compare-engram.md) for another shared Markdown + git memory.
 
 ## When Svod is not the right pick

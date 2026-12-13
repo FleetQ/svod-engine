@@ -11,8 +11,8 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps docs/compare-engram.md honest: its sections, its MCP tool count and tool names (the live tools/list), the
- * svod-engine subcommands and Svod facts it relies on, a ⚠️ plus a date on the introduction's Engram facts, a "where Engram fits better" section that admits Svod has no SSO and no hosted tier,
- * linked, dated sources, a ⚠️ plus a date on every Engram table cell and every bullet that names Engram, relative
+ * svod-engine subcommands and Svod facts it relies on, a ⚠️ plus a date on the introduction's Engram facts, a
+ * "where Engram fits better" section that admits Svod has no SSO and no hosted tier, linked, dated sources, a ⚠️ plus a date on every Engram table cell and every bullet that names Engram, relative
  * links that resolve, and links to it from the decision guide, README '## How it compares' and llms.txt.
  */
 class CompareEngramDocsConsistencyTest {
@@ -147,7 +147,7 @@ class CompareEngramDocsConsistencyTest {
     @Test
     fun `the Engram facts in the introduction are marked and dated`() {
         val intro = page.lines().drop(1).takeWhile { !it.startsWith("## ") }.joinToString(" ")
-        assertTrue("Engram" in intro && "reported" in intro, "$PAGE introduction must describe Engram as reported")
+        assertTrue("Engram (rwnalds/engram) is reported" in intro, "$PAGE introduction must describe Engram as reported")
         assertTrue("⚠️" in intro && RESEARCH_DATE in intro, "$PAGE introduction's Engram facts must be marked ⚠️ with $RESEARCH_DATE")
     }
 
@@ -156,7 +156,7 @@ class CompareEngramDocsConsistencyTest {
         val table = section("Where Svod differs")
         listOf(
             "undo-agent", ".trash/", "bearer token", "hash-chained", "requireReview", "Memory review queue",
-            "ADR-0020", "RRF", "contradicts:", "svod-engine lint",
+            "ADR-0020", "RRF", "contradicts:", "svod-engine lint", "no LLM adjudicator",
         ).forEach {
             assertTrue(it in table, "$PAGE '## Where Svod differs' does not mention '$it'")
         }
@@ -170,10 +170,9 @@ class CompareEngramDocsConsistencyTest {
         val body = lines.filter { it.startsWith("|") && it.trim() != "| | Svod | Engram |" && !it.startsWith("|---") }
         val unbolded = body.filter { !it.startsWith("| **") }
         assertTrue(unbolded.isEmpty(), "$PAGE comparison rows must start with '| **aspect**': $unbolded")
-        val rows = body
-        assertTrue(rows.size >= 7, "$PAGE '## Where Svod differs' needs a comparison table, found ${rows.size} rows")
+        assertTrue(body.size >= 7, "$PAGE '## Where Svod differs' needs a comparison table, found ${body.size} rows")
         // Rows are `| **aspect** | Svod | Engram |`; a missing cell must not let another pass.
-        val bad = rows.filter { row ->
+        val bad = body.filter { row ->
             val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
             cells.size != 3 || "⚠️" !in cells[2] || RESEARCH_DATE !in cells[2]
         }

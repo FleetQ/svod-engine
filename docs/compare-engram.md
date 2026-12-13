@@ -1,7 +1,8 @@
 # Svod vs Engram
 
 Svod lets several agents, or several people with their agents, share one memory vault of Markdown
-files in git. ⚠️ Engram (rwnalds/engram) is reported to do the same (as reported 2026-12-11). This page compares the two for teams that share one memory and tries to be fair.
+files in git. ⚠️ Engram (rwnalds/engram) is reported to do the same (as of 2026-12-11). This
+page compares the two for teams that share one memory and tries to be fair.
 Facts about Svod come from this repository. The facts about Engram come from research notes of
 2026-12-11. They were not checked against Engram's own pages yet (see
 [Sources and date](#sources-and-date)), so each one is marked ⚠️ with that date.
@@ -24,9 +25,9 @@ Facts about Svod come from this repository. The facts about Engram come from res
 | **Delete and restore** | `delete` is a soft delete that moves the note to `.trash/` with a commit; the `restore` MCP tool brings it back | ⚠️ Not checked (as of 2026-12-11) |
 | **Who wrote it** | Each agent has its own bearer token and becomes the git commit author (an agent bound to a person commits as that person with a `Svod-Agent:` trailer); every MCP write, every call refused by a per-vault grant role and every rate-limited call goes to a hash-chained, append-only audit log | ⚠️ A token per agent; commit authorship and audit log not checked (as of 2026-12-11) |
 | **Review** | Set per agent with `requireReview`; held facts, policies and procedures wait in the Memory review queue until a person approves them | ⚠️ Not checked (as of 2026-12-11) |
-| **Roles and access** | People are users with roles and per-vault grants, and agents can be bound to a person ([ADR-0020](adr/0020-team-sharing-users-and-roles.md)) | ⚠️ Google sign-in; roles not checked (as of 2026-12-11) |
+| **Roles and access** | People have personal keys, an `admin` flag and per-vault grants; an agent can be bound to a person and given a role per vault (`reader` / `writer` / `maintainer`) ([ADR-0020](adr/0020-team-sharing-users-and-roles.md)) | ⚠️ Google sign-in; roles not checked (as of 2026-12-11) |
 | **Search** | Hybrid search: BM25 full-text plus vectors, fused with RRF | ⚠️ Reported as MiniSearch full-text search only (as of 2026-12-11) |
-| **Contradictions** | `remember` keeps both sides and links them with `contradicts:`; `svod-engine lint` reports contradictions that are still open | ⚠️ Reported to check for contradictions when memory is written (as of 2026-12-11) |
+| **Contradictions** | `remember` compares a new memory with stored memory of the same type and subject, but the engine ships no LLM adjudicator, so a close-but-different pair is stored with `needs-review: true` rather than named a contradiction; a `contradicts:` link keeps both sides, and `svod-engine lint` reports contradictions that are still open | ⚠️ Reported to check for contradictions when memory is written (as of 2026-12-11) |
 
 What this means in practice: if your team needs to answer "which agent changed this, when, and
 how do we roll it back?" from git history and an audit log, Svod does that today.
@@ -39,8 +40,9 @@ how do we roll it back?" from git history and an audit log, Svod does that today
   (as reported 2026-12-11). Svod has no hosted tier and no one-click deploy template: you run
   the engine yourself.
 - **Contradiction checks at write time.** ⚠️ Engram is reported to check for contradictions when
-  memory is written (as reported 2026-12-11; whether on every write was not checked). Svod
-  records a contradiction with a `contradicts:` link and leaves it to `svod-engine lint` and a person.
+  memory is written (as reported 2026-12-11; whether on every write was not checked). Svod ships
+  no contradiction detector: `remember` flags a close-but-different memory with `needs-review: true`,
+  and a `contradicts:` link is left to `svod-engine lint` and a person.
 
 ## Sources and date
 
