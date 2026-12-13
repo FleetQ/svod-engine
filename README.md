@@ -758,6 +758,8 @@ Buying on governance (access policies, audit receipts, tenant isolation)? See [S
 
 Want git-audited shared memory with one commit per change? See [Svod vs Medha](docs/compare-medha.md).
 
+Want git-first memory where writes are reviewable commits? See [Svod vs Hypermnesic](docs/compare-hypermnesic.md).
+
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
 ---
