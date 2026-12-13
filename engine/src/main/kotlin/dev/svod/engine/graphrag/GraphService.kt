@@ -177,7 +177,7 @@ class GraphService(
         // file read, which keeps `status()` off the write actor and off any blocking call — see
         // [currentHead].
         val head = index.headCommitIndexed()
-        val paths = index.indexedPaths()
+        val paths = index.embeddablePaths()
 
         progress = "link graph"
         val linkGraph = LinkIndex(engine.root).use { it.graph() }
@@ -603,7 +603,8 @@ class GraphService(
         val known = HashSet<String>(snapshot.graph.nodes.size + snapshot.meta.attachedPaths.size)
         known.addAll(snapshot.graph.nodes)
         known.addAll(snapshot.meta.attachedPaths)
-        val fresh = index.indexedPaths().asSequence().filter { it !in known }.sorted().toList()
+        // Skipped types (`embedder.skipTypes`) never get a vector, so they would sit in `fresh` as pending forever.
+        val fresh = index.embeddablePaths().asSequence().filter { it !in known }.sorted().toList()
         if (fresh.isEmpty()) {
             pendingCount = 0
             // Nothing new, but the notes attached earlier may have drifted — that is precisely the

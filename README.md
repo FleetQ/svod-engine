@@ -758,6 +758,8 @@ Buying on governance (access policies, audit receipts, tenant isolation)? See [S
 
 Sharing one memory vault between several agents or people? See [Svod vs Engram](docs/compare-engram.md).
 
+Want git-audited shared memory with one commit per change? See [Svod vs Medha](docs/compare-medha.md).
+
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
 ---
@@ -778,10 +780,16 @@ dependency. The engine stays vendor-agnostic (see
 [`server.json`](server.json) at the repo root is the manifest for the official
 [MCP Registry](https://registry.modelcontextprotocol.io). Publishing is a manual step for the
 maintainer: install `mcp-publisher`, run `mcp-publisher login github`, then `mcp-publisher publish`
-from the repo root. The same title, description and links can be reused when listing Svod on
-glama.ai, mcpservers.org and mcp.directory.
+from the repo root.
 
-The manifest describes the local endpoint `http://127.0.0.1:7518/mcp` (streamable HTTP) with an
+[`glama.json`](glama.json) at the repo root lets the listed maintainers claim the Svod listing on
+glama.ai: sign in to glama.ai with a GitHub account named in `maintainers`, then claim the server. Once
+claimed, check the listing's title, description and links against `server.json`.
+
+For mcpservers.org and mcp.directory, the title, description and links in `server.json` are still
+reused by hand.
+
+`server.json` describes the local endpoint `http://127.0.0.1:7518/mcp` (streamable HTTP) with an
 `Authorization: Bearer <agent token>` header; tokens come from the `agents` list in your svod config
 and are never stored in the manifest. Binaries are on the
 [Releases page](https://github.com/FleetQ/svod-engine/releases/latest).
@@ -829,6 +837,8 @@ bumping it, bump `version` in `server.json`, in `gemini-extension.json`, in `.cl
 `.claude-plugin/marketplace.json` too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and
 `ClaudeCodePluginManifestTest` fail until they match. `llms.txt` and this README state no version number, which
 `LlmsTxtConsistencyTest` and `ReadmeConsistencyTest` check. These five files are `version_files` in `.harness/release.json`.
+`glama.json` has no version: `GlamaManifestTest` checks its schema, its `maintainers`, that it holds no other
+fields (no token or endpoint), and that this README and `llms.txt` link it.
 
 ## Layout
 

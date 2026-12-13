@@ -56,6 +56,7 @@ object VaultEval {
                 reranker = reranker,
                 rerankTopK = rc.topK,
                 includeMessyInRecall = config.includeMessyInRecall,
+                skipEmbedTypes = ec.skipTypes,
             )
         } catch (e: Exception) {
             throw lockError(e) ?: e
