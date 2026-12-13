@@ -90,8 +90,21 @@ class WebViewerTouchTargetsTest {
     }
 
     @Test
+    fun `search form, merge editor and offline Retry get touch sizes on touch screens`() {
+        val (_, block) = touchBlock(css())
+        val search = rule(block, ".search-form input, .search-form select, .search-form button")
+        assertTrue(search.contains("min-height: 44px"), "the search fields, mode select and Search button are at least 44px tall")
+        assertTrue(search.contains("font-size: 16px"), "16px stops iOS Safari zooming in on focus")
+        assertTrue(rule(block, ".search-form, .search-row").contains("gap: 8px"), "the larger search controls keep space between them")
+        assertTrue(rule(block, ".merge-edit").contains("font-size: 16px"), "16px stops iOS Safari zooming in on the merge editor")
+        val retry = rule(block, ".offline button")
+        assertTrue(retry.contains("min-height: 44px"), "the offline Retry button is at least 44px tall")
+        assertTrue(retry.contains("font-size: 16px"), "the offline Retry button uses a touch-size label")
+    }
+
+    @Test
     fun `the desktop layout is unchanged`() {
-        val css = css()
+        val css = css().replace("\r\n", "\n") // a CRLF checkout must not hide the multi-line merge-edit rule
         val (_, block, end) = touchBlock(css)
         assertFalse(block.contains("!important"), "the touch block wins by source order, not !important")
         assertTrue(css.substring(end + 1).isBlank(), "the touch block sits after every other rule")
@@ -99,6 +112,9 @@ class WebViewerTouchTargetsTest {
             ".review-actions button, .review-tools button { margin: 0; padding: 4px 12px; font-size: 12px; }",
             ".conflict-actions button { margin: 0; padding: 4px 12px; font-size: 12px; }",
             "--header-h: 52px;",
+            ".search-form button { align-self: flex-start; margin-top: 2px; }",
+            ".search-row { display: flex; gap: 6px; }",
+            "font-family: var(--mono); font-size: 12px; line-height: 1.5;\n}\n.merge-edit:focus",
         )) assertTrue(css.contains(desktop), "the desktop rule '$desktop' stays as it was")
     }
 }
