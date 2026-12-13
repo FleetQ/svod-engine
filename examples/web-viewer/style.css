@@ -121,6 +121,10 @@ body {
   .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
   .conflicts .merge3 { grid-template-columns: 1fr; } /* beats the 3-column rule below */
 }
+/* "Back to results" in the note and diff heads: one-column layout only. button.ghost.linkish sets
+   display: inline, so these selectors repeat it to win on specificity. */
+button.ghost.linkish.back-link[hidden] { display: none; }
+@media (min-width: 1101px) { button.ghost.linkish.back-link { display: none; } }
 /* Phones: drop the tagline and let the URL field shrink so the status pill stays on screen. */
 @media (max-width: 640px) {
   .tag { display: none; }
