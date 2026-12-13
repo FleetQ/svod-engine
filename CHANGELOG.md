@@ -3,6 +3,22 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased
+
+### Changed
+
+- New config key `embedder.skipTypes` (default `["session"]`): notes whose frontmatter `type` is in the list
+  are keyword-indexed but never embedded. Matching is case-insensitive; an empty list embeds every note. By
+  default this covers captured session transcripts (`type: session`, under `messy/sessions/`): search and
+  recall exclude them unconditionally, so their vectors were never read, yet every chunk went through the
+  embedder (on 2026-12-13 a batch of headless `claude -p` transcripts held a local Ollama at its 4-CPU limit
+  for about three hours). Skipped notes are not counted as missing vectors and are left out of the theme
+  graph, which places notes by their vectors. Removing a type embeds its notes on the next start; adding one
+  keeps the vectors already stored until the note changes or a forced re-embed (`reembed`, or a same-dimension
+  model switch) drops them. Listing a memory type (`fact`, `policy`, ...) is allowed but takes those notes out
+  of the semantic half of search; `remember` still embeds the new memory to classify it. The App API contract
+  does not change.
+
 ## v1.36.0 — 2026-12-11 (App API contract 0.43.0, additive)
 
 Agents get narrower permissions (a READ_ONLY tool set and per-agent tool allowlists), and their actions go into a

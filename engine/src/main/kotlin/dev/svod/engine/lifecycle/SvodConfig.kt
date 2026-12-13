@@ -313,6 +313,12 @@ data class SvodConfig(
         val batchSize: Int? = null,
         /** Per-request timeout for HTTP providers, seconds (generous for serverless cold starts). */
         val requestTimeoutSeconds: Int = 60,
+        /**
+         * Frontmatter `type` values whose notes are keyword-indexed but never embedded (case-insensitive).
+         * The default skips captured session transcripts, which search and recall never return.
+         * An empty list embeds every note.
+         */
+        val skipTypes: List<String> = listOf("session"),
     )
 
     /**
@@ -634,6 +640,7 @@ data class SvodConfig(
             maxThreads = embedder.maxThreads,
             batchSize = embedder.batchSize ?: if (isRemote) 96 else 32,
             requestTimeoutSeconds = embedder.requestTimeoutSeconds,
+            skipTypes = embedder.skipTypes.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet(),
         )
     }
 

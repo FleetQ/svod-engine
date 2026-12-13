@@ -59,6 +59,8 @@ class IndexService(
     private val rerankTopK: Int = 50,
     /** When true, `messy/` drafts are NOT quarantined from default recall (config toggle snapshot). */
     private val includeMessyInRecall: Boolean = false,
+    /** Lower-case frontmatter `type` values that are keyword-indexed but never embedded (config `embedder.skipTypes`). */
+    private val skipEmbedTypes: Set<String> = setOf("session"),
 ) : AutoCloseable {
 
     /** Whether `messy/` drafts take part in recall — the snapshot `LuceneIndex.buildFilter` obeys, for recall surfaces outside the index. */
@@ -186,7 +188,7 @@ class IndexService(
         // for this (model, dim, HEAD): do nothing rather than re-embed. Non-empty ⇒ resume just the
         // delta. This is the resume-across-restarts guarantee, made observable.
         val head = exec.submit<String?> { reader.headCommit() }.get()
-        val missing = exec.submit<List<String>> { index.pathsMissingVectors() }.get()
+        val missing = exec.submit<List<String>> { index.pathsMissingVectors(skipEmbedTypes) }.get()
         if (missing.isEmpty()) {
             log.info("semantic index up-to-date at HEAD {} (model {}); nothing to embed", shortHead(head), emb.model)
             transition(EmbeddingState.IDLE)
@@ -237,7 +239,7 @@ class IndexService(
     }
 
     /** Embed every file still missing vectors (resumable backlog). Throttled + checkpointed. */
-    private fun embedBacklog() = embedPass(exec.submit<List<String>> { index.pathsMissingVectors() }.get(), force = false)
+    private fun embedBacklog() = embedPass(exec.submit<List<String>> { index.pathsMissingVectors(skipEmbedTypes) }.get(), force = false)
 
     /**
      * Re-embed [paths] (force ⇒ re-embed even chunks that already have a vector). Files are packed
@@ -262,6 +264,7 @@ class IndexService(
             val plan = exec.submit<EmbedPlan?> { planEmbed(path, head, force) }.get()
             if (plan == null) exec.submit { index.deletePath(path) }.get()
             else if (plan.toEmbed.isNotEmpty()) plans.add(plan)
+            else if (plan.dropVectors) exec.submit { finishEmbed(path, plan, emptyMap()) }.get()
         }
         embeddingTotal.set(plans.sumOf { it.toEmbed.size })
         if (plans.isEmpty()) {
@@ -463,6 +466,9 @@ class IndexService(
 
     /** Every note path currently in the index. `private: true` notes are absent — they are never indexed. */
     fun indexedPaths(): Set<String> = index.pathBlobMap().keys
+
+    /** [indexedPaths] minus the notes whose `type` is never embedded (`embedder.skipTypes`): they never get a vector. */
+    fun embeddablePaths(): Set<String> = indexedPaths() - index.pathsOfTypes(skipEmbedTypes)
 
     /**
      * A single note-level vector: the L2-normalised mean of the note's chunk vectors, or null when the
@@ -811,7 +817,7 @@ class IndexService(
         if (doc.chunks.isEmpty()) return null
         val emb = embedder
 
-        val chunkDocs = if (!emb.isActive) {
+        val chunkDocs = if (!emb.isActive || !embeddable(doc)) {
             doc.chunks.map { LuceneIndex.ChunkDoc(it, null) }
         } else {
             val reusable = if (force) emptyMap() else index.existingVectors(path)
@@ -827,6 +833,9 @@ class IndexService(
         }
         return FileDocs(blob, doc.tags, doc.created, memoryMetaOf(doc), chunkDocs)
     }
+
+    /** A note whose `type` is in [skipEmbedTypes] stays keyword-only: no embedder call, no vector. */
+    private fun embeddable(doc: ParsedDoc): Boolean = doc.type == null || doc.type !in skipEmbedTypes
 
     /** Apply prepared docs to Lucene (MUST run on [exec]). Null prep ⇒ delete the path. */
     private fun applyDocs(path: String, prep: FileDocs?) {
@@ -844,6 +853,8 @@ class IndexService(
         val chunks: List<Chunk>,
         val reusable: Map<String, FloatArray>,
         val toEmbed: List<Chunk>,
+        /** A skipped-type note that still holds vectors: rewrite it without them. */
+        val dropVectors: Boolean = false,
     )
 
     /** Read git + decide what needs embedding (MUST run on [exec]; pure reads, no embedding). */
@@ -853,6 +864,12 @@ class IndexService(
         val doc = MarkdownChunker.parse(String(bytes, Charsets.UTF_8))
         if (doc.private) return null // `private: true` ⇒ never embed (mirrors prepare(); caller deletes the path)
         if (doc.chunks.isEmpty()) return null
+        if (!embeddable(doc)) {
+            // A type added to `embedder.skipTypes` after the note was embedded: drop its vectors on this
+            // pass rather than keep ones from a model that may since have been replaced.
+            val stale = index.existingVectors(path).isNotEmpty()
+            return EmbedPlan(path, blob, doc.tags, doc.created, memoryMetaOf(doc), doc.chunks, emptyMap(), emptyList(), stale)
+        }
         val reusable = if (force) emptyMap() else index.existingVectors(path)
         val toEmbed = doc.chunks.filter { it.contentHash !in reusable }
         return EmbedPlan(path, blob, doc.tags, doc.created, memoryMetaOf(doc), doc.chunks, reusable, toEmbed)

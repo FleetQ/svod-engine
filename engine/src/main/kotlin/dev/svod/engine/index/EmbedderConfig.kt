@@ -53,6 +53,8 @@ data class EmbedderConfig(
     val batchSize: Int = 32,
     /** Per-request timeout for HTTP providers (generous, to ride out serverless cold starts). */
     val requestTimeoutSeconds: Int = 60,
+    /** Lower-case frontmatter `type` values that are keyword-indexed but never embedded. */
+    val skipTypes: Set<String> = setOf("session"),
 ) {
     /** Canonical provider name for the App API (local-onnx / local-ollama / remote-openai / none). */
     val providerName: String get() = when (provider) {

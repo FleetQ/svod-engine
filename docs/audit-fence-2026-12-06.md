@@ -47,11 +47,11 @@ from a memory to its source.
 **(d) Recall hides retired notes.**
 
 - `search` and `context_pack` hide provisional, revoked, superseded and expired memories by default and report a
-  `withheld` count per reason (SvodMcpServer.kt:455, SvodMcpServer.kt:458, IndexService.kt:656-659).
-- Point-in-time queries apply the same lifecycle filter at the `asOf` commit: `searchAsOf` (IndexService.kt:547)
-  and `enumerateAsOf` (IndexService.kt:575); `readAt` and `provenanceAt` (IndexService.kt:585, IndexService.kt:588)
+  `withheld` count per reason (SvodMcpServer.kt:455, SvodMcpServer.kt:458, IndexService.kt:662-665).
+- Point-in-time queries apply the same lifecycle filter at the `asOf` commit: `searchAsOf` (IndexService.kt:553)
+  and `enumerateAsOf` (IndexService.kt:581); `readAt` and `provenanceAt` (IndexService.kt:591, IndexService.kt:594)
   then read a note and its last commit at that point without filtering. An `asOf` search reports no `withheld`
-  counts (IndexService.kt:568).
+  counts (IndexService.kt:574).
 
 **(e) Lint.** `VaultLint` is read-only and has nine finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
 `UNRESOLVED_CONTRADICTION`, `STALE`, `PENDING_REVIEW`, `BROKEN_LINK`, `DUPLICATE`, `MISSING_CODE_REF` and `SECRET`
@@ -123,7 +123,7 @@ What Part 1 can reuse:
   (MemoryReview.kt:263-266);
 - the review queue and its approve, decline and reopen actions (MemoryReview.kt:161);
 - `VaultLint` as a read-only report to extend with new kinds (VaultLint.kt:19);
-- the `withheld` counts in search and context_pack (IndexService.kt:656-659).
+- the `withheld` counts in search and context_pack (IndexService.kt:662-665).
 
 What Part 1 must build:
 
