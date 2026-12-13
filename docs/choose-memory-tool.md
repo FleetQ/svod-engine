@@ -20,8 +20,9 @@ and conflicts, lands in an append-only audit log. See
 [Svod vs Letta Context Repositories](compare-letta.md) for git-backed memory, and
 [ADR-0001](adr/0001-integrity-core.md) for the single-writer, atomic, git-backed core. For a
 governance-led evaluation (access policies, audit receipts, tenant isolation), see
-[Svod vs Statewave](compare-statewave.md). For an MCP server that is reported to commit
-every memory change to git, see [Svod vs Medha](compare-medha.md).
+[Svod vs Statewave](compare-statewave.md). For an agent memory reported to keep Markdown in git
+with diff, blame and rollback tools, see [Svod vs Palinode](compare-palinode.md). For an MCP server
+that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md).
 
 ### You want Markdown you can read and edit
 
@@ -78,6 +79,7 @@ coding-agent memory, where automatic capture through hooks is weighed against re
 - [Svod vs Medha](compare-medha.md)
 - [Svod vs Mem0](compare-mem0.md)
 - [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md)
+- [Svod vs Palinode](compare-palinode.md)
 - [Svod vs Statewave](compare-statewave.md)
 - [Svod vs Zep](compare-zep.md)
 - [Moving off Supermemory](migrate-from-supermemory.md)
