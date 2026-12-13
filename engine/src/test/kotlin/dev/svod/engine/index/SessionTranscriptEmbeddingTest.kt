@@ -125,4 +125,41 @@ class SessionTranscriptEmbeddingTest {
             }
         }
     }
+
+    @Test
+    fun `skipped notes are left out of the paths the theme graph places`() {
+        IndexFixture.create().use { fx ->
+            runBlocking {
+                fx.seed(session, sessionBody)
+                fx.seed(normal, normalBody)
+            }
+            fx.newIndex(FakeEmbedder("fake-v1")).use { idx ->
+                assertEquals(setOf(session, normal), idx.indexedPaths())
+                assertEquals(setOf(normal), idx.embeddablePaths(), "a skipped note never gets a vector, so the graph must not wait for one")
+            }
+        }
+    }
+
+    @Test
+    fun `a type added to the list loses its stored vectors on a forced re-embed`() {
+        IndexFixture.create().use { fx ->
+            runBlocking {
+                fx.seed(session, sessionBody)
+                fx.seed(normal, normalBody)
+            }
+            fx.newIndex(FakeEmbedder("fake-v1"), skipEmbedTypes = emptySet()).use { idx ->
+                assertNotNull(idx.noteVector(session), "embedded while `session` is not skipped")
+            }
+
+            val second = FakeEmbedder("fake-v1")
+            fx.newIndex(second, skipEmbedTypes = setOf("session")).use { idx ->
+                assertNotNull(idx.noteVector(session), "a restart alone keeps the stored vectors")
+                idx.reembed()
+                await { second.passageCalls.get() >= 1 && idx.embeddingStatus().state == IndexService.EmbeddingState.IDLE }
+                assertNull(idx.noteVector(session), "the forced re-embed drops the skipped note's vectors")
+                assertNotNull(idx.noteVector(normal))
+                assertEquals(1, second.passageCalls.get(), "only the normal note is re-embedded")
+            }
+        }
+    }
 }

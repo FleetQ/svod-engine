@@ -102,6 +102,16 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
         missing.toList()
     }
 
+    /** Paths of the notes whose stored `type` is one of [types] (lower-case, as indexed). */
+    fun pathsOfTypes(types: Set<String>): Set<String> = withSearcher { s ->
+        if (types.isEmpty() || s.indexReader.numDocs() == 0) return@withSearcher emptySet()
+        val qb = BooleanQuery.Builder()
+        for (t in types) qb.add(TermQuery(Term("type", t)), BooleanClause.Occur.SHOULD)
+        val td = s.search(qb.build(), s.indexReader.numDocs())
+        val sf = s.storedFields()
+        td.scoreDocs.mapTo(HashSet()) { sf.document(it.doc).get("path") }
+    }
+
     /** contentHash → embedding for the chunks currently indexed under [path] (reuse source). */
     fun existingVectors(path: String): Map<String, FloatArray> = withSearcher { s ->
         if (s.indexReader.numDocs() == 0) return@withSearcher emptyMap()

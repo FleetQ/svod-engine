@@ -11,11 +11,13 @@ independently of the engine; each entry notes the contract version it ships.
   are keyword-indexed but never embedded. Matching is case-insensitive; an empty list embeds every note. By
   default this covers captured session transcripts (`type: session`, under `messy/sessions/`): search and
   recall exclude them unconditionally, so their vectors were never read, yet every chunk went through the
-  embedder (a batch of headless `claude -p` transcripts kept a local Ollama at its CPU limit for hours).
-  Skipped notes are not counted as missing vectors, so the embedding backlog does not list them. Applies to
-  the incremental sync, the resume pass and a forced re-embed. Removing a type from the list embeds its notes
-  on the next start; adding one keeps the vectors already stored until the note changes or a forced re-embed.
-  The App API contract does not change.
+  embedder (on 2026-12-13 a batch of headless `claude -p` transcripts held a local Ollama at its 4-CPU limit
+  for about three hours). Skipped notes are not counted as missing vectors and are left out of the theme
+  graph, which places notes by their vectors. Removing a type embeds its notes on the next start; adding one
+  keeps the vectors already stored until the note changes or a forced re-embed (`reembed`, or a same-dimension
+  model switch) drops them. Listing a memory type (`fact`, `policy`, ...) is allowed but takes those notes out
+  of the semantic half of search; `remember` still embeds the new memory to classify it. The App API contract
+  does not change.
 
 ## v1.36.0 — 2026-12-11 (App API contract 0.43.0, additive)
 

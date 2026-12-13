@@ -264,6 +264,7 @@ class IndexService(
             val plan = exec.submit<EmbedPlan?> { planEmbed(path, head, force) }.get()
             if (plan == null) exec.submit { index.deletePath(path) }.get()
             else if (plan.toEmbed.isNotEmpty()) plans.add(plan)
+            else if (plan.dropVectors) exec.submit { finishEmbed(path, plan, emptyMap()) }.get()
         }
         embeddingTotal.set(plans.sumOf { it.toEmbed.size })
         if (plans.isEmpty()) {
@@ -465,6 +466,9 @@ class IndexService(
 
     /** Every note path currently in the index. `private: true` notes are absent — they are never indexed. */
     fun indexedPaths(): Set<String> = index.pathBlobMap().keys
+
+    /** [indexedPaths] minus the notes whose `type` is never embedded (`embedder.skipTypes`): they never get a vector. */
+    fun embeddablePaths(): Set<String> = indexedPaths() - index.pathsOfTypes(skipEmbedTypes)
 
     /**
      * A single note-level vector: the L2-normalised mean of the note's chunk vectors, or null when the
@@ -849,6 +853,8 @@ class IndexService(
         val chunks: List<Chunk>,
         val reusable: Map<String, FloatArray>,
         val toEmbed: List<Chunk>,
+        /** A skipped-type note that still holds vectors: rewrite it without them. */
+        val dropVectors: Boolean = false,
     )
 
     /** Read git + decide what needs embedding (MUST run on [exec]; pure reads, no embedding). */
@@ -858,8 +864,14 @@ class IndexService(
         val doc = MarkdownChunker.parse(String(bytes, Charsets.UTF_8))
         if (doc.private) return null // `private: true` ⇒ never embed (mirrors prepare(); caller deletes the path)
         if (doc.chunks.isEmpty()) return null
+        if (!embeddable(doc)) {
+            // A type added to `embedder.skipTypes` after the note was embedded: drop its vectors on this
+            // pass rather than keep ones from a model that may since have been replaced.
+            val stale = index.existingVectors(path).isNotEmpty()
+            return EmbedPlan(path, blob, doc.tags, doc.created, memoryMetaOf(doc), doc.chunks, emptyMap(), emptyList(), stale)
+        }
         val reusable = if (force) emptyMap() else index.existingVectors(path)
-        val toEmbed = if (embeddable(doc)) doc.chunks.filter { it.contentHash !in reusable } else emptyList()
+        val toEmbed = doc.chunks.filter { it.contentHash !in reusable }
         return EmbedPlan(path, blob, doc.tags, doc.created, memoryMetaOf(doc), doc.chunks, reusable, toEmbed)
     }
 
