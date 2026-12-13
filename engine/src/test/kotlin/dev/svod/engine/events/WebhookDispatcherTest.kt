@@ -97,6 +97,14 @@ class WebhookDispatcherTest {
     }
 
     @Test
+    fun `slack text escapes control characters so a path cannot mention or link`() {
+        val ev = SvodEvent("commit.created", 1L, kotlinx.serialization.json.buildJsonObject { put("path", "notes/<!channel>&<https://x|y>.md") })
+        val text = WebhookDispatcher.slackBody(ev)["text"]!!.jsonPrimitive.content
+        assertTrue('<' !in text && '>' !in text, text)
+        assertTrue("&lt;!channel&gt;&amp;" in text, text)
+    }
+
+    @Test
     fun `a secretRef signs the body with HMAC-SHA256`() {
         val secretFile = Files.createTempFile("svod-hook-", ".secret")
         Files.writeString(secretFile, "hook-secret\n")

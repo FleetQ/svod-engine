@@ -106,7 +106,15 @@ class SvodNode private constructor(
             // UI shows "edited on <machineA> vs <machineB>". An explicit config.hostId still wins.
             val hostId = HostIdentity.resolve(config.hostId)
             val vaults = VaultManager.open(config, workScope, eventBus, hostId)
+            // Opt-in outbound webhooks: read once here, so changing them needs a restart. Started before the
+            // API, MCP server and schedulers so the events of startup syncs and early writes are delivered too.
+            val webhooks = config.webhooks.takeIf { it.isNotEmpty() }?.let { hooks ->
+                dev.svod.engine.events.WebhookDispatcher(
+                    workScope, eventBus, hooks, dev.svod.engine.sync.RemoteGuard(config.denyPrivateRemotes),
+                )
+            }
             try {
+                webhooks?.start()
                 // Per-agent vault scoping: each vault has its own tool set (own engine/index/audit).
                 // A call selects its target vault (default = the agent's first grant); the MCP layer
                 // enforces the agent's grant, so a multi-grant agent can reach every granted vault and
@@ -363,17 +371,11 @@ class SvodNode private constructor(
                 // as a coarse polling safety-net for hosts where native watching doesn't fire).
                 sourceWatch.start()
 
-                // Opt-in outbound webhooks: read once here, so changing them needs a restart.
-                val webhooks = config.webhooks.takeIf { it.isNotEmpty() }?.let { hooks ->
-                    dev.svod.engine.events.WebhookDispatcher(
-                        workScope, eventBus, hooks, dev.svod.engine.sync.RemoteGuard(config.denyPrivateRemotes),
-                    ).also { it.start() }
-                }
-
                 ready.set(true)
                 eventBus.publish(dev.svod.engine.events.EventTypes.ENGINE_STATUS) { put("status", "ready") }
                 return SvodNode(config, vaults, eventBus, mcp, api, backup, sourceScheduler, backupScheduler, syncScheduler, graphScheduler, sourceWatch, ready, workScope, webhooks)
             } catch (t: Throwable) {
+                runCatching { webhooks?.stop() }
                 vaults.close()
                 throw t
             }

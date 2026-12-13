@@ -18,7 +18,7 @@ independently of the engine; each entry notes the contract version it ships.
   outside 1–30 s. Webhooks are read at startup.
 - New live event `memory.review_pending { vault, path, commit, agentId, tool, reason }`: published when an
   agent's MCP `remember`, `extract_memories`, write, edit or cross-vault move lands `provisional` in the
-  Memory review queue (reason `requireReview`, `extracted`, `personalData` or `contentRule`). The WebSocket
+  Memory review queue (reason `requireReview`, `requested`, `extracted`, `personalData` or `contentRule`). The WebSocket
   stream gains the type; the contract change is additive and the version stays 0.43.0.
 
 ## v1.36.0 — 2026-12-13 (App API contract 0.43.0, additive)

@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -116,7 +117,8 @@ class WebhookDispatcher(
         for (attempt in 1..maxAttempts) {
             val failure: String = try {
                 guard.check(a.hook.url)
-                val code = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+                // Async + await: stop() cancels an in-flight request instead of leaving it blocking an IO thread.
+                val code = http.sendAsync(request, HttpResponse.BodyHandlers.discarding()).await().statusCode()
                 when {
                     code in 200..299 -> return
                     code == 429 || code >= 500 -> "HTTP $code"
@@ -129,9 +131,6 @@ class WebhookDispatcher(
                 throw e
             } catch (e: RemoteGuard.Refused) {
                 log.warn("{}: {} not delivered: {}", a.label, ev.type, e.message)
-                return
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
                 return
             } catch (e: Exception) {
                 e.javaClass.simpleName
@@ -157,10 +156,14 @@ class WebhookDispatcher(
             str(ev.data, "commit")?.let { put("commit", it) }
         }
 
-        /** A Slack incoming-webhook body: one line of the same metadata. */
+        /**
+         * A Slack incoming-webhook body: one line of the same metadata. Values are escaped (`&`, `<`, `>`) so
+         * an agent-chosen note path such as `notes/<!channel>.md` cannot become a mention or a spoofed link.
+         */
         fun slackBody(ev: SvodEvent): JsonObject {
             val d = jsonBody(ev)
             fun s(k: String) = (d[k] as? JsonPrimitive)?.content
+                ?.replace("&", "&amp;")?.replace("<", "&lt;")?.replace(">", "&gt;")
             val text = buildString {
                 append("Svod ").append(ev.type)
                 s("path")?.let { append(": ").append(it) }

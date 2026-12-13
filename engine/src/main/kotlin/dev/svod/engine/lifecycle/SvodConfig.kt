@@ -816,9 +816,9 @@ data class SvodConfig(
         val CONTENT_RULE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
         val CONTENT_RULE_ACTIONS = listOf("reject", "review")
         /** Live event types a webhook may subscribe to. */
-        val WEBHOOK_EVENTS = listOf(
-            "commit.created", "conflict", "agent.activity", "memory.review_pending", "sync.finished", "source.synced",
-        )
+        val WEBHOOK_EVENTS = with(dev.svod.engine.events.EventTypes) {
+            listOf(COMMIT_CREATED, CONFLICT, AGENT_ACTIVITY, MEMORY_REVIEW_PENDING, SYNC_FINISHED, SOURCE_SYNCED)
+        }
         val WEBHOOK_FORMATS = listOf("json", "slack")
 
         // `user:password@host` userinfo in a URL-style remote (https://, ssh://, git://). The scp

@@ -10,6 +10,7 @@ import dev.svod.engine.security.PersonalDataScanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,7 +53,7 @@ class MemoryReviewEventTest {
             events.filter { it.type == EventTypes.MEMORY_REVIEW_PENDING }
         }
 
-        override fun close() { index.close(); engine.close() }
+        override fun close() { index.close(); engine.close(); scope.cancel() }
     }
 
     private fun SvodEvent.s(key: String): String? = data[key]?.jsonPrimitive?.content
@@ -89,6 +90,16 @@ class MemoryReviewEventTest {
             }
             assertTrue(got.isEmpty(), "an active memory waits for nobody")
             assertTrue(fx.events.any { it.type == EventTypes.COMMIT_CREATED }, "commit.created is still published")
+        }
+    }
+
+    @Test
+    fun `remember asking for provisional itself names requested as the reason`() {
+        Fixture(requireReview = false).use { fx ->
+            val got = fx.pending {
+                fx.tools.remember(fx.agent, "The deploy window is Tuesday.", "fact", null, null, null, "provisional", null, null)
+            }
+            assertEquals(listOf("requested"), got.map { it.s("reason") })
         }
     }
 

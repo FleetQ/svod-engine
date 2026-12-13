@@ -98,9 +98,18 @@ class SvodTools(
         }
     }
 
-    /** `personalData` when the write added personal data, else `contentRule` (a `review` content rule matched). */
-    private fun reviewReason(personal: List<dev.svod.engine.security.PersonalDataScanner.Finding>): String =
-        if (personal.isNotEmpty()) "personalData" else "contentRule"
+    /**
+     * Why a gated write waits for review: `personalData` when it added personal data, `contentRule` when a
+     * `review` content rule matched, null when neither (the write is not held back by the gates).
+     */
+    private fun reviewReason(
+        personal: List<dev.svod.engine.security.PersonalDataScanner.Finding>,
+        rules: List<ContentRuleScanner.Finding>,
+    ): String? = when {
+        personal.isNotEmpty() -> "personalData"
+        rules.isNotEmpty() -> "contentRule"
+        else -> null
+    }
 
     // ---- read-only tools ----
 
@@ -1050,9 +1059,9 @@ class SvodTools(
                     eventBus.publish(EventTypes.AGENT_ACTIVITY) { put("agentId", agent.agentId); put("tool", "remember"); put("path", path); put("commit", outcome.commit); putVault() }
                     eventBus.publish(EventTypes.COMMIT_CREATED) { put("commit", outcome.commit); put("path", path); put("author", agent.author.name); put("agentId", agent.agentId); putVault() }
                     if (st == "provisional") {
-                        val reason = when {
-                            personal.isNotEmpty() || rules.isNotEmpty() -> reviewReason(personal)
+                        val reason = reviewReason(personal, rules) ?: when {
                             extracted -> "extracted"
+                            callerStatus != null -> "requested" // the agent asked for `provisional` itself
                             else -> "requireReview"
                         }
                         publishReviewPending(agent, if (extracted) "extract_memories" else "remember", path, outcome.commit, reason)
@@ -1286,9 +1295,7 @@ class SvodTools(
         eventBus.publish(EventTypes.COMMIT_CREATED) {
             put("commit", written.commit); put("path", written.path); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
         }
-        if (personal.isNotEmpty() || rules.isNotEmpty()) {
-            publishReviewPending(agent, "move", written.path, written.commit, reviewReason(personal))
-        }
+        reviewReason(personal, rules)?.let { publishReviewPending(agent, "move", written.path, written.commit, it) }
     }
 
     // ---- MCP resources (read-only; recall's visibility, not `read`'s) ----
@@ -1411,9 +1418,7 @@ class SvodTools(
                 eventBus.publish(EventTypes.COMMIT_CREATED) {
                     put("commit", outcome.commit); put("path", outcome.path); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
                 }
-                if (personalData.isNotEmpty() || contentRules.isNotEmpty()) {
-                    publishReviewPending(agent, tool, outcome.path, outcome.commit, reviewReason(personalData))
-                }
+                reviewReason(personalData, contentRules)?.let { publishReviewPending(agent, tool, outcome.path, outcome.commit, it) }
                 ToolResult.ok {
                     put("path", outcome.path); put("revision", outcome.revision); put("commit", outcome.commit)
                     if (personalData.isNotEmpty()) {
