@@ -94,12 +94,12 @@ class MemoryReviewEventTest {
     }
 
     @Test
-    fun `remember asking for provisional itself names requested as the reason`() {
+    fun `remember asking for provisional itself falls back to requireReview as the reason`() {
         Fixture(requireReview = false).use { fx ->
             val got = fx.pending {
                 fx.tools.remember(fx.agent, "The deploy window is Tuesday.", "fact", null, null, null, "provisional", null, null)
             }
-            assertEquals(listOf("requested"), got.map { it.s("reason") })
+            assertEquals(listOf("requireReview"), got.map { it.s("reason") })
         }
     }
 

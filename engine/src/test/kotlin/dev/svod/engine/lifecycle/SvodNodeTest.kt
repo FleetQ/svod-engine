@@ -9,6 +9,7 @@ import dev.svod.engine.index.NoneEmbedder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.put
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -48,6 +49,32 @@ class SvodNodeTest {
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
             HttpResponse.BodyHandlers.ofString(),
         )
+
+    @Test
+    fun `configured webhooks are started with the node and stopped on shutdown`() {
+        val hits = java.util.concurrent.atomic.AtomicInteger()
+        val stub = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { ex -> ex.requestBody.readBytes(); hits.incrementAndGet(); ex.sendResponseHeaders(204, -1); ex.close() }
+            start()
+        }
+        try {
+            val hook = SvodConfig.WebhookSettings("http://127.0.0.1:${stub.address.port}/hook", listOf("commit.created"))
+            val node = SvodNode.start(cfg(Files.createTempDirectory("svod-hooks-")).copy(webhooks = listOf(hook)))
+            try {
+                node.eventBus.publish(dev.svod.engine.events.EventTypes.COMMIT_CREATED) { put("path", "notes/a.md") }
+                val end = System.currentTimeMillis() + 5_000
+                while (hits.get() == 0 && System.currentTimeMillis() < end) Thread.sleep(20)
+                assertEquals(1, hits.get(), "the node's dispatcher delivered the event")
+            } finally {
+                node.shutdown()
+            }
+            node.eventBus.publish(dev.svod.engine.events.EventTypes.COMMIT_CREATED) { put("path", "notes/b.md") }
+            Thread.sleep(300)
+            assertEquals(1, hits.get(), "nothing is delivered after shutdown")
+        } finally {
+            stub.stop(0)
+        }
+    }
 
     @Test
     fun `embedder control - settings, probe, switch, and raw-key rejection`() {

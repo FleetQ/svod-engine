@@ -1061,7 +1061,6 @@ class SvodTools(
                     if (st == "provisional") {
                         val reason = reviewReason(personal, rules) ?: when {
                             extracted -> "extracted"
-                            callerStatus != null -> "requested" // the agent asked for `provisional` itself
                             else -> "requireReview"
                         }
                         publishReviewPending(agent, if (extracted) "extract_memories" else "remember", path, outcome.commit, reason)

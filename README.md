@@ -462,8 +462,8 @@ engine config. They are read at startup, so a change needs a restart:
   request carries `X-Svod-Signature: sha256=<hex>`, the HMAC-SHA256 of the raw body under the secret.
   Compute it over the bytes you received and compare in constant time. `X-Svod-Event` names the
   type, and `X-Svod-Delivery` is a unique id that stays the same across retries.
-- **Delivery:** best effort and never blocks a write. 429, 5xx and network errors are retried up to
-  3 times with backoff; redirects are not followed. `timeoutSeconds` (1–30, default 5) bounds each
+- **Delivery:** best effort and never blocks a write. 429, 5xx and network errors are retried with
+  backoff, for at most 3 attempts in all (2 retries); redirects are not followed. `timeoutSeconds` (1–30, default 5) bounds each
   attempt. With `denyPrivateRemotes` a hook must be an https URL on a public host.
 
 ---
