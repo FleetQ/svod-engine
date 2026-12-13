@@ -162,6 +162,29 @@ class PrincipalAuthTest {
     }
 
     @Test
+    fun `file revert - a reader gets 403, an editor reverts as themselves`(): Unit = runBlocking {
+        Fixture().use { fx ->
+            fun revOf(path: String) = Regex("\"revision\":\"([0-9a-f]+)\"").find(fx.get("/api/v1/file?vault=a&path=$path", "k-admin").body())!!.groupValues[1]
+            val w1 = fx.write("a", "r.md", "# one", key = "k-admin")
+            val c1 = Regex("\"commit\":\"([0-9a-f]+)\"").find(w1.body())!!.groupValues[1]
+            assertEquals(200, fx.req("PUT", "/api/v1/file?vault=a&path=r.md", "k-admin", """{"content":"# two","expectedRevision":"${revOf("r.md")}"}""").statusCode())
+            val body = """{"path":"r.md","revision":"$c1","expectedRevision":"${revOf("r.md")}"}"""
+
+            val head = fx.a.engine.head()
+            val refused = fx.req("POST", "/api/v1/file/revert?vault=a", "k-reader", body)
+            assertEquals(403, refused.statusCode(), refused.body())
+            assertTrue("\"forbidden\"" in refused.body(), refused.body())
+            assertEquals(head, fx.a.engine.head(), "a refused revert must not commit")
+            assertEquals("# two", fx.a.engine.read("r.md")!!.text)
+
+            val ok = fx.req("POST", "/api/v1/file/revert?vault=a", "k-editor", body)
+            assertEquals(200, ok.statusCode(), ok.body())
+            assertEquals("# one", fx.a.engine.read("r.md")!!.text)
+            assertEquals("Мария", fx.a.engine.history("r.md").first().authorName)
+        }
+    }
+
+    @Test
     fun `trash lists a soft-deleted note, restore works, and only an admin can purge`(): Unit = runBlocking {
         Fixture().use { fx ->
             fun trashPaths(key: String): List<String> =

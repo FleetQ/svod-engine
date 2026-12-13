@@ -3,6 +3,16 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased (App API contract 0.43.0, additive)
+
+### Added
+
+- **Restore an earlier version of a note in one step.** `POST /api/v1/file/revert {path, revision, expectedRevision}`
+  writes the note's exact bytes at commit `revision` back as one new commit by the signed-in principal; history is
+  never rewritten. It follows `PUT /api/v1/file`'s rules: 409 on a stale `expectedRevision`, 422 when the old content
+  holds a secret, 403 for readers and 404 without a vault grant; an unknown revision, or one where the note did not
+  exist, is 404. The reference web viewer's diff pane gains a **Restore this version** button that uses it.
+
 ## v1.36.0 — 2026-12-13 (App API contract 0.43.0, additive)
 
 Agents get narrower permissions (a READ_ONLY tool set and per-agent tool allowlists), and their actions go into a

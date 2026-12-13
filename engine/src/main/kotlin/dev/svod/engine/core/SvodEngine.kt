@@ -76,6 +76,15 @@ class SvodEngine private constructor(
         timed { actor.submit { doWriteBytes(VaultPath.of(path), bytes, expectedRevision, author) } }.also(::notifyCommit)
 
     /**
+     * Restore an earlier version: writes the exact bytes [path] had at commit [revision] back as ONE new
+     * commit by [author]. History is never rewritten. Same optimistic concurrency ([expectedRevision] is the
+     * current blob id, null = the file must not exist now) and secret scan as [write]. NotFound when the
+     * revision is unknown or malformed, or [path] did not exist at it.
+     */
+    suspend fun revertTo(path: String, revision: String, expectedRevision: Revision?, author: Author): WriteOutcome =
+        timed { actor.submit { doRevert(VaultPath.of(path), revision, expectedRevision, author) } }.also(::notifyCommit)
+
+    /**
      * Write many files in ONE commit (bulk import). Each entry is atomically written, then a single
      * git commit covers the whole batch — collapsing the per-write commit cost that dominates a
      * large import. Idempotent + non-clobbering like the import path: a file already present with
@@ -430,6 +439,25 @@ class SvodEngine private constructor(
         val bytes = content.toByteArray(UTF_8)
         AtomicFile.write(target, bytes, crash)
         val commit = git.commitPaths(listOf(vp.value), "write: ${vp.value}", author) ?: git.headId()!!
+        return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
+    }
+
+    private fun doRevert(vp: VaultPath, revision: String, expected: Revision?, author: Author): WriteOutcome {
+        val bytes = runCatching { git.readAtRevision(vp.value, revision) }.getOrNull()
+            ?: return WriteOutcome.NotFound("${vp.value}@$revision")
+        val secrets = secretScanner.scan(String(bytes, UTF_8))
+        if (secrets.isNotEmpty()) {
+            return WriteOutcome.Blocked(vp.value, secrets.map { "${it.rule} (line ${it.line})" })
+        }
+        val target = vp.resolveAgainst(root)
+        val exists = Files.isRegularFile(target)
+        val current = if (exists) git.blobId(Files.readAllBytes(target)) else null
+        if (current != expected) {
+            val live = if (exists) runCatching { Files.readString(target, UTF_8) }.getOrNull() else null
+            return WriteOutcome.Conflict(vp.value, expected, current, live)
+        }
+        AtomicFile.write(target, bytes, crash)
+        val commit = git.commitPaths(listOf(vp.value), "revert: ${vp.value} to ${revision.take(12)}", author) ?: git.headId()!!
         return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
     }
 

@@ -509,6 +509,19 @@ class AppApiServer(
                 respondOutcome(vc, vc.engine.restore(req.trashPath, req.to, principal().author), "restore")
             }
 
+            post("/api/v1/file/revert") {
+                val vc = vault() ?: return@post call.notFound("vault")
+                val req = call.receive<RevertRequestDto>()
+                if (req.path.isBlank()) return@post call.badRequest("missing path")
+                if (req.revision.isBlank()) return@post call.badRequest("missing revision")
+                val outcome = try {
+                    vc.engine.revertTo(req.path, req.revision, req.expectedRevision, principal().author)
+                } catch (e: IllegalArgumentException) {
+                    return@post call.badRequest(e.message ?: "invalid path")
+                }
+                respondOutcome(vc, outcome, "revert")
+            }
+
             get("/api/v1/file/history") {
                 val vc = vault() ?: return@get call.notFound("vault")
                 val path = call.path() ?: return@get call.badRequest("missing path")

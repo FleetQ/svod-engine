@@ -52,6 +52,10 @@ data class MoveResultDto(
 @Serializable
 data class RestoreRequestDto(val trashPath: String, val to: String? = null)
 
+/** POST /api/v1/file/revert: write [path] as it was at commit [revision] back as a new commit. */
+@Serializable
+data class RevertRequestDto(val path: String = "", val revision: String = "", val expectedRevision: String? = null)
+
 @Serializable
 data class TreeNodeDto(
     val name: String, val path: String, val type: String, val children: List<TreeNodeDto>? = null,

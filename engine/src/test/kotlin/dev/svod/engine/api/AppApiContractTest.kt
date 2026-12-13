@@ -120,6 +120,29 @@ class AppApiContractTest {
         }
     }
 
+    @Test
+    fun `revert 200 and 409 responses conform to the contract`() = runBlocking {
+        ApiFixture.create().use { fx ->
+            val ap = "/api/v1"
+            val p = ApiFixture.enc("n/r.md")
+            val v1 = fx.put("$ap/file?path=$p", """{"content":"# one"}""")
+            assertEquals(200, v1.statusCode(), v1.body())
+            val c1 = Regex("\"commit\":\"([^\"]+)\"").find(v1.body())!!.groupValues[1]
+            val b1 = Regex("\"revision\":\"([^\"]+)\"").find(v1.body())!!.groupValues[1]
+            val v2 = fx.put("$ap/file?path=$p", """{"content":"# two","expectedRevision":"$b1"}""")
+            assertEquals(200, v2.statusCode(), v2.body())
+            val b2 = Regex("\"revision\":\"([^\"]+)\"").find(v2.body())!!.groupValues[1]
+
+            val stale = fx.post("$ap/file/revert", """{"path":"n/r.md","revision":"$c1","expectedRevision":"$b1"}""")
+            assertEquals(409, stale.statusCode(), stale.body())
+            validate("$ap/file/revert", Request.Method.POST, 409, stale.body())
+
+            val ok = fx.post("$ap/file/revert", """{"path":"n/r.md","revision":"$c1","expectedRevision":"$b2"}""")
+            assertEquals(200, ok.statusCode(), ok.body())
+            validate("$ap/file/revert", Request.Method.POST, 200, ok.body())
+        }
+    }
+
     /**
      * 0.36.0: a conflict can be settled without writing content. `acceptIncoming` on a quarantined
      * file needs an explicit acknowledgeSecrets and lands in the audit trail; `keepMine` just clears.
@@ -500,7 +523,7 @@ class AppApiContractTest {
         val openApi = OpenAPIV3Parser().read(specPath.toString())
         val declared = openApi.paths.keys.toSet()
         val implemented = setOf(
-            "/health", "/ready", "/api/v1/tree", "/api/v1/trash", "/api/v1/file", "/api/v1/file/move", "/api/v1/file/restore",
+            "/health", "/ready", "/api/v1/tree", "/api/v1/trash", "/api/v1/file", "/api/v1/file/move", "/api/v1/file/restore", "/api/v1/file/revert",
             "/api/v1/file/history", "/api/v1/file/diff", "/api/v1/file/revision", "/api/v1/file/links",
             "/api/v1/file/blame",
             "/api/v1/changes",

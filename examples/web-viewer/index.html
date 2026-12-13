@@ -68,6 +68,8 @@
       <div class="pane-head">
         <h2 id="diffHeading" tabindex="-1">git diff</h2>
         <span id="diffPath" class="muted mono"></span>
+        <button id="revertBtn" type="button" class="hidden" title="Write the note as it was after this commit back as a new commit">Restore this version</button>
+        <span id="revertMsg" class="muted" role="status" aria-live="polite"></span>
       </div>
       <pre id="diff" class="diff" tabindex="0" role="region" aria-label="Diff">
 <span class="empty">Select a change in the agent activity feed or a note's history to see the diff of an agent's memory.</span></pre>
