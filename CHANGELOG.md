@@ -3,7 +3,13 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased
+## v1.36.0 — 2026-12-13 (App API contract 0.43.0, additive)
+
+Agents get narrower permissions (a READ_ONLY tool set and per-agent tool allowlists), and their actions go into a
+hash-chained audit log that admins can read and verify. `svod-engine lint` and `GET /api/v1/lint` check a vault's
+health; new installs cover Claude Desktop, Cursor, VS Code, Gemini CLI and Claude Code; and the reference web viewer
+gains Sync conflicts, Trash and Audit log panes. Captured session transcripts are no longer embedded, and
+`embedder.skipTypes` sets which note types stay keyword-only.
 
 ### Changed
 
@@ -11,23 +17,12 @@ independently of the engine; each entry notes the contract version it ships.
   are keyword-indexed but never embedded. Matching is case-insensitive; an empty list embeds every note. By
   default this covers captured session transcripts (`type: session`, under `messy/sessions/`): search and
   recall exclude them unconditionally, so their vectors were never read, yet every chunk went through the
-  embedder (on 2026-12-13 a batch of headless `claude -p` transcripts held a local Ollama at its 4-CPU limit
-  for about three hours). Skipped notes are not counted as missing vectors and are left out of the theme
+  embedder. Skipped notes are not counted as missing vectors and are left out of the theme
   graph, which places notes by their vectors. Removing a type embeds its notes on the next start; adding one
   keeps the vectors already stored until the note changes or a forced re-embed (`reembed`, or a same-dimension
   model switch) drops them. Listing a memory type (`fact`, `policy`, ...) is allowed but takes those notes out
   of the semantic half of search; `remember` still embeds the new memory to classify it. The App API contract
   does not change.
-
-## v1.36.0 — 2026-12-11 (App API contract 0.43.0, additive)
-
-Agents get narrower permissions (a READ_ONLY tool set and per-agent tool allowlists), and their actions go into a
-hash-chained audit log that admins can read and verify. `svod-engine lint` and `GET /api/v1/lint` check a vault's
-health; new installs cover Claude Desktop, Cursor, VS Code, Gemini CLI and Claude Code; and the reference web viewer
-gains Sync conflicts, Trash and Audit log panes.
-
-### Changed
-
 - Procedures wait for review: an agent with `requireReview` (its own, else `memory.requireReview`) now has a
   remembered `type: procedure` stored `provisional`, like a fact or policy, so it shows up in the Memory review
   queue. A new version for a subject records `supersedes:` but leaves the active version live; `remember`
@@ -183,9 +178,16 @@ gains Sync conflicts, Trash and Audit log panes.
 - Loading and "API key needed" states instead of empty panes, and a Retry button when the engine is unreachable.
 - Phones: the page scrolls and keeps focus where it should, and touch targets are at least 44px.
 - Screen readers hear status changes, and row buttons name the note they act on (for example "Approve ‹path›").
+- The note, diff and three-way merge panels are focusable, named regions, so they scroll from the keyboard and a
+  screen reader announces which note or commit they show.
+- Touch screens: the search form, the merge editor and the Retry button get 44px targets and 16px text, which also
+  stops iOS Safari from zooming on focus.
 
 ### Docs — comparisons, guides and migration
 
+- New comparison page `docs/compare-medha.md` (Svod vs Medha, formerly mimir-mcp), with every Medha cell dated and
+  checked against the live MCP tool list by `CompareMedhaDocsConsistencyTest`.
+- `glama.json` at the repository root (schema and maintainers only) so the Svod listing on glama.ai can be claimed.
 - New comparison pages `docs/compare-zep.md`, `docs/compare-statewave.md` and `docs/compare-reviewed-memory.md`,
   and the decision guide `docs/choose-memory-tool.md`.
 - New migration guides `docs/migrate-from-supermemory.md` and `docs/migrate-from-basic-memory.md`; the Basic
