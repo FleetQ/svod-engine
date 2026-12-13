@@ -110,10 +110,16 @@ class GitRepo private constructor(
         TreeWalk(repo).use { walk ->
             walk.addTree(FileTreeIterator(repo))
             walk.filter = PathFilterGroup.createFromStrings(candidates)
-            walk.isRecursive = true
+            walk.isRecursive = false
             while (walk.next()) {
                 val path = walk.pathString
-                if (path in candidates && walk.getTree(0, WorkingTreeIterator::class.java).isEntryIgnored) ignored.add(path)
+                val isIgnored = walk.getTree(0, WorkingTreeIterator::class.java).isEntryIgnored
+                if (walk.isSubtree) {
+                    // An ignored directory ignores everything under it (git does not descend into it).
+                    if (isIgnored) candidates.filterTo(ignored) { it.startsWith("$path/") } else walk.enterSubtree()
+                } else if (path in candidates && isIgnored) {
+                    ignored.add(path)
+                }
             }
         }
         return ignored
