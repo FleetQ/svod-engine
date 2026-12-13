@@ -438,6 +438,33 @@ theirs (`acceptIncoming`) or an edited merge (`content`).
 
 The WebSocket streams `agent.activity` / `commit.created` / `index.updated` / `index.progress` /
 `file.changed` / `conflict` / `engine.status` live — what powers the "watch your agents think" feed.
+`memory.review_pending` tells a reviewer that an agent's write is waiting in the Memory review queue.
+
+### Webhooks
+
+To get events outside the app (a chat channel, an automation), an admin lists `webhooks` in the
+engine config. They are read at startup, so a change needs a restart:
+
+```json
+"webhooks": [
+  { "url": "https://example.com/svod-hook", "events": ["commit.created", "conflict"],
+    "secretRef": "env:SVOD_WEBHOOK_SECRET" },
+  { "url": "https://hooks.slack.com/services/...", "events": ["memory.review_pending", "conflict"],
+    "format": "slack" }
+]
+```
+
+- **Events:** `commit.created`, `conflict`, `agent.activity`, `memory.review_pending`,
+  `sync.finished`, `source.synced`.
+- **Body:** `{type, ts, vault, path, agent, commit}`: metadata only, never note text. With
+  `"format": "slack"` it is `{"text": "..."}` for a Slack incoming webhook.
+- **Signature:** with a `secretRef` (`env:`, `file:` or `keychain:`, never the secret itself), each
+  request carries `X-Svod-Signature: sha256=<hex>`, the HMAC-SHA256 of the raw body under the secret.
+  Compute it over the bytes you received and compare in constant time. `X-Svod-Event` names the
+  type, and `X-Svod-Delivery` is a unique id that stays the same across retries.
+- **Delivery:** best effort and never blocks a write. 429, 5xx and network errors are retried up to
+  3 times with backoff; redirects are not followed. `timeoutSeconds` (1–30, default 5) bounds each
+  attempt. With `denyPrivateRemotes` a hook must be an https URL on a public host.
 
 ---
 

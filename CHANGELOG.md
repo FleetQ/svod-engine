@@ -3,6 +3,24 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased (App API contract 0.43.0, additive)
+
+### Added
+
+- Outbound webhooks (opt-in, off by default): an admin lists `webhooks: [{url, events, secretRef?, format?,
+  timeoutSeconds?}]` in the engine config. Each subscribed event (`commit.created`, `conflict`,
+  `agent.activity`, `memory.review_pending`, `sync.finished`, `source.synced`) is POSTed as small JSON
+  (`type`, `ts`, `vault`, `path`, `agent`, `commit`) with no note text, or as `{"text"}` with
+  `format: slack`. With a `secretRef` the body is signed (`X-Svod-Signature: sha256=<HMAC-SHA256>`).
+  Delivery runs off the write path, retries 429/5xx/network errors up to 3 times, does not follow
+  redirects, and with `denyPrivateRemotes` must reach an https URL on a public host. `validate()` refuses
+  a non-http(s) URL, credentials in the URL, unknown events, a raw secret, an unknown format and a timeout
+  outside 1–30 s. Webhooks are read at startup.
+- New live event `memory.review_pending { vault, path, commit, agentId, tool, reason }`: published when an
+  agent's MCP `remember`, `extract_memories`, write, edit or cross-vault move lands `provisional` in the
+  Memory review queue (reason `requireReview`, `extracted`, `personalData` or `contentRule`). The WebSocket
+  stream gains the type; the contract change is additive and the version stays 0.43.0.
+
 ## v1.36.0 — 2026-12-13 (App API contract 0.43.0, additive)
 
 Agents get narrower permissions (a READ_ONLY tool set and per-agent tool allowlists), and their actions go into a

@@ -109,7 +109,27 @@ data class SvodConfig(
     val localAdmin: Boolean = true,
     /** People who may reach the App API with a personal key (ADR-0019). Managed at runtime via /api/v1/users. */
     val users: List<UserSettings> = emptyList(),
+    /**
+     * Opt-in outbound webhooks (empty by default): each entry POSTs the listed live events as small JSON
+     * (type, ts, vault, path, agent, commit; never note text) to an admin-chosen URL, signed with
+     * HMAC-SHA256 when [WebhookSettings.secretRef] is set. Read at startup; changing them needs a restart.
+     */
+    val webhooks: List<WebhookSettings> = emptyList(),
 ) {
+    /**
+     * One [webhooks] entry. [url] is an absolute http(s) URL without userinfo; [events] lists
+     * [WEBHOOK_EVENTS]; [secretRef] (`env:`/`file:`/`keychain:`, never the secret itself) signs the body;
+     * [format] is `json` or `slack`; [timeoutSeconds] (1..30) bounds each attempt.
+     */
+    @Serializable
+    data class WebhookSettings(
+        val url: String,
+        val events: List<String>,
+        val secretRef: String? = null,
+        val format: String = "json",
+        val timeoutSeconds: Int = 5,
+    )
+
     /**
      * One [contentRules] entry: [pattern] is a regex matched line by line, [action] is `reject` or
      * `review` (any case), and [paths] (folder prefixes) limits the rule; null applies it everywhere.
@@ -577,6 +597,33 @@ data class SvodConfig(
             b.syncBranch?.let { name -> syncBranchError(name)?.let { errors += "backup.syncBranch $it" } }
         }
         errors += contentRuleErrors()
+        errors += webhookErrors()
+        return errors
+    }
+
+    /** Problems in [webhooks]; hooks are named by index and a URL is shown only as scheme://host, never its query or secret. */
+    private fun webhookErrors(): List<String> {
+        val errors = mutableListOf<String>()
+        webhooks.forEachIndexed { i, h ->
+            val label = "webhooks[$i]"
+            val uri = runCatching { java.net.URI(h.url.trim()) }.getOrNull()
+            val scheme = uri?.scheme?.lowercase()
+            when {
+                h.url.isBlank() -> errors += "$label url must be non-blank"
+                uri == null || !uri.isAbsolute || (scheme != "http" && scheme != "https") || uri.host.isNullOrBlank() ->
+                    errors += "$label url must be an absolute http or https URL with a host"
+                uri.rawUserInfo != null -> errors += "$label url must not embed credentials; use secretRef for signing"
+            }
+            if (h.events.isEmpty()) errors += "$label events must list at least one of $WEBHOOK_EVENTS"
+            for (e in h.events) if (e !in WEBHOOK_EVENTS) errors += "$label lists unknown event '${e.take(64)}'; known: $WEBHOOK_EVENTS"
+            h.secretRef?.let { r ->
+                if (SECRET_REF_PREFIXES.none { r.startsWith(it) }) {
+                    errors += "$label secretRef must be a reference (env:, file: or keychain:), never the secret itself"
+                }
+            }
+            if (h.format !in WEBHOOK_FORMATS) errors += "$label format must be one of $WEBHOOK_FORMATS, was '${h.format.take(32)}'"
+            if (h.timeoutSeconds !in 1..30) errors += "$label timeoutSeconds must be in 1..30, was ${h.timeoutSeconds}"
+        }
         return errors
     }
 
@@ -768,6 +815,11 @@ data class SvodConfig(
         val USER_ID = Regex("^[a-z0-9][a-z0-9_-]*$")
         val CONTENT_RULE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
         val CONTENT_RULE_ACTIONS = listOf("reject", "review")
+        /** Live event types a webhook may subscribe to. */
+        val WEBHOOK_EVENTS = listOf(
+            "commit.created", "conflict", "agent.activity", "memory.review_pending", "sync.finished", "source.synced",
+        )
+        val WEBHOOK_FORMATS = listOf("json", "slack")
 
         // `user:password@host` userinfo in a URL-style remote (https://, ssh://, git://). The scp
         // form `git@host:path` carries a username but no password and is the normal ssh form, so it

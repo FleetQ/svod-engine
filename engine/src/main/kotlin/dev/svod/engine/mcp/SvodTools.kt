@@ -91,6 +91,17 @@ class SvodTools(
 
     private fun JsonObjectBuilder.putVault() { vaultId?.let { put("vault", it) } }
 
+    /** Tells a reviewer that [path] (written by [agent] in [commit]) waits in the Memory review queue. Metadata only. */
+    private fun publishReviewPending(agent: AgentIdentity, tool: String, path: String, commit: String, reason: String) {
+        eventBus.publish(EventTypes.MEMORY_REVIEW_PENDING) {
+            put("path", path); put("commit", commit); put("agentId", agent.agentId); put("tool", tool); put("reason", reason); putVault()
+        }
+    }
+
+    /** `personalData` when the write added personal data, else `contentRule` (a `review` content rule matched). */
+    private fun reviewReason(personal: List<dev.svod.engine.security.PersonalDataScanner.Finding>): String =
+        if (personal.isNotEmpty()) "personalData" else "contentRule"
+
     // ---- read-only tools ----
 
     suspend fun read(agent: AgentIdentity, path: String): ToolResult = guarded(agent, "read", write = false) {
@@ -906,7 +917,7 @@ class SvodTools(
             }
         val src = source?.trim()?.takeIf { it.isNotEmpty() } ?: fmt ?: "extract_memories"
         val results = candidates.take(max).map { c ->
-            rememberUnguarded(agent, c.content, c.type, c.subject, confidence = null, source = src, status = "provisional", into = null, supersedes = null)
+            rememberUnguarded(agent, c.content, c.type, c.subject, confidence = null, source = src, status = "provisional", into = null, supersedes = null, extracted = true)
         }
         audit.record(agent.agentId, "extract_memories", "ok", detail = "${results.size} candidate(s)")
         ToolResult.ok {
@@ -926,6 +937,8 @@ class SvodTools(
         agent: AgentIdentity, content: String, type: String?, subject: String?, confidence: Double?,
         source: String?, status: String?, into: String?, supersedes: String?,
         expiresAt: String? = null,
+        /** True for candidates from `extract_memories` (they always wait for review). */
+        extracted: Boolean = false,
     ): ToolResult {
         if (content.isBlank()) return ToolResult.badRequest("content must not be blank")
         val expires = expiresAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -1036,6 +1049,14 @@ class SvodTools(
                     )
                     eventBus.publish(EventTypes.AGENT_ACTIVITY) { put("agentId", agent.agentId); put("tool", "remember"); put("path", path); put("commit", outcome.commit); putVault() }
                     eventBus.publish(EventTypes.COMMIT_CREATED) { put("commit", outcome.commit); put("path", path); put("author", agent.author.name); put("agentId", agent.agentId); putVault() }
+                    if (st == "provisional") {
+                        val reason = when {
+                            personal.isNotEmpty() || rules.isNotEmpty() -> reviewReason(personal)
+                            extracted -> "extracted"
+                            else -> "requireReview"
+                        }
+                        publishReviewPending(agent, if (extracted) "extract_memories" else "remember", path, outcome.commit, reason)
+                    }
                     return ToolResult.ok {
                         put("status", "written"); put("path", path); put("type", t); put("memoryStatus", st)
                         put("revision", outcome.revisions[path]); put("commit", outcome.commit)
@@ -1265,6 +1286,9 @@ class SvodTools(
         eventBus.publish(EventTypes.COMMIT_CREATED) {
             put("commit", written.commit); put("path", written.path); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
         }
+        if (personal.isNotEmpty() || rules.isNotEmpty()) {
+            publishReviewPending(agent, "move", written.path, written.commit, reviewReason(personal))
+        }
     }
 
     // ---- MCP resources (read-only; recall's visibility, not `read`'s) ----
@@ -1386,6 +1410,9 @@ class SvodTools(
                 }
                 eventBus.publish(EventTypes.COMMIT_CREATED) {
                     put("commit", outcome.commit); put("path", outcome.path); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
+                }
+                if (personalData.isNotEmpty() || contentRules.isNotEmpty()) {
+                    publishReviewPending(agent, tool, outcome.path, outcome.commit, reviewReason(personalData))
                 }
                 ToolResult.ok {
                     put("path", outcome.path); put("revision", outcome.revision); put("commit", outcome.commit)

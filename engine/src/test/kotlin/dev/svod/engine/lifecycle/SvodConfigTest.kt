@@ -18,6 +18,63 @@ class SvodConfigTest {
         assertEquals(emptyList(), base().validate())
     }
 
+    private fun hook(
+        url: String = "https://hooks.example.com/svod?token=QUERYSECRET",
+        events: List<String> = listOf("commit.created"),
+        secretRef: String? = null,
+        format: String = "json",
+        timeoutSeconds: Int = 5,
+    ) = SvodConfig.WebhookSettings(url, events, secretRef, format, timeoutSeconds)
+
+    private fun webhookErrors(h: SvodConfig.WebhookSettings) = base().copy(webhooks = listOf(h)).validate()
+
+    @Test
+    fun `webhooks default empty and a valid list validates and round-trips`() {
+        assertEquals(emptyList(), base().webhooks)
+        val cfg = base().copy(
+            webhooks = listOf(
+                hook(events = SvodConfig.WEBHOOK_EVENTS, secretRef = "env:SVOD_HOOK_SECRET"),
+                hook(url = "http://127.0.0.1:9000/hook", events = listOf("memory.review_pending", "conflict"), format = "slack"),
+            ),
+        )
+        assertEquals(emptyList(), cfg.validate())
+        val reloaded = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString(SvodConfig.serializer(), SvodConfig.toJson(cfg))
+        assertEquals(cfg.webhooks, reloaded.webhooks)
+        val parsed = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(
+            SvodConfig.serializer(),
+            """{"vaultPath":"/tmp/v","webhooks":[{"url":"https://example.com/h","events":["conflict"]}]}""",
+        )
+        assertEquals("json", parsed.webhooks.single().format)
+        assertEquals(5, parsed.webhooks.single().timeoutSeconds)
+        assertEquals(null, parsed.webhooks.single().secretRef)
+    }
+
+    @Test
+    fun `webhook urls must be absolute http or https without credentials`() {
+        for (bad in listOf("ftp://example.com/h", "file:///etc/passwd", "", "  ", "not a url", "/relative/path", "https:///nohost")) {
+            val errors = webhookErrors(hook(url = bad))
+            assertTrue(errors.any { it.startsWith("webhooks[0] url") }, "'$bad' must be refused: $errors")
+        }
+        val creds = webhookErrors(hook(url = "https://user:password@example.com/h?token=QUERYSECRET"))
+        assertTrue(creds.any { it.contains("credentials") }, creds.toString())
+        assertTrue(creds.none { it.contains("password") || it.contains("QUERYSECRET") }, "errors never echo the url: $creds")
+    }
+
+    @Test
+    fun `webhook events, secretRef, format and timeout are checked`() {
+        assertTrue(webhookErrors(hook(events = emptyList())).any { it.contains("events must list") })
+        assertTrue(webhookErrors(hook(events = listOf("file.changed"))).any { it.contains("unknown event 'file.changed'") })
+        val raw = webhookErrors(hook(secretRef = "s3cr3t-value"))
+        assertTrue(raw.any { it.contains("secretRef must be a reference") }, raw.toString())
+        assertTrue(raw.none { it.contains("s3cr3t-value") }, "the raw secret is never echoed: $raw")
+        for (ok in listOf("env:X", "file:/run/secret", "keychain:svod/hook")) assertEquals(emptyList(), webhookErrors(hook(secretRef = ok)))
+        assertTrue(webhookErrors(hook(format = "teams")).any { it.contains("format must be one of") })
+        assertTrue(webhookErrors(hook(timeoutSeconds = 0)).any { it.contains("timeoutSeconds") })
+        assertTrue(webhookErrors(hook(timeoutSeconds = 31)).any { it.contains("timeoutSeconds") })
+        assertTrue(webhookErrors(hook()).none { it.contains("QUERYSECRET") })
+    }
+
     @Test
     fun `includeMessyInRecall defaults off and round-trips through JSON`() {
         assertEquals(false, base().includeMessyInRecall)
