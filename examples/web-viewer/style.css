@@ -125,6 +125,9 @@ body {
    display: inline, so these selectors repeat it to win on specificity. */
 button.ghost.linkish.back-link[hidden] { display: none; }
 @media (min-width: 1101px) { button.ghost.linkish.back-link { display: none; } }
+/* A long note path wraps instead of pushing the back link past a phone's edge. */
+#notePath, #diffPath { min-width: 0; overflow-wrap: anywhere; }
+button.ghost.linkish.back-link { flex: none; white-space: nowrap; }
 /* Phones: drop the tagline and let the URL field shrink so the status pill stays on screen. */
 @media (max-width: 640px) {
   .tag { display: none; }
@@ -372,4 +375,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   .search-form, .search-row { gap: 8px; }
   .merge-edit { font-size: 16px; }
   .offline button { min-height: 44px; padding: 10px 16px; font-size: 16px; }
+  /* The back link is a phone control: a 44px hit area that leaves the pane head's layout alone. */
+  button.ghost.linkish.back-link { padding: 12px 0; margin: -12px 0; }
 }

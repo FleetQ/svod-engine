@@ -64,8 +64,9 @@
   // view and move focus there. The multi-column layout keeps focus where it is.
   // `from` is the row that opened the pane; its "Back to …" link returns scroll and focus to that row.
   const backFor = { noteHeading: { btn: "noteBack", row: null }, diffHeading: { btn: "diffBack", row: null } };
+  // The back link is updated in every layout (style.css hides it in the multi-column ones), so after a
+  // resize or rotation into one column it points at the row opened last, not an older one.
   function revealPane(headingId, from) {
-    if (!oneColumn.matches) return;
     const back = backFor[headingId];
     if (from) {
       back.row = from;
@@ -74,6 +75,7 @@
         : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
       btn.hidden = false;
     }
+    if (!oneColumn.matches) return;
     const h = $(headingId);
     h.scrollIntoView({ block: "start" });
     h.focus({ preventScroll: true });
