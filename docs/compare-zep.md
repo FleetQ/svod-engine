@@ -26,7 +26,7 @@ so each one is marked ⚠️ with the date it was reported.
 | **Review** | Set per agent with `requireReview` (agents without a setting use `memory.requireReview`, off by default); held writes wait in the Memory review queue | ⚠️ Skill approval in the Zep dashboard (as of 2026-11-30) |
 | **Where it runs** | On your machine or your own server: one JVM process, embeddings in-process | ⚠️ Hosted service (as of 2026-11-30) |
 | **Store of record** | Markdown files in a git repository, readable in any editor | ⚠️ A temporal knowledge graph (Graphiti) with vector search (as of 2026-11-30) |
-| **Agent interface** | 23 MCP tools, plus the local App API (contract 0.43.0) | ⚠️ SDKs and API; MCP not checked (as of 2026-11-30) |
+| **Agent interface** | 24 MCP tools, plus the local App API (contract 0.43.0) | ⚠️ SDKs and API; MCP not checked (as of 2026-11-30) |
 | **Content rules** | Opt-in `secretScanning` blocks a note write that contains a key or token; opt-in `personalDataScanning` sends agent writes that add emails, phone numbers, IBANs or card numbers to the Memory review queue | ⚠️ Typed content policies on the Enterprise plan (as of 2026-11-30) |
 | **Licence** | Apache-2.0 | ⚠️ Not checked; Graphiti is reported to be Apache-2.0 and Zep Cloud proprietary (as of 2026-11-30) |
 

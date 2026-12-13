@@ -187,6 +187,12 @@ not a running, unlocked host.
 - Imported text files that trip the scanner are skipped, and incoming synced files are
   quarantined as conflicts rather than written
   ([`sync/SyncEngine.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncEngine.kt)).
+- `svod-engine lint` runs the same rules read-only over notes already in the vault, whatever
+  `secretScanning` is set to, to find keys in notes written before the scan was on, imported, or
+  edited in Obsidian. Each `secret` finding gives the note path, rule id and line, never the
+  matched value. It does not scan git history, `messy/` drafts or binary files, and removing a key
+  from a note leaves it in git history, so rotate the credential. This is CLI only: the App API
+  route `GET /api/v1/lint` does not run the secret scan.
 - The rules are tuned for few false positives, so they are not a complete DLP control.
 
 ## Personal data review
@@ -284,7 +290,9 @@ not a running, unlocked host.
 
 ## Deletion and retention
 
-- Delete is a soft delete: a commit that moves the note under `.trash/`. Restore moves it back.
+- Delete is a soft delete: a commit that moves the note under `.trash/`. Restore moves it back. People
+  restore through the App API and web viewer; WRITER agents restore through the MCP `restore` tool. Either
+  way the restore is a commit credited to the caller, and an MCP restore also gets an audit log entry.
 - An admin **purge** removes a trashed note from the working tree in a `purge:` commit
   (`doPurge` in [`core/SvodEngine.kt`](../engine/src/main/kotlin/dev/svod/engine/core/SvodEngine.kt)).
 - **Purged content stays in git history** and in any sync or backup remotes. Erasing it fully

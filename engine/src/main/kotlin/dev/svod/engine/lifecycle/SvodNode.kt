@@ -72,8 +72,8 @@ class SvodNode private constructor(
     override fun close() = shutdown()
 
     companion object {
-        /** The engine version; kept equal to the Gradle `version` by VersionConsistencyTest. */
-        const val ENGINE_VERSION = "1.35.0"
+        /** The engine version: the Gradle `version`, generated into GRADLE_VERSION at build time. */
+        const val ENGINE_VERSION = GRADLE_VERSION
 
         /**
          * Run one reconcile cycle for [id] when it is a synced vault (its remote resolves), recording

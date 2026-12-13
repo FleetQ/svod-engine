@@ -8,15 +8,16 @@ is an atomic, attributed git commit you can diff, blame and roll back. Agents co
 a local HTTP/WebSocket App API. Search is hybrid (keyword BM25 + semantic vectors, fused with RRF).
 One serialized writer and optimistic concurrency mean a stale write is rejected with a conflict, never
 silently overwritten. Svod is an alternative to opaque agent-memory stores (Mem0 / Letta / Zep), not a
-note-taking app and not a vector database. Licensed Apache-2.0. Current engine version: v1.35.0.
+note-taking app and not a vector database. Licensed Apache-2.0. Current engine version: the latest release at
+https://github.com/FleetQ/svod-engine/releases/latest.
 
 ## MCP tools
 
-MCP (23 tools). The per-agent bearer token authenticates the agent and becomes the git commit author;
+MCP (24 tools). The per-agent bearer token authenticates the agent and becomes the git commit author;
 its role (`WRITE` / `READ_ONLY`) gates every call.
 
 - Read tools: `read` `list` `tree` `grep` `search` `context_pack` `history` `recent_changes` `diff` `get_revision` `blame` `link` `graph_query` `graph_communities` `graph_community` `graph_status`
-- Write tools: `write` `edit` `delete` `move` `promote` `remember` `extract_memories`
+- Write tools: `write` `edit` `delete` `restore` `move` `promote` `remember` `extract_memories`
 - Resources (read-only, recall's visibility): `svod://rules` (active policies and preferences) and `svod://note/{path}` (one note)
 
 ## Install and connect
@@ -38,6 +39,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
 - [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
 - [MCP Registry manifest](server.json): server.json for MCP directories
+- [Glama manifest](glama.json): glama.json for claiming the glama.ai listing
 - [License](LICENSE): Apache-2.0
 
 ## Comparisons
@@ -53,3 +55,4 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Zep](docs/compare-zep.md): comparison
 - [Svod vs agentmemory](docs/compare-agentmemory.md): comparison
 - [Svod vs Statewave](docs/compare-statewave.md): comparison
+- [Svod vs Medha](docs/compare-medha.md): comparison

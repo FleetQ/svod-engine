@@ -166,13 +166,44 @@ class CompareBasicMemoryDocsConsistencyTest {
             it.startsWith("- ") && "https://github.com/basicmachines-co/basic-memory/releases" in it
         }
         assertTrue(release.isNotEmpty(), "$PAGE '## Sources and date' does not link Basic Memory's releases")
-        listOf("2026-10-29", "2026-12-04").forEach { date ->
+        listOf("2026-10-29", "2026-12-06").forEach { date ->
             assertTrue(release.any { date in it }, "$PAGE release source bullet must name the reported date $date: $release")
         }
+        assertTrue("2026-12-04" !in page.replace("earlier reported as 2026-12-04", ""), "$PAGE must date v1.1.0 2026-12-06, not 2026-12-04")
         val sourceLines = sectionLines("Sources and date")
         val undated = lines.withIndex()
             .filter { (i, line) -> URL.containsMatchIn(line) && i !in sourceLines && !DATE.containsMatchIn(line) }
             .map { (i, line) -> "line ${i + 1}: '${line.trim()}'" }
         assertTrue(undated.isEmpty(), "$PAGE links outside '## Sources and date' must carry a date: $undated")
+    }
+
+    @Test
+    fun `the v1_1 breaking tool rename is reported, marked and dated`() {
+        // Only the Basic Memory cell (last) of each row: the Svod cell must not satisfy the checks below.
+        val candidates = tableRows().map { it.last() } + SECTIONS.flatMap { bullets(it) }
+        val rename = candidates.filter { it.contains("renam", ignoreCase = true) }
+        assertTrue(
+            rename.any { ("MCP" in it || "`bm_" in it) && "alias" in it && "patch" in it },
+            "$PAGE must report the v1.1.0 MCP tool rename (no aliases) and patch-only auto-update",
+        )
+        rename.forEach { text ->
+            assertTrue("⚠️" in text, "$PAGE tool rename claim must be marked ⚠️: $text")
+            assertTrue("2026-12-06" in text, "$PAGE tool rename claim must carry the reported release date 2026-12-06: $text")
+        }
+        val sources = section("Sources and date")
+        assertTrue("2026-12-09" in sources, "$PAGE '## Sources and date' must say when the v1.1.0 facts were rechecked (2026-12-09)")
+        assertTrue(
+            sources.contains("renam", ignoreCase = true) && "patch" in sources,
+            "$PAGE '## Sources and date' must list the tool rename and patch-only auto-update among the reported facts",
+        )
+    }
+
+    @Test
+    fun `any tool count on the page equals the advertised tool list`() {
+        val matches = Regex("""(\d+)(?:[\s-]+MCP)?[\s-]+tools\b""", RegexOption.IGNORE_CASE).findAll(page).toList()
+        assertTrue(matches.isNotEmpty(), "$PAGE must state Svod's MCP tool count ('N MCP tools')")
+        val count = fetchAdvertisedToolNames().size
+        val wrong = matches.filter { it.groupValues[1].toInt() != count }.map { "'${it.value}'" }
+        assertTrue(wrong.isEmpty(), "$PAGE tool counts must be $count (tools/list): $wrong")
     }
 }

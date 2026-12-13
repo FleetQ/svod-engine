@@ -1,1 +1,1 @@
-{"publish": "tag"}
+{"publish": "tag", "version_files": ["engine/build.gradle.kts", "server.json", "gemini-extension.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"]}

@@ -1134,6 +1134,37 @@ class SvodTools(
         return frontmatterFences(fm) + content + "\n"
     }
 
+    // ---- restoring a soft-deleted note (kept below the lines docs/audit-fence-2026-12-06.md cites) ----
+
+    /** Undo a soft delete: move [trashPath] (under `.trash/`) back to its original path, or to [to]. */
+    suspend fun restore(agent: AgentIdentity, trashPath: String, to: String?): ToolResult =
+        guarded(agent, "restore", write = true) {
+            try {
+                // Canonical form: the engine commits the path as given, so `.trash/a.md/` or `.trash\a.md` would
+                // move the file but leave its `.trash/` entry staged in git. `.`/`..` segments are refused here.
+                val tp = dev.svod.engine.core.VaultPath.ofHistory(trashPath).value
+                val dest = to ?: restoreTarget(tp)
+                outcomeResult("restore", agent, engine.restore(tp, dest, agent.author), tp, dest)
+            } catch (e: IllegalArgumentException) {
+                audit.record(agent.agentId, "restore", "bad_request", trashPath, to, detail = e.message)
+                ToolResult.badRequest(e.message ?: "invalid restore")
+            }
+        }
+
+    /**
+     * Where [trashPath] goes back to: its path inside `.trash/`, except that a path deleted again while an
+     * earlier copy sat in the trash is trashed as `<name>.N`, whose original path the delete commit records.
+     * A cross-vault move or an undo trashes without a `delete:` commit; such a copy loses its `.N` instead.
+     * Null (outside `.trash/`) leaves the refusal to the engine.
+     */
+    private suspend fun restoreTarget(trashPath: String): String? {
+        if (!trashPath.startsWith(".trash/")) return null
+        val inTrash = trashPath.removePrefix(".trash/")
+        if (!TRASH_COPY_SUFFIX.containsMatchIn(inTrash)) return inTrash
+        return engine.listTrash().firstOrNull { it.path == trashPath }?.originalPath
+            ?: TRASH_COPY_SUFFIX.replace(inTrash, "")
+    }
+
     // ---- moving a note into another vault ----
 
     /** The engine behind these tools, for a move into another vault ([moveToVault]). */
@@ -1418,6 +1449,9 @@ class SvodTools(
 
         /** Upper bound on `extract_memories`' maxMemories. */
         const val EXTRACT_MAX_MEMORIES = 20
+
+        /** The `.N` a repeated soft delete of one path appends to the trashed copy's file name. */
+        val TRASH_COPY_SUFFIX = Regex("""\.\d+$""")
 
         const val CONTENT_RULE_MESSAGE = "the note matched a content rule and waits for a person's review in the Memory review queue"
 

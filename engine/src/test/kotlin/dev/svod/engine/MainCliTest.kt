@@ -26,6 +26,9 @@ import kotlin.test.assertTrue
 
 class MainCliTest {
 
+    /** A fake GitHub token, built at runtime so no key literal is committed. */
+    private val plantedToken = "gh" + "p_" + ('a'..'z').joinToString("") + "0123456789"
+
     @Test
     fun `help and version flags are recognised without loading a config`() {
         for (a in listOf("--help", "-h", "help")) assertEquals(Command.Help, parseCommand(arrayOf(a)), a)
@@ -196,6 +199,7 @@ class MainCliTest {
                 assertTrue(engine.write("old.md", "---\nexpires_at: ${now - 60}\n---\nsee [[missing-note]]\n", null, a) is WriteOutcome.Success)
                 assertTrue(engine.write("dup-a.md", "---\ntype: fact\n---\nShip on Mondays.\n", null, a) is WriteOutcome.Success)
                 assertTrue(engine.write("dup-b.md", "---\ntype: fact\n---\nship on mondays\n", null, a) is WriteOutcome.Success)
+                assertTrue(engine.write("keys.md", "---\ntype: fact\n---\ntoken: $plantedToken\n", null, a) is WriteOutcome.Success)
             }
         }
 
@@ -214,11 +218,18 @@ class MainCliTest {
         val obj = Json.parseToJsonElement(lines.single()).jsonObject
         assertEquals(1, obj["exitCode"]!!.jsonPrimitive.int)
         val summary = obj["summary"]!!.jsonObject
-        assertEquals(3, summary["total"]!!.jsonPrimitive.int)
+        assertEquals(4, summary["total"]!!.jsonPrimitive.int)
         assertEquals(1, summary["expired"]!!.jsonPrimitive.int)
         assertEquals(1, summary["brokenLinks"]!!.jsonPrimitive.int)
         assertEquals(1, summary["duplicates"]!!.jsonPrimitive.int)
+        assertEquals(1, summary["secrets"]!!.jsonPrimitive.int)
+        assertFalse(plantedToken in lines.single(), "lint output must never hold the matched secret")
         val findings = obj["findings"]!!.jsonArray.map { it.jsonObject }
+        val secret = findings.single { it["check"]!!.jsonPrimitive.content == "secret" }
+        assertEquals("fail", secret["level"]!!.jsonPrimitive.content)
+        assertEquals("keys.md", secret["path"]!!.jsonPrimitive.content)
+        assertEquals("github-token on line 4", secret["message"]!!.jsonPrimitive.content)
+        assertTrue("rotate" in secret["fix"]!!.jsonPrimitive.content, secret.toString())
         val dup = findings.single { it["check"]!!.jsonPrimitive.content == "duplicate" }
         assertEquals("fail", dup["level"]!!.jsonPrimitive.content)
         assertEquals("dup-a.md", dup["path"]!!.jsonPrimitive.content)
@@ -235,7 +246,9 @@ class MainCliTest {
         // The text report is unchanged when json is off.
         val (textLines, textCode) = lintReport(dirtyConfig, 180, now)
         assertEquals(1, textCode)
-        assertEquals("lint: 3 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links, 1 duplicates)", textLines.first())
+        assertEquals("lint: 4 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links, 1 duplicates, 1 secrets)", textLines.first())
+        assertTrue(textLines.any { it == "  secret  keys.md  github-token on line 4" }, textLines.joinToString("\n"))
+        assertFalse(textLines.any { plantedToken in it }, "lint output must never hold the matched secret")
         assertEquals(7, summary["reviewDays"]!!.jsonPrimitive.int)
         assertEquals(0, summary["pendingReview"]!!.jsonPrimitive.int)
 
@@ -276,7 +289,7 @@ class MainCliTest {
 
         val (okLines, okCode) = lintReport(SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = clean.toString()))), 180, now)
         assertEquals(0, okCode, okLines.joinToString("\n"))
-        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 pending review, 0 broken links, 0 duplicates)", okLines.single())
+        assertEquals("lint: 0 findings (0 expired, 0 contradictions, 0 stale, 0 pending review, 0 broken links, 0 duplicates, 0 secrets)", okLines.single())
 
         val both = SvodConfig(
             vaultPath = stale.toString(),
@@ -284,7 +297,7 @@ class MainCliTest {
         )
         val (lines, code) = lintReport(both, 180, now)
         assertEquals(1, code, lines.joinToString("\n"))
-        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links, 0 duplicates)", lines.first())
+        assertEquals("lint: 2 findings (1 expired, 0 contradictions, 0 stale, 0 pending review, 1 broken links, 0 duplicates, 0 secrets)", lines.first())
         assertTrue(lines.any { it.startsWith("  expired  old.md  ") }, lines.joinToString("\n"))
         assertTrue(lines.any { it == "  broken-link  old.md  [[missing-note]]" }, lines.joinToString("\n"))
     }
@@ -314,7 +327,7 @@ class MainCliTest {
         assertEquals("src/gone/X.kt (missing)", f["message"]!!.jsonPrimitive.content)
 
         val (textLines, _) = lintReport(config, 180, now, codeRoot = dir)
-        assertTrue(textLines.first().endsWith(", 0 duplicates, 1 missing code refs)"), textLines.first())
+        assertTrue(textLines.first().endsWith(", 0 duplicates, 0 secrets, 1 missing code refs)"), textLines.first())
         // Without the flag nothing is checked and the summary has no codeRoot.
         val (plain, plainCode) = lintReport(config, 180, now, json = true)
         assertEquals(0, plainCode)

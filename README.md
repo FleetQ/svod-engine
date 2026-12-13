@@ -22,7 +22,7 @@ with a conflict, never silently overwritten.
 [Why Svod](#why-svod-exists) ·
 [Feature tour](#what-it-does-feature-tour) ·
 [Architecture](#how-it-works-90-second-architecture) ·
-[Agent interface (23 MCP tools)](#the-agent-interface--23-mcp-tools) ·
+[Agent interface (24 MCP tools)](#the-agent-interface--24-mcp-tools) ·
 [Connecting an LLM agent](#connecting-an-llm-agent) ·
 [App API for UIs](#the-ui-interface--local-app-api) ·
 [Download & install](#download--install) ·
@@ -73,7 +73,7 @@ index. The result:
 | **Hybrid search** | Lucene BM25 (lexical) + optional HNSW kNN vectors (semantic), fused with Reciprocal Rank Fusion. Heading-aware chunking. Filters by tag / path / date; fuzzy / prefix / phrase / field-scoped queries. |
 | **Pluggable embeddings** | Default `onnx-local` runs `multilingual-e5-small` (MIT) in-process via ONNX Runtime — no server, no Python, no network at query time. Or `local-ollama` (a local Ollama server), `remote-openai` (any OpenAI-compatible `/v1/embeddings` endpoint, API key as a Secrets ref), or `none` for a guaranteed BM25-only baseline. Switchable at runtime via `PUT /api/v1/embedder`; `POST /api/v1/embedder/models` lists what a provider can serve. |
 | **Optional reranking** | A second-stage cross-encoder re-scores the fused candidates for a relevance lift — opt-in, default off, degrades to the fused order on any failure. Configured under `reranker` and reported in `GET /settings`. |
-| **MCP server for agents** | 23 tools over streamable HTTP, per-agent bearer tokens → git author (or the bound person, see team sharing), read-only/write roles, token-bucket rate limiting, append-only audit log, optional TLS. Memory review is chosen per agent (`requireReview`). |
+| **MCP server for agents** | 24 tools over streamable HTTP, per-agent bearer tokens → git author (or the bound person, see team sharing), read-only/write roles, token-bucket rate limiting, append-only audit log, optional TLS. Memory review is chosen per agent (`requireReview`). |
 | **Typed memory + review** | `remember` turns an observation into a typed memory note (policy / preference / fact / episode / procedure) with a lifecycle; `context_pack` recalls it (ranked, or the whole rule book with `enumerate=true`). Review is per agent via `agents[].requireReview` (agents without one follow `memory.requireReview`) and **off by default since 1.30.0**; an agent that opts in has its fact/policy/procedure wait `provisional` in the review queue (`GET`/`POST /api/v1/memory/review`, the viewer's Memory review pane) until a person approves it; approving a procedure revokes and links the version it supersedes in the reviewer's commit. Opt-in `memory.selfContainmentCheck` flags a remembered memory that only makes sense inside its conversation (relative time, "as discussed above", a leading pronoun) with `needs-review: true` and returns the findings so the agent can rewrite it. See [ADR-0018](docs/adr/0018-memory-fact-classification.md). |
 | **Local App API + WebSocket** | An HTTP/JSON API for UIs (loopback by default; a shared engine serves it over TLS with personal keys), plus a live `/api/v1/events` stream (agent activity, commits, index updates, conflicts) so a UI feels alive. |
 | **Wikilink graph + thematic graph** | `[[wikilinks]]` parsed into a backlink/outlink graph. Moving or renaming a note **rewrites every backlink in a single commit** — link integrity for free. Optionally (`graph.enabled`), a derived note graph (wikilinks + kNN similarity over the stored vectors) is clustered by Louvain into thematic communities, with optional build-time summaries: MCP `graph_communities` / `graph_community` / `graph_status`, App API `graph/communities` / `graph/community` / `graph/status` / `graph/rebuild`. |
@@ -129,19 +129,21 @@ Full detail: [`docs/architecture.md`](docs/architecture.md) and the ADRs in
 
 ---
 
-## The agent interface — 23 MCP tools
+## The agent interface — 24 MCP tools
 
 Per-agent bearer token authenticates and **becomes the git commit author**. Roles are
 enforced *before* the engine is touched.
 
 **Read (any role):** `read` · `list` · `tree` · `grep` · `search` · `context_pack` · `history` ·
 `recent_changes` · `diff` · `get_revision` · `blame` · `link` · `graph_query` · `graph_communities` · `graph_community` · `graph_status`
-**Write (WRITE role):** `write` · `edit` · `delete` · `move` · `promote` · `remember` · `extract_memories`
+**Write (WRITE role):** `write` · `edit` · `delete` · `restore` · `move` · `promote` · `remember` · `extract_memories`
 
 **Prompts:** `recall` · `save`
 
 **Resources:** `svod://rules` · `svod://note/{path}`
 
+- `restore` undoes a soft delete: it takes the `.trash/` path that `delete` returned and moves the note back
+  (or to `to` when its old path is taken) in one commit credited to the agent.
 - The MCP prompts are ready-made session texts; clients show them as e.g. `/mcp__svod__recall`.
   `recall` starts a session: `recent_changes` from `since`, then the rule book (`context_pack`
   enumerate=true for type=policy and type=preference), then `topic` if given. `save` wraps one up by
@@ -411,7 +413,7 @@ versioned single source of truth for every client — currently **0.43.0**):
 - **People & agents** ([ADR-0019](docs/adr/0019-app-api-principals.md),
   [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md)): `me` · `users` · `users/{id}` ·
   `users/{id}/key` · `agents` · `agents/{id}` · `stats` (engine admin only) ·
-  `audit` (agent audit trail, engine admin only)
+  `audit` (agent audit trail, engine admin only) · `lint` (vault health report, engine admin only)
 - **Memory:** `memory/review` (GET queue / POST approve, decline, reopen) · `memory/rulebook` ·
   `memory/capture` · `memory/sessions` · `memory/sessions/mark-distilled` · `memory/proposals` ·
   `memory/proposals/{id}` · `memory/dashboard`
@@ -538,7 +540,7 @@ svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your 
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
-svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes and, with --code-root, missing code paths (engine stopped)
+svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 ```
 
@@ -568,10 +570,15 @@ has passed, `contradicts` links whose target is missing or whose two notes are b
 notes whose file has had no commit for `--stale-days N` days (default 180), provisional or needs-review notes with
 no commit for `--review-days N` days (default 7; the Memory review queue's rule, but `messy/` drafts are not linted), and broken
 `[[wikilinks]]`. Active notes that are not `private: true` and whose text is the same after ignoring case, punctuation, whitespace and `<private>`
-spans are reported as duplicates once per group, with the other paths listed. It prints
-only paths, link targets and dates, never note text; links inside `<private>` spans or in `private: true` notes
+spans are reported as duplicates once per group, with the other paths listed. Any linted note whose current text
+matches a pre-commit secret-scan rule is a `secret` finding, even with `secretScanning` off (keys written before the
+scan was on, imported, or edited in Obsidian); only the rule id and line are printed, `messy/` drafts are not
+checked, and removing the key from the note does not remove it from git history, so rotate it. It prints
+only paths, link targets, dates and rule ids, never note text; links inside `<private>` spans or in `private: true` notes
 are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
-findings and 2 on a usage or config error.
+findings and 2 on a usage or config error. On a running engine an admin can call
+`GET /api/v1/lint?vault=<id>` instead, which returns the same findings as `lint --json` for any vault, except
+that it does not run the secret scan: it returns no `secret` findings and no `secrets` count, so use the CLI for that.
 
 `lint --code-root DIR` (opt-in) also checks for code drift: for each active note that is not `private: true`, every
 repo-relative file path written in inline backticks, with a `/` and a file extension (such as `` `src/app/Main.kt` ``
@@ -652,7 +659,7 @@ For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-ver
 report they print one JSON object on one line:
 
 ```json
-{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"missingCodeRefs":0,"staleDays":180,"reviewDays":7},
+{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"staleDays":180,"reviewDays":7},
  "findings":[{"check":"broken-link","level":"fail","path":"old.md","message":"[[missing-note]]","fix":"create the target note or fix the wikilink"}]}
 ```
 
@@ -712,14 +719,14 @@ a working, dependency-free reference you can crib from.)
 | **Store of record** | Git repo of Markdown | Vector + KV store | DB + vector store; ⚠️ git-backed Context Repositories (newer) | Markdown files + SQLite index | ⚠️ temporal knowledge graph (Graphiti) + vector search | Markdown files | Embeddings |
 | **Human-readable / editable** | ✅ any editor | ❌ opaque | ⚠️ via API | ✅ any editor | ❌ opaque | ✅ | ❌ |
 | **Full version history / diff** | ✅ git | ❌ | ⚠️ via git-backed Context Repositories (newer, opt-in) | ⚠️ DIY (your own git/sync) | ⚠️ partial | ❌ (last save) | ❌ |
-| **Per-change provenance (who/when)** | ✅ commit author | ⚠️ | ⚠️ | ⚠️ author stamps (v1.1, 2026-12-04) | ⚠️ | ❌ | ❌ |
-| **Human approval before agents use a memory** | ✅ per-agent `requireReview` → Memory review queue | ⚠️ not checked | ⚠️ not checked | ⚠️ beta review queue, own agents only (v1.1, 2026-12-04) | ⚠️ Agent Skills approval in dashboard (2026-11-30) | n/a | n/a |
+| **Per-change provenance (who/when)** | ✅ commit author | ⚠️ | ⚠️ | ⚠️ author stamps (v1.1, 2026-12-06) | ⚠️ | ❌ | ❌ |
+| **Human approval before agents use a memory** | ✅ per-agent `requireReview` → Memory review queue | ⚠️ not checked | ⚠️ not checked | ⚠️ beta review queue, own agents only (v1.1, 2026-12-06) | ⚠️ Agent Skills approval in dashboard (2026-11-30) | n/a | n/a |
 | **Never-lose-files guarantee** | ✅ atomic + soft-delete + recovery | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
 | **Concurrency control** | ✅ single writer + optimistic revision | ⚠️ | ⚠️ | ⚠️ expected_checksum on writes (v1.0, 2026-10-29) | ⚠️ | ❌ | ⚠️ |
 | **Conflict surfaced, not auto-merged** | ✅ | ❌ | ❌ | ⚠️ checksum conflict reported (v1.0, 2026-10-29) | ❌ | n/a | ❌ |
 | **Hybrid search (BM25 + vectors)** | ✅ RRF | ⚠️ vector-first | ⚠️ | ⚠️ full-text first | ✅ | ⚠️ plugins | ⚠️ vector-only |
 | **Runs fully local, no Python/server** | ✅ single JVM, in-proc embeddings | ⚠️ | ⚠️ | ⚠️ local, needs Python | ⚠️ | ✅ | ⚠️ |
-| **Agent protocol** | ✅ MCP (23 tools) | SDK | SDK | ✅ MCP | SDK | ❌ | ❌ (DIY) |
+| **Agent protocol** | ✅ MCP (24 tools) | SDK | SDK | ✅ MCP | SDK | ❌ | ❌ (DIY) |
 | **Multi-host replication** | ✅ git transport | ⚠️ hosted | ⚠️ | ⚠️ cloud sync | ⚠️ hosted | ⚠️ sync apps | ⚠️ |
 | **Lock-in** | None (git clone) | High | Medium | Low | High | None | High |
 | **Licence** | Apache-2.0 | Apache-2.0 | Apache-2.0 | AGPL-3.0 | — | Proprietary (free app) | Varies |
@@ -749,6 +756,8 @@ Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-
 
 Buying on governance (access policies, audit receipts, tenant isolation)? See [Svod vs Statewave](docs/compare-statewave.md).
 
+Want git-audited shared memory with one commit per change? See [Svod vs Medha](docs/compare-medha.md).
+
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
 ---
@@ -769,10 +778,16 @@ dependency. The engine stays vendor-agnostic (see
 [`server.json`](server.json) at the repo root is the manifest for the official
 [MCP Registry](https://registry.modelcontextprotocol.io). Publishing is a manual step for the
 maintainer: install `mcp-publisher`, run `mcp-publisher login github`, then `mcp-publisher publish`
-from the repo root. The same title, description and links can be reused when listing Svod on
-glama.ai, mcpservers.org and mcp.directory.
+from the repo root.
 
-The manifest describes the local endpoint `http://127.0.0.1:7518/mcp` (streamable HTTP) with an
+[`glama.json`](glama.json) at the repo root lets the listed maintainers claim the Svod listing on
+glama.ai: sign in to glama.ai with a GitHub account named in `maintainers`, then claim the server. Once
+claimed, check the listing's title, description and links against `server.json`.
+
+For mcpservers.org and mcp.directory, the title, description and links in `server.json` are still
+reused by hand.
+
+`server.json` describes the local endpoint `http://127.0.0.1:7518/mcp` (streamable HTTP) with an
 `Authorization: Bearer <agent token>` header; tokens come from the `agents` list in your svod config
 and are never stored in the manifest. Binaries are on the
 [Releases page](https://github.com/FleetQ/svod-engine/releases/latest).
@@ -815,10 +830,13 @@ instead.
 [`llms.txt`](llms.txt) at the repo root is a short summary for AI assistants and crawlers: what
 Svod is, the MCP tools, how to install and connect, and links to the comparison and security pages.
 
-When bumping `SvodNode.ENGINE_VERSION`, bump `version` in `server.json`, in
-`gemini-extension.json`, in `.claude-plugin/plugin.json` and in `.claude-plugin/marketplace.json`
-too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and `ClaudeCodePluginManifestTest`
-fail until they match. Also update the version in `llms.txt`, which `LlmsTxtConsistencyTest` checks.
+The engine version is written in `engine/build.gradle.kts` (`SvodNode.ENGINE_VERSION` is generated from it). When
+bumping it, bump `version` in `server.json`, in `gemini-extension.json`, in `.claude-plugin/plugin.json` and in
+`.claude-plugin/marketplace.json` too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and
+`ClaudeCodePluginManifestTest` fail until they match. `llms.txt` and this README state no version number, which
+`LlmsTxtConsistencyTest` and `ReadmeConsistencyTest` check. These five files are `version_files` in `.harness/release.json`.
+`glama.json` has no version: `GlamaManifestTest` checks its schema, its `maintainers`, that it holds no other
+fields (no token or endpoint), and that this README and `llms.txt` link it.
 
 ## Layout
 
@@ -834,7 +852,7 @@ For security reviews and questionnaires, see [`docs/security-overview.md`](docs/
 
 ## Status
 
-**v1.35.0 — stable, production.** Integrity core → hybrid index → MCP → App API/contract/graph/
+**Stable, production.** The current version is the [latest release](https://github.com/FleetQ/svod-engine/releases/latest). Integrity core → hybrid index → MCP → App API/contract/graph/
 watcher → lifecycle → reference viewer → multi-host sync → hardening → multi-vault + Obsidian
 import → backup/DR + ops surface → external sources (prune + auto-sync) → non-blocking keyword-first
 indexing + pluggable embedders (local-onnx / local-ollama / remote-openai) → restart robustness

@@ -463,34 +463,12 @@ private fun runExportRules(args: List<String>) {
     }
 }
 
-private val LINT_LABELS = mapOf(
-    VaultLint.Kind.EXPIRED to "expired",
-    VaultLint.Kind.DANGLING_CONTRADICTS to "dangling-contradicts",
-    VaultLint.Kind.UNRESOLVED_CONTRADICTION to "contradiction",
-    VaultLint.Kind.STALE to "stale",
-    VaultLint.Kind.PENDING_REVIEW to "pending-review",
-    VaultLint.Kind.BROKEN_LINK to "broken-link",
-    VaultLint.Kind.DUPLICATE to "duplicate",
-    VaultLint.Kind.MISSING_CODE_REF to "missing-code-ref",
-)
-
-/** One-line fix per lint kind, used by the `--json` report; exhaustive, so a new kind cannot be left without one. */
-private fun lintFix(kind: VaultLint.Kind): String = when (kind) {
-    VaultLint.Kind.EXPIRED -> "renew expires_at or delete the note"
-    VaultLint.Kind.DANGLING_CONTRADICTS -> "fix or remove the contradicts link"
-    VaultLint.Kind.UNRESOLVED_CONTRADICTION -> "resolve the contradiction and supersede one note"
-    VaultLint.Kind.STALE -> "review the note and re-approve it or archive it"
-    VaultLint.Kind.PENDING_REVIEW -> "approve or decline it in Memory review"
-    VaultLint.Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
-    VaultLint.Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
-    VaultLint.Kind.MISSING_CODE_REF -> "update or retire the note: the file it names is gone from the code root"
-}
-
 /**
  * Lints the config's default vault ([SvodConfig.vault]) and returns the report lines and the exit code: 1 when there
  * are findings, else 0. Writes nothing to the vault. With [json] the lines are one JSON object
  * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}`; the exit code is the same.
  * With [codeRoot] (`--code-root`), active notes naming a repo-relative file missing under it are reported too.
+ * Leaked secrets are always checked, whatever `secretScanning` is; the report holds the rule id and line, never the value.
  */
 internal fun lintReport(
     config: SvodConfig,
@@ -508,7 +486,7 @@ internal fun lintReport(
     if (codeRoot != null) require(Files.isDirectory(codeRoot)) { "code root not found: $codeRoot" }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
-        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays, codeRoot) }
+        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays, codeRoot, scanSecrets = true) }
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
     val expired = count(VaultLint.Kind.EXPIRED)
@@ -518,6 +496,7 @@ internal fun lintReport(
     val brokenLinks = count(VaultLint.Kind.BROKEN_LINK)
     val duplicates = count(VaultLint.Kind.DUPLICATE)
     val missingCodeRefs = count(VaultLint.Kind.MISSING_CODE_REF)
+    val secrets = count(VaultLint.Kind.SECRET)
     val code = if (findings.isEmpty()) 0 else 1
     if (json) {
         val obj = buildJsonObject {
@@ -531,6 +510,7 @@ internal fun lintReport(
                 put("pendingReview", pendingReview)
                 put("brokenLinks", brokenLinks)
                 put("duplicates", duplicates)
+                put("secrets", secrets)
                 put("missingCodeRefs", missingCodeRefs)
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
@@ -539,11 +519,11 @@ internal fun lintReport(
             putJsonArray("findings") {
                 findings.forEach { f ->
                     addJsonObject {
-                        put("check", LINT_LABELS.getValue(f.kind))
+                        put("check", VaultLint.label(f.kind))
                         put("level", "fail")
                         put("path", f.path)
                         put("message", f.detail)
-                        put("fix", lintFix(f.kind))
+                        put("fix", VaultLint.fix(f.kind))
                     }
                 }
             }
@@ -552,9 +532,10 @@ internal fun lintReport(
     }
     val lines = ArrayList<String>()
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
-        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates" +
+        "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates, " +
+        "$secrets secrets" +
         (if (codeRoot != null) ", $missingCodeRefs missing code refs)" else ")")
-    findings.forEach { lines += "  ${LINT_LABELS.getValue(it.kind)}  ${it.path}  ${it.detail}" }
+    findings.forEach { lines += "  ${VaultLint.label(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
 }
 

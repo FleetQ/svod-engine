@@ -72,6 +72,7 @@ class McpGrantRolesTest {
         "edit" to mapOf("path" to "a.md", "oldString" to "x", "newString" to "y"),
         "move" to mapOf("from" to "a.md", "to" to "b.md"),
         "delete" to mapOf("path" to "a.md"),
+        "restore" to mapOf("trashPath" to ".trash/a.md"),
         "remember" to mapOf("content" to "a fact"),
         "promote" to mapOf("from" to "messy/d.md", "to" to "d.md"),
     )

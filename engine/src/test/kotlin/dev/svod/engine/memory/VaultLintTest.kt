@@ -42,13 +42,37 @@ class VaultLintTest {
 
     private fun note(fm: String, body: String = "body") = "---\n$fm---\n$body\n"
 
-    private fun lint(staleDays: Int = 180, at: Long = now) = runBlocking { VaultLint.run(engine, staleDays, at) }
+    // As the CLI runs it: with the secret scan on.
+    private fun lint(staleDays: Int = 180, at: Long = now) = runBlocking { VaultLint.run(engine, staleDays, at, scanSecrets = true) }
 
     @Test
     fun `a clean vault has no findings`() = runBlocking {
         write("a.md", note("type: fact\n", "see [[b]]"))
         write("b.md", note("type: fact\nexpires_at: ${now + 1000}\n"))
         assertEquals(emptyList(), lint())
+    }
+
+    /** A fake GitHub token, built at runtime so no key literal is committed. */
+    private val fakeToken = "gh" + "p_" + ('a'..'z').joinToString("") + "0123456789"
+
+    @Test
+    fun `a leaked token is reported with its rule and line, never its value`() = runBlocking {
+        write("keys.md", note("type: fact\n", "token: $fakeToken"))
+        val findings = lint()
+        assertEquals(listOf(Finding(Kind.SECRET, "keys.md", "github-token on line 4")), findings)
+        assertFalse(findings.any { fakeToken in it.detail || fakeToken in it.path })
+        // The default (what GET /api/v1/lint calls) does not scan: the API contract has no `secret` check.
+        assertEquals(emptyList(), VaultLint.run(engine, 180, now))
+    }
+
+    @Test
+    fun `secrets are found whatever the scan setting is, and a quoted PEM BEGIN line is not`() = runBlocking {
+        // The fixture's engine runs with secret scanning off, so every write below is accepted.
+        val pemHeader = "-----BEGIN RSA " + "PRIVATE KEY-----"
+        write("quote.md", note("type: fact\n", "Redaction looks for this line:\n$pemHeader\nand nothing else."))
+        write("revoked.md", note("type: fact\nstatus: revoked\n", "old\n<private>$fakeToken</private>"))
+        write("messy/draft.md", note("type: fact\n", fakeToken))
+        assertEquals(listOf(Finding(Kind.SECRET, "revoked.md", "github-token on line 6")), lint())
     }
 
     @Test

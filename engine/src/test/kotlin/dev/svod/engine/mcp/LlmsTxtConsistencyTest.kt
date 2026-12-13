@@ -2,7 +2,6 @@ package dev.svod.engine.mcp
 
 import dev.svod.engine.lifecycle.ConfigInit
 import dev.svod.engine.lifecycle.SvodConfig
-import dev.svod.engine.lifecycle.SvodNode
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -60,13 +59,12 @@ class LlmsTxtConsistencyTest {
     }
 
     @Test
-    fun `llms txt states the current engine version`() {
+    fun `llms txt points to the latest release and states no engine version that could go stale`() {
         val text = llms()
-        val matches = Regex("""(?:\bversion:?\s+v?|\bv)(\d+\.\d+\.\d+)""", RegexOption.IGNORE_CASE).findAll(text).toList()
-        assertTrue(matches.isNotEmpty(), "llms.txt states no engine version")
-        val wrong = matches.filter { it.groupValues[1] != SvodNode.ENGINE_VERSION }
-            .map { "line ${lineNo(text, it.range.first)}: '${it.value}'" }
-        assertTrue(wrong.isEmpty(), "llms.txt versions must be ${SvodNode.ENGINE_VERSION} (SvodNode.ENGINE_VERSION): $wrong")
+        val stated = Regex("""(?:\bversion:?\s+v?|\bv)(\d+\.\d+\.\d+)""", RegexOption.IGNORE_CASE).findAll(text)
+            .map { "line ${lineNo(text, it.range.first)}: '${it.value}'" }.toList()
+        assertTrue(stated.isEmpty(), "llms.txt must not state an engine version (it went stale between releases): $stated")
+        assertTrue("github.com/FleetQ/svod-engine/releases/latest" in text, "llms.txt does not link the latest release")
     }
 
     @Test

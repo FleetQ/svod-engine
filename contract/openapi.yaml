@@ -798,6 +798,38 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /api/v1/lint:
+    get:
+      tags: [meta]
+      summary: >
+        The vault health report (admin only), the same findings, labels and fix hints as
+        `svod-engine lint --json`, on a running engine. ADDITIVE in 0.43.x (no contract version bump;
+        older clients never call it). Read-only: nothing is written. Findings hold paths, link targets
+        and dates only. A non-admin gets 403; an unknown or ungranted vault 404.
+      operationId: getLint
+      parameters:
+        - $ref: "#/components/parameters/VaultQuery"
+        - name: staleDays
+          in: query
+          required: false
+          description: Days without a commit before an approved note is stale. Not a positive whole number is 400.
+          schema: { type: integer, minimum: 1, default: 180 }
+        - name: reviewDays
+          in: query
+          required: false
+          description: Days a note may wait for review. Not a positive whole number is 400.
+          schema: { type: integer, minimum: 1, default: 7 }
+      responses:
+        "200":
+          description: The lint report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LintReport" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /api/v1/users:
     get:
       tags: [meta]
@@ -2752,6 +2784,44 @@ components:
         total: { type: integer, description: "Entries matching the filters, before paging." }
         skipped: { type: integer, description: "Lines that could not be read (malformed or half-written) and were left out." }
         nextBefore: { type: integer, format: int64, nullable: true, description: "Pass as `before` for the next (older) page; absent when no more matches remain." }
+
+    LintReport:
+      type: object
+      description: ADDITIVE in 0.43.x. GET /api/v1/lint — the `svod-engine lint --json` report without `command`/`exitCode`.
+      required: [summary, findings]
+      properties:
+        summary: { $ref: "#/components/schemas/LintSummary" }
+        findings:
+          type: array
+          items: { $ref: "#/components/schemas/LintFinding" }
+
+    LintSummary:
+      type: object
+      description: ADDITIVE in 0.43.x. Finding counts; `contradictions` counts dangling and unresolved ones.
+      required: [total, expired, contradictions, stale, pendingReview, brokenLinks, duplicates, staleDays, reviewDays]
+      properties:
+        total: { type: integer }
+        expired: { type: integer }
+        contradictions: { type: integer }
+        stale: { type: integer }
+        pendingReview: { type: integer }
+        brokenLinks: { type: integer }
+        duplicates: { type: integer, description: "Active notes whose normalized text repeats another active note's." }
+        staleDays: { type: integer, description: "The staleDays the report used." }
+        reviewDays: { type: integer, description: "The reviewDays the report used." }
+
+    LintFinding:
+      type: object
+      description: ADDITIVE in 0.43.x. One lint finding. Holds paths, link targets and dates only, never note bodies.
+      required: [check, level, path, message, fix]
+      properties:
+        check:
+          type: string
+          enum: [expired, dangling-contradicts, contradiction, stale, pending-review, broken-link, duplicate]
+        level: { type: string, enum: [fail] }
+        path: { type: string }
+        message: { type: string }
+        fix: { type: string, description: "A one-line hint on how to fix it." }
 
     AuditEntry:
       type: object

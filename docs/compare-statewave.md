@@ -64,7 +64,7 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
   can still read the note or remove the personal data.
 - **No SOC 2 or ISO 27001 attestation.** Svod is software you run yourself.
 
-Svod's agent interface is 23 MCP tools; none of them adds labels or tenants.
+Svod's agent interface is 24 MCP tools; none of them adds labels or tenants.
 
 ## Sources and date
 

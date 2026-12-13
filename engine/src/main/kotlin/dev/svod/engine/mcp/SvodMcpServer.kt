@@ -441,7 +441,7 @@ class SvodMcpServer(
         tool("edit", "Partial edit: replace an exact substring in a note without resending the whole content. oldString must occur exactly once (add surrounding context to disambiguate) unless replaceAll=true.", mapOf("path" to "string", "oldString" to "string", "newString" to "string", "replaceAll" to "boolean", "expectedRevision" to "string"), listOf("path", "oldString", "newString")) { req ->
             val (t, d) = routed(req, "edit"); d ?: t!!.edit(agent, req.str("path")!!, req.str("oldString") ?: "", req.str("newString") ?: "", req.bool("replaceAll", false), req.str("expectedRevision")).toCallToolResult()
         }
-        tool("delete", "Soft-delete a note to .trash/.", mapOf("path" to "string", "expectedRevision" to "string"), listOf("path")) { req ->
+        tool("delete", "Soft-delete a note to .trash/. Returns the trash path, which `restore` takes to bring the note back.", mapOf("path" to "string", "expectedRevision" to "string"), listOf("path")) { req ->
             val (t, d) = routed(req, "delete"); d ?: t!!.delete(agent, req.str("path")!!, req.str("expectedRevision")).toCallToolResult()
         }
         tool("move", "Move/rename a note; with toVault, move it into another vault you can write (added there, soft-deleted here, links here rewritten to [[toVault:to]]).", mapOf("from" to "string", "to" to "string", "expectedRevision" to "string", "toVault" to "string"), listOf("from", "to")) { req ->
@@ -545,6 +545,10 @@ class SvodMcpServer(
         }
         tool("graph_query", "1-hop link neighborhood (outlinks + backlinks).", mapOf("path" to "string"), listOf("path")) { req ->
             val (t, d) = routed(req, "graph_query"); d ?: t!!.graphQuery(agent, req.str("path")!!).toCallToolResult()
+        }
+        // Registered here, not next to `delete`, so the line citations in docs/audit-fence-2026-12-06.md stay true.
+        tool("restore", "Bring a soft-deleted note back from .trash/ (the path `delete` returned). Restores to its original path, or to `to` when that path is taken now; a taken target is a conflict.", mapOf("trashPath" to "string", "to" to "string"), listOf("trashPath")) { req ->
+            val (t, d) = routed(req, "restore"); d ?: t!!.restore(agent, req.str("trashPath")!!, req.str("to")).toCallToolResult()
         }
         tool(
             "graph_communities",

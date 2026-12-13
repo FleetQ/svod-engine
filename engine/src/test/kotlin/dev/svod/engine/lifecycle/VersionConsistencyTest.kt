@@ -12,6 +12,8 @@ import kotlin.test.assertTrue
  * silently drifted apart twice — v1.8.0 shipped with the constant left at 1.7.0, v1.11.2 with it
  * left at 1.11.1 — and each time the engine advertised an update to a version it was already
  * running, which no client could ever clear. Nothing caught it, because nothing compared them.
+ * Since 11.12.2026 the constant is generated from the Gradle version (generateEngineVersion), so
+ * SvodNode.kt may not hold a literal any more; this test pins both.
  */
 class VersionConsistencyTest {
 
@@ -22,16 +24,10 @@ class VersionConsistencyTest {
 
         val source = File(projectDir, "src/main/kotlin/dev/svod/engine/lifecycle/SvodNode.kt")
         assertTrue(source.isFile, "SvodNode.kt not found at ${source.path}")
-        val declared = Regex("ENGINE_VERSION\\s*=\\s*\"([^\"]+)\"")
-            .find(source.readText())
-            ?.groupValues?.get(1)
-        assertNotNull(declared, "no `ENGINE_VERSION = \"x.y.z\"` literal found in SvodNode.kt")
-        assertEquals(
-            gradleVersion,
-            declared,
-            "engine version drift: Gradle version is $gradleVersion but " +
-                "SvodNode.ENGINE_VERSION is $declared. Cutting a release means bumping BOTH " +
-                "engine/build.gradle.kts and SvodNode.kt.",
+        assertTrue(
+            Regex("ENGINE_VERSION\\s*=\\s*GRADLE_VERSION\\b").containsMatchIn(source.readText()),
+            "SvodNode.ENGINE_VERSION must be the generated GRADLE_VERSION, not a literal: a second " +
+                "written-down version drifted twice before (v1.8.0, v1.11.2)",
         )
         assertEquals(gradleVersion, SvodNode.ENGINE_VERSION, "SvodNode.ENGINE_VERSION at runtime")
     }
