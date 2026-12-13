@@ -74,7 +74,7 @@ class CompareHypermnesicDocsConsistencyTest {
             "Authentication",
         )
 
-        val NAMED_TOOLS = listOf("write", "delete", "restore", "history", "get_revision", "extract_memories")
+        val NAMED_TOOLS = listOf("write", "delete", "move", "restore", "history", "get_revision", "extract_memories")
 
         val GAPS = listOf(
             "SSO", "SCIM", "expiry", "outside anchor", "cut lines off the end", "rotation or retention",
@@ -104,7 +104,10 @@ class CompareHypermnesicDocsConsistencyTest {
     fun `the Hypermnesic facts in the introduction are marked and dated`() {
         val intro = page.lines().drop(1).takeWhile { !it.startsWith("## ") }.joinToString(" ")
         assertTrue("Hypermnesic" in intro && "leonardsellem" in intro, "$PAGE introduction must name Hypermnesic (leonardsellem)")
-        assertTrue("reported" in intro, "$PAGE introduction must describe Hypermnesic as reported")
+        assertTrue(
+            "Hypermnesic (leonardsellem) is reported (as of $RESEARCH_DATE)" in intro,
+            "$PAGE introduction must describe Hypermnesic as reported (as of $RESEARCH_DATE)",
+        )
         assertTrue("⚠️" in intro && RESEARCH_DATE in intro, "$PAGE introduction's facts must be marked ⚠️ with $RESEARCH_DATE")
     }
 
@@ -191,6 +194,7 @@ class CompareHypermnesicDocsConsistencyTest {
         assertTrue("`restore`" in svodCell, "$PAGE Undo cell must name the MCP `restore` tool")
         assertTrue("`svod-engine undo-agent`" in svodCell, "$PAGE Undo cell must name `svod-engine undo-agent`")
         assertTrue("web viewer" in svodCell, "$PAGE Undo cell must name the web viewer")
+        assertTrue("only undoes a soft delete" in svodCell, "$PAGE Undo cell must say `restore` only undoes a soft delete")
     }
 
     @Test

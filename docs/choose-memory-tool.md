@@ -21,8 +21,8 @@ and conflicts, lands in an append-only audit log. See
 [ADR-0001](adr/0001-integrity-core.md) for the single-writer, atomic, git-backed core. For a
 governance-led evaluation (access policies, audit receipts, tenant isolation), see
 [Svod vs Statewave](compare-statewave.md). For an MCP server that is reported to commit
-every memory change to git, see [Svod vs Medha](compare-medha.md). For a Markdown-as-truth tool
-with git-commit writes that is reported to use AGPL and OpenAI embeddings, see
+every memory change to git, see [Svod vs Medha](compare-medha.md). For a tool that is reported
+to keep Markdown as truth, write git commits, and use AGPL and OpenAI embeddings, see
 [Svod vs Hypermnesic](compare-hypermnesic.md).
 
 ### You want Markdown you can read and edit
