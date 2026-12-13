@@ -22,7 +22,7 @@ Facts about Svod come from this repository. The facts about Engram come from res
 |---|---|---|
 | **History and rollback** | Every change is a git commit; `history` and `diff` work on every note, and `svod-engine undo-agent` reverts one agent's changes since a commit or a date | ⚠️ Not checked (as of 2026-12-11) |
 | **Delete and restore** | `delete` is a soft delete that moves the note to `.trash/` with a commit; the `restore` MCP tool brings it back | ⚠️ Not checked (as of 2026-12-11) |
-| **Who wrote it** | Each agent has its own bearer token and becomes the git commit author (an agent bound to a person commits as that person with a `Svod-Agent:` trailer); every MCP write, and every refused or rate-limited call, goes to a hash-chained, append-only audit log | ⚠️ A token per agent; commit authorship and audit log not checked (as of 2026-12-11) |
+| **Who wrote it** | Each agent has its own bearer token and becomes the git commit author (an agent bound to a person commits as that person with a `Svod-Agent:` trailer); every MCP write, every call refused by a per-vault grant role and every rate-limited call goes to a hash-chained, append-only audit log | ⚠️ A token per agent; commit authorship and audit log not checked (as of 2026-12-11) |
 | **Review** | Set per agent with `requireReview`; held facts, policies and procedures wait in the Memory review queue until a person approves them | ⚠️ Not checked (as of 2026-12-11) |
 | **Roles and access** | People are users with roles and per-vault grants, and agents can be bound to a person ([ADR-0020](adr/0020-team-sharing-users-and-roles.md)) | ⚠️ Google sign-in; roles not checked (as of 2026-12-11) |
 | **Search** | Hybrid search: BM25 full-text plus vectors, fused with RRF | ⚠️ Reported as MiniSearch full-text search only (as of 2026-12-11) |
@@ -36,8 +36,8 @@ how do we roll it back?" from git history and an audit log, Svod does that today
 - **Google sign-in.** ⚠️ Engram is reported to support Google sign-in (as reported 2026-12-11).
   Svod has no SSO: agents and people authenticate with bearer tokens and personal keys.
 - **One-click deploy.** ⚠️ Engram is reported to offer one-click deploys to Railway and Render
-  (as reported 2026-12-11). Svod has no hosted tier and no deploy template: you run the JVM
-  engine yourself.
+  (as reported 2026-12-11). Svod has no hosted tier and no one-click deploy template: you run
+  the engine yourself.
 - **Contradiction checks at write time.** ⚠️ Engram is reported to check for contradictions when
   memory is written (as reported 2026-12-11; whether on every write was not checked). Svod
   records a contradiction with a `contradicts:` link and leaves it to `svod-engine lint` and a person.
