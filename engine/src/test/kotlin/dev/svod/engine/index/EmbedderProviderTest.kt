@@ -56,4 +56,14 @@ class EmbedderProviderTest {
         assertEquals(emptyList(), cfg(SvodConfig.EmbedderSettings(provider = "local-ollama")).validate())
         assertTrue(cfg(SvodConfig.EmbedderSettings(provider = "wizardry")).validate().any { it.contains("provider must be one of") })
     }
+
+    @Test
+    fun `skipTypes default to session and are normalised`() {
+        assertEquals(setOf("session"), cfg(SvodConfig.EmbedderSettings()).toEmbedderConfig().skipTypes)
+        assertEquals(
+            setOf("session", "journal"),
+            cfg(SvodConfig.EmbedderSettings(skipTypes = listOf(" Session ", "JOURNAL", ""))).toEmbedderConfig().skipTypes,
+        )
+        assertEquals(emptySet(), cfg(SvodConfig.EmbedderSettings(skipTypes = emptyList())).toEmbedderConfig().skipTypes)
+    }
 }

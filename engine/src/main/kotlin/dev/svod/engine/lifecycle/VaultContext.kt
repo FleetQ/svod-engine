@@ -97,6 +97,7 @@ class VaultContext private constructor(
                     reranker = reranker,
                     rerankTopK = rc.topK,
                     includeMessyInRecall = config.includeMessyInRecall,
+                    skipEmbedTypes = ec.skipTypes,
                 )
                 // Wire progress BEFORE start() so the very first background-embedding ticks are seen.
                 index.onSynced = { head -> eventBus.publish(EventTypes.INDEX_UPDATED) { put("vault", vs.id); put("head", head) } }

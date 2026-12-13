@@ -8,14 +8,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Captured session transcripts (`messy/sessions/`) are excluded from every search, so their vectors
- * are never read. They stay in the keyword index but must cost no embedder calls and must not show
- * up as a permanent vector backlog.
+ * Notes whose frontmatter `type` is in `embedder.skipTypes` (default: `session`, the captured
+ * transcripts that search and recall never return) stay in the keyword index but cost no embedder
+ * calls and must not show up as a permanent vector backlog.
  */
 class SessionTranscriptEmbeddingTest {
 
     private val session = "messy/sessions/2026-12-10-demo-abcd1234.md"
+    private val sessionBody = "---\ntype: session\n---\n# Transcript\nraw transcript words"
     private val normal = "notes/normal.md"
+    private val normalBody = "# Normal\nordinary note words"
 
     private fun await(timeoutMs: Long = 10_000, cond: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -30,8 +32,8 @@ class SessionTranscriptEmbeddingTest {
     fun `a session transcript is keyword-indexed with no embedding while a normal note is embedded`() {
         IndexFixture.create().use { fx ->
             runBlocking {
-                fx.seed(session, "# Transcript\nraw transcript words")
-                fx.seed(normal, "# Normal\nordinary note words")
+                fx.seed(session, sessionBody)
+                fx.seed(normal, normalBody)
             }
             val emb = FakeEmbedder("fake-v1")
             fx.newIndex(emb).use { idx ->
@@ -50,12 +52,12 @@ class SessionTranscriptEmbeddingTest {
             val emb = FakeEmbedder("fake-v1")
             fx.newIndex(emb).use { idx ->
                 fx.engine.onCommit { idx.onCommit(it) }
-                fx.seed(session, "# Transcript\nraw transcript words")
+                fx.seed(session, sessionBody)
                 idx.waitIdle()
                 assertTrue(session in idx.indexedPaths(), "the session note reaches the keyword index")
                 assertEquals(0, emb.passageCalls.get(), "no embedder call for a session transcript")
 
-                fx.seed(normal, "# Normal\nordinary note words")
+                fx.seed(normal, normalBody)
                 idx.waitIdle()
                 assertEquals(1, emb.passageCalls.get(), "a normal note is still embedded")
             }
@@ -66,8 +68,8 @@ class SessionTranscriptEmbeddingTest {
     fun `restart and forced re-embed leave session transcripts alone`() {
         IndexFixture.create().use { fx ->
             runBlocking {
-                fx.seed(session, "# Transcript\nraw transcript words")
-                fx.seed(normal, "# Normal\nordinary note words")
+                fx.seed(session, sessionBody)
+                fx.seed(normal, normalBody)
             }
             fx.newIndex(FakeEmbedder("fake-v1")).close()
 
@@ -81,6 +83,45 @@ class SessionTranscriptEmbeddingTest {
                 await { second.passageCalls.get() >= 1 && idx.embeddingStatus().state == IndexService.EmbeddingState.IDLE }
                 assertEquals(1, second.passageCalls.get(), "a forced re-embed covers the normal note only")
                 assertNull(idx.noteVector(session))
+            }
+        }
+    }
+
+    @Test
+    fun `the skipped types are configurable and matched by type, not by path`() {
+        IndexFixture.create().use { fx ->
+            val journal = "journal/2026-12-13.md"
+            runBlocking {
+                fx.seed(session, sessionBody)
+                fx.seed(journal, "---\ntype: Journal\n---\n# Day\njournal words")
+                fx.seed(normal, normalBody)
+            }
+            val emb = FakeEmbedder("fake-v1")
+            fx.newIndex(emb, skipEmbedTypes = setOf("journal")).use { idx ->
+                assertEquals(setOf(session, journal, normal), idx.indexedPaths(), "every note is keyword-indexed")
+                assertNull(idx.noteVector(journal), "a skipped type is not embedded, whatever its case in the note")
+                assertNotNull(idx.noteVector(session), "a session is embedded once `session` is not in the list")
+                assertNotNull(idx.noteVector(normal))
+                assertEquals(2, emb.passageCalls.get())
+                assertEquals(0, idx.embeddingStatus().total - idx.embeddingStatus().done, "the skipped note is not backlog")
+            }
+        }
+    }
+
+    @Test
+    fun `an empty list embeds every note and a later restart picks up previously skipped ones`() {
+        IndexFixture.create().use { fx ->
+            runBlocking {
+                fx.seed(session, sessionBody)
+                fx.seed(normal, normalBody)
+            }
+            fx.newIndex(FakeEmbedder("fake-v1")).close()
+
+            val second = FakeEmbedder("fake-v1")
+            fx.newIndex(second, skipEmbedTypes = emptySet()).use { idx ->
+                await { idx.noteVector(session) != null && idx.embeddingStatus().state == IndexService.EmbeddingState.IDLE }
+                assertEquals(1, second.passageCalls.get(), "only the session note, skipped before, is embedded now")
+                assertNotNull(idx.noteVector(normal))
             }
         }
     }

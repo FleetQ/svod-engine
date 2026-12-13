@@ -59,6 +59,8 @@ class IndexService(
     private val rerankTopK: Int = 50,
     /** When true, `messy/` drafts are NOT quarantined from default recall (config toggle snapshot). */
     private val includeMessyInRecall: Boolean = false,
+    /** Lower-case frontmatter `type` values that are keyword-indexed but never embedded (config `embedder.skipTypes`). */
+    private val skipEmbedTypes: Set<String> = setOf("session"),
 ) : AutoCloseable {
 
     /** Whether `messy/` drafts take part in recall — the snapshot `LuceneIndex.buildFilter` obeys, for recall surfaces outside the index. */
@@ -186,7 +188,7 @@ class IndexService(
         // for this (model, dim, HEAD): do nothing rather than re-embed. Non-empty ⇒ resume just the
         // delta. This is the resume-across-restarts guarantee, made observable.
         val head = exec.submit<String?> { reader.headCommit() }.get()
-        val missing = exec.submit<List<String>> { index.pathsMissingVectors() }.get()
+        val missing = exec.submit<List<String>> { index.pathsMissingVectors(skipEmbedTypes) }.get()
         if (missing.isEmpty()) {
             log.info("semantic index up-to-date at HEAD {} (model {}); nothing to embed", shortHead(head), emb.model)
             transition(EmbeddingState.IDLE)
@@ -237,7 +239,7 @@ class IndexService(
     }
 
     /** Embed every file still missing vectors (resumable backlog). Throttled + checkpointed. */
-    private fun embedBacklog() = embedPass(exec.submit<List<String>> { index.pathsMissingVectors() }.get(), force = false)
+    private fun embedBacklog() = embedPass(exec.submit<List<String>> { index.pathsMissingVectors(skipEmbedTypes) }.get(), force = false)
 
     /**
      * Re-embed [paths] (force ⇒ re-embed even chunks that already have a vector). Files are packed
@@ -811,7 +813,7 @@ class IndexService(
         if (doc.chunks.isEmpty()) return null
         val emb = embedder
 
-        val chunkDocs = if (!emb.isActive || !embeddable(path)) {
+        val chunkDocs = if (!emb.isActive || !embeddable(doc)) {
             doc.chunks.map { LuceneIndex.ChunkDoc(it, null) }
         } else {
             val reusable = if (force) emptyMap() else index.existingVectors(path)
@@ -828,8 +830,8 @@ class IndexService(
         return FileDocs(blob, doc.tags, doc.created, memoryMetaOf(doc), chunkDocs)
     }
 
-    /** Search excludes `messy/sessions/` unconditionally, so vectors there are never read: skip embedding them. */
-    private fun embeddable(path: String): Boolean = !path.startsWith(dev.svod.engine.memory.SESSIONS_PREFIX)
+    /** A note whose `type` is in [skipEmbedTypes] stays keyword-only: no embedder call, no vector. */
+    private fun embeddable(doc: ParsedDoc): Boolean = doc.type == null || doc.type !in skipEmbedTypes
 
     /** Apply prepared docs to Lucene (MUST run on [exec]). Null prep ⇒ delete the path. */
     private fun applyDocs(path: String, prep: FileDocs?) {
@@ -857,7 +859,7 @@ class IndexService(
         if (doc.private) return null // `private: true` ⇒ never embed (mirrors prepare(); caller deletes the path)
         if (doc.chunks.isEmpty()) return null
         val reusable = if (force) emptyMap() else index.existingVectors(path)
-        val toEmbed = if (embeddable(path)) doc.chunks.filter { it.contentHash !in reusable } else emptyList()
+        val toEmbed = if (embeddable(doc)) doc.chunks.filter { it.contentHash !in reusable } else emptyList()
         return EmbedPlan(path, blob, doc.tags, doc.created, memoryMetaOf(doc), doc.chunks, reusable, toEmbed)
     }
 

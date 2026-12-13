@@ -66,7 +66,8 @@ class IndexFixture : AutoCloseable {
         engine.write(path, content, expectedRevision = null, author = INDEXER)
     }
 
-    fun newIndex(embedder: Embedder): IndexService = IndexService(root, indexDir, embedder).start()
+    fun newIndex(embedder: Embedder, skipEmbedTypes: Set<String> = setOf("session")): IndexService =
+        IndexService(root, indexDir, embedder, skipEmbedTypes = skipEmbedTypes).start()
 
     /**
      * A second index over the same vault, with its own directory and reranker. Lets one test

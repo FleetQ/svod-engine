@@ -1,6 +1,5 @@
 package dev.svod.engine.index
 
-import dev.svod.engine.memory.SESSIONS_PREFIX
 import org.apache.lucene.analysis.standard.StandardAnalyzer
 import org.apache.lucene.document.Document
 import org.apache.lucene.document.Field
@@ -81,21 +80,21 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
      * vector — none, once embedding has caught up — instead of all of them. This runs twice on the
      * boot path, so on a large vault the difference is felt at startup.
      *
-     * `messy/sessions/` paths are skipped: they are never embedded (see IndexService), so they would
-     * otherwise be reported as backlog forever.
+     * Notes whose `type` is in [skipTypes] are left out: IndexService never embeds them
+     * (config `embedder.skipTypes`), so they would otherwise be reported as backlog forever.
      *
      * `vec` and `vecBytes` are written together in [upsertFile] (one `if (vector != null)` branch)
      * and a schema change forces a full reindex, so testing the kNN field is equivalent to testing
      * the stored copy.
      */
-    fun pathsMissingVectors(): List<String> = withSearcher { s ->
+    fun pathsMissingVectors(skipTypes: Set<String> = emptySet()): List<String> = withSearcher { s ->
         val n = s.indexReader.numDocs()
         if (n == 0) return@withSearcher emptyList()
-        val q = BooleanQuery.Builder()
+        val qb = BooleanQuery.Builder()
             .add(MatchAllDocsQuery(), BooleanClause.Occur.MUST)
             .add(FieldExistsQuery(VEC_FIELD), BooleanClause.Occur.MUST_NOT)
-            .add(PrefixQuery(Term("path", SESSIONS_PREFIX)), BooleanClause.Occur.MUST_NOT)
-            .build()
+        for (t in skipTypes) qb.add(TermQuery(Term("type", t)), BooleanClause.Occur.MUST_NOT)
+        val q = qb.build()
         val td = s.search(q, n)
         val sf = s.storedFields()
         val missing = LinkedHashSet<String>()
