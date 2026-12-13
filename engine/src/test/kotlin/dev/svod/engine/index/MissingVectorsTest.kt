@@ -84,4 +84,15 @@ class MissingVectorsTest {
         idx.commit()
         assertEquals(emptyList(), idx.pathsMissingVectors())
     }
+
+    @Test
+    fun `notes of a skipped type are never backlog`() = withIndex { idx ->
+        val session = LuceneIndex.MemoryMeta(type = "session")
+        idx.upsertFile("messy/sessions/s.md", "blob-s", emptyList(), null, listOf(LuceneIndex.ChunkDoc(chunk("transcript"), null)), session)
+        idx.upsertFile("todo.md", "blob-t", emptyList(), null, listOf(LuceneIndex.ChunkDoc(chunk("beta"), null)))
+        idx.commit()
+
+        assertEquals(listOf("todo.md"), idx.pathsMissingVectors(setOf("session")))
+        assertEquals(listOf("messy/sessions/s.md", "todo.md"), idx.pathsMissingVectors().sorted(), "no skip list ⇒ both are backlog")
+    }
 }

@@ -81,8 +81,8 @@ class AuditFenceDocsConsistencyTest {
             "MemoryReview.kt:172" to "ReviewOutcome.Superseded",
             "SvodMcpServer.kt:467" to "tool(\"remember\"",
             "VaultLint.kt:19" to "enum class Kind",
-            "IndexService.kt:547" to "fun searchAsOf(",
-            "IndexService.kt:588" to "fun provenanceAt(",
+            "IndexService.kt:553" to "fun searchAsOf(",
+            "IndexService.kt:594" to "fun provenanceAt(",
         )
 
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }

@@ -80,22 +80,36 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
      * vector — none, once embedding has caught up — instead of all of them. This runs twice on the
      * boot path, so on a large vault the difference is felt at startup.
      *
+     * Notes whose `type` is in [skipTypes] are left out: IndexService never embeds them
+     * (config `embedder.skipTypes`), so they would otherwise be reported as backlog forever.
+     *
      * `vec` and `vecBytes` are written together in [upsertFile] (one `if (vector != null)` branch)
      * and a schema change forces a full reindex, so testing the kNN field is equivalent to testing
      * the stored copy.
      */
-    fun pathsMissingVectors(): List<String> = withSearcher { s ->
+    fun pathsMissingVectors(skipTypes: Set<String> = emptySet()): List<String> = withSearcher { s ->
         val n = s.indexReader.numDocs()
         if (n == 0) return@withSearcher emptyList()
-        val q = BooleanQuery.Builder()
+        val qb = BooleanQuery.Builder()
             .add(MatchAllDocsQuery(), BooleanClause.Occur.MUST)
             .add(FieldExistsQuery(VEC_FIELD), BooleanClause.Occur.MUST_NOT)
-            .build()
+        for (t in skipTypes) qb.add(TermQuery(Term("type", t)), BooleanClause.Occur.MUST_NOT)
+        val q = qb.build()
         val td = s.search(q, n)
         val sf = s.storedFields()
         val missing = LinkedHashSet<String>()
         for (sd in td.scoreDocs) missing.add(sf.document(sd.doc).get("path"))
         missing.toList()
+    }
+
+    /** Paths of the notes whose stored `type` is one of [types] (lower-case, as indexed). */
+    fun pathsOfTypes(types: Set<String>): Set<String> = withSearcher { s ->
+        if (types.isEmpty() || s.indexReader.numDocs() == 0) return@withSearcher emptySet()
+        val qb = BooleanQuery.Builder()
+        for (t in types) qb.add(TermQuery(Term("type", t)), BooleanClause.Occur.SHOULD)
+        val td = s.search(qb.build(), s.indexReader.numDocs())
+        val sf = s.storedFields()
+        td.scoreDocs.mapTo(HashSet()) { sf.document(it.doc).get("path") }
     }
 
     /** contentHash → embedding for the chunks currently indexed under [path] (reuse source). */

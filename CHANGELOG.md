@@ -3,10 +3,26 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.43.0, additive)
+## v1.36.0 — 2026-12-13 (App API contract 0.43.0, additive)
+
+Agents get narrower permissions (a READ_ONLY tool set and per-agent tool allowlists), and their actions go into a
+hash-chained audit log that admins can read and verify. `svod-engine lint` and `GET /api/v1/lint` check a vault's
+health; new installs cover Claude Desktop, Cursor, VS Code, Gemini CLI and Claude Code; and the reference web viewer
+gains Sync conflicts, Trash and Audit log panes. Captured session transcripts are no longer embedded, and
+`embedder.skipTypes` sets which note types stay keyword-only.
 
 ### Changed
 
+- New config key `embedder.skipTypes` (default `["session"]`): notes whose frontmatter `type` is in the list
+  are keyword-indexed but never embedded. Matching is case-insensitive; an empty list embeds every note. By
+  default this covers captured session transcripts (`type: session`, under `messy/sessions/`): search and
+  recall exclude them unconditionally, so their vectors were never read, yet every chunk went through the
+  embedder. Skipped notes are not counted as missing vectors and are left out of the theme
+  graph, which places notes by their vectors. Removing a type embeds its notes on the next start; adding one
+  keeps the vectors already stored until the note changes or a forced re-embed (`reembed`, or a same-dimension
+  model switch) drops them. Listing a memory type (`fact`, `policy`, ...) is allowed but takes those notes out
+  of the semantic half of search; `remember` still embeds the new memory to classify it. The App API contract
+  does not change.
 - Procedures wait for review: an agent with `requireReview` (its own, else `memory.requireReview`) now has a
   remembered `type: procedure` stored `provisional`, like a fact or policy, so it shows up in the Memory review
   queue. A new version for a subject records `supersedes:` but leaves the active version live; `remember`
@@ -94,11 +110,6 @@ independently of the engine; each entry notes the contract version it ships.
   private-stripped text too. The write is atomic, keeps the file's mode and goes through a symlinked target
   (also one that dangles because the file it names does not exist yet).
   No contract change.
-- Seven new pre-commit secret-scan rules (with `secretScanning` on, a note write containing one is blocked
-  before commit): `openai-api-key`, `anthropic-api-key`, `stripe-live-key`, `github-fine-grained-token`,
-  `gitlab-token`, `npm-token` and `huggingface-token`. Stripe test keys and publishable keys are not blocked.
-  `docs/security-overview.md` now lists every rule id, kept in sync with the code by `SecurityOverviewDocsTest`.
-  No contract change.
 - Sync merges notes section by section when the line merge conflicts: `FrontmatterMerge` retries a conflicting
   body split at ATX `#` headings (not inside fenced code). Two machines that add different new sections at the
   end of a note, or append to one section while the other inserts a section right after it, now merge cleanly
@@ -108,6 +119,81 @@ independently of the engine; each entry notes the contract version it ships.
   reordered on the incoming side and overlapping edits inside one section are still conflicts. Merges that are
   clean today are unchanged, and a note whose frontmatter fails to parse on any side, or that was created on
   both machines with no common base (add/add), keeps the plain line merge. Engine only, no contract change.
+- Per-agent tool visibility: a READ_ONLY agent is offered only read tools in `tools/list` and cannot reach a
+  writing tool, and the optional `agents[].tools` allowlist narrows an agent to the named MCP tools within its
+  role; tools outside the list fail like unknown tools.
+- `search` and `context_pack` (and the App API search response) report a `withheld` count per reason
+  (`revoked`, `superseded`, `expired`, `provisional`) when lifecycle hiding removed matching notes, plus a
+  `hint` to retry with `includeAll=true`, so an agent knows a miss may be hidden memory rather than none.
+- Agent audit log: agent actions are appended to `.svod/audit/audit.log` as hash-chained entries (each carries
+  the previous entry's hash). Admin-only `GET /api/v1/audit` pages through it (filters `agent`, `outcome`,
+  `since`, `before`, `limit`), `svod-engine audit-verify <config.json>` checks each vault's chain read-only and
+  exits 1 at the first broken line, and the reference web viewer has an admin Audit log pane.
+- `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR]` (engine stopped, writes
+  nothing) reports, by check name: `expired` notes, `dangling-contradicts` and unresolved `contradiction`,
+  `stale` approved notes unchanged for N days (default 180), `pending-review` notes waiting in review longer
+  than `--review-days` (default 7), `broken-link` wikilinks, `duplicate` active notes, with `--code-root`
+  `missing-code-ref` (an active note naming a repo-relative file missing under DIR), and `secret` (leaked
+  secrets already in the vault). It exits 1 when anything is found. Admin-only
+  `GET /api/v1/lint[?vault=…&staleDays=…&reviewDays=…]` (all optional; `vault` defaults to the default vault)
+  runs the same checks on a running engine, without the code-root and secret checks.
+- `--json` on `lint`, `doctor` and `audit-verify` prints one JSON object
+  `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}` instead of text; exit codes stay
+  the same.
+- `svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]` (engine stopped) puts every
+  path an agent touched since that point back the way it was before the agent first touched it. Without
+  `--apply` it only prints the plan; with it, one new commit. History is never rewritten and nothing is
+  hard-deleted, and paths someone else changed afterwards are listed and skipped, not merged.
+- `svod-engine import-mem0 <config.json> <export.json> [into] [--review]` (engine stopped) imports a Mem0 JSON
+  export like `POST /api/v1/import` with `format=mem0`; `--review` stores each memory as a provisional fact that
+  waits in the Memory review queue.
+- `extract_memories` reads two more export formats: `github-pr` (the JSON of
+  `gh pr view <n> --json number,title,body,author,comments,reviews`; bot, empty and template-only entries are
+  dropped) and `claude-code` (a Claude Code session JSONL; only user prompts and assistant text are kept).
+- MCP resources: the server serves `resources/list`, `resources/templates/list` and `resources/read`: `svod://rules`
+  (the active policies and preferences) comes first, followed by one `svod://note/{path}` resource per note
+  recall would show the agent in its main vault.
+- One-click installs: `svod-engine init` also prints an Add to Cursor (`cursor://`) and an Install in VS Code
+  (`vscode:mcp/install`) link. Both use the editor's own scheme, so the token never passes through a web redirect.
+- Custom content rules (`contentRules`, off by default): operator regex rules, optionally limited to folders,
+  checked on an agent's MCP write, edit and remember. A `reject` match that the call adds refuses the write; a
+  `review` match stores the note `provisional` for a person's review.
+- Reference web viewer: a Sync conflicts pane and a Trash pane (list and restore) next to Memory review.
+- `llms.txt` at the repo root: a short map of the docs for LLM-based tools.
+
+### Security
+
+- Seven new pre-commit secret-scan rules (with `secretScanning` on, a note write containing one is blocked
+  before commit): `openai-api-key`, `anthropic-api-key`, `stripe-live-key`, `github-fine-grained-token`,
+  `gitlab-token`, `npm-token` and `huggingface-token`. Stripe test keys and publishable keys are not blocked.
+  `docs/security-overview.md` now lists every rule id, kept in sync with the code by `SecurityOverviewDocsTest`.
+  No contract change.
+- Opt-in `personalDataScanning`: an agent write, edit or remember that adds an email address, a `+`-prefixed
+  phone number, a valid IBAN or a card number that passes the Luhn check is stored `provisional` and waits in
+  the Memory review queue. It reviews, it does not block: nothing is refused or redacted, and findings name the
+  rule and line, never the value.
+
+### Changed — reference web viewer usability and accessibility
+
+- Loading and "API key needed" states instead of empty panes, and a Retry button when the engine is unreachable.
+- Phones: the page scrolls and keeps focus where it should, and touch targets are at least 44px.
+- Screen readers hear status changes, and row buttons name the note they act on (for example "Approve ‹path›").
+- The note, diff and three-way merge panels are focusable, named regions, so they scroll from the keyboard and a
+  screen reader announces which note or commit they show.
+- Touch screens: the search form, the merge editor and the Retry button get 44px targets and 16px text, which also
+  stops iOS Safari from zooming on focus.
+
+### Docs — comparisons, guides and migration
+
+- New comparison page `docs/compare-medha.md` (Svod vs Medha, formerly mimir-mcp), with every Medha cell dated and
+  checked against the live MCP tool list by `CompareMedhaDocsConsistencyTest`.
+- `glama.json` at the repository root (schema and maintainers only) so the Svod listing on glama.ai can be claimed.
+- New comparison pages `docs/compare-zep.md`, `docs/compare-statewave.md` and `docs/compare-reviewed-memory.md`,
+  and the decision guide `docs/choose-memory-tool.md`.
+- New migration guides `docs/migrate-from-supermemory.md` and `docs/migrate-from-basic-memory.md`; the Basic
+  Memory comparison and migration pages were refreshed against its v1.1.0 changelog.
+- `docs/audit-fence-2026-12-06.md`: a read-only audit of the lifecycle and governance Svod already has and
+  what is missing, with code references checked by `AuditFenceDocsConsistencyTest`.
 
 ### Docs — Svod vs agentmemory
 
