@@ -252,14 +252,36 @@ class WebViewerTest {
     }
 
     @Test
-    fun `the diff pane has a hidden restore button wired to file revert`() {
-        withBundledViewer { port ->
-            val page = get(port, "/").body()
+    fun `the diff pane has a hidden restore button wired to file revert, and it works same-origin`(): Unit = runBlocking {
+        val viewer = Paths.get(System.getProperty("user.dir")).parent.resolve("examples/web-viewer")
+        val vault = Files.createTempDirectory("svod-viewer-")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val engine = SvodEngine.open(vault, scope)
+        val index = IndexService(vault, vault.resolve(".svod").resolve("index"), NoneEmbedder).start()
+        val api = AppApiServer(engine, index, EventBus(), config = AppApiServer.Config(webViewerPath = viewer.toString())).start(0)
+        try {
+            val page = get(api.port, "/").body()
             assertTrue(Regex("<button[^>]*id=\"revertBtn\"[^>]*class=\"hidden\"").containsMatchIn(page), "index.html must have a hidden #revertBtn")
-            val js = get(port, "/app.js").body()
+            val js = get(api.port, "/app.js").body()
             for (s in listOf("/api/v1/file/revert", "expectedRevision", "revertBtn")) {
                 assertTrue(js.contains(s), "app.js must contain $s")
             }
+
+            val author = Author("ui", "ui@svod.local")
+            val v1 = engine.write("n.md", "# one", null, author) as dev.svod.engine.core.WriteOutcome.Success
+            val v2 = engine.write("n.md", "# two", v1.revision, author) as dev.svod.engine.core.WriteOutcome.Success
+            val body = """{"path":"n.md","revision":"${v1.commit}","expectedRevision":"${v2.revision}"}"""
+            val r = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:${api.port}/api/v1/file/revert"))
+                    .header("Content-Type", "application/json")
+                    .header("Origin", "http://127.0.0.1:${api.port}")
+                    .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+            assertEquals(200, r.statusCode(), r.body())
+            assertEquals("# one", engine.read("n.md")!!.text)
+        } finally {
+            api.stop(); index.close(); engine.close()
         }
     }
 

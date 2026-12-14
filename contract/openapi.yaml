@@ -189,7 +189,7 @@ paths:
       tags: [files]
       summary: Restore an earlier version of a note as a new commit
       description: >
-        Writes path's content at revision back as a new commit by the caller; history is not rewritten.
+        Since 0.43.0. Writes path's content at revision back as a new commit by the caller; history is not rewritten.
       operationId: revertFile
       requestBody:
         required: true

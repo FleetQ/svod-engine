@@ -445,6 +445,10 @@ class SvodEngine private constructor(
     private fun doRevert(vp: VaultPath, revision: String, expected: Revision?, author: Author): WriteOutcome {
         val bytes = runCatching { git.readAtRevision(vp.value, revision) }.getOrNull()
             ?: return WriteOutcome.NotFound("${vp.value}@$revision")
+        // readAtRevision also matches a folder (returning its raw tree object): only a file's object id
+        // equals the blob id of its own bytes, so anything else is not a note at that revision.
+        val objectId = runCatching { git.resolveRev("$revision:${vp.value}") }.getOrNull()
+        if (objectId != git.blobId(bytes)) return WriteOutcome.NotFound("${vp.value}@$revision")
         val secrets = secretScanner.scan(String(bytes, UTF_8))
         if (secrets.isNotEmpty()) {
             return WriteOutcome.Blocked(vp.value, secrets.map { "${it.rule} (line ${it.line})" })

@@ -44,10 +44,11 @@ class RevertNoteTest {
             val p = ApiFixture.enc("n/a.md")
             val v1 = fx.put("/api/v1/file?path=$p", """{"content":"# one"}""")
             val rev1 = field(v1.body(), "revision")
-            fx.put("/api/v1/file?path=$p", """{"content":"# two","expectedRevision":"$rev1"}""")
+            val v2 = fx.put("/api/v1/file?path=$p", """{"content":"# two","expectedRevision":"$rev1"}""")
             val head = fx.engine.head()
             val r = revert(fx, "n/a.md", field(v1.body(), "commit"), rev1)
             assertEquals(409, r.statusCode(), r.body())
+            assertEquals(field(v2.body(), "revision"), field(r.body(), "current"))
             assertEquals("# two", field(r.body(), "currentContent"))
             assertEquals(head, fx.engine.head())
             assertEquals("# two", field(fx.get("/api/v1/file?path=$p").body(), "content"))
@@ -67,6 +68,25 @@ class RevertNoteTest {
                 assertEquals(404, r.statusCode(), "$bad: ${r.body()}")
             }
             assertEquals(head, fx.engine.head())
+        }
+    }
+
+    @Test
+    fun `a path that was a folder at the revision is 404 and commits nothing`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val v = fx.put("/api/v1/file?path=${ApiFixture.enc("dir/a.md")}", """{"content":"# a"}""")
+            val commit = field(v.body(), "commit")
+            // the folder still exists at HEAD
+            val head = fx.engine.head()
+            assertEquals(404, revert(fx, "dir", commit, null).statusCode())
+            assertEquals(head, fx.engine.head())
+            // the folder is gone at HEAD: must not write the raw tree object as a file
+            assertEquals(200, fx.delete("/api/v1/file?path=${ApiFixture.enc("dir/a.md")}&expectedRevision=${field(v.body(), "revision")}").statusCode())
+            val head2 = fx.engine.head()
+            val r = revert(fx, "dir", commit, null)
+            assertEquals(404, r.statusCode(), r.body())
+            assertEquals(head2, fx.engine.head())
+            assertTrue(!java.nio.file.Files.isRegularFile(fx.root.resolve("dir")))
         }
     }
 
