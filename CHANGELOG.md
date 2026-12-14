@@ -3,6 +3,14 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased
+
+### Changed
+
+- The watcher's path-scoped ingest now skips untracked files listed in `.gitignore` (for example Obsidian's
+  `.obsidian/workspace*.json`), so they make no `external` commit, re-index or `commit.created` event. Tracked files
+  and engine writes are unchanged. No App API contract change.
+
 ## v1.36.0 — 2026-12-13 (App API contract 0.43.0, additive)
 
 Agents get narrower permissions (a READ_ONLY tool set and per-agent tool allowlists), and their actions go into a
