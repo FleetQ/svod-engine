@@ -514,7 +514,13 @@ class AppApiServer(
                 val req = call.receive<RevertRequestDto>()
                 if (req.path.isBlank()) return@post call.badRequest("missing path")
                 if (req.revision.isBlank()) return@post call.badRequest("missing revision")
-                respondOutcome(vc, vc.engine.revertTo(req.path, req.revision, req.expectedRevision, principal().author), "revert")
+                // An invalid path (`../x`, `.git/…`, `.trash/…`) is the documented 400, not an unhandled 500.
+                val outcome = try {
+                    vc.engine.revertTo(req.path, req.revision, req.expectedRevision, principal().author)
+                } catch (e: IllegalArgumentException) {
+                    return@post call.badRequest(e.message ?: "invalid path")
+                }
+                respondOutcome(vc, outcome, "revert")
             }
 
             get("/api/v1/file/history") {

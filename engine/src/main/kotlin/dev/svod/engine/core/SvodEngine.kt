@@ -443,11 +443,15 @@ class SvodEngine private constructor(
     }
 
     private fun doRevert(vp: VaultPath, revision: String, expected: Revision?, author: Author): WriteOutcome {
-        val bytes = runCatching { git.readAtRevision(vp.value, revision) }.getOrNull()
+        // Pin the caller's revision (a ref, `HEAD~2`, an abbreviated id) to one commit id up front, so the content
+        // read, the folder check and the commit message all name the same, permanent commit.
+        val commitId = runCatching { git.resolveRev("$revision^{commit}") }.getOrNull()
+            ?: return WriteOutcome.NotFound("${vp.value}@$revision")
+        val bytes = runCatching { git.readAtRevision(vp.value, commitId) }.getOrNull()
             ?: return WriteOutcome.NotFound("${vp.value}@$revision")
         // readAtRevision also matches a folder (returning its raw tree object): only a file's object id
         // equals the blob id of its own bytes, so anything else is not a note at that revision.
-        val objectId = runCatching { git.resolveRev("$revision:${vp.value}") }.getOrNull()
+        val objectId = runCatching { git.resolveRev("$commitId:${vp.value}") }.getOrNull()
         if (objectId != git.blobId(bytes)) return WriteOutcome.NotFound("${vp.value}@$revision")
         val secrets = secretScanner.scan(String(bytes, UTF_8))
         if (secrets.isNotEmpty()) {
@@ -462,7 +466,7 @@ class SvodEngine private constructor(
             return WriteOutcome.Conflict(vp.value, expected, current, live)
         }
         AtomicFile.write(target, bytes, crash)
-        val commit = git.commitPaths(listOf(vp.value), "revert: ${vp.value} to ${revision.take(12)}", author) ?: git.headId()!!
+        val commit = git.commitPaths(listOf(vp.value), "revert: ${vp.value} to ${commitId.take(12)}", author) ?: git.headId()!!
         return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
     }
 

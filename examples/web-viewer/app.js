@@ -182,14 +182,14 @@
       if (r.ok) {
         const j = await r.json();
         render(j.diff && j.diff.trim() ? j.diff : "(no textual change)");
-        if (seq === diffSeq) showRevert(path, commit);
+        showRevert(seq, path, commit);
       } else {
         // first commit of the file → no parent; show the content as freshly added
         const rev = await api(`${base}/api/v1/file/revision?path=${encodeURIComponent(path)}&revision=${encodeURIComponent(commit)}`);
         if (rev.ok) {
           const j = await rev.json();
           render(j.content.split("\n").map((l) => "+" + l).join("\n"), true);
-          if (seq === diffSeq) showRevert(path, commit);
+          showRevert(seq, path, commit);
         } else {
           render("(diff unavailable)");
         }
@@ -206,10 +206,23 @@
   }
 
   // "Restore this version": POST /api/v1/file/revert writes the note as it was at the shown commit
-  // back as a new commit (history is kept). expectedRevision is the live blob, so a concurrent edit is a 409.
+  // back as a new commit (history is kept). expectedRevision is the live blob captured when the diff was shown,
+  // so an edit made while the user was reading the diff is a 409, never silently overwritten.
   let revertTarget = null;
-  function showRevert(path, commit) {
-    revertTarget = { path, commit };
+  async function showRevert(seq, path, commit) {
+    const engine = base;
+    const current = () => seq === diffSeq && base === engine;
+    if (!current()) return;
+    let expectedRevision = null;
+    try {
+      const cur = await api(`${engine}/api/v1/file?path=${encodeURIComponent(path)}`);
+      if (cur.ok) expectedRevision = (await cur.json()).revision;
+      else if (cur.status !== 404) return; // the live state is unknown: offer no restore rather than guess
+    } catch (e) {
+      return;
+    }
+    if (!current()) return;
+    revertTarget = { engine, path, commit, expectedRevision };
     $("revertBtn").hidden = false;
   }
   // Hidden (and its target dropped) whenever another diff opens, a diff fails, or the engine changes,
@@ -219,16 +232,11 @@
     $("revertBtn").hidden = true;
   }
   $("revertBtn").addEventListener("click", async () => {
-    if (!revertTarget) return;
-    const { path, commit } = revertTarget;
+    if (!revertTarget || revertTarget.engine !== base) return;
+    const { engine, path, commit, expectedRevision } = revertTarget;
     const btn = $("revertBtn");
-    const engine = base;
     btn.disabled = true;
     try {
-      const cur = await api(`${engine}/api/v1/file?path=${encodeURIComponent(path)}`);
-      let expectedRevision = null;
-      if (cur.ok) expectedRevision = (await cur.json()).revision;
-      else if (cur.status !== 404) { $("diffPath").textContent = await errorText(cur, "restore failed"); return; }
       const r = await api(`${engine}/api/v1/file/revert`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -236,11 +244,14 @@
       });
       if (base !== engine) return;
       if (r.ok) {
+        hideRevert(); // the live revision it was armed with is gone; reopen the diff to restore again
         $("diffPath").textContent = `${path} restored to the version at ${commit.slice(0, 8)}`;
         openNote(path);
       } else if (r.status === 409) {
-        $("diffPath").textContent = "This note changed meanwhile; reload it and try again.";
-      } else if (r.status === 401 || r.status === 403) {
+        $("diffPath").textContent = "This note changed since this version was shown; reopen the diff and try again.";
+      } else if (r.status === 401) {
+        $("diffPath").textContent = "This engine needs your API key to restore a version.";
+      } else if (r.status === 403) {
         $("diffPath").textContent = "You have read-only access, so you cannot restore this version.";
       } else if (r.status === 404) {
         $("diffPath").textContent = "That version is not available.";

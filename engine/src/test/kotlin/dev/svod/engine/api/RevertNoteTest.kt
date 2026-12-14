@@ -102,6 +102,15 @@ class RevertNoteTest {
             assertEquals("# keep me", field(fx.get("/api/v1/file?path=$p").body(), "content"))
             assertEquals(400, fx.post("/api/v1/file/revert", """{"path":"","revision":"abc"}""").statusCode())
             assertEquals(400, fx.post("/api/v1/file/revert", """{"path":"gone.md","revision":" "}""").statusCode())
+            for (bad in listOf("../out.md", ".git/config", ".trash/gone.md")) {
+                val r = fx.post("/api/v1/file/revert", """{"path":"$bad","revision":"HEAD"}""")
+                assertEquals(400, r.statusCode(), "$bad: ${r.body()}")
+            }
+            // the commit message names the pinned commit id, never a relative ref like HEAD~1
+            val changed = fx.put("/api/v1/file?path=$p", """{"content":"# changed","expectedRevision":"${field(r.body(), "revision")}"}""")
+            val rv = revert(fx, "gone.md", "HEAD~3", field(changed.body(), "revision"))
+            assertEquals(200, rv.statusCode(), rv.body())
+            assertTrue(fx.engine.history("gone.md").first().message.startsWith("revert: gone.md to ${field(v1.body(), "commit").take(12)}"))
         }
     }
 
