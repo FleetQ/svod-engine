@@ -464,6 +464,16 @@ will; **[not verified]**), so do not rely on it. Other people's keys keep workin
 key. A token or key value appeared in none of: `config.json`, the engine log, the audit log (checked by
 searching those files for every key and token of the gate).
 
+## 7a. Review queue for a shared vault
+
+Review is chosen per agent with `agents[].requireReview`. An agent without one follows
+`memory.requireReview`, which is off by default since 1.30.0. To turn it on for one agent:
+`PUT /api/v1/agents/{id} {"requireReview":true}`.
+
+An agent that opts in has its fact, policy and procedure memories wait as `provisional`. A person with
+`editor` access or an admin lists them with `GET /api/v1/memory/review` and approves, declines or
+reopens them with `POST /api/v1/memory/review` (or in the viewer's Memory review pane).
+
 ## 8. What the colleague pastes (onboarding)
 
 Claude Code (the engine expects `Authorization: Bearer <agent token>` on `/mcp`, streamable HTTP):

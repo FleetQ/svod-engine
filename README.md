@@ -676,6 +676,25 @@ svod-engine lint ~/svod/config.json --json | jq -r '.findings[] | "\(.check) \(.
 
 ---
 
+## Run one shared engine for a team
+
+Several people and their agents can share one engine on a server you already have, with no new hosting and
+no image. Work through this checklist; the details are in the
+[central-instance runbook](docs/runbook-central-instance.md) (also see the older
+[Debian deploy doc](docs/deploy-central-engine-debian.md)).
+
+- [ ] Install the engine and run it under systemd, as in the runbook or the Debian deploy doc.
+- [ ] A non-loopback `host` needs `appApiTls` and `mcpTls`, a non-empty `users` list and `localAdmin` set to `false`.
+- [ ] One `users` entry per person, each with `grants` (`reader` or `editor` per vault), and at least one `admin`.
+- [ ] One agent token per person's agent, kept in a `file:` ref, bound to the person with `agents[].user`, with a per-vault role of `reader`, `writer` or `maintainer`.
+- [ ] Optionally set `requireReview` to `true` on agents whose memories a person must approve in `/api/v1/memory/review` or the viewer's Memory review pane.
+- [ ] Colleagues paste the `claude mcp add` command from runbook section 8.
+- [ ] Run the runbook's section 9 gate and check that `git log` shows the person as author.
+
+Roles and binding are described in [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md).
+
+---
+
 ## Example scenarios
 
 **1. A multi-agent crew with shared, non-colliding memory.**
