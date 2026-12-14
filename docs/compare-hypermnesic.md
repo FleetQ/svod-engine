@@ -32,7 +32,7 @@ claiming Hypermnesic lacks it.
 | **Commit per memory change** | One jgit commit per create/update/delete/move, authored by the agent (or the person bound to it) | ⚠️ Writes as reviewable commits reported (as of 2026-12-13) |
 | **Licence** | Apache-2.0 ([LICENSE](../LICENSE)) | ⚠️ AGPL reported (as of 2026-12-13) |
 | **Embeddings** | `onnx-local` by default (multilingual-e5-small in the engine's own process, no API key); `local-ollama`, `remote-openai` and `none` are alternatives | ⚠️ OpenAI-only embeddings reported (as of 2026-12-13) |
-| **Undo** | `delete` soft-deletes to `.trash/` and the MCP `restore` tool brings a note back; people can restore through the App API `file/restore` or the web viewer; `svod-engine undo-agent` previews, then reverts, everything one agent changed since a commit or date | ⚠️ Single-file revert reported (as of 2026-12-13) |
+| **Undo** | `delete` soft-deletes to `.trash/` and the MCP `restore` tool brings a note back; people can restore through the App API `file/restore` or the web viewer, and can revert one note to an earlier revision as a new commit through the App API `file/revert` or the web viewer's "Restore this version" button (no MCP tool does this); `svod-engine undo-agent` previews, then reverts, everything one agent changed since a commit or date | ⚠️ Single-file revert reported (as of 2026-12-13) |
 | **Human approval** | With `agents[].requireReview` (agents without one follow `memory.requireReview`), an agent's fact, policy and procedure memories wait in the Memory review queue until a person approves them; memories from `extract_memories` always wait | ⚠️ Not reported (as of 2026-12-13) |
 | **Obsidian** | The vault opens in Obsidian, but Svod has no Obsidian plugin | ⚠️ An Obsidian plugin reported (as of 2026-12-13) |
 | **Authentication** | Personal keys for people and a bearer token per agent; no OAuth or SSO | ⚠️ Shared OAuth reported (as of 2026-12-13) |
@@ -45,9 +45,10 @@ claiming Hypermnesic lacks it.
 - ⚠️ **Shared OAuth.** Hypermnesic is reported to support a shared OAuth sign-in (as of
   2026-12-13). Svod has no OAuth or SSO; people use personal keys and agents use bearer tokens.
 
-The points that usually decide the choice are the licence (AGPL reported against Apache-2.0),
-embeddings (OpenAI-only reported against a local `onnx-local` default) and undo (a single-file
-revert reported against `restore`, `svod-engine undo-agent` and the Memory review queue).
+⚠️ The points that usually decide the choice are the licence (AGPL reported against Apache-2.0),
+embeddings (OpenAI-only reported against a local `onnx-local` default), undo (a single-file revert
+reported against Svod's `file/revert`, `restore` and `svod-engine undo-agent`) and human approval
+(not reported against Svod's Memory review queue), all as of 2026-12-13.
 
 ## Where Svod has gaps
 
@@ -68,7 +69,8 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
   and binary files, are committed without scanning, so credentials in them reach git history.
 - **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself.
 
-Svod's agent interface is 24 MCP tools.
+Svod's agent interface is 24 MCP tools; none of them rolls a note back to an earlier version in
+one call (people do that through the App API `file/revert` or the web viewer).
 
 ## Sources and date
 

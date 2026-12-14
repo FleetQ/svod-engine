@@ -209,6 +209,23 @@ class CompareHypermnesicDocsConsistencyTest {
         assertTrue("`restore`" in svodCell, "$PAGE Svod Undo cell must name the MCP `restore` tool")
         assertTrue("`svod-engine undo-agent`" in svodCell, "$PAGE Svod Undo cell must name `svod-engine undo-agent`")
         assertTrue("web viewer" in svodCell, "$PAGE Svod Undo cell must say people restore through the web viewer")
+        assertTrue("`file/revert`" in svodCell, "$PAGE Svod Undo cell must name the App API `file/revert` single-note revert")
+    }
+
+    @Test
+    fun `every paragraph that reports a Hypermnesic fact is marked and dated`() {
+        val sourceLines = sectionLines("Sources and date")
+        val paragraphs = mutableListOf<MutableList<String>>(mutableListOf())
+        page.lines().forEachIndexed { i, line ->
+            when {
+                i in sourceLines -> Unit
+                line.isBlank() -> paragraphs += mutableListOf<String>()
+                else -> paragraphs.last() += line
+            }
+        }
+        val bad = paragraphs.map { it.joinToString(" ") }
+            .filter { "reported" in it && ("⚠️" !in it || RESEARCH_DATE !in it) }
+        assertTrue(bad.isEmpty(), "$PAGE paragraphs reporting Hypermnesic facts must be marked ⚠️ with $RESEARCH_DATE: $bad")
     }
 
     @Test
