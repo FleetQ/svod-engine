@@ -95,7 +95,8 @@ The App API is described in the [README](../README.md#the-ui-interface--local-ap
 
 ## 7. Undo, lint and verify
 
-Stop the engine first. These commands need the vault lock.
+Stop the engine before you run `undo-agent` or `lint`: both run only while the engine is stopped.
+`audit-verify` does not take the vault lock, so it also works while the engine is running.
 
 Preview what an agent changed since a date, then apply the revert:
 
