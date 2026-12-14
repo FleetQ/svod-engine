@@ -175,6 +175,51 @@ class ChooseMemoryToolDocsConsistencyTest {
         assertTrue("bearer token" in text, "$PAGE shared-memory situation does not name the per-agent bearer token")
     }
 
+    /** The git-first table: rows starting with '|', separator row removed, trimmed cells. */
+    private fun gitFirstTable(): List<List<String>> =
+        section("Git-first memory servers").lines()
+            .filter { it.trimStart().startsWith("|") }
+            .map { line -> line.trim().removePrefix("|").removeSuffix("|").split(Regex("""(?<!\\)\|""")).map { it.trim() } }
+            .filterNot { row -> row.all { c -> c.isNotEmpty() && c.all { it == '-' || it == ':' } } }
+
+    @Test
+    fun `the guide has a Git-first memory servers section`() {
+        val table = gitFirstTable()
+        assertTrue(table.isNotEmpty(), "$PAGE '## Git-first memory servers' has no table")
+        val header = table.first().joinToString("|")
+        listOf("Svod", "mnemonic", "Hypermnesic", "memory-mcp").forEach {
+            assertTrue(it in header, "$PAGE git-first table header does not name $it")
+        }
+    }
+
+    @Test
+    fun `every competitor cell in the git-first table is marked or says not verified`() {
+        val table = gitFirstTable()
+        val header = table.first()
+        val cols = listOf("mnemonic", "Hypermnesic", "memory-mcp").map { name ->
+            header.indexOfFirst { name in it && (name != "memory-mcp" || "agent-" !in it) }
+        }
+        assertTrue(cols.all { it >= 0 }, "$PAGE git-first table is missing a competitor column")
+        val bad = table.drop(1).flatMap { row -> cols.mapNotNull { c -> row.getOrNull(c) } }
+            .filter { it.isNotEmpty() && "⚠️" !in it && "not verified" !in it.lowercase() }
+        assertTrue(bad.isEmpty(), "$PAGE git-first competitor cells neither marked ⚠️ nor 'not verified': $bad")
+    }
+
+    @Test
+    fun `the git-first table rows cover review, rollback, audit chain and access control`() {
+        val first = gitFirstTable().drop(1).map { it.first() }
+        listOf("Review queue", "Rollback", "Audit chain", "Access control").forEach { name ->
+            assertTrue(first.any { name in it }, "$PAGE git-first table has no '$name' row: $first")
+        }
+    }
+
+    @Test
+    fun `the git-first section tells memory-mcp apart from agent-memory-mcp`() {
+        val text = section("Git-first memory servers")
+        assertTrue("agent-memory-mcp" in text, "$PAGE git-first section does not mention agent-memory-mcp")
+        assertTrue("](compare-reviewed-memory.md" in text, "$PAGE git-first section does not link compare-reviewed-memory.md")
+    }
+
     @Test
     fun `any tool count on the guide equals the advertised tool list`() {
         val matches = Regex("""(\d+)(?:[\s-]+MCP)?[\s-]+tools\b""", RegexOption.IGNORE_CASE).findAll(page).toList()

@@ -60,6 +60,25 @@ change. Roles and per-vault grants come from
 [ADR-0020](adr/0020-team-sharing-users-and-roles.md), and `requireReview` holds an agent's fact,
 policy and procedure memories for a person to approve. See [Svod vs Engram](compare-engram.md).
 
+## Git-first memory servers
+
+These servers, like Svod, keep agent memory as Markdown in git. Competitor cells are only what was
+reported, marked ⚠️, and everything else says "not verified".
+
+| | Svod | mnemonic | Hypermnesic | memory-mcp |
+|---|---|---|---|---|
+| Review queue | per-agent `requireReview` holds fact, policy and procedure memories in the Memory review queue ([ADR-0018](adr/0018-memory-fact-classification.md)) | not verified | not verified | not verified |
+| Rollback | `git revert`, or `svod-engine undo-agent` to revert one agent's changes | not verified | ⚠️ reported (2026-12-13): revert | not verified |
+| Audit chain | append-only audit log with a hash chain, checked by `svod-engine audit-verify` | not verified | not verified | not verified |
+| Access control | agents bound to people, with reader, writer or maintainer roles per vault ([ADR-0020](adr/0020-team-sharing-users-and-roles.md)) | not verified | ⚠️ reported (2026-12-13): OAuth | not verified |
+
+Unverified claims: the competitor facts come from Svod research notes of 2026-12-13. They were not
+checked against the projects' code or docs and may be out of date.
+
+- mnemonic: ⚠️ reported (2026-12-13) as an active git and Markdown project with about 895 commits.
+- memory-mcp: ⚠️ reported (2026-12-13) as written in Rust with hybrid search. It is not
+  agent-memory-mcp, which is covered in [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md).
+
 ## When Svod is not the right pick
 
 - **You want a fully hosted SaaS with zero ops.** There is no hosted Svod product; Mem0, Letta
