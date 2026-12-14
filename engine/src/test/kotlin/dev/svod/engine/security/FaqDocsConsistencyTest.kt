@@ -6,6 +6,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -23,24 +24,43 @@ class FaqDocsConsistencyTest {
 
     private val defaults = SvodConfig(vaultPath = "x")
 
+    /** The page text from the first `## ` heading containing the word(s) [heading] up to the next `## ` heading. */
     private fun section(heading: String): String {
         val lines = page.lines()
-        val start = lines.indexOfFirst { it.startsWith("## ") && it.removePrefix("## ").contains(heading, ignoreCase = true) }
+        // Match on a word start, so "Where" does not also match "## ... anywhere?".
+        val word = Regex("""\b""" + Regex.escape(heading), RegexOption.IGNORE_CASE)
+        val start = lines.indexOfFirst { it.startsWith("## ") && word.containsMatchIn(it.removePrefix("## ")) }
         assertTrue(start >= 0, "$PAGE has no '## $heading' section")
         val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
         return lines.subList(start, end).joinToString("\n")
     }
 
-    private fun anchorsOf(file: Path): Set<String> =
-        Files.readAllLines(file).filter { it.startsWith("#") }.map { line ->
-            line.trimStart('#').trim().lowercase()
-                .replace(Regex("[^a-z0-9 _-]"), "")
+    /** GitHub-style heading anchors of a markdown file (fenced blocks skipped, duplicates suffixed). */
+    private fun anchorsOf(file: Path): Set<String> {
+        var inFence = false
+        val seen = mutableMapOf<String, Int>()
+        val anchors = mutableSetOf<String>()
+        Files.readAllLines(file).forEach { line ->
+            if (line.trimStart().startsWith("```")) {
+                inFence = !inFence
+                return@forEach
+            }
+            if (inFence) return@forEach
+            val heading = HEADING.matchEntire(line) ?: return@forEach
+            val slug = heading.groupValues[1].trim().lowercase()
+                .filter { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' }
                 .replace(' ', '-')
-        }.toSet()
+            val n = seen.getOrDefault(slug, 0)
+            seen[slug] = n + 1
+            anchors += if (n == 0) slug else "$slug-$n"
+        }
+        return anchors
+    }
 
     private companion object {
         const val PAGE = "docs/faq.md"
         val LINK = Regex("""\]\(([^)\s]+)\)""")
+        val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
     }
 
     @Test
@@ -58,15 +78,17 @@ class FaqDocsConsistencyTest {
     @Test
     fun everyRelativeLinkAndAnchorResolves() {
         val docs = pagePath.parent
-        val links = LINK.findAll(page).map { it.groupValues[1] }.filter { !it.startsWith("http") }.toList()
+        val links = LINK.findAll(page).map { it.groupValues[1] }
+            .filter { !it.startsWith("http://") && !it.startsWith("https://") && !it.startsWith("mailto:") }.toList()
         assertTrue(links.isNotEmpty(), "$PAGE has no links")
+        val anchorCache = mutableMapOf<Path, Set<String>>()
         for (link in links) {
             val file = link.substringBefore('#')
             val anchor = link.substringAfter('#', "")
             val target = if (file.isEmpty()) pagePath else docs.resolve(file).normalize()
             assertTrue(Files.exists(target), "$PAGE links missing file $link")
             if (anchor.isNotEmpty()) {
-                assertTrue(anchor in anchorsOf(target), "$PAGE links missing anchor $link")
+                assertTrue(anchor in anchorCache.getOrPut(target) { anchorsOf(target) }, "$PAGE links missing anchor $link")
             }
         }
     }
@@ -84,25 +106,51 @@ class FaqDocsConsistencyTest {
         for ((heading, link) in expected) {
             assertTrue(link in section(heading), "$PAGE '$heading' answer does not link $link")
         }
-        assertTrue("security-overview.md#encryption-at-rest" in section("Backups"))
-        assertTrue("security-overview.md#deletion-and-retention" in section("What if I leave"))
+        assertTrue(
+            "security-overview.md#encryption-at-rest" in section("Backups"),
+            "$PAGE 'Backups' answer does not link security-overview.md#encryption-at-rest",
+        )
+        assertTrue(
+            "security-overview.md#deletion-and-retention" in section("What if I leave"),
+            "$PAGE 'What if I leave' answer does not link security-overview.md#deletion-and-retention",
+        )
     }
 
     @Test
     fun claimsMatchTheCode() {
-        assertEquals("onnx-local", defaults.embedder.provider)
-        assertTrue("`onnx-local`" in section("Embeddings"))
+        assertEquals("onnx-local", defaults.embedder.provider, "default embedder changed; update $PAGE 'Embeddings'")
+        val embeddings = section("Embeddings")
+        assertTrue("`onnx-local`" in embeddings, "$PAGE 'Embeddings' must name the default `onnx-local` embedder")
+        assertTrue(
+            "`${dev.svod.engine.index.OpenAiEmbedder.DEFAULT_ENDPOINT}`" in embeddings,
+            "$PAGE 'Embeddings' must name where an OpenAI-compatible embedder sends text when no endpoint is set",
+        )
+        val adr15 = Files.readString(repoRoot.resolve("docs/adr/0015-native-image-and-cross-platform-releases.md"))
+        assertTrue("onnx-local stays JVM" in adr15, "ADR-0015 no longer says native images do not serve onnx-local; update $PAGE")
+
         assertNull(defaults.backup, "backup must be off by default for the FAQ to say so")
-        assertTrue("SENTRY_DSN" in section("Telemetry"))
-        assertTrue("Apache-2.0" in section("Licen"))
-        assertTrue("Apache License" in Files.readString(repoRoot.resolve("LICENSE")))
+        assertNull(SvodConfig.VaultSettings(id = "a", path = "x").backup, "per-vault backup must be off by default for the FAQ to say so")
+
+        assertTrue("`SENTRY_DSN`" in section("Telemetry"), "$PAGE 'Telemetry' must name `SENTRY_DSN`")
+
+        // Logs: the variable and its default come from logback.xml, as in SecurityOverviewDocsTest.
+        val logback = Files.readString(engineDir.resolve("src/main/resources/logback.xml"))
+        val logDir = assertNotNull(Regex("""\$\{(\w+):-\$\{user\.home\}/([^}]+)\}""").find(logback), "logback.xml log dir pattern changed")
+        val where = section("Where")
+        assertTrue("`$" + logDir.groupValues[1] + "`" in where, "$PAGE 'Where' must name the log dir variable ${logDir.groupValues[1]}")
+        assertTrue("`~/" + logDir.groupValues[2] + "`" in where, "$PAGE 'Where' must name the default log dir ~/${logDir.groupValues[2]}")
+
+        assertTrue("Apache-2.0" in section("Licen"), "$PAGE 'Licence' answer must say Apache-2.0")
+        val license = Files.readString(repoRoot.resolve("LICENSE"))
+        assertTrue("Apache License" in license && "Version 2.0" in license, "LICENSE is no longer Apache-2.0; update $PAGE")
     }
 
     @Test
     fun everyEncryptionLineMentionsHostOrDiskOrLinksSecurityOverview() {
         for (line in page.lines().filter { "encrypt" in it.lowercase() }) {
+            val lower = line.lowercase()
             assertTrue(
-                "host" in line || "disk" in line || "security-overview.md" in line,
+                "host" in lower || "disk" in lower || "security-overview.md" in lower,
                 "FAQ line talks about encryption without host/disk wording: $line",
             )
         }
