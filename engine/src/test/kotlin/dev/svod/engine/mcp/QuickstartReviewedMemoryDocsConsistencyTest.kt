@@ -1,11 +1,16 @@
 package dev.svod.engine.mcp
 
 import dev.svod.engine.Command
+import dev.svod.engine.lifecycle.ConfigInit
+import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.parseCommand
+import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -121,7 +126,7 @@ class QuickstartReviewedMemoryDocsConsistencyTest {
         }
         assertTrue(bad.isEmpty(), "$PAGE names svod-engine subcommands that do not exist: $bad")
         val help = dev.svod.engine.usageText()
-        val notInHelp = words.filter { it !in help }
+        val notInHelp = words.filter { "svod-engine $it " !in help }
         assertTrue(notInHelp.isEmpty(), "$PAGE names subcommands missing from the CLI help: $notInHelp")
     }
 
@@ -147,13 +152,19 @@ class QuickstartReviewedMemoryDocsConsistencyTest {
 
     @Test
     fun `the config snippet turns on review for the init agent`() {
-        assertTrue("\"requireReview\": true" in page, "$PAGE config snippet must set \"requireReview\": true")
-        assertTrue("\"agentId\": \"agent\"" in page, "$PAGE config snippet must use the init agent id \"agent\"")
-        assertTrue("\"webViewerPath\"" in page, "$PAGE config snippet must set \"webViewerPath\"")
-        val initSource = Files.readString(
-            engineDir.resolve("src/main/kotlin/dev/svod/engine/lifecycle/ConfigInit.kt"),
-        )
-        assertTrue("agentId = \"agent\"" in initSource, "ConfigInit no longer writes agentId \"agent\"")
+        val snippet = codeOf(page).singleOrNull { "\"agents\"" in it }
+        assertNotNull(snippet, "$PAGE must have exactly one config snippet with \"agents\"")
+        // Strict decode: SvodConfig.load ignores unknown keys, so a misspelt or renamed field would do nothing.
+        val config = Json.decodeFromString(SvodConfig.serializer(), snippet)
+        val agent = config.agents.singleOrNull()
+        assertNotNull(agent, "$PAGE config snippet must have exactly one agent")
+        assertEquals(true, agent.requireReview, "$PAGE config snippet must set \"requireReview\": true")
+        assertNotNull(config.webViewerPath, "$PAGE config snippet must set \"webViewerPath\"")
+        val init = ConfigInit.generate(Paths.get("svod"), "none", ConfigInit.newToken())
+        assertEquals(init.agents.single().agentId, agent.agentId, "$PAGE config snippet must use the agent id init writes")
+        assertEquals(init.agents.single().role, agent.role, "$PAGE config snippet must use the role init writes")
+        assertTrue("http://${init.host}:${init.appApiPort}/" in page, "$PAGE must use the App API port init writes")
+        assertTrue(ConfigInit.mcpUrl(init) in page, "$PAGE must use the MCP URL init writes")
     }
 
     @Test
