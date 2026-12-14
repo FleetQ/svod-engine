@@ -1,5 +1,7 @@
 package dev.svod.engine.mcp
 
+import dev.svod.engine.Command
+import dev.svod.engine.parseCommand
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -86,6 +88,9 @@ class CompareEngramDocsConsistencyTest {
 
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
 
+        /** The MCP tools the page names in backticks; each must be on the live tools/list. */
+        val NAMED_TOOLS = listOf("history", "diff", "restore", "remember")
+
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
     }
@@ -161,6 +166,25 @@ class CompareEngramDocsConsistencyTest {
         listOf("undo-agent", "requireReview", "Memory review queue", "bearer token", "ADR-0020").forEach {
             assertTrue(it in table, "$PAGE '## Where Svod differs' does not mention '$it'")
         }
+    }
+
+    @Test
+    fun `every Svod tool and CLI command the page names exists`() {
+        val missingOnPage = NAMED_TOOLS.filter { "`$it`" !in page }
+        assertTrue(missingOnPage.isEmpty(), "$PAGE does not name these tools: $missingOnPage")
+        val unknown = NAMED_TOOLS.filter { it !in ADVERTISED_TOOLS }
+        assertTrue(unknown.isEmpty(), "$PAGE names tools missing from tools/list: $unknown")
+
+        val commands = Regex("""`svod-engine ([a-z][a-z-]*)""").findAll(page).map { it.groupValues[1] }.toList()
+        assertTrue("undo-agent" in commands, "$PAGE must name `svod-engine undo-agent`")
+        assertTrue("lint" in commands, "$PAGE must name `svod-engine lint`")
+        val badCommands = commands.filter { cmd ->
+            when (parseCommand(arrayOf(cmd))) {
+                is Command.Run, is Command.Unknown, Command.Help, Command.Version -> true
+                else -> false
+            }
+        }
+        assertTrue(badCommands.isEmpty(), "$PAGE names svod-engine subcommands that do not exist: $badCommands")
     }
 
     @Test

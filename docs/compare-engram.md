@@ -24,7 +24,7 @@ claims about Engram.
 | **Review** | Set per agent with `requireReview`; held writes wait in the Memory review queue | ⚠️ Not checked (as of 2026-12-11) |
 | **Roles and access** | Users, roles and per-vault grants, see [ADR-0020](adr/0020-team-sharing-users-and-roles.md) | ⚠️ Not checked (as of 2026-12-11) |
 | **Search** | Hybrid BM25 plus vectors, fused with RRF | ⚠️ MiniSearch full-text only, as reported (as of 2026-12-11) |
-| **Contradictions** | `remember` keeps both sides with a `contradicts:` link, and `lint` reports them | ⚠️ Reported to check for contradictions on write (as of 2026-12-11) |
+| **Contradictions** | `remember` keeps both sides with a `contradicts:` link, and `svod-engine lint` reports them | ⚠️ Reported to check for contradictions on write (as of 2026-12-11) |
 
 ## Where Engram fits better
 
@@ -32,7 +32,7 @@ claims about Engram.
 - ⚠️ **One-click Railway or Render deploy** is reported for Engram (2026-12-11). Svod has no hosted
   tier, so you run the JVM yourself.
 - ⚠️ **Contradiction checks at write time** are reported for Engram (2026-12-11). Svod records a
-  contradiction when `remember` is called and reports it with `lint`.
+  contradiction when `remember` is called and reports it with `svod-engine lint`.
 
 ## Sources and date
 
