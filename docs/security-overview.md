@@ -344,6 +344,12 @@ The engine makes no outbound connections except these:
     configured for each vault and for `backup`
     ([`sync/SyncGit.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncGit.kt),
     [`sync/SyncBootstrap.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncBootstrap.kt)).
+- **Operator-configured webhooks.** Only an admin-edited config (`webhooks`) sets the URLs. Each
+  POST carries metadata (event type, vault, path, agent id, commit) and never note text. Signing
+  secrets are `secretRef` references, not raw values, and redirects are not followed. With
+  `denyPrivateRemotes` on, the same `RemoteGuard` check applies to the webhook host, without the
+  TLS address pinning that git transport has
+  ([`events/WebhookDispatcher.kt`](../engine/src/main/kotlin/dev/svod/engine/events/WebhookDispatcher.kt)).
 - **Stdio bridge.** `svod-engine stdio` (started by an MCP client such as Claude Desktop) does not run an
   engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
   in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)

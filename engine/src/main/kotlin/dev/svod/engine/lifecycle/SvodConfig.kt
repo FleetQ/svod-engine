@@ -77,6 +77,8 @@ data class SvodConfig(
      * ([dev.svod.engine.sync.PinnedHttps]), and redirects are not followed. Default off: a LAN Gitea is legitimate.
      */
     val denyPrivateRemotes: Boolean = false,
+    /** Opt-in outbound webhooks for memory events (metadata only, never note text). Read at startup. */
+    val webhooks: List<WebhookSettings> = emptyList(),
     /** Auto-sync interval in seconds; 0 disables the background loop (manual sync only). */
     val syncIntervalSeconds: Int = 0,
     /** Optional off-site backup of every vault's canonical branch (disaster recovery). */
@@ -577,6 +579,42 @@ data class SvodConfig(
             b.syncBranch?.let { name -> syncBranchError(name)?.let { errors += "backup.syncBranch $it" } }
         }
         errors += contentRuleErrors()
+        errors += webhookErrors()
+        return errors
+    }
+
+    /** One outbound webhook: [secretRef] signs the body (HMAC-SHA256); [format] is `json` or `slack`. */
+    @Serializable
+    data class WebhookSettings(
+        val url: String,
+        val events: List<String>,
+        val secretRef: String? = null,
+        val format: String = "json",
+        val timeoutSeconds: Int = 5,
+    )
+
+    /** Problems in [webhooks]; a url is never echoed, only the hook's index. */
+    private fun webhookErrors(): List<String> {
+        val errors = mutableListOf<String>()
+        webhooks.forEachIndexed { i, w ->
+            val p = "webhooks[$i]"
+            val uri = try { java.net.URI(w.url.trim()) } catch (_: Exception) { null }
+            val scheme = uri?.scheme?.lowercase()
+            if (uri == null || !uri.isAbsolute || (scheme != "http" && scheme != "https") || uri.host.isNullOrBlank()) {
+                errors += "$p.url must be an absolute http(s) URL with a host"
+            } else if (uri.rawUserInfo != null) {
+                errors += "$p.url must not embed credentials"
+            }
+            if (w.events.isEmpty()) errors += "$p.events must not be empty"
+            for (e in w.events) if (e !in WEBHOOK_EVENTS) errors += "$p.events has an unknown event '$e'"
+            w.secretRef?.let { r ->
+                if (SECRET_REF_PREFIXES.none { r.startsWith(it) }) {
+                    errors += "$p.secretRef must be a reference starting with ${SECRET_REF_PREFIXES.joinToString(", ")}"
+                }
+            }
+            if (w.format !in WEBHOOK_FORMATS) errors += "$p.format must be one of ${WEBHOOK_FORMATS.joinToString(", ")}"
+            if (w.timeoutSeconds !in 1..30) errors += "$p.timeoutSeconds must be in 1..30, was ${w.timeoutSeconds}"
+        }
         return errors
     }
 
@@ -764,7 +802,9 @@ data class SvodConfig(
     companion object {
         val LOOPBACK = setOf("127.0.0.1", "::1", "localhost")
         val SECRET_REF_PREFIXES = listOf("env:", "file:", "keychain:")
-        val USER_ROLES = listOf("READER", "EDITOR")
+        val WEBHOOK_EVENTS = listOf("commit.created", "conflict", "agent.activity", "memory.review_pending", "sync.finished", "source.synced")
+        val WEBHOOK_FORMATS = listOf("json", "slack")
+        val USER_ROLES =listOf("READER", "EDITOR")
         val USER_ID = Regex("^[a-z0-9][a-z0-9_-]*$")
         val CONTENT_RULE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
         val CONTENT_RULE_ACTIONS = listOf("reject", "review")

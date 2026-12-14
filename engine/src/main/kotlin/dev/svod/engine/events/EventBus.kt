@@ -21,6 +21,9 @@ object EventTypes {
     const val SYNC_STARTED = "sync.started"
     const val SYNC_PROGRESS = "sync.progress"
     const val SYNC_FINISHED = "sync.finished"
+
+    /** An agent's write is waiting in the Memory review queue: { vault, path, commit, agentId, tool, reason }. */
+    const val MEMORY_REVIEW_PENDING = "memory.review_pending"
 }
 
 /** One event: a type, a timestamp, and a free-form data object (matches the contract). */

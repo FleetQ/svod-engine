@@ -5,6 +5,14 @@ independently of the engine; each entry notes the contract version it ships.
 
 ## Unreleased
 
+### Added
+
+- Opt-in outbound webhooks: `webhooks: [{url, events, secretRef?, format?}]` in the engine config. The engine POSTs a
+  metadata-only JSON body (type, ts, vault, path, agent, commit; never note text) for the chosen events, signed with
+  HMAC-SHA256 when `secretRef` is set, retried a limited number of times and never blocking writes. Read at startup.
+- New `memory.review_pending` WebSocket event when an agent's write waits in the Memory review queue
+  (App API contract additive).
+
 ### Changed
 
 - The watcher's path-scoped ingest now skips untracked files listed in `.gitignore` (for example Obsidian's

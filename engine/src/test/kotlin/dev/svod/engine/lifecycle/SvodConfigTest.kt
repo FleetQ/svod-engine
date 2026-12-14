@@ -13,6 +13,49 @@ class SvodConfigTest {
         agents = listOf(SvodConfig.AgentSettings("tok", "a1", "WRITE")),
     )
 
+    private fun hook(
+        url: String = "https://hooks.example.com/x",
+        events: List<String> = listOf("commit.created"),
+        secretRef: String? = null,
+        format: String = "json",
+    ) = SvodConfig.WebhookSettings(url, events, secretRef, format)
+
+    private fun webhookErrors(h: SvodConfig.WebhookSettings) = base().copy(webhooks = listOf(h)).validate()
+
+    @Test
+    fun `a valid webhooks list validates and round-trips through JSON`() {
+        val cfg = base().copy(
+            webhooks = listOf(
+                hook(),
+                hook("http://127.0.0.1:9000/h", listOf("conflict", "memory.review_pending"), "env:HOOK_SECRET", "slack"),
+            ),
+        )
+        assertEquals(emptyList(), cfg.validate())
+        val reloaded = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString(SvodConfig.serializer(), SvodConfig.toJson(cfg))
+        assertEquals(cfg.webhooks, reloaded.webhooks)
+    }
+
+    @Test
+    fun `webhook urls must be plain absolute http(s) without credentials`() {
+        for (bad in listOf("ftp://example.com/x", "file:///etc/passwd", "", "  ", "https://user:pw@example.com/x")) {
+            val errors = webhookErrors(hook(url = bad))
+            assertTrue(errors.any { it.startsWith("webhooks[0].url") }, "'$bad' rejected: $errors")
+        }
+        val withQuery = webhookErrors(hook(url = "ftp://example.com/x?token=SECRETQUERY"))
+        assertTrue(withQuery.none { "SECRETQUERY" in it }, "the query is never echoed")
+    }
+
+    @Test
+    fun `webhook events, secretRef and format are checked`() {
+        assertTrue(webhookErrors(hook(events = emptyList())).any { "events" in it })
+        assertTrue(webhookErrors(hook(events = listOf("nope"))).any { "events" in it })
+        assertTrue(webhookErrors(hook(secretRef = "rawsecret")).any { "secretRef" in it })
+        assertTrue(webhookErrors(hook(secretRef = "rawsecret")).none { "rawsecret" in it })
+        assertTrue(webhookErrors(hook(format = "teams")).any { "format" in it })
+        assertTrue(webhookErrors(hook(secretRef = "file:/run/secret")).isEmpty())
+    }
+
     @Test
     fun `a sane config validates`() {
         assertEquals(emptyList(), base().validate())
