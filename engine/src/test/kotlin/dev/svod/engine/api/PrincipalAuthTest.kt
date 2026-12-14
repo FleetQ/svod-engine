@@ -236,6 +236,27 @@ class PrincipalAuthTest {
     }
 
     @Test
+    fun `reader cannot revert a note, editor can and is the author`(): Unit = runBlocking {
+        Fixture().use { fx ->
+            fx.write("a", "rv.md", "# v1", key = "k-admin")
+            val first = fx.a.engine.history("rv.md").first().commit
+            val rev1 = Regex("\"revision\":\"([^\"]+)\"").find(fx.get("/api/v1/file?vault=a&path=rv.md", key = "k-admin").body())!!.groupValues[1]
+            val w2 = fx.req("PUT", "/api/v1/file?vault=a&path=rv.md", "k-admin", """{"content":"# v2","expectedRevision":"$rev1"}""")
+            assertEquals(200, w2.statusCode(), w2.body())
+            val rev2 = Regex("\"revision\":\"([^\"]+)\"").find(w2.body())!!.groupValues[1]
+            val head = fx.a.engine.head()
+            val body = """{"path":"rv.md","revision":"$first","expectedRevision":"$rev2"}"""
+            val denied = fx.req("POST", "/api/v1/file/revert?vault=a", "k-reader", body)
+            assertEquals(403, denied.statusCode(), denied.body())
+            assertTrue("forbidden" in denied.body())
+            assertEquals(head, fx.a.engine.head())
+            val ok = fx.req("POST", "/api/v1/file/revert?vault=a", "k-editor", body)
+            assertEquals(200, ok.statusCode(), ok.body())
+            assertEquals("Мария", fx.a.engine.history("rv.md").first().authorName)
+        }
+    }
+
+    @Test
     fun `editor writes as the person, and the commit event names them`(): Unit = runBlocking {
         Fixture().use { fx ->
             val received = CopyOnWriteArrayList<String>()

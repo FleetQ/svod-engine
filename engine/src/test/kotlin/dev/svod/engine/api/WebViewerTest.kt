@@ -252,6 +252,53 @@ class WebViewerTest {
     }
 
     @Test
+    fun `the diff pane has a hidden restore button wired to file revert, and it works same-origin`(): Unit = runBlocking {
+        val viewer = Paths.get(System.getProperty("user.dir")).parent.resolve("examples/web-viewer")
+        val vault = Files.createTempDirectory("svod-viewer-")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val engine = SvodEngine.open(vault, scope)
+        val index = IndexService(vault, vault.resolve(".svod").resolve("index"), NoneEmbedder).start()
+        val api = AppApiServer(engine, index, EventBus(), config = AppApiServer.Config(webViewerPath = viewer.toString())).start(0)
+        try {
+            val page = get(api.port, "/").body()
+            // style.css has no generic .hidden rule, so the button must use the hidden attribute (UA display:none)
+            // and nothing in style.css may give it a display value that would override it.
+            val tag = Regex("<button[^>]*id=\"revertBtn\"[^>]*>").find(page)?.value ?: error("index.html must have #revertBtn")
+            assertTrue(Regex("\\shidden[\\s>]").containsMatchIn(tag), "#revertBtn must start with the hidden attribute: $tag")
+            assertTrue("class=" !in tag, "#revertBtn must not rely on a class to hide: $tag")
+            val css = get(api.port, "/style.css").body()
+            assertTrue("revertBtn" !in css, "style.css must not style #revertBtn's display")
+            assertTrue(Regex("(?m)^button\\s*\\{[^}]*display").find(css) == null, "a generic button display rule would override [hidden]")
+            val js = get(api.port, "/app.js").body()
+            for (s in listOf("/api/v1/file/revert", "expectedRevision", "\$(\"revertBtn\").hidden = true", "\$(\"revertBtn\").hidden = false")) {
+                assertTrue(js.contains(s), "app.js must contain $s")
+            }
+            assertTrue(!js.contains("\$(\"revertBtn\").classList"), "app.js must not toggle a class to hide #revertBtn")
+            val showDiff = functionBody(js, "async function showDiff")
+            assertTrue(showDiff.indexOf("hideRevert()") in 0 until showDiff.indexOf("await api("), "showDiff must hide the button before loading")
+            assertTrue(functionBody(js, "function hideRevert").contains("revertTarget = null"), "hideRevert must drop the old target")
+            val endpointChange = js.substring(js.indexOf("endpointEl.addEventListener(\"change\""))
+            assertTrue(endpointChange.substring(0, endpointChange.indexOf("\n  });")).contains("hideRevert()"), "switching engine must hide the button")
+
+            val author = Author("ui", "ui@svod.local")
+            val v1 = engine.write("n.md", "# one", null, author) as dev.svod.engine.core.WriteOutcome.Success
+            val v2 = engine.write("n.md", "# two", v1.revision, author) as dev.svod.engine.core.WriteOutcome.Success
+            val body = """{"path":"n.md","revision":"${v1.commit}","expectedRevision":"${v2.revision}"}"""
+            val r = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:${api.port}/api/v1/file/revert"))
+                    .header("Content-Type", "application/json")
+                    .header("Origin", "http://127.0.0.1:${api.port}")
+                    .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+            assertEquals(200, r.statusCode(), r.body())
+            assertEquals("# one", engine.read("n.md")!!.text)
+        } finally {
+            api.stop(); index.close(); engine.close()
+        }
+    }
+
+    @Test
     fun `note and diff panes are marked busy while loading`() {
         withBundledViewer { port ->
             val js = get(port, "/app.js").body()
