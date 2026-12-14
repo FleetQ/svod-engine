@@ -55,5 +55,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Zep](docs/compare-zep.md): comparison
 - [Svod vs agentmemory](docs/compare-agentmemory.md): comparison
 - [Svod vs Statewave](docs/compare-statewave.md): comparison
+- [Svod vs Palinode](docs/compare-palinode.md): comparison
 - [Svod vs Medha](docs/compare-medha.md): comparison
 - [Svod vs Hypermnesic](docs/compare-hypermnesic.md): comparison
+- [Svod vs Engram](docs/compare-engram.md): comparison

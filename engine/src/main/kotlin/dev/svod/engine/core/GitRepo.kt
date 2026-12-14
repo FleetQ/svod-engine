@@ -2,6 +2,7 @@ package dev.svod.engine.core
 
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.diff.DiffFormatter
+import org.eclipse.jgit.dircache.DirCache
 import org.eclipse.jgit.dircache.DirCacheEditor
 import org.eclipse.jgit.dircache.DirCacheEntry
 import org.eclipse.jgit.lib.CommitBuilder
@@ -14,8 +15,11 @@ import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder
 import org.eclipse.jgit.treewalk.CanonicalTreeParser
+import org.eclipse.jgit.treewalk.FileTreeIterator
 import org.eclipse.jgit.treewalk.TreeWalk
+import org.eclipse.jgit.treewalk.WorkingTreeIterator
 import org.eclipse.jgit.treewalk.filter.PathFilter
+import org.eclipse.jgit.treewalk.filter.PathFilterGroup
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.charset.StandardCharsets
@@ -97,6 +101,30 @@ class GitRepo private constructor(
         return commit.name
     }
 
+    /** The subset of [paths] that is untracked (no index entry), a regular file, and ignored by git's rules. */
+    private fun ignoredUntracked(paths: Collection<String>, dirCache: DirCache): Set<String> {
+        val workTree = repo.workTree.toPath()
+        val candidates = paths.filter { dirCache.getEntry(it) == null && Files.isRegularFile(workTree.resolve(it)) }.toSet()
+        if (candidates.isEmpty()) return emptySet()
+        val ignored = HashSet<String>()
+        TreeWalk(repo).use { walk ->
+            walk.addTree(FileTreeIterator(repo))
+            walk.filter = PathFilterGroup.createFromStrings(candidates)
+            walk.isRecursive = false
+            while (walk.next()) {
+                val path = walk.pathString
+                val isIgnored = walk.getTree(0, WorkingTreeIterator::class.java).isEntryIgnored
+                if (walk.isSubtree) {
+                    // An ignored directory ignores everything under it (git does not descend into it).
+                    if (isIgnored) candidates.filterTo(ignored) { it.startsWith("$path/") } else walk.enterSubtree()
+                } else if (path in candidates && isIgnored) {
+                    ignored.add(path)
+                }
+            }
+        }
+        return ignored
+    }
+
     /**
      * Commit exactly [paths] (additions, modifications, and deletions OF those paths). Returns the
      * new commit id, or the current HEAD when [paths] introduced nothing to commit.
@@ -106,17 +134,20 @@ class GitRepo private constructor(
      * every tracked file** regardless of any path filter — ~37s on a 70k-file vault, paid by every
      * write/delete/sync. Here we edit the index (DirCache) in memory: read only the changed files,
      * splice their blobs into the existing index, write the tree, and move HEAD — no working-tree
-     * walk at all. `.gitignore` is irrelevant because callers only pass real vault paths (the same
-     * paths they just wrote); `.svod/` and temp files are never among them.
+     * walk at all. `.gitignore` is ignored by default because engine callers only pass real vault
+     * paths (the same paths they just wrote); `.svod/` and temp files are never among them. With
+     * [skipIgnoredUntracked] (the watcher's ingest of arbitrary on-disk paths), a path that has no
+     * index entry and that `.gitignore` lists is skipped, as `git add` would. Tracked paths always commit.
      */
-    fun commitPaths(paths: Collection<String>, message: String, author: Author): String? {
-        val distinct = paths.toSet()
+    fun commitPaths(paths: Collection<String>, message: String, author: Author, skipIgnoredUntracked: Boolean = false): String? {
+        var distinct = paths.toSet()
         if (distinct.isEmpty()) return headId()
         val workTree = repo.workTree.toPath()
         val head: ObjectId? = repo.resolve(Constants.HEAD)
         val dirCache = repo.lockDirCache()
         var locked = true
         try {
+            if (skipIgnoredUntracked) distinct = distinct - ignoredUntracked(distinct, dirCache)
             val editor = dirCache.editor()
             val commitId = repo.newObjectInserter().use { inserter ->
                 var changed = false

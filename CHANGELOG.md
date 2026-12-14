@@ -5,10 +5,17 @@ independently of the engine; each entry notes the contract version it ships.
 
 ## Unreleased
 
+### Changed
+
+- The watcher's path-scoped ingest now skips untracked files listed in `.gitignore` (for example Obsidian's
+  `.obsidian/workspace*.json`), so they make no `external` commit, re-index or `commit.created` event. Tracked files
+  and engine writes are unchanged. No App API contract change.
+
 ### Docs
 
 - New `docs/compare-hypermnesic.md`, an honest Svod vs Hypermnesic comparison. Every Hypermnesic fact is
   marked ⚠️ with its research date; checked by `CompareHypermnesicDocsConsistencyTest`.
+
 
 ## v1.36.0 — 2026-12-13 (App API contract 0.43.0, additive)
 

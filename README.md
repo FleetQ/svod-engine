@@ -756,6 +756,10 @@ Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-
 
 Buying on governance (access policies, audit receipts, tenant isolation)? See [Svod vs Statewave](docs/compare-statewave.md).
 
+Want correctable, git-versioned Markdown memory with diff/blame/rollback? See [Svod vs Palinode](docs/compare-palinode.md).
+
+Sharing one memory vault between several agents or people? See [Svod vs Engram](docs/compare-engram.md).
+
 Want git-audited shared memory with one commit per change? See [Svod vs Medha](docs/compare-medha.md).
 
 Want git-first memory where writes are reviewable commits? See [Svod vs Hypermnesic](docs/compare-hypermnesic.md).

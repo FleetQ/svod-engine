@@ -22,12 +22,19 @@ In Obsidian choose **Open folder as vault** and pick the vault folder from your 
   (its "Deleted files" setting decides where it goes), and the watcher commits the result as an
   `external` change. The old version stays in git history either way.
 - **Obsidian's own settings.** Obsidian keeps its settings and window layout in `.obsidian/` inside
-  the vault folder. The watcher commits the paths it sees change, and it does not read `.gitignore`,
-  so changes Obsidian makes under `.obsidian/` (for example the workspace layout file it rewrites as
-  you move around) are committed too, as `external`. Expect those commits in `git log`. They are not
-  notes and do not appear in search. If the vault syncs between machines and Obsidian is open on
-  more than one of them, a `.obsidian/` file changed on both is a non-Markdown file changed on both
-  sides, so sync reports it as a conflict for you to resolve.
+  the vault folder. The watcher commits the paths it sees change as `external`, but it skips files
+  that `.gitignore` lists and git does not track yet. Obsidian rewrites its workspace layout file as
+  you move around, so add this to the vault's `.gitignore` to keep that churn out of `git log`:
+
+  ```
+  .obsidian/workspace*.json
+  .obsidian/cache
+  ```
+
+  A file already in git stays tracked, and keeps being committed, until you run
+  `git rm --cached <file>`. If the vault syncs between machines and Obsidian is open on more than
+  one of them, a tracked `.obsidian/` file changed on both is a non-Markdown file changed on both
+  sides, so sync reports it as a conflict for you to resolve; ignored files no longer reach sync.
 
 ## Links and backlinks
 

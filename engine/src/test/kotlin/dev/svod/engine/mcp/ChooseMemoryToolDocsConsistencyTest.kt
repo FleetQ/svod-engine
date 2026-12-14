@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps docs/choose-memory-tool.md in step with the docs/compare-*.md pages and README '## How it compares':
- * it links every comparison page, its relative links resolve, it has five situations and an honest
+ * it links every comparison page, its relative links resolve, it has six situations and an honest
  * "not the right pick" section, and any tool count matches the live tools/list.
  */
 class ChooseMemoryToolDocsConsistencyTest {
@@ -38,6 +38,15 @@ class ChooseMemoryToolDocsConsistencyTest {
     }
 
     private fun section(heading: String): String = section(page, heading, PAGE)
+
+    /** The text of the guide's `### <title>` situation up to the next heading of any level. */
+    private fun situation(title: String): String {
+        val lines = page.lines()
+        val start = lines.indexOfFirst { it.startsWith("### ") && title in it }
+        assertTrue(start >= 0, "$PAGE has no '### $title' situation")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("#") } ?: lines.size
+        return lines.subList(start, end).joinToString("\n")
+    }
 
     /** Markdown link targets on the page, e.g. `compare-mem0.md#importing-an-existing-mem0-export`. */
     private fun linkTargets(text: String): List<String> = LINK.findAll(text).map { it.groupValues[1].trim() }.toList()
@@ -133,10 +142,10 @@ class ChooseMemoryToolDocsConsistencyTest {
     }
 
     @Test
-    fun `the guide has the five situations, each with a link`() {
+    fun `the guide has the six situations, each with a link`() {
         val lines = section("Find your situation").lines()
         val starts = lines.indices.filter { lines[it].startsWith("### ") }
-        assertEquals(5, starts.size, "$PAGE '## Find your situation' needs exactly five '### ' subsections")
+        assertEquals(6, starts.size, "$PAGE '## Find your situation' needs exactly six '### ' subsections")
         val bounds = starts + lines.size
         val unlinked = starts.indices.filter { i ->
             val body = lines.subList(bounds[i] + 1, bounds[i + 1]).joinToString("\n")
@@ -154,13 +163,16 @@ class ChooseMemoryToolDocsConsistencyTest {
 
     @Test
     fun `the hosted-store situation names the import-mem0 command`() {
-        val lines = page.lines()
-        val start = lines.indexOfFirst { it.startsWith("### ") && "You are moving off a hosted store" in it }
-        assertTrue(start >= 0, "$PAGE has no '### You are moving off a hosted store' situation")
-        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("#") } ?: lines.size
-        val text = lines.subList(start, end).joinToString("\n")
+        val text = situation("You are moving off a hosted store")
         assertTrue("import-mem0" in text, "$PAGE hosted-store situation does not name svod-engine import-mem0")
         assertTrue("There is no CLI subcommand" !in text, "$PAGE hosted-store situation still says there is no CLI subcommand")
+    }
+
+    @Test
+    fun `the shared-memory situation links the Engram page and names per-agent tokens`() {
+        val text = situation("Several agents or people share one memory")
+        assertTrue("](compare-engram.md" in text, "$PAGE shared-memory situation does not link compare-engram.md")
+        assertTrue("bearer token" in text, "$PAGE shared-memory situation does not name the per-agent bearer token")
     }
 
     @Test
