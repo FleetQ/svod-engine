@@ -261,11 +261,24 @@ class WebViewerTest {
         val api = AppApiServer(engine, index, EventBus(), config = AppApiServer.Config(webViewerPath = viewer.toString())).start(0)
         try {
             val page = get(api.port, "/").body()
-            assertTrue(Regex("<button[^>]*id=\"revertBtn\"[^>]*class=\"hidden\"").containsMatchIn(page), "index.html must have a hidden #revertBtn")
+            // style.css has no generic .hidden rule, so the button must use the hidden attribute (UA display:none)
+            // and nothing in style.css may give it a display value that would override it.
+            val tag = Regex("<button[^>]*id=\"revertBtn\"[^>]*>").find(page)?.value ?: error("index.html must have #revertBtn")
+            assertTrue(Regex("\\shidden[\\s>]").containsMatchIn(tag), "#revertBtn must start with the hidden attribute: $tag")
+            assertTrue("class=" !in tag, "#revertBtn must not rely on a class to hide: $tag")
+            val css = get(api.port, "/style.css").body()
+            assertTrue("revertBtn" !in css, "style.css must not style #revertBtn's display")
+            assertTrue(Regex("(?m)^button\\s*\\{[^}]*display").find(css) == null, "a generic button display rule would override [hidden]")
             val js = get(api.port, "/app.js").body()
-            for (s in listOf("/api/v1/file/revert", "expectedRevision", "revertBtn")) {
+            for (s in listOf("/api/v1/file/revert", "expectedRevision", "\$(\"revertBtn\").hidden = true", "\$(\"revertBtn\").hidden = false")) {
                 assertTrue(js.contains(s), "app.js must contain $s")
             }
+            assertTrue(!js.contains("\$(\"revertBtn\").classList"), "app.js must not toggle a class to hide #revertBtn")
+            val showDiff = functionBody(js, "async function showDiff")
+            assertTrue(showDiff.indexOf("hideRevert()") in 0 until showDiff.indexOf("await api("), "showDiff must hide the button before loading")
+            assertTrue(functionBody(js, "function hideRevert").contains("revertTarget = null"), "hideRevert must drop the old target")
+            val endpointChange = js.substring(js.indexOf("endpointEl.addEventListener(\"change\""))
+            assertTrue(endpointChange.substring(0, endpointChange.indexOf("\n  });")).contains("hideRevert()"), "switching engine must hide the button")
 
             val author = Author("ui", "ui@svod.local")
             val v1 = engine.write("n.md", "# one", null, author) as dev.svod.engine.core.WriteOutcome.Success

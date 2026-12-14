@@ -118,6 +118,9 @@ class RevertNoteTest {
             assertIs<WriteOutcome.Success>(r)
             assertEquals(w1.revision, r.revision)
             assertTrue(old.contentEquals(java.nio.file.Files.readAllBytes(fx.root.resolve("bin/a.dat"))))
+            // a stale expectedRevision on a binary live file is a conflict, not an exception
+            val stale = fx.engine.revertTo("bin/a.dat", w2.commit, w2.revision, author)
+            assertIs<WriteOutcome.Conflict>(stale)
         }
     }
 }

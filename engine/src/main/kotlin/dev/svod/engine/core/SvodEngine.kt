@@ -457,7 +457,8 @@ class SvodEngine private constructor(
         val exists = Files.isRegularFile(target)
         val current = if (exists) git.blobId(Files.readAllBytes(target)) else null
         if (current != expected) {
-            val live = if (exists) Files.readString(target, UTF_8) else null
+            // A binary live file has no text to return (as in doWriteBytes); the blob id is enough to retry.
+            val live = if (exists) runCatching { Files.readString(target, UTF_8) }.getOrNull() else null
             return WriteOutcome.Conflict(vp.value, expected, current, live)
         }
         AtomicFile.write(target, bytes, crash)

@@ -171,7 +171,7 @@
     $("diff").setAttribute("aria-busy", "true");
     const render = (text, added) => { if (seq === diffSeq) renderDiff(text, added); };
     const where = path + " @ " + commit.slice(0, 8);
-    $("revertBtn").classList.add("hidden");
+    hideRevert();
     $("diffPath").textContent = where;
     $("diff").setAttribute("aria-label", "Diff of " + where);
     render("loading…");
@@ -210,7 +210,13 @@
   let revertTarget = null;
   function showRevert(path, commit) {
     revertTarget = { path, commit };
-    $("revertBtn").classList.remove("hidden");
+    $("revertBtn").hidden = false;
+  }
+  // Hidden (and its target dropped) whenever another diff opens, a diff fails, or the engine changes,
+  // so the button can only ever restore the version currently on screen.
+  function hideRevert() {
+    revertTarget = null;
+    $("revertBtn").hidden = true;
   }
   $("revertBtn").addEventListener("click", async () => {
     if (!revertTarget) return;
@@ -1224,6 +1230,7 @@
     apiKey = sessionStorage.getItem(keyStoreKey()) || "";
     keyEl.value = apiKey;
     reviewed.clear(); // acted-on rows belong to the previous engine
+    hideRevert(); // the shown version belongs to the previous engine
     reviewMsg.textContent = "";
     conflictMsg.textContent = ""; // the open merge editor and its draft belong to the previous engine
     openConflict = null;
