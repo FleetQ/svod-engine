@@ -95,6 +95,15 @@ class ChooseMemoryToolDocsConsistencyTest {
         /** An ATX heading line; the group is its text without an optional closing `#` sequence. */
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
 
+        val UNESCAPED_PIPE = Regex("""(?<!\\)\|""")
+        val SEPARATOR_CELL = Regex(""":?-+:?""")
+
+        /** A reported competitor claim: the ⚠️ marker, then `reported (as of <date>)` like the compare pages. */
+        val REPORTED = Regex("""⚠️ reported \(as of \d{4}-\d{2}-\d{2}\)""")
+
+        /** The git-first table header cells after the empty corner cell: Svod, then the competitors. */
+        val GIT_FIRST_COLUMNS = listOf("Svod", "mnemonic", "Hypermnesic", "memory-mcp")
+
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
     }
@@ -173,6 +182,58 @@ class ChooseMemoryToolDocsConsistencyTest {
         val text = situation("Several agents or people share one memory")
         assertTrue("](compare-engram.md" in text, "$PAGE shared-memory situation does not link compare-engram.md")
         assertTrue("bearer token" in text, "$PAGE shared-memory situation does not name the per-agent bearer token")
+    }
+
+    /**
+     * The git-first table: rows starting with '|', separator row removed, trimmed cells split on unescaped `|`.
+     * Asserts the table exists and every body row has as many cells as the header.
+     */
+    private fun gitFirstTable(): List<List<String>> {
+        val table = section("Git-first memory servers").lines()
+            .filter { it.trimStart().startsWith("|") }
+            .map { line -> line.trim().removePrefix("|").removeSuffix("|").split(UNESCAPED_PIPE).map { it.trim() } }
+            .filterNot { row -> row.all { SEPARATOR_CELL.matches(it) } }
+        assertTrue(table.size >= 2, "$PAGE '## Git-first memory servers' has no table with a header and body rows")
+        val width = table.first().size
+        val ragged = table.drop(1).filter { it.size != width }
+        assertTrue(ragged.isEmpty(), "$PAGE git-first table rows must have $width cells like the header: $ragged")
+        return table
+    }
+
+    @Test
+    fun `the guide has a Git-first memory servers section`() {
+        val header = gitFirstTable().first()
+        GIT_FIRST_COLUMNS.forEach {
+            assertTrue(it in header, "$PAGE git-first table header has no '$it' column: $header")
+        }
+    }
+
+    @Test
+    fun `every competitor cell in the git-first table is marked or says not verified`() {
+        val table = gitFirstTable()
+        val cols = GIT_FIRST_COLUMNS.drop(1).map { table.first().indexOf(it) }
+        assertTrue(cols.all { it >= 0 }, "$PAGE git-first table is missing a competitor column: ${table.first()}")
+        val bad = table.drop(1).flatMap { row -> cols.map { row[it] } }
+            .filter { !REPORTED.containsMatchIn(it) && "not verified" !in it.lowercase() }
+        assertTrue(
+            bad.isEmpty(),
+            "$PAGE git-first competitor cells neither marked '⚠️ reported (as of YYYY-MM-DD)' nor 'not verified': $bad",
+        )
+    }
+
+    @Test
+    fun `the git-first table rows cover review, rollback, audit chain and access control`() {
+        val first = gitFirstTable().drop(1).map { it.first() }
+        listOf("Review queue", "Rollback", "Audit chain", "Access control").forEach { name ->
+            assertTrue(first.any { name in it }, "$PAGE git-first table has no '$name' row: $first")
+        }
+    }
+
+    @Test
+    fun `the git-first section tells memory-mcp apart from agent-memory-mcp`() {
+        val text = section("Git-first memory servers")
+        assertTrue("agent-memory-mcp" in text, "$PAGE git-first section does not mention agent-memory-mcp")
+        assertTrue("](compare-reviewed-memory.md" in text, "$PAGE git-first section does not link compare-reviewed-memory.md")
     }
 
     @Test
