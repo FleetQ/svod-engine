@@ -7,6 +7,7 @@ import dev.svod.engine.core.Author
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.VaultPath
 import dev.svod.engine.core.WriteOutcome
+import dev.svod.engine.lifecycle.Doctor
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.mcp.fetchAdvertisedToolNames
 import dev.svod.engine.parseCommand
@@ -108,7 +109,15 @@ class ObsidianGuideDocsTest {
     fun doctorObsidianCheckIsDocumented() {
         val open = section("Open your vault in Obsidian").replace(Regex("""\s+"""), " ")
         assertTrue("svod-engine doctor" in open, "$PAGE '## Open your vault in Obsidian' must name `svod-engine doctor`")
-        assertBackticked(open, "obsidian", "## Open your vault in Obsidian")
+        // The check name the page cites is the one Doctor actually reports.
+        val vault = Files.createTempDirectory("obsidian-guide-doctor-")
+        try {
+            Files.createDirectories(vault.resolve(".obsidian"))
+            val name = Doctor.obsidian(SvodConfig(vaultPath = vault.toString())).single().name
+            assertBackticked(open, name, "## Open your vault in Obsidian")
+        } finally {
+            vault.toFile().deleteRecursively()
+        }
     }
 
     @Test
