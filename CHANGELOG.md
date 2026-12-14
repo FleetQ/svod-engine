@@ -11,6 +11,11 @@ independently of the engine; each entry notes the contract version it ships.
   back as one new commit by the caller; history is not rewritten. Same 409, 422 and vault-grant rules as
   `PUT /file`. The reference web viewer's diff pane gets a "Restore this version" button.
 
+### Docs
+
+- New comparison page `docs/compare-hypermnesic.md` (Svod vs Hypermnesic), with every Hypermnesic fact marked and
+  dated, checked against the live MCP tool list by `CompareHypermnesicDocsConsistencyTest`.
+
 ### Changed
 
 - The watcher's path-scoped ingest now skips untracked files listed in `.gitignore` (for example Obsidian's
