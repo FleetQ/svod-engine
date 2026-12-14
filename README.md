@@ -530,6 +530,8 @@ Build from source instead? Read on.
 
 Requires a JDK (20 used here; the Gradle wrapper is committed).
 
+Want agent writes to wait for a person first? Follow [Agent memory with human review in 10 minutes](docs/quickstart-reviewed-memory.md).
+
 Fastest start: let the engine write the config for you, then run with it.
 
 ```sh
