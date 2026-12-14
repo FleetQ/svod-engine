@@ -460,6 +460,7 @@ carries note text:
   the same HMAC over the body you received and compare.
 - Delivery is best-effort: a failed request (network error, 429, 5xx) is retried up to 3 times;
   other 4xx are not. Redirects are not followed. Writes never wait for a webhook.
+- With `denyPrivateRemotes` on, a webhook URL must be `https` to a public host (the same check as sync remotes).
 - `format: "slack"` sends `{"text": "..."}` for a Slack incoming webhook:
   `{"url": "https://hooks.slack.com/services/...", "events": ["memory.review_pending", "conflict"], "format": "slack"}`
 

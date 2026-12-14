@@ -5,11 +5,13 @@ import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.security.Secrets
 import dev.svod.engine.sync.RemoteGuard
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -50,7 +52,6 @@ class WebhookDispatcher(
         .build(),
     private val maxAttempts: Int = 3,
     private val backoffMillis: Long = 500,
-    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val log = LoggerFactory.getLogger(WebhookDispatcher::class.java)
 
@@ -70,7 +71,9 @@ class WebhookDispatcher(
         }
         if (targets.isEmpty()) return
         val active = targets.toList()
-        jobs += scope.launch { collectEvents(active) }
+        // UNDISPATCHED: subscribe to the (replay = 0) bus before start() returns, so no event published
+        // right after startup is missed.
+        jobs += scope.launch(start = CoroutineStart.UNDISPATCHED) { collectEvents(active) }
         for (t in active) jobs += scope.launch(Dispatchers.IO) { work(t) }
     }
 
@@ -97,7 +100,8 @@ class WebhookDispatcher(
     }
 
     private suspend fun work(t: Target) {
-        for (ev in t.queue) deliver(t.index, t.hook, t.secret, ev)
+        // runInterruptible: stop() interrupts an in-flight POST or backoff sleep instead of letting it run on.
+        for (ev in t.queue) runInterruptible { deliver(t.index, t.hook, t.secret, ev) }
     }
 
     /** Blocking: POST [ev] to [hook] with retries. Never throws. */
@@ -154,10 +158,13 @@ class WebhookDispatcher(
     internal fun bodyFor(hook: SvodConfig.WebhookSettings, ev: SvodEvent): String {
         val vault = str(ev.data, "vault")
         val path = str(ev.data, "path")
-        val agent = str(ev.data, "agentId") ?: str(ev.data, "author")
+        // Only an agent id: a person's commit carries their display name as `author`, which is not an agent
+        // and is personal data a third-party endpoint should not receive.
+        val agent = str(ev.data, "agentId")
         val commit = str(ev.data, "commit")
         val obj = if (hook.format == "slack") {
             val parts = listOfNotNull(vault?.let { "vault $it" }, path?.let { "path $it" }, agent?.let { "agent $it" })
+                .map(::slackEscape)
             buildJsonObject { put("text", "Svod: ${ev.type}" + if (parts.isEmpty()) "" else " (" + parts.joinToString(", ") + ")") }
         } else {
             buildJsonObject {
@@ -173,6 +180,9 @@ class WebhookDispatcher(
     }
 
     private fun str(o: JsonObject, key: String): String? = (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+    /** Slack reads `<...>` as a link or mention (`<!channel>`); escape the control characters it documents. */
+    private fun slackEscape(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     companion object {
         fun sign(secret: String, body: ByteArray): String {
