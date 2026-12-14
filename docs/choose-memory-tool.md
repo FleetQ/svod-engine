@@ -57,8 +57,8 @@ coding-agent memory, where automatic capture through hooks is weighed against re
 
 Each agent gets its own bearer token in one vault, and the git commit author records who wrote each
 change. Roles and per-vault grants come from
-[ADR-0020](adr/0020-team-sharing-users-and-roles.md), and `requireReview` holds an agent's writes
-for a person to approve. See [Svod vs Engram](compare-engram.md).
+[ADR-0020](adr/0020-team-sharing-users-and-roles.md), and `requireReview` holds an agent's fact,
+policy and procedure memories for a person to approve. See [Svod vs Engram](compare-engram.md).
 
 ## When Svod is not the right pick
 

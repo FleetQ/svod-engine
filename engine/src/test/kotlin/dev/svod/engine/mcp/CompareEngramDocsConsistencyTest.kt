@@ -29,16 +29,20 @@ class CompareEngramDocsConsistencyTest {
 
     private fun lineOf(text: String, offset: Int): Int = text.substring(0, offset).count { it == '\n' } + 1
 
-    /** The line indices of the page from the `## <heading>` line up to (not including) the next `## ` heading. */
-    private fun sectionLines(heading: String): IntRange {
-        val lines = page.lines()
+    private fun read(rel: String): String = Files.readString(repoRoot.resolve(rel))
+
+    /** The line indices of [text] from the `## <heading>` line up to (not including) the next `## ` heading. */
+    private fun sectionLines(heading: String, text: String = page, name: String = PAGE): IntRange {
+        val lines = text.lines()
         val start = lines.indexOfFirst { it.startsWith("## ") && it.removePrefix("## ").trim().startsWith(heading) }
-        assertTrue(start >= 0, "$PAGE has no '## $heading' section")
+        assertTrue(start >= 0, "$name has no '## $heading' section")
         val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
         return start until end
     }
 
-    private fun section(heading: String): String = page.lines().slice(sectionLines(heading)).joinToString("\n")
+    /** The text of [text] from the `## <heading>` line up to the next `## ` heading. */
+    private fun section(heading: String, text: String = page, name: String = PAGE): String =
+        text.lines().slice(sectionLines(heading, text, name)).joinToString("\n")
 
     /** The `- ` bullets of a section, each joined with its indented continuation lines. */
     private fun bullets(heading: String): List<String> {
@@ -80,6 +84,9 @@ class CompareEngramDocsConsistencyTest {
 
         val SECTIONS = listOf("What they share", "Where Svod differs", "Where Engram fits better", "Sources and date")
 
+        /** The date of the research notes every Engram claim on the page comes from. */
+        const val RESEARCH_DATE = "2026-12-11"
+
         val DATE = Regex("""\b\d{4}-\d{2}-\d{2}\b""")
 
         val URL = Regex("""https?://""")
@@ -89,7 +96,7 @@ class CompareEngramDocsConsistencyTest {
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
 
         /** The MCP tools the page names in backticks; each must be on the live tools/list. */
-        val NAMED_TOOLS = listOf("history", "diff", "restore", "remember")
+        val NAMED_TOOLS = listOf("history", "diff", "restore", "remember", "write")
 
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
@@ -123,12 +130,12 @@ class CompareEngramDocsConsistencyTest {
 
     @Test
     fun `every Engram claim in the prose bullets is marked and dated`() {
-        val bad = listOf("What they share", "Where Engram fits better").flatMap { heading ->
-            bullets(heading).filter { "Engram" in it }
-                .filter { "⚠️" !in it || !DATE.containsMatchIn(it) }
-                .map { "'## $heading': $it" }
-        }
-        assertTrue(bad.isEmpty(), "$PAGE bullets about Engram must be marked ⚠️ with a YYYY-MM-DD date: $bad")
+        // Every bullet in 'Where Engram fits better' is an Engram claim, whether or not it names Engram.
+        val claims = bullets("What they share").filter { "Engram" in it }.map { "What they share" to it } +
+            bullets("Where Engram fits better").map { "Where Engram fits better" to it }
+        val bad = claims.filter { (_, bullet) -> "⚠️" !in bullet || RESEARCH_DATE !in bullet }
+            .map { (heading, bullet) -> "'## $heading': $bullet" }
+        assertTrue(bad.isEmpty(), "$PAGE bullets about Engram must be marked ⚠️ with $RESEARCH_DATE: $bad")
     }
 
     @Test
@@ -146,7 +153,7 @@ class CompareEngramDocsConsistencyTest {
             engram.any { "https://github.com/rwnalds/engram" in it },
             "$PAGE Engram source bullet does not link https://github.com/rwnalds/engram",
         )
-        assertTrue(engram.all { DATE.containsMatchIn(it) }, "$PAGE Engram source bullets must carry their date: $engram")
+        assertTrue(engram.all { RESEARCH_DATE in it }, "$PAGE Engram source bullets must carry $RESEARCH_DATE: $engram")
     }
 
     @Test
@@ -155,9 +162,9 @@ class CompareEngramDocsConsistencyTest {
         assertTrue(rows.size >= 5, "$PAGE '## Where Svod differs' needs a comparison table, found ${rows.size} rows")
         val bad = rows.filter { row ->
             val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
-            cells.size != 3 || "⚠️" !in cells[2] || !DATE.containsMatchIn(cells[2])
+            cells.size != 3 || "⚠️" !in cells[2] || RESEARCH_DATE !in cells[2]
         }
-        assertTrue(bad.isEmpty(), "$PAGE Engram cells must be marked ⚠️ with a YYYY-MM-DD date: $bad")
+        assertTrue(bad.isEmpty(), "$PAGE Engram cells must be marked ⚠️ with $RESEARCH_DATE: $bad")
     }
 
     @Test
@@ -207,9 +214,21 @@ class CompareEngramDocsConsistencyTest {
 
     @Test
     fun `the page is linked from the guide, the README and llms txt`() {
-        val guide = Files.readString(docsDir.resolve("choose-memory-tool.md"))
-        assertTrue("](compare-engram.md" in guide, "docs/choose-memory-tool.md does not link compare-engram.md")
-        assertTrue("](docs/compare-engram.md)" in Files.readString(repoRoot.resolve("README.md")), "README does not link it")
-        assertTrue("](docs/compare-engram.md)" in Files.readString(repoRoot.resolve("llms.txt")), "llms.txt does not link it")
+        val guideName = "docs/choose-memory-tool.md"
+        val guide = read(guideName)
+        listOf("Find your situation", "All comparison pages").forEach { heading ->
+            assertTrue(
+                "](compare-engram.md)" in section(heading, guide, guideName),
+                "$guideName '## $heading' does not link $PAGE",
+            )
+        }
+        assertTrue(
+            "](docs/compare-engram.md)" in section("How it compares", read("README.md"), "README.md"),
+            "README '## How it compares' has no link to $PAGE",
+        )
+        assertTrue(
+            "](docs/compare-engram.md)" in section("Comparisons", read("llms.txt"), "llms.txt"),
+            "llms.txt '## Comparisons' has no link to $PAGE",
+        )
     }
 }
