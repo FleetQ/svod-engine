@@ -64,7 +64,8 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
   and binary files, are committed without scanning, so credentials in them reach git history.
 - **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself.
 
-Svod's agent interface is 24 MCP tools.
+Svod's agent interface is 24 MCP tools; none of them rolls a note back to an earlier version in
+one call.
 
 ## Sources and date
 

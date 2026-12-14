@@ -16,7 +16,6 @@ independently of the engine; each entry notes the contract version it ships.
 - New `docs/compare-hypermnesic.md`, an honest Svod vs Hypermnesic comparison. Every Hypermnesic fact is
   marked ⚠️ with its research date; checked by `CompareHypermnesicDocsConsistencyTest`.
 
-
 ## v1.36.0 — 2026-12-13 (App API contract 0.43.0, additive)
 
 Agents get narrower permissions (a READ_ONLY tool set and per-agent tool allowlists), and their actions go into a

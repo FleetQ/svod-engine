@@ -1,6 +1,7 @@
 package dev.svod.engine.mcp
 
 import dev.svod.engine.Command
+import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.parseCommand
 import java.nio.file.Files
 import java.nio.file.Path
@@ -10,8 +11,8 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps docs/compare-hypermnesic.md honest: it is linked from README, the decision guide and llms.txt; every Svod
- * tool and CLI subcommand it names exists; its tool count matches tools/list; it lists Svod's known gaps; and every
- * Hypermnesic fact is marked ⚠️ with a date.
+ * tool and CLI subcommand it names exists; its tool count matches tools/list; its Svod embedder and licence cells
+ * match the code and LICENSE; it lists Svod's known gaps; and every Hypermnesic fact is marked ⚠️ with a date.
  */
 class CompareHypermnesicDocsConsistencyTest {
 
@@ -49,6 +50,12 @@ class CompareHypermnesicDocsConsistencyTest {
         }
         return bullets.map { it.toString() }
     }
+
+    /** The Svod cell of the decision-table row labelled [label] (empty when the row is missing). */
+    private fun svodCell(label: String): String =
+        section("Decision points side by side").lines()
+            .firstOrNull { it.startsWith("| **$label**") }.orEmpty()
+            .trim().removePrefix("|").removeSuffix("|").split('|').getOrNull(1).orEmpty()
 
     private companion object {
         const val PAGE = "docs/compare-hypermnesic.md"
@@ -103,7 +110,6 @@ class CompareHypermnesicDocsConsistencyTest {
     @Test
     fun `the Hypermnesic facts in the introduction are marked and dated`() {
         val intro = page.lines().drop(1).takeWhile { !it.startsWith("## ") }.joinToString(" ")
-        assertTrue("Hypermnesic" in intro && "leonardsellem" in intro, "$PAGE introduction must name Hypermnesic (leonardsellem)")
         assertTrue(
             "Hypermnesic (leonardsellem) is reported (as of $RESEARCH_DATE)" in intro,
             "$PAGE introduction must describe Hypermnesic as reported (as of $RESEARCH_DATE)",
@@ -188,13 +194,30 @@ class CompareHypermnesicDocsConsistencyTest {
     fun `the page describes Svod's undo paths as they are`() {
         val restoreTools = ADVERTISED_TOOLS.filter { tool -> RESTORE_WORDS.any { it in tool.lowercase() } }
         assertTrue(restoreTools == listOf("restore"), "tools/list restore-like tools are now $restoreTools; update $PAGE")
-        val undoRow = section("Decision points side by side").lines()
-            .firstOrNull { it.startsWith("| **Undo**") }.orEmpty()
-        val svodCell = undoRow.trim().removePrefix("|").removeSuffix("|").split('|').getOrNull(1).orEmpty()
+        val svodCell = svodCell("Undo")
         assertTrue("`restore`" in svodCell, "$PAGE Undo cell must name the MCP `restore` tool")
         assertTrue("`svod-engine undo-agent`" in svodCell, "$PAGE Undo cell must name `svod-engine undo-agent`")
         assertTrue("web viewer" in svodCell, "$PAGE Undo cell must name the web viewer")
         assertTrue("only undoes a soft delete" in svodCell, "$PAGE Undo cell must say `restore` only undoes a soft delete")
+    }
+
+    @Test
+    fun `the Svod embeddings and license cells match the code and LICENSE`() {
+        val embeddings = svodCell("Embeddings")
+        val defaults = SvodConfig.EmbedderSettings()
+        assertTrue(
+            embeddings.trim().startsWith("`${defaults.provider}` by default") && defaults.onnxModelId in embeddings,
+            "$PAGE Embeddings cell must give the default `${defaults.provider}` (${defaults.onnxModelId})",
+        )
+        val named = Regex("""`([^`]+)`""").findAll(embeddings).map { it.groupValues[1] }.toList()
+        val unknown = named.filter { it !in SvodConfig.PROVIDERS }
+        assertTrue(unknown.isEmpty(), "$PAGE Embeddings cell names unknown embedder providers: $unknown")
+
+        val license = read("LICENSE")
+        assertTrue(
+            "Apache-2.0" in svodCell("License") && "Apache License" in license && "Version 2.0" in license,
+            "$PAGE License cell must match LICENSE (Apache-2.0)",
+        )
     }
 
     @Test
