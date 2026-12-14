@@ -55,6 +55,32 @@ class DoctorTest {
     private fun List<Doctor.Check>.text() = Doctor.format(this).joinToString("\n")
 
     @Test
+    fun `an Obsidian vault warns that its settings changes are committed as external`() {
+        val config = validConfig()
+        val obs = Files.createDirectories(tmp.resolve("vault").resolve(".obsidian"))
+        Files.writeString(obs.resolve("workspace.json"), "{}")
+        val checks = Doctor.run(config, env())
+        val found = checks.filter { it.name == "obsidian" }
+        assertEquals(1, found.size, checks.text())
+        assertEquals(Status.WARN, found.single().status)
+        assertTrue("external" in found.single().message, checks.text())
+        assertTrue("docs/obsidian.md" in (found.single().fix ?: ""), checks.text())
+        assertTrue(checks.fails().isEmpty(), checks.text())
+        assertEquals(0, Doctor.exitCode(checks))
+    }
+
+    @Test
+    fun `only a dot-obsidian folder marks a vault as an Obsidian vault`() {
+        val config = validConfig()
+        assertTrue(Doctor.obsidian(config).isEmpty())
+        Files.writeString(tmp.resolve("vault").resolve(".obsidian"), "not a folder")
+        assertTrue(Doctor.obsidian(config).isEmpty())
+        Files.delete(tmp.resolve("vault").resolve(".obsidian"))
+        Files.createDirectories(tmp.resolve("vault").resolve(".obsidian"))
+        assertEquals(1, Doctor.obsidian(config).size)
+    }
+
+    @Test
     fun `a valid config has no failures and exits 0`() {
         val checks = Doctor.run(validConfig(), env())
         assertTrue(checks.fails().isEmpty(), checks.text())

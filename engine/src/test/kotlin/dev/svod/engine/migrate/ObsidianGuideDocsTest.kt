@@ -105,6 +105,13 @@ class ObsidianGuideDocsTest {
     }
 
     @Test
+    fun doctorObsidianCheckIsDocumented() {
+        val open = section("Open your vault in Obsidian").replace(Regex("""\s+"""), " ")
+        assertTrue("svod-engine doctor" in open, "$PAGE '## Open your vault in Obsidian' must name `svod-engine doctor`")
+        assertBackticked(open, "obsidian", "## Open your vault in Obsidian")
+    }
+
+    @Test
     fun everyCliCommandExists() {
         val words = Regex("""svod-engine ([a-z][a-z-]*)""").findAll(page).map { it.groupValues[1] }.toSet()
         assertTrue("import" in words, "$PAGE does not show `svod-engine import`")

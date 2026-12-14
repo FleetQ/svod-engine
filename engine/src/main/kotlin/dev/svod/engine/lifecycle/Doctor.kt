@@ -80,7 +80,7 @@ object Doctor {
 
     fun run(config: SvodConfig, env: Env = Env()): List<Check> {
         val engine = runningEngine(env)
-        return validation(config) + agents(config) + secrets(config, env) + vaults(config) +
+        return validation(config) + agents(config) + secrets(config, env) + vaults(config) + obsidian(config) +
             listOfNotNull(engine?.let { engineCheck(it) }) + ports(config, env, engine) + embedder(config, env)
     }
 
@@ -202,6 +202,18 @@ object Doctor {
                 }
             }
         }
+    }
+
+    // (d2) Obsidian vaults: a `.obsidian/` folder means Obsidian's own files get committed as `external`.
+    internal fun obsidian(config: SvodConfig): List<Check> = config.resolvedVaults().filter { it.path.isNotBlank() }.mapNotNull { v ->
+        val path = Paths.get(v.path).toAbsolutePath()
+        if (!Files.isDirectory(path.resolve(".obsidian"))) return@mapNotNull null
+        Check(
+            Status.WARN, "obsidian",
+            "vault '${v.id}' at $path is an Obsidian vault: changes Obsidian makes under .obsidian/ (such as its workspace layout) " +
+                "are committed as `external`, unless .gitignore lists a file that git does not track yet",
+            "expect those commits, or list them in .gitignore; if this vault syncs between machines, keep Obsidian open on one machine at a time so .obsidian/ files do not conflict (see docs/obsidian.md)",
+        )
     }
 
     internal data class RunningEngine(val pid: Long, val appApiPort: Int?, val mcpPort: Int?)
