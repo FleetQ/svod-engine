@@ -54,6 +54,10 @@ class SvodConfigTest {
         assertTrue(webhookErrors(hook(secretRef = "rawsecret")).none { "rawsecret" in it })
         assertTrue(webhookErrors(hook(format = "teams")).any { "format" in it })
         assertTrue(webhookErrors(hook(secretRef = "file:/run/secret")).isEmpty())
+        for (t in listOf(0, 31)) {
+            val errors = base().copy(webhooks = listOf(hook().copy(timeoutSeconds = t))).validate()
+            assertTrue(errors.any { "timeoutSeconds" in it }, "timeout $t rejected: $errors")
+        }
     }
 
     @Test

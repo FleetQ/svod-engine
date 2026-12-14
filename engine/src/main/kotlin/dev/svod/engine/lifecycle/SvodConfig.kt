@@ -804,7 +804,7 @@ data class SvodConfig(
         val SECRET_REF_PREFIXES = listOf("env:", "file:", "keychain:")
         val WEBHOOK_EVENTS = listOf("commit.created", "conflict", "agent.activity", "memory.review_pending", "sync.finished", "source.synced")
         val WEBHOOK_FORMATS = listOf("json", "slack")
-        val USER_ROLES =listOf("READER", "EDITOR")
+        val USER_ROLES = listOf("READER", "EDITOR")
         val USER_ID = Regex("^[a-z0-9][a-z0-9_-]*$")
         val CONTENT_RULE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
         val CONTENT_RULE_ACTIONS = listOf("reject", "review")

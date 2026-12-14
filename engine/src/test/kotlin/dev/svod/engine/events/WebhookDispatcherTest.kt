@@ -116,6 +116,14 @@ class WebhookDispatcherTest {
             }
             assertEquals(3, stub.hits.size)
         }
+        Stub { if (it == 1) 429 else 200 }.use { stub ->
+            run(listOf(SvodConfig.WebhookSettings(stub.url, listOf("conflict")))) { bus ->
+                bus.publish(EventTypes.CONFLICT) { put("path", "a.md") }
+                waitFor { stub.hits.size >= 2 }
+                Thread.sleep(300)
+            }
+            assertEquals(2, stub.hits.size, "429 is retried, then the 200 ends delivery")
+        }
         Stub { 404 }.use { stub ->
             run(listOf(SvodConfig.WebhookSettings(stub.url, listOf("conflict")))) { bus ->
                 bus.publish(EventTypes.CONFLICT) { put("path", "a.md") }

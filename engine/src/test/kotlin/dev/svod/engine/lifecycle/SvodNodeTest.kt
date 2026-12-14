@@ -9,6 +9,7 @@ import dev.svod.engine.index.NoneEmbedder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.put
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -180,6 +181,40 @@ class SvodNodeTest {
             assertTrue(r.body().contains("lifecycle survives"), "the committed write survived shutdown")
         } finally {
             node2.shutdown()
+        }
+    }
+
+    @Test
+    fun `a configured webhook is started with the node, receives a write's commit event, and stops on shutdown`() {
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val stub = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/hook") { ex ->
+                bodies += ex.requestBody.readBytes().toString(Charsets.UTF_8)
+                ex.sendResponseHeaders(204, -1)
+                ex.close()
+            }
+            start()
+        }
+        try {
+            val hook = SvodConfig.WebhookSettings("http://127.0.0.1:${stub.address.port}/hook", listOf("commit.created"))
+            val node = SvodNode.start(cfg(Files.createTempDirectory("svod-node-hook-")).copy(webhooks = listOf(hook)))
+            try {
+                Thread.sleep(200) // the dispatcher's collector subscribes asynchronously
+                assertEquals(200, put(node.appApiPort, "/api/v1/file?path=hooked.md", """{"content":"# H\nwebhook body"}""").statusCode())
+                val end = System.currentTimeMillis() + 5_000
+                while (bodies.none { "hooked.md" in it } && System.currentTimeMillis() < end) Thread.sleep(20)
+                val body = bodies.first { "hooked.md" in it }
+                assertTrue("\"type\":\"commit.created\"" in body, body)
+                assertTrue("webhook body" !in body, "note text never reaches the webhook: $body")
+            } finally {
+                node.shutdown()
+            }
+            val before = bodies.size
+            node.eventBus.publish(dev.svod.engine.events.EventTypes.COMMIT_CREATED) { put("path", "after-shutdown.md") }
+            Thread.sleep(400)
+            assertEquals(before, bodies.size, "no delivery after shutdown")
+        } finally {
+            stub.stop(0)
         }
     }
 
