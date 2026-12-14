@@ -509,6 +509,14 @@ class AppApiServer(
                 respondOutcome(vc, vc.engine.restore(req.trashPath, req.to, principal().author), "restore")
             }
 
+            post("/api/v1/file/revert") {
+                val vc = vault() ?: return@post call.notFound("vault")
+                val req = call.receive<RevertRequestDto>()
+                if (req.path.isBlank()) return@post call.badRequest("missing path")
+                if (req.revision.isBlank()) return@post call.badRequest("missing revision")
+                respondOutcome(vc, vc.engine.revertTo(req.path, req.revision, req.expectedRevision, principal().author), "revert")
+            }
+
             get("/api/v1/file/history") {
                 val vc = vault() ?: return@get call.notFound("vault")
                 val path = call.path() ?: return@get call.badRequest("missing path")

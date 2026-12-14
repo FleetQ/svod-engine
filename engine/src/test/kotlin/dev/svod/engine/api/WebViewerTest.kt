@@ -252,6 +252,18 @@ class WebViewerTest {
     }
 
     @Test
+    fun `the diff pane has a hidden restore button wired to file revert`() {
+        withBundledViewer { port ->
+            val page = get(port, "/").body()
+            assertTrue(Regex("<button[^>]*id=\"revertBtn\"[^>]*class=\"hidden\"").containsMatchIn(page), "index.html must have a hidden #revertBtn")
+            val js = get(port, "/app.js").body()
+            for (s in listOf("/api/v1/file/revert", "expectedRevision", "revertBtn")) {
+                assertTrue(js.contains(s), "app.js must contain $s")
+            }
+        }
+    }
+
+    @Test
     fun `note and diff panes are marked busy while loading`() {
         withBundledViewer { port ->
             val js = get(port, "/app.js").body()

@@ -184,6 +184,30 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /api/v1/file/revert:
+    post:
+      tags: [files]
+      summary: Restore an earlier version of a note as a new commit
+      description: >
+        Writes path's content at revision back as a new commit by the caller; history is not rewritten.
+      operationId: revertFile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevertRequest" }
+      responses:
+        "200":
+          description: Reverted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WriteResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/BadRequest" }
+
   /api/v1/file/history:
     get:
       tags: [files]
@@ -1911,6 +1935,14 @@ components:
       properties:
         trashPath: { type: string }
         to: { type: string, nullable: true }
+
+    RevertRequest:
+      type: object
+      required: [path, revision]
+      properties:
+        path: { type: string }
+        revision: { type: string }
+        expectedRevision: { type: string, nullable: true }
 
     TreeNode:
       type: object

@@ -171,6 +171,7 @@
     $("diff").setAttribute("aria-busy", "true");
     const render = (text, added) => { if (seq === diffSeq) renderDiff(text, added); };
     const where = path + " @ " + commit.slice(0, 8);
+    $("revertBtn").classList.add("hidden");
     $("diffPath").textContent = where;
     $("diff").setAttribute("aria-label", "Diff of " + where);
     render("loading…");
@@ -181,12 +182,14 @@
       if (r.ok) {
         const j = await r.json();
         render(j.diff && j.diff.trim() ? j.diff : "(no textual change)");
+        if (seq === diffSeq) showRevert(path, commit);
       } else {
         // first commit of the file → no parent; show the content as freshly added
         const rev = await api(`${base}/api/v1/file/revision?path=${encodeURIComponent(path)}&revision=${encodeURIComponent(commit)}`);
         if (rev.ok) {
           const j = await rev.json();
           render(j.content.split("\n").map((l) => "+" + l).join("\n"), true);
+          if (seq === diffSeq) showRevert(path, commit);
         } else {
           render("(diff unavailable)");
         }
@@ -201,6 +204,49 @@
       if (seq === diffSeq) $("diff").removeAttribute("aria-busy");
     }
   }
+
+  // "Restore this version": POST /api/v1/file/revert writes the note as it was at the shown commit
+  // back as a new commit (history is kept). expectedRevision is the live blob, so a concurrent edit is a 409.
+  let revertTarget = null;
+  function showRevert(path, commit) {
+    revertTarget = { path, commit };
+    $("revertBtn").classList.remove("hidden");
+  }
+  $("revertBtn").addEventListener("click", async () => {
+    if (!revertTarget) return;
+    const { path, commit } = revertTarget;
+    const btn = $("revertBtn");
+    const engine = base;
+    btn.disabled = true;
+    try {
+      const cur = await api(`${engine}/api/v1/file?path=${encodeURIComponent(path)}`);
+      let expectedRevision = null;
+      if (cur.ok) expectedRevision = (await cur.json()).revision;
+      else if (cur.status !== 404) { $("diffPath").textContent = await errorText(cur, "restore failed"); return; }
+      const r = await api(`${engine}/api/v1/file/revert`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path, revision: commit, expectedRevision }),
+      });
+      if (base !== engine) return;
+      if (r.ok) {
+        $("diffPath").textContent = `${path} restored to the version at ${commit.slice(0, 8)}`;
+        openNote(path);
+      } else if (r.status === 409) {
+        $("diffPath").textContent = "This note changed meanwhile; reload it and try again.";
+      } else if (r.status === 401 || r.status === 403) {
+        $("diffPath").textContent = "You have read-only access, so you cannot restore this version.";
+      } else if (r.status === 404) {
+        $("diffPath").textContent = "That version is not available.";
+      } else {
+        $("diffPath").textContent = await errorText(r, "restore failed");
+      }
+    } catch (err) {
+      $("diffPath").textContent = "restore failed: " + err;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   // A Retry button for a pane whose request threw (engine unreachable, network down).
   function retryButton(onRetry) {

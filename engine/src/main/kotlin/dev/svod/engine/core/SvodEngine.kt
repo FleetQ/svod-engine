@@ -67,6 +67,13 @@ class SvodEngine private constructor(
         timed { actor.submit { doWrite(VaultPath.of(path), content, expectedRevision, author) } }.also(::notifyCommit)
 
     /**
+     * Writes the content of [path] as it was at [revision] back as a NEW commit by [author].
+     * History is never rewritten. Same concurrency (409) and secret-scan rules as [write].
+     */
+    suspend fun revertTo(path: String, revision: String, expectedRevision: Revision?, author: Author): WriteOutcome =
+        timed { actor.submit { doRevert(VaultPath.of(path), revision, expectedRevision, author) } }.also(::notifyCommit)
+
+    /**
      * Binary-safe write: stores arbitrary [bytes] verbatim (attachments — images, PDF, …) through
      * the same single writer with the same atomic + optimistic-concurrency guarantees. Unlike
      * [write] it does not secret-scan (binaries aren't prose). Binaries are committed but the
@@ -432,6 +439,25 @@ class SvodEngine private constructor(
         val bytes = content.toByteArray(UTF_8)
         AtomicFile.write(target, bytes, crash)
         val commit = git.commitPaths(listOf(vp.value), "write: ${vp.value}", author) ?: git.headId()!!
+        return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
+    }
+
+    private fun doRevert(vp: VaultPath, revision: String, expected: Revision?, author: Author): WriteOutcome {
+        val bytes = runCatching { git.readAtRevision(vp.value, revision) }.getOrNull()
+            ?: return WriteOutcome.NotFound("${vp.value}@$revision")
+        val secrets = secretScanner.scan(String(bytes, UTF_8))
+        if (secrets.isNotEmpty()) {
+            return WriteOutcome.Blocked(vp.value, secrets.map { "${it.rule} (line ${it.line})" })
+        }
+        val target = vp.resolveAgainst(root)
+        val exists = Files.isRegularFile(target)
+        val current = if (exists) git.blobId(Files.readAllBytes(target)) else null
+        if (current != expected) {
+            val live = if (exists) Files.readString(target, UTF_8) else null
+            return WriteOutcome.Conflict(vp.value, expected, current, live)
+        }
+        AtomicFile.write(target, bytes, crash)
+        val commit = git.commitPaths(listOf(vp.value), "revert: ${vp.value} to ${revision.take(12)}", author) ?: git.headId()!!
         return WriteOutcome.Success(vp.value, git.blobId(bytes), commit)
     }
 
