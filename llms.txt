@@ -59,3 +59,4 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Medha](docs/compare-medha.md): comparison
 - [Svod vs Hypermnesic](docs/compare-hypermnesic.md): comparison
 - [Svod vs Engram](docs/compare-engram.md): comparison
+- [Moving from a Markdown memory server](docs/migrate-from-markdown-memory.md): migration guide
