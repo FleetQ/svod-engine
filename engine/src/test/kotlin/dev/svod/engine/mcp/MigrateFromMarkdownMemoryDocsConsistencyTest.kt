@@ -178,6 +178,7 @@ class MigrateFromMarkdownMemoryDocsConsistencyTest {
         listOf(
             "type", "status", "superseded_by", "supersededBy", "expires_at", "expiresAt", "expires",
             "needs-review", "needsReview",
+            "title", "tags", "tag", "created", "date", "createdAt", "modified", "updated", "updatedAt", "private",
         ).forEach { key ->
             assertTrue("`$key`" in page, "$PAGE must name `$key`")
             assertTrue("\"$key\"" in chunker, "MarkdownChunker.kt no longer reads `$key`")

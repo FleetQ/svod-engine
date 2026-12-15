@@ -31,8 +31,13 @@ vaults. Nothing is rewritten.
   `supersededBy`), `expires_at` (also `expiresAt` or `expires`) and `needs-review` (also
   `needsReview`). A note whose status is revoked, whose `superseded_by` is set or whose
   `expires_at` has passed is treated as no longer current.
-- **Keys with other names** are kept in the file but Svod does not act on them. If your tool writes
-  its own names for these ideas, rename them in the files before you import.
+- **Other keys Svod reads.** `title`, `tags` (also `tag`), `created` (also `date` or
+  `createdAt`), `modified` (also `updated` or `updatedAt`) and `private`. A note with
+  `private: true` is left out of search and out of the Memory review queue, even when it also has
+  `status: provisional`.
+- **Other names for these ideas** are kept in the file but Svod does not act on them. If your tool
+  writes its own names for a lifecycle, a date or privacy, rename them in the files before you
+  import.
 
 ⚠️ We could not confirm which frontmatter keys each of these tools writes. Open a few of your own
 files and compare them with the list above.
@@ -118,9 +123,10 @@ App API: `GET /api/v1/memory/review` lists it and `POST /api/v1/memory/review` a
 
 Written in 2026-12. The facts on this page about Engram, mnemonic, memory-mcp (pali) and smriti-mcp
 (that they keep Markdown with YAML frontmatter, and which keys and layout they use) come from Svod
-research notes and could not be checked against the projects' own pages, so each is marked ⚠️. Confirm them in each project's own repository and docs before you rely
-on them; Engram's is <https://github.com/rwnalds/engram>. Svod facts come from this repository's
-[README](../README.md), the
-[Obsidian import](obsidian.md#import-an-existing-obsidian-vault) and [Svod vs Engram](compare-engram.md).
+research notes and could not be checked against the projects' own pages, so each is marked ⚠️.
+Confirm them in each project's own repository and docs before you rely on them; Engram's is
+<https://github.com/rwnalds/engram>. Svod facts come from this repository's
+[README](../README.md), the [Obsidian import](obsidian.md#import-an-existing-obsidian-vault) and
+[Svod vs Engram](compare-engram.md).
 
 Corrections are welcome.
