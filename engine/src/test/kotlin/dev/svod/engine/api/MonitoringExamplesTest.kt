@@ -31,27 +31,35 @@ class MonitoringExamplesTest {
 
     private val metricToken = Regex("""\bsvod_[a-z0-9_]+""")
 
-    private fun emittedNames(): Set<String> = runBlocking {
-        ApiFixture.create().use { fx ->
-            val sync = dev.svod.engine.sync.SyncEngine(
-                fx.engine, dev.svod.engine.sync.SyncGit(fx.root), fx.conflicts, fx.eventBus, "default", "machineA",
-            )
-            val api = AppApiServer(
-                SingleVaultRouter(fx.engine, fx.index, fx.conflicts, { null }), fx.eventBus,
-                syncEngineOf = { sync }, mcpLiveSessions = { 7 },
-            ).start(0)
-            try {
-                val body = java.net.http.HttpClient.newHttpClient().send(
-                    java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:${api.port}/metrics")).GET().build(),
-                    java.net.http.HttpResponse.BodyHandlers.ofString(),
-                ).body()
-                body.lines().filter { it.startsWith("# TYPE ") }.map { it.split(" ")[2] }.toSet()
-            } finally { api.stop() }
+    companion object {
+        /** One /metrics scrape (with sync and MCP wired so the optional series appear), shared by all tests. */
+        private val exposition: String by lazy {
+            runBlocking {
+                ApiFixture.create().use { fx ->
+                    val sync = dev.svod.engine.sync.SyncEngine(
+                        fx.engine, dev.svod.engine.sync.SyncGit(fx.root), fx.conflicts, fx.eventBus, "default", "machineA",
+                    )
+                    val api = AppApiServer(
+                        SingleVaultRouter(fx.engine, fx.index, fx.conflicts, { null }), fx.eventBus,
+                        syncEngineOf = { sync }, mcpLiveSessions = { 7 },
+                    ).start(0)
+                    try {
+                        java.net.http.HttpClient.newHttpClient().send(
+                            java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:${api.port}/metrics")).GET().build(),
+                            java.net.http.HttpResponse.BodyHandlers.ofString(),
+                        ).body()
+                    } finally { api.stop() }
+                }
+            }
+        }
+
+        private val emittedNames: Set<String> by lazy {
+            exposition.lines().filter { it.startsWith("# TYPE ") }.map { it.split(" ")[2] }.toSet()
         }
     }
 
     private fun assertAllEmitted(exprs: List<String>, where: String) {
-        val emitted = emittedNames()
+        val emitted = emittedNames
         assertTrue(emitted.contains("svod_sync_held_seconds") && emitted.contains("svod_mcp_live_sessions"), "$emitted")
         val used = exprs.flatMap { metricToken.findAll(it).map { m -> m.value }.toList() }.toSet()
         assertTrue(used.isNotEmpty(), "$where uses no svod_ metric")
@@ -92,11 +100,19 @@ class MonitoringExamplesTest {
     }
 
     @Test
+    fun `labels and label values used by the examples are emitted`() {
+        // Metric names alone are not enough: SvodEmbeddingError matches state="error" and every
+        // per-vault rule and panel keys on the vault label.
+        assertTrue(Regex("""\nsvod_embedding_state\{vault="[^"]+",state="error"} [01]""").containsMatchIn(exposition), exposition)
+        assertTrue(Regex("""\nsvod_index_doc_count\{vault="[^"]+"} """).containsMatchIn(exposition), exposition)
+    }
+
+    @Test
+    @Suppress("UNCHECKED_CAST")
     fun `alert rules are well formed`() {
         val rs = rules()
         val names = rs.map { it["alert"].toString() }
         assertEquals(names.size, names.toSet().size, "alert names must be unique: $names")
-        @Suppress("UNCHECKED_CAST")
         for (r in rs) {
             val n = r["alert"]
             assertTrue(!r["expr"]?.toString().isNullOrBlank(), "$n: expr")
@@ -113,7 +129,13 @@ class MonitoringExamplesTest {
             "svod_sync_out_of_sync_seconds", "svod_embedding_state")) {
             assertTrue(Regex("""\b$m\b""").containsMatchIn(exprs), "no alert covers $m")
         }
-        assertTrue(rs.any { it["expr"].toString().contains("absent(svod_up)") }, "engine down must use absent()")
+        val down = rs.single { it["alert"] == "SvodEngineDown" }["expr"].toString()
+        assertTrue(down.contains("absent(svod_up)"), "engine down must use absent()")
+        // svod_up is always 1 while the engine answers; a failed scrape shows only in Prometheus' own up series,
+        // whose job label must match the scrape config.
+        assertTrue(down.contains("up{job=\"svod\"} == 0"), "engine down must watch up{job=\"svod\"}: $down")
+        assertTrue(Regex("""job_name:\s*svod\s""").containsMatchIn(read("examples/monitoring/prometheus-scrape.yml")),
+            "prometheus-scrape.yml job_name must be svod (SvodEngineDown keys on it)")
     }
 
     @Test

@@ -61,6 +61,7 @@
       "targets": [ { "refId": "A", "legendFormat": "{{vault}}", "expr": "svod_embedding_done{vault=~\"$vault\"} / clamp_min(svod_embedding_total{vault=~\"$vault\"}, 1)" } ] },
     { "id": 10, "type": "stat", "title": "Embedding state", "gridPos": { "h": 4, "w": 6, "x": 0, "y": 20 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "options": { "textMode": "name" },
       "targets": [ { "refId": "A", "legendFormat": "{{vault}} {{state}}", "expr": "svod_embedding_state{vault=~\"$vault\"} == 1" } ] },
     { "id": 11, "type": "stat", "title": "Open conflicts", "gridPos": { "h": 4, "w": 6, "x": 6, "y": 20 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },

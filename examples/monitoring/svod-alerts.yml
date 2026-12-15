@@ -5,13 +5,16 @@ groups:
   - name: svod
     rules:
       - alert: SvodEngineDown
-        expr: absent(svod_up) or svod_up == 0
+        # up{job="svod"} == 0 fires per engine (keeps the instance label) when a scrape fails,
+        # including a refused admin key; absent(svod_up) covers a target that is gone entirely.
+        # svod_up itself is always 1 while the engine answers, so it is never compared to 0.
+        expr: up{job="svod"} == 0 or absent(svod_up)
         for: 2m
         labels:
           severity: critical
         annotations:
           summary: "Svod engine is not serving or /metrics cannot be scraped ({{ $labels.instance }})"
-          runbook_url: "docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
+          runbook_url: "https://github.com/FleetQ/svod-engine/blob/main/docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
 
       - alert: SvodIndexNotSynced
         expr: svod_index_synced == 0
@@ -20,7 +23,7 @@ groups:
           severity: warning
         annotations:
           summary: "Search index of vault {{ $labels.vault }} is behind the engine HEAD"
-          runbook_url: "docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
+          runbook_url: "https://github.com/FleetQ/svod-engine/blob/main/docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
 
       - alert: SvodKeywordIndexNotReady
         expr: svod_index_keyword_ready == 0
@@ -29,7 +32,7 @@ groups:
           severity: warning
         annotations:
           summary: "Keyword (BM25) search of vault {{ $labels.vault }} is not consistent with HEAD"
-          runbook_url: "docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
+          runbook_url: "https://github.com/FleetQ/svod-engine/blob/main/docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
 
       - alert: SvodWriteQueueBacklog
         expr: svod_queue_depth > 50
@@ -38,7 +41,7 @@ groups:
           severity: warning
         annotations:
           summary: "Write queue of vault {{ $labels.vault }} holds more than 50 entries"
-          runbook_url: "docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
+          runbook_url: "https://github.com/FleetQ/svod-engine/blob/main/docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
 
       - alert: SvodWriteLatencyHigh
         expr: svod_write_latency_avg_ms > 500
@@ -48,7 +51,7 @@ groups:
         annotations:
           summary: "Average write latency of vault {{ $labels.vault }} is above 500 ms"
           description: "The value is a cumulative average since engine start, not a recent window, so it reacts slowly and recovers only after a restart."
-          runbook_url: "docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
+          runbook_url: "https://github.com/FleetQ/svod-engine/blob/main/docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
 
       - alert: SvodOpenConflicts
         expr: svod_conflicts > 0
@@ -57,7 +60,7 @@ groups:
           severity: warning
         annotations:
           summary: "Vault {{ $labels.vault }} has open sync conflicts"
-          runbook_url: "docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
+          runbook_url: "https://github.com/FleetQ/svod-engine/blob/main/docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
 
       - alert: SvodSyncHeld
         expr: svod_sync_held_seconds > 900
@@ -66,7 +69,7 @@ groups:
           severity: warning
         annotations:
           summary: "Sync of vault {{ $labels.vault }} has been held on unresolved conflicts for over 15 minutes"
-          runbook_url: "docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
+          runbook_url: "https://github.com/FleetQ/svod-engine/blob/main/docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
 
       - alert: SvodOutOfSync
         expr: svod_sync_out_of_sync_seconds > 1800
@@ -75,7 +78,7 @@ groups:
           severity: critical
         annotations:
           summary: "Vault {{ $labels.vault }} has not ended a sync cycle in sync for over 30 minutes"
-          runbook_url: "docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
+          runbook_url: "https://github.com/FleetQ/svod-engine/blob/main/docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
 
       - alert: SvodEmbeddingError
         expr: svod_embedding_state{state="error"} == 1
@@ -84,4 +87,4 @@ groups:
           severity: warning
         annotations:
           summary: "Embedding pass of vault {{ $labels.vault }} is in the error state"
-          runbook_url: "docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
+          runbook_url: "https://github.com/FleetQ/svod-engine/blob/main/docs/runbook-central-instance.md#14-monitoring-prometheus--grafana"
