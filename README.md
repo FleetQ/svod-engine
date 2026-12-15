@@ -844,10 +844,11 @@ Svod is, the MCP tools, how to install and connect, and links to the comparison 
 The engine version is written in `engine/build.gradle.kts` (`SvodNode.ENGINE_VERSION` is generated from it). When
 bumping it, bump `version` in `server.json`, in `gemini-extension.json`, in `.claude-plugin/plugin.json` and in
 `.claude-plugin/marketplace.json` too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and
-`ClaudeCodePluginManifestTest` fail until they match. `gemini-extension.json`, `.claude-plugin/plugin.json` and
-`.claude-plugin/marketplace.json` carry the same description as `server.json`; `McpDirectoryManifestTest` fails if one
-drifts, so edit all four together. Glama and other directories copy that text. `llms.txt` and this README state no version number, which
+`ClaudeCodePluginManifestTest` fail until they match. `llms.txt` and this README state no version number, which
 `LlmsTxtConsistencyTest` and `ReadmeConsistencyTest` check. These five files are `version_files` in `.harness/release.json`.
+`gemini-extension.json`, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` carry the same
+description as `server.json`; `McpDirectoryManifestTest` fails if one drifts, so edit all four together. Glama and
+other directories copy that text.
 `glama.json` has no version: `GlamaManifestTest` checks its schema, its `maintainers`, that it holds no other
 fields (no token or endpoint), and that this README and `llms.txt` link it.
 

@@ -18,7 +18,8 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps the MCP Registry manifest (`server.json` at the repo root) in line with the engine and README:
- * version, endpoint, auth header, identity fields and any stated tool count.
+ * version, endpoint, auth header, identity fields, any stated tool count, and the listing description shared with
+ * `gemini-extension.json` and the Claude Code plugin manifests.
  */
 class McpDirectoryManifestTest {
 
@@ -52,6 +53,7 @@ class McpDirectoryManifestTest {
     @Test
     fun `listing descriptions in every manifest equal the server json description`() {
         val expected = manifest().str("description")
+        assertTrue(!expected.isNullOrBlank(), "server.json has no description to compare the other manifests against")
         assertEquals(expected, readFile("gemini-extension.json").str("description"), "gemini-extension.json description must equal server.json description")
         assertEquals(expected, readFile(".claude-plugin/plugin.json").str("description"), ".claude-plugin/plugin.json description must equal server.json description")
         val entry = readFile(".claude-plugin/marketplace.json")["plugins"]?.jsonArray?.firstOrNull()?.jsonObject
