@@ -7,6 +7,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Opt-in outbound webhooks: `webhooks: [{url, events, secretRef?, format?}]` in the engine config POSTs a
+  metadata-only JSON body (type, ts, vault, path, agent, commit; no note text) for the listed events, signed with
+  HMAC-SHA256 when `secretRef` is set, retried a few times and never blocking writes. New `memory.review_pending`
+  WebSocket event when an agent's write waits in the Memory review queue (contract additive, under 0.43.0).
 - `svod-engine agent-report <config.json> [--since <date|instant>] [--json]` (engine stopped, read-only) shows per
   agent its commits, notes created, changed, deleted, moved and restored, the notes it last changed that wait for
   review, and its audit-log outcomes; commits by people count as one "others" number.

@@ -438,6 +438,28 @@ theirs (`acceptIncoming`) or an edited merge (`content`).
 
 The WebSocket streams `agent.activity` / `commit.created` / `index.updated` / `index.progress` /
 `file.changed` / `conflict` / `engine.status` live — what powers the "watch your agents think" feed.
+`memory.review_pending` tells a reviewer that an agent's write waits in the Memory review queue.
+
+### Webhooks
+
+An admin can have the engine POST a small JSON body when an event happens. It is opt-in, read at startup
+(restart to change it), and carries metadata only (never note text):
+
+```json
+{"webhooks": [{"url": "https://example.com/svod-hook", "events": ["commit.created", "memory.review_pending"],
+               "secretRef": "env:SVOD_WEBHOOK_SECRET"}]}
+```
+
+Events: `commit.created`, `conflict`, `agent.activity`, `memory.review_pending`, `sync.finished`,
+`source.synced`. The body is `{type, ts, vault, path, agent, commit}` (fields an event lacks are left out).
+With `secretRef` (`env:`, `file:` or `keychain:`) the request has `X-Svod-Signature: sha256=<hex>`, the
+HMAC-SHA256 of the raw body under the secret; recompute it and compare before trusting the call. Delivery is
+best effort: up to 3 attempts for network errors, 429 and 5xx, and it never blocks writes. Slack: set
+`"format": "slack"` to send `{"text": ...}`:
+
+```json
+{"url": "https://hooks.slack.com/services/<your-webhook-path>", "events": ["memory.review_pending", "conflict"], "format": "slack"}
+```
 
 ---
 

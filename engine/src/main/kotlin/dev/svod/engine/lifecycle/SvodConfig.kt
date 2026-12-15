@@ -67,6 +67,11 @@ data class SvodConfig(
      * line numbers; the matched text is never logged.
      */
     val contentRules: List<ContentRuleSettings> = emptyList(),
+    /**
+     * Opt-in outbound webhooks (empty by default). Each posts a metadata-only JSON body (never note
+     * text) for the listed event types. Read at startup only.
+     */
+    val webhooks: List<WebhookSettings> = emptyList(),
     /** Optional TLS for the MCP endpoint. */
     val mcpTls: TlsSettings? = null,
     /** Externally reachable MCP URL (behind a proxy); `GET /agents` reports it as `mcpUrl` instead of the bind address. */
@@ -120,6 +125,19 @@ data class SvodConfig(
         val pattern: String,
         val action: String,
         val paths: List<String>? = null,
+    )
+
+    /**
+     * One outbound webhook. [secretRef] (`env:`, `file:` or `keychain:`) enables an HMAC-SHA256
+     * signature; [format] is `json` or `slack`.
+     */
+    @Serializable
+    data class WebhookSettings(
+        val url: String,
+        val events: List<String>,
+        val secretRef: String? = null,
+        val format: String = "json",
+        val timeoutSeconds: Int = 5,
     )
 
     /**
@@ -577,6 +595,34 @@ data class SvodConfig(
             b.syncBranch?.let { name -> syncBranchError(name)?.let { errors += "backup.syncBranch $it" } }
         }
         errors += contentRuleErrors()
+        errors += webhookErrors()
+        return errors
+    }
+
+    /** Problems in [webhooks]; a URL's query and any secret are never echoed. */
+    private fun webhookErrors(): List<String> {
+        val errors = mutableListOf<String>()
+        webhooks.forEachIndexed { i, w ->
+            val label = "webhooks[$i]"
+            val uri = try { java.net.URI(w.url.trim()) } catch (_: Exception) { null }
+            val scheme = uri?.scheme?.lowercase()
+            if (uri == null || !uri.isAbsolute || (scheme != "http" && scheme != "https") || uri.host.isNullOrBlank()) {
+                errors += "$label.url must be an absolute http or https URL with a host"
+            } else if (uri.rawUserInfo != null) {
+                errors += "$label.url must not embed credentials"
+            }
+            if (w.events.isEmpty()) errors += "$label.events must be non-empty"
+            w.events.filter { it !in WEBHOOK_EVENTS }.forEach {
+                errors += "$label.events has unknown event '${it.take(64)}'; known: ${WEBHOOK_EVENTS.joinToString()}"
+            }
+            w.secretRef?.let { r ->
+                if (SECRET_REF_PREFIXES.none { r.startsWith(it) }) {
+                    errors += "$label.secretRef must start with ${SECRET_REF_PREFIXES.joinToString(", ")}"
+                }
+            }
+            if (w.format !in WEBHOOK_FORMATS) errors += "$label.format must be one of ${WEBHOOK_FORMATS.joinToString()}"
+            if (w.timeoutSeconds !in 1..30) errors += "$label.timeoutSeconds must be in 1..30, was ${w.timeoutSeconds}"
+        }
         return errors
     }
 
@@ -764,6 +810,8 @@ data class SvodConfig(
     companion object {
         val LOOPBACK = setOf("127.0.0.1", "::1", "localhost")
         val SECRET_REF_PREFIXES = listOf("env:", "file:", "keychain:")
+        val WEBHOOK_EVENTS = listOf("commit.created", "conflict", "agent.activity", "memory.review_pending", "sync.finished", "source.synced")
+        val WEBHOOK_FORMATS = listOf("json", "slack")
         val USER_ROLES = listOf("READER", "EDITOR")
         val USER_ID = Regex("^[a-z0-9][a-z0-9_-]*$")
         val CONTENT_RULE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")

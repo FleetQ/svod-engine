@@ -18,6 +18,43 @@ class SvodConfigTest {
         assertEquals(emptyList(), base().validate())
     }
 
+    private fun hook(
+        url: String = "https://example.com/hook",
+        events: List<String> = listOf("commit.created"),
+        secretRef: String? = null,
+        format: String = "json",
+    ) = SvodConfig.WebhookSettings(url, events, secretRef, format)
+
+    @Test
+    fun `a valid webhooks list validates and round-trips`() {
+        val cfg = base().copy(webhooks = listOf(hook(secretRef = "env:HOOK_SECRET"), hook(format = "slack", events = listOf("conflict", "memory.review_pending"))))
+        assertEquals(emptyList(), cfg.validate())
+        val reloaded = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString(SvodConfig.serializer(), SvodConfig.toJson(cfg))
+        assertEquals(cfg.webhooks, reloaded.webhooks)
+    }
+
+    @Test
+    fun `invalid webhooks are rejected`() {
+        val bad = listOf(
+            hook(url = "ftp://example.com/x"), hook(url = "file:///etc/passwd"), hook(url = " "),
+            hook(url = "https://user:pw@example.com/x"),
+            hook(events = emptyList()), hook(events = listOf("nope")),
+            hook(secretRef = "plain-secret"), hook(format = "teams"),
+        )
+        for (h in bad) {
+            assertTrue(base().copy(webhooks = listOf(h)).validate().any { it.startsWith("webhooks[0]") }, "rejected: $h")
+        }
+        val tooSlow = base().copy(webhooks = listOf(hook().copy(timeoutSeconds = 31)))
+        assertTrue(tooSlow.validate().any { it.contains("timeoutSeconds") })
+    }
+
+    @Test
+    fun `webhook errors never echo the url query`() {
+        val errs = base().copy(webhooks = listOf(hook(url = "ftp://example.com/x?token=SECRETQUERY", events = emptyList()))).validate()
+        assertTrue(errs.isNotEmpty() && errs.none { it.contains("SECRETQUERY") })
+    }
+
     @Test
     fun `includeMessyInRecall defaults off and round-trips through JSON`() {
         assertEquals(false, base().includeMessyInRecall)

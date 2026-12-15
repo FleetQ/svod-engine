@@ -1373,6 +1373,9 @@ paths:
         sync.finished { vault, trigger, status, head, conflicts, lastSyncedAt?, durationMs, pending }
         (status = inSync | conflicts | offline | error; pending=true ⇒ a trailing cycle follows).
         A cycle cancelled by engine shutdown sends no sync.finished.
+        memory.review_pending { vault, path, commit, agentId, tool, reason } fires when an agent's
+        write is waiting in the Memory review queue (reason = personalData | contentRule |
+        extracted | requireReview); it follows the write's commit.created.
         Authentication (0.42.0): a browser cannot set Authorization on a WebSocket, so the personal
         key may instead be offered as a subprotocol, `new WebSocket(url, ["svod.events",
         "svod.key.<key>"])`; the server then answers with the `svod.events` subprotocol. Accepted on
@@ -3063,7 +3066,7 @@ components:
       properties:
         type:
           type: string
-          enum: [file.changed, index.updated, index.progress, commit.created, conflict, engine.status, agent.activity, source.synced, sync.started, sync.progress, sync.finished]
+          enum: [file.changed, index.updated, index.progress, commit.created, conflict, engine.status, agent.activity, source.synced, sync.started, sync.progress, sync.finished, memory.review_pending]
         ts: { type: integer, format: int64 }
         data: { type: object, additionalProperties: true }
 

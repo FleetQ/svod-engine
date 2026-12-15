@@ -906,7 +906,7 @@ class SvodTools(
             }
         val src = source?.trim()?.takeIf { it.isNotEmpty() } ?: fmt ?: "extract_memories"
         val results = candidates.take(max).map { c ->
-            rememberUnguarded(agent, c.content, c.type, c.subject, confidence = null, source = src, status = "provisional", into = null, supersedes = null)
+            rememberUnguarded(agent, c.content, c.type, c.subject, confidence = null, source = src, status = "provisional", into = null, supersedes = null, extracted = true)
         }
         audit.record(agent.agentId, "extract_memories", "ok", detail = "${results.size} candidate(s)")
         ToolResult.ok {
@@ -926,6 +926,7 @@ class SvodTools(
         agent: AgentIdentity, content: String, type: String?, subject: String?, confidence: Double?,
         source: String?, status: String?, into: String?, supersedes: String?,
         expiresAt: String? = null,
+        extracted: Boolean = false,
     ): ToolResult {
         if (content.isBlank()) return ToolResult.badRequest("content must not be blank")
         val expires = expiresAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -1036,6 +1037,15 @@ class SvodTools(
                     )
                     eventBus.publish(EventTypes.AGENT_ACTIVITY) { put("agentId", agent.agentId); put("tool", "remember"); put("path", path); put("commit", outcome.commit); putVault() }
                     eventBus.publish(EventTypes.COMMIT_CREATED) { put("commit", outcome.commit); put("path", path); put("author", agent.author.name); put("agentId", agent.agentId); putVault() }
+                    if (st == "provisional") {
+                        val reason = when {
+                            personal.isNotEmpty() -> "personalData"
+                            rules.isNotEmpty() -> "contentRule"
+                            extracted -> "extracted"
+                            else -> "requireReview"
+                        }
+                        publishReviewPending(agent, "remember", path, outcome.commit, reason)
+                    }
                     return ToolResult.ok {
                         put("status", "written"); put("path", path); put("type", t); put("memoryStatus", st)
                         put("revision", outcome.revisions[path]); put("commit", outcome.commit)
@@ -1265,6 +1275,16 @@ class SvodTools(
         eventBus.publish(EventTypes.COMMIT_CREATED) {
             put("commit", written.commit); put("path", written.path); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
         }
+        if (personal.isNotEmpty() || rules.isNotEmpty()) {
+            publishReviewPending(agent, "move", written.path, written.commit, if (personal.isNotEmpty()) "personalData" else "contentRule")
+        }
+    }
+
+    /** Tell listeners (the WebSocket, webhooks) that an agent's write waits in the Memory review queue. */
+    private fun publishReviewPending(agent: AgentIdentity, tool: String, path: String, commit: String, reason: String) {
+        eventBus.publish(EventTypes.MEMORY_REVIEW_PENDING) {
+            put("path", path); put("commit", commit); put("agentId", agent.agentId); put("tool", tool); put("reason", reason); putVault()
+        }
     }
 
     // ---- MCP resources (read-only; recall's visibility, not `read`'s) ----
@@ -1386,6 +1406,9 @@ class SvodTools(
                 }
                 eventBus.publish(EventTypes.COMMIT_CREATED) {
                     put("commit", outcome.commit); put("path", outcome.path); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
+                }
+                if (personalData.isNotEmpty() || contentRules.isNotEmpty()) {
+                    publishReviewPending(agent, tool, outcome.path, outcome.commit, if (personalData.isNotEmpty()) "personalData" else "contentRule")
                 }
                 ToolResult.ok {
                     put("path", outcome.path); put("revision", outcome.revision); put("commit", outcome.commit)

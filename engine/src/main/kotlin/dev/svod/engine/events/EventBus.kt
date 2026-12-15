@@ -15,6 +15,9 @@ object EventTypes {
     const val INDEX_PROGRESS = "index.progress"
     const val COMMIT_CREATED = "commit.created"
     const val CONFLICT = "conflict"
+
+    /** An agent's write is waiting in the Memory review queue: `{vault, path, commit, agentId, tool, reason}`. */
+    const val MEMORY_REVIEW_PENDING = "memory.review_pending"
     const val ENGINE_STATUS = "engine.status"
     const val AGENT_ACTIVITY = "agent.activity"
     const val SOURCE_SYNCED = "source.synced"
