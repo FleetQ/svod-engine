@@ -22,7 +22,9 @@ and conflicts, lands in an append-only audit log. See
 governance-led evaluation (access policies, audit receipts, tenant isolation), see
 [Svod vs Statewave](compare-statewave.md). For an agent memory reported to keep Markdown in git
 with diff, blame and rollback tools, see [Svod vs Palinode](compare-palinode.md). For an MCP server
-that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md).
+that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md). For a tool reported
+to keep Markdown as the truth, make writes git commits, and use AGPL and OpenAI embeddings, see
+[Svod vs Hypermnesic](compare-hypermnesic.md).
 
 ### You want Markdown you can read and edit
 
@@ -30,7 +32,9 @@ Svod notes are plain Markdown files you can open in any editor. See
 [Svod vs Basic Memory](compare-basic-memory.md) for two Markdown + MCP tools side by side, and
 [Svod vs Hindsight](compare-hindsight.md) for LLM-extracted facts versus memory you can read.
 A Basic Memory project imports directly with `svod-engine import-basic-memory`; see
-[Moving from Basic Memory](migrate-from-basic-memory.md).
+[Moving from Basic Memory](migrate-from-basic-memory.md). Notes from other Markdown memory servers
+import with plain `svod-engine import`; see
+[Moving from a Markdown memory server](migrate-from-markdown-memory.md).
 
 ### You are moving off a hosted store (Mem0, Supermemory)
 
@@ -60,6 +64,25 @@ change. Roles and per-vault grants come from
 [ADR-0020](adr/0020-team-sharing-users-and-roles.md), and `requireReview` holds an agent's fact,
 policy and procedure memories for a person to approve. See [Svod vs Engram](compare-engram.md).
 
+## Git-first memory servers
+
+These servers, like Svod, keep agent memory as Markdown in git. Competitor cells are only what was
+reported, marked ⚠️, and everything else says "not verified".
+
+| | Svod | mnemonic | Hypermnesic | memory-mcp |
+|---|---|---|---|---|
+| Review queue | per-agent `requireReview` holds fact, policy and procedure memories in the Memory review queue ([ADR-0018](adr/0018-memory-fact-classification.md)) | not verified | not verified | not verified |
+| Rollback | `git revert`, or `svod-engine undo-agent` to revert one agent's changes | not verified | ⚠️ reported (as of 2026-12-13): revert | not verified |
+| Audit chain | append-only audit log with a hash chain, checked by `svod-engine audit-verify` | not verified | not verified | not verified |
+| Access control | agents bound to people, with reader, writer or maintainer roles per vault ([ADR-0020](adr/0020-team-sharing-users-and-roles.md)) | not verified | ⚠️ reported (as of 2026-12-13): OAuth | not verified |
+
+Unverified claims: the competitor facts come from Svod research notes of 2026-12-13. They were not
+checked against the projects' code or docs and may be out of date.
+
+- mnemonic: ⚠️ reported (as of 2026-12-13) as an active git and Markdown project with about 895 commits.
+- memory-mcp: ⚠️ reported (as of 2026-12-13) as written in Rust with hybrid search. It is not
+  agent-memory-mcp, which is covered in [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md).
+
 ## When Svod is not the right pick
 
 - **You want a fully hosted SaaS with zero ops.** There is no hosted Svod product; Mem0, Letta
@@ -83,6 +106,7 @@ policy and procedure memories for a person to approve. See [Svod vs Engram](comp
 - [Svod vs Basic Memory](compare-basic-memory.md)
 - [Svod vs Engram](compare-engram.md)
 - [Svod vs Hindsight](compare-hindsight.md)
+- [Svod vs Hypermnesic](compare-hypermnesic.md)
 - [Svod vs Letta Context Repositories](compare-letta.md)
 - [Svod vs Medha](compare-medha.md)
 - [Svod vs Mem0](compare-mem0.md)
@@ -92,4 +116,5 @@ policy and procedure memories for a person to approve. See [Svod vs Engram](comp
 - [Svod vs Zep](compare-zep.md)
 - [Moving off Supermemory](migrate-from-supermemory.md)
 - [Moving from Basic Memory](migrate-from-basic-memory.md)
+- [Moving from a Markdown memory server](migrate-from-markdown-memory.md)
 - [README comparison table](../README.md#how-it-compares)

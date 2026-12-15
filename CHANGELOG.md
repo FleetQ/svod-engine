@@ -5,6 +5,17 @@ independently of the engine; each entry notes the contract version it ships.
 
 ## Unreleased
 
+### Added
+
+- `POST /api/v1/file/revert` (`{path, revision, expectedRevision}`) writes a note's content at an earlier commit
+  back as one new commit by the caller; history is not rewritten. Same 409, 422 and vault-grant rules as
+  `PUT /file`. The reference web viewer's diff pane gets a "Restore this version" button.
+
+### Docs
+
+- New [Svod vs Hypermnesic](docs/compare-hypermnesic.md) comparison page; every Hypermnesic fact is marked ⚠️ with
+  its research date, and `CompareHypermnesicDocsConsistencyTest` keeps its Svod claims tied to `tools/list` and the CLI.
+
 ### Changed
 
 - The watcher's path-scoped ingest now skips untracked files listed in `.gitignore` (for example Obsidian's

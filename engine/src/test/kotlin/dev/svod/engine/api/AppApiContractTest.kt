@@ -496,11 +496,30 @@ class AppApiContractTest {
     }
 
     @Test
+    fun `revert responses conform to the contract`() = runBlocking {
+        ApiFixture.create().use { fx ->
+            val ap = "/api/v1"
+            val p = ApiFixture.enc("r/x.md")
+            val v1 = fx.put("$ap/file?path=$p", """{"content":"# one"}""")
+            val rev1 = Regex("\"revision\":\"([^\"]+)\"").find(v1.body())!!.groupValues[1]
+            val v2 = fx.put("$ap/file?path=$p", """{"content":"# two","expectedRevision":"$rev1"}""")
+            val rev2 = Regex("\"revision\":\"([^\"]+)\"").find(v2.body())!!.groupValues[1]
+            val commit1 = fx.engine.history("r/x.md").last().commit
+            val stale = fx.post("$ap/file/revert", """{"path":"r/x.md","revision":"$commit1","expectedRevision":"$rev1"}""")
+            assertEquals(409, stale.statusCode())
+            validate("$ap/file/revert", Request.Method.POST, 409, stale.body())
+            val ok = fx.post("$ap/file/revert", """{"path":"r/x.md","revision":"$commit1","expectedRevision":"$rev2"}""")
+            assertEquals(200, ok.statusCode(), ok.body())
+            validate("$ap/file/revert", Request.Method.POST, 200, ok.body())
+        }
+    }
+
+    @Test
     fun `every path declared in the contract is implemented`() {
         val openApi = OpenAPIV3Parser().read(specPath.toString())
         val declared = openApi.paths.keys.toSet()
         val implemented = setOf(
-            "/health", "/ready", "/api/v1/tree", "/api/v1/trash", "/api/v1/file", "/api/v1/file/move", "/api/v1/file/restore",
+            "/health", "/ready", "/api/v1/tree", "/api/v1/trash", "/api/v1/file", "/api/v1/file/move", "/api/v1/file/restore", "/api/v1/file/revert",
             "/api/v1/file/history", "/api/v1/file/diff", "/api/v1/file/revision", "/api/v1/file/links",
             "/api/v1/file/blame",
             "/api/v1/changes",

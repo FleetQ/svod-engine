@@ -53,8 +53,8 @@ index. The result:
   or rolls back the partial write and cleans orphan temp files. `git fsck` stays clean.
 - **Everything is attributable.** Each commit is authored by the specific agent (or the UI, or
   an external editor) that made it. "Which agent wrote this, and when?" is `git log`.
-- **Wrong memory is fixable.** Bad note? `git revert`, restore a prior revision, or edit it in
-  Obsidian. A misbehaving agent? `svod-engine undo-agent` reverts everything it changed since a
+- **Wrong memory is fixable.** Bad note? `git revert`, restore a prior revision (`POST /api/v1/file/revert`, or the
+  viewer's "Restore this version" button), or edit it in Obsidian. A misbehaving agent? `svod-engine undo-agent` reverts everything it changed since a
   point in one new commit. The agent sees the corrected state next read.
 - **You are never locked in.** Export is the git tree. Import is a copy through the writer.
   The data is Markdown you already know how to read.
@@ -406,7 +406,7 @@ versioned single source of truth for every client — currently **0.43.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
-  `file/move` (`toVault` moves a note into another vault) · `file/restore` · `file/history` · `file/diff` · `file/revision` · `file/blame` · `file/links` ·
+  `file/move` (`toVault` moves a note into another vault) · `file/restore` · `file/revert` (writes an earlier revision back as a new commit) · `file/history` · `file/diff` · `file/revision` · `file/blame` · `file/links` ·
   `trash` (list soft-deleted files) · `changes` (vault-wide change feed, paged)
 - **Discovery:** `search` (filter-only "browse by tag" when `q` is omitted) · `graph` · `tags`
 - **Graph (thematic):** `graph/communities` · `graph/community` · `graph/status` · `graph/rebuild`
@@ -530,6 +530,8 @@ Build from source instead? Read on.
 
 Requires a JDK (20 used here; the Gradle wrapper is committed).
 
+Want agent writes to wait for a person first? Follow [Agent memory with human review in 10 minutes](docs/quickstart-reviewed-memory.md).
+
 Fastest start: let the engine write the config for you, then run with it.
 
 ```sh
@@ -652,6 +654,9 @@ the model cache, and it never prints a secret, only the ref and who owns it. Eac
   keys and TLS passwords resolve (`keychain:` is macOS only), and TLS keystores exist.
 - **vault**: each vault folder is writable; a missing folder or one that is not yet a git repo is a warn, as
   the engine creates both on first start.
+- **obsidian**: a vault folder with an `.obsidian/` directory is a warn, as Obsidian's settings changes are
+  committed as `external` unless `.gitignore` lists them and git does not track them yet (see
+  [docs/obsidian.md](docs/obsidian.md)).
 - **engine / ports**: `appApiPort` and `mcpPort` are free, and whether an engine is already running.
 - **embedder**: with `onnx-local`, whether the model is already downloaded (it is fetched on first start).
 
@@ -761,6 +766,8 @@ restore it" beats "it's someone else's database."
 
 Choosing between Markdown + MCP memory tools? See [Svod vs Basic Memory](docs/compare-basic-memory.md). Moving over? See [Moving from Basic Memory](docs/migrate-from-basic-memory.md).
 
+Coming from a Markdown memory server (Engram, mnemonic, memory-mcp, smriti-mcp)? See [Moving from a Markdown memory server](docs/migrate-from-markdown-memory.md).
+
 Moving off a hosted memory store? See [Svod vs Mem0](docs/compare-mem0.md) and [Moving off Supermemory](docs/migrate-from-supermemory.md).
 
 Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/compare-letta.md).
@@ -780,6 +787,8 @@ Want correctable, git-versioned Markdown memory with diff/blame/rollback? See [S
 Sharing one memory vault between several agents or people? See [Svod vs Engram](docs/compare-engram.md).
 
 Want git-audited shared memory with one commit per change? See [Svod vs Medha](docs/compare-medha.md).
+
+Want git-first memory where writes are reviewable commits? See [Svod vs Hypermnesic](docs/compare-hypermnesic.md).
 
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
@@ -858,6 +867,9 @@ bumping it, bump `version` in `server.json`, in `gemini-extension.json`, in `.cl
 `.claude-plugin/marketplace.json` too — `McpDirectoryManifestTest`, `GeminiExtensionManifestTest` and
 `ClaudeCodePluginManifestTest` fail until they match. `llms.txt` and this README state no version number, which
 `LlmsTxtConsistencyTest` and `ReadmeConsistencyTest` check. These five files are `version_files` in `.harness/release.json`.
+`gemini-extension.json`, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` carry the same
+description as `server.json`; `McpDirectoryManifestTest` fails if one drifts, so edit all four together. Glama and
+other directories copy that text.
 `glama.json` has no version: `GlamaManifestTest` checks its schema, its `maintainers`, that it holds no other
 fields (no token or endpoint), and that this README and `llms.txt` link it.
 

@@ -35,6 +35,9 @@ In Obsidian choose **Open folder as vault** and pick the vault folder from your 
   `git rm --cached <file>`. If the vault syncs between machines and Obsidian is open on more than
   one of them, a tracked `.obsidian/` file changed on both is a non-Markdown file changed on both
   sides, so sync reports it as a conflict for you to resolve; ignored files no longer reach sync.
+  `svod-engine doctor <config.json>` warns (check `obsidian`) when a vault folder contains `.obsidian/`,
+  with this same advice: expect `external` commits for those files, and keep Obsidian open on one machine
+  at a time when the vault syncs.
 
 ## Links and backlinks
 

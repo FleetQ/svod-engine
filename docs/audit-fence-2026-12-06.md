@@ -7,7 +7,7 @@ and what is missing (F3). Every `File.kt:line` reference below is checked by `Au
 One premise of the idea needs correcting first: a `promote` MCP tool **already exists**
 (SvodMcpServer.kt:450, SvodTools.kt:821; MAINTAINER-only in GrantResolver.kt:15, but only for an agent that opts in
 to per-grant roles, GrantResolver.kt:34). It is a file move from `messy/`
-into the curated vault (SvodEngine.kt:246-250), not a status change. And `remember` already stores a `source`
+into the curated vault (SvodEngine.kt:253-257), not a status change. And `remember` already stores a `source`
 frontmatter field (SvodTools.kt:1128, read back by MemoryReview.kt:282), but that is free text, not a typed link
 from a memory to its source.
 
@@ -72,7 +72,7 @@ managed section of an instructions file outside the vault (RulesExport.kt:12-25)
 private notes, and revoked, provisional, superseded or expired notes (RulesExport.kt:36-42), and cites each rule's
 path and commit (RulesExport.kt:83).
 
-**(g) `promote`.** Moves a note from `messy/` to a path outside it, and nothing else (SvodEngine.kt:246-250). Its
+**(g) `promote`.** Moves a note from `messy/` to a path outside it, and nothing else (SvodEngine.kt:253-257). Its
 tool description says it does not change `status` (SvodMcpServer.kt:450-452). It needs the MAINTAINER role
 (GrantResolver.kt:15) only from an agent bound to a user or holding an explicit grant; any other agent with write
 access can call it (GrantResolver.kt:18-19, GrantResolver.kt:34).
@@ -114,7 +114,7 @@ Repo-side counts measured on 2026-12-06:
 - **No typed memory-to-source link.** No `source_ref` or `derived_from` field exists (0 hits). The only link is the
   free-text `source` frontmatter value that `remember` stores (SvodTools.kt:1128) and the review queue shows
   (MemoryReview.kt:282). Nothing checks that it names a note, a commit or a URL.
-- **`promote` is taken.** It is a file move, not a verdict (SvodEngine.kt:246-250). A Part 1 "promote" verdict needs
+- **`promote` is taken.** It is a file move, not a verdict (SvodEngine.kt:253-257). A Part 1 "promote" verdict needs
   another name or must extend `promote`; that is a decision for the owner.
 
 What Part 1 can reuse:

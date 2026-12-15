@@ -74,7 +74,7 @@ class AuditFenceDocsConsistencyTest {
             "GrantResolver.kt:15" to "put(\"promote\", GrantRole.MAINTAINER)",
             "GrantResolver.kt:34" to "if (!optedIn(agent)) return null",
             "SvodTools.kt:1098" to "superseded_by",
-            "SvodEngine.kt:246" to "fun promote(",
+            "SvodEngine.kt:253" to "fun promote(",
             "SvodTools.kt:1128" to "fm[\"source\"]",
             "MemoryReview.kt:282" to "\"source\"",
             "MemoryReview.kt:175" to "needs-review",
