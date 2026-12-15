@@ -27,13 +27,15 @@ refuses to start unless TLS is on for both ports, an admin user exists and `loca
 ## Audit trail
 
 **Q: Is activity logged?**
-**A:** Yes. Agent writes and refused agent calls go to `.svod/audit/audit.log` in each vault, keyed App API
-requests go to `audit-api.log`, and every change is a git commit with its author. Successful agent reads and
-searches are not logged. See [Audit trail](security-overview.md#audit-trail).
+**A:** Yes. Agent writes and refused or rate-limited agent calls go to `.svod/audit/audit.log` in each vault,
+keyed App API requests go to `audit-api.log` in the config directory, and every change is a git commit with
+its author. Successful agent reads and searches, and keyless local requests on a single-user engine, are not
+logged. See [Audit trail](security-overview.md#audit-trail).
 
 **Q: Can the audit log be tampered with?**
-**A:** The agent log is a SHA-256 hash chain and `audit-verify` detects edited, removed or reordered lines.
-It has no outside anchor, so a full rewrite is not detected. See
+**A:** The agent log is a SHA-256 hash chain and `audit-verify` detects edited, reordered or removed lines
+inside the chain. It has no outside anchor, so a full rewrite, lines cut off the end and hash-less lines added
+at the start are not detected; copy the log or its last hash off the machine for stronger guarantees. See
 [Known gaps](security-overview.md#known-gaps).
 
 ## Encryption (host disk and network)
@@ -44,15 +46,18 @@ It has no outside anchor, so a full rewrite is not detected. See
 
 **Q: Is data encrypted in transit to the host?**
 **A:** The engine listens on loopback by default. Off loopback, TLS is required on both the App API and MCP, and
-there is no plain-HTTP mode. Embedder and LLM endpoints you configure are not forced to HTTPS, so see
+there is no plain-HTTP mode. Embedder, reranker and LLM endpoints you configure are not forced to HTTPS
+(Ollama endpoints default to plain `http://`), so see
 [Network exposure](security-overview.md#network-exposure) and
 [Outbound connections](security-overview.md#outbound-connections).
 
 ## Secret handling
 
 **Q: How are keys and tokens stored?**
-**A:** Config values can be secret references (`env:`, `file:`, `keychain:`) resolved at runtime. Personal keys
-must be references and are shown once. Secret files the engine writes are owner-only (0600). See
+**A:** Secret config values (agent tokens, TLS keystore passwords, remote API keys) can be secret references
+(`env:`, `file:`, `keychain:`) resolved at runtime. Those fields also accept a literal value, so keep the
+config file owner-only. Personal keys must be references and are shown once. Secret files the engine writes
+are owner-only (0600). See
 [Secrets](security-overview.md#secrets).
 
 **Q: Are credentials blocked from entering notes?**
@@ -64,7 +69,9 @@ and binary files are not scanned. See
 
 **Q: Where is data stored?**
 **A:** On the machine running the engine: Markdown notes in a git repository per vault, plus a derived index
-under the vault's `.svod/`. Logs go to the log directory. The default engine binds `127.0.0.1` only. See
+and the agent audit log under the vault's `.svod/`. The config directory holds the config, key and token files
+in `secrets/` and `audit-api.log`. Logs go to `$SVOD_LOG_DIR` (default `~/.svod/logs`). The default engine
+binds `127.0.0.1` only. See
 [Data location](security-overview.md#data-location) and
 [`SvodConfig.kt`](../engine/src/main/kotlin/dev/svod/engine/lifecycle/SvodConfig.kt).
 

@@ -33,14 +33,30 @@ class SecurityQuestionnaireDocsTest {
         return lines.subList(start, end).joinToString("\n")
     }
 
-    private fun githubSlug(heading: String): String =
-        heading.trim().lowercase().replace("`", "")
-            .filter { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' }
-            .replace(' ', '-')
-
-    private fun headings(file: Path): Set<String> =
-        Files.readAllLines(file).filter { Regex("^#{1,6} ").containsMatchIn(it) }
-            .map { githubSlug(it.trimStart('#')) }.toSet()
+    /**
+     * GitHub-style heading anchors, as in QuickstartReviewedMemoryDocsConsistencyTest: `# ` lines inside
+     * fenced code blocks are not headings, and a repeated heading gets a `-1`, `-2`, ... suffix.
+     */
+    private fun anchorsOf(file: Path): Set<String> {
+        var inFence = false
+        val seen = mutableMapOf<String, Int>()
+        val anchors = mutableSetOf<String>()
+        Files.readAllLines(file).forEach { line ->
+            if (line.trimStart().startsWith("```")) {
+                inFence = !inFence
+                return@forEach
+            }
+            if (inFence) return@forEach
+            val heading = HEADING.matchEntire(line) ?: return@forEach
+            val slug = heading.groupValues[1].trim().lowercase()
+                .filter { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' }
+                .replace(' ', '-')
+            val n = seen.getOrDefault(slug, 0)
+            seen[slug] = n + 1
+            anchors += if (n == 0) slug else "$slug-$n"
+        }
+        return anchors
+    }
 
     private companion object {
         const val PAGE = "docs/security-questionnaire.md"
@@ -49,7 +65,10 @@ class SecurityQuestionnaireDocsTest {
             "Sub-processors", "Incident response", "Certifications",
         )
         val LINK = Regex("""\]\(([^)\s]+)\)""")
+        val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
         val ENCRYPTION_BASIS = Regex("""host|disk|security-overview\.md""", RegexOption.IGNORE_CASE)
+        /** A sentence that says Svod or the engine itself encrypts data. */
+        val ENCRYPTION_OVERCLAIM = Regex("""\b(?:svod|the engine)\s+(?:encrypts|is encrypted|provides encryption)""", RegexOption.IGNORE_CASE)
     }
 
     @Test
@@ -63,13 +82,14 @@ class SecurityQuestionnaireDocsTest {
         val dir = pagePath.parent
         val links = LINK.findAll(page).map { it.groupValues[1] }.filter { !it.startsWith("http") && !it.startsWith("mailto:") }.toList()
         assertTrue(links.isNotEmpty(), "$PAGE has no relative links")
+        val anchorCache = mutableMapOf<Path, Set<String>>()
         links.forEach { link ->
             val file = link.substringBefore('#')
             val anchor = link.substringAfter('#', "")
             val target = if (file.isEmpty()) pagePath else dir.resolve(file).normalize()
             assertTrue(Files.exists(target), "$PAGE links $link, which does not exist")
             if (anchor.isNotEmpty() && target.toString().endsWith(".md")) {
-                assertTrue(anchor in headings(target), "$PAGE links $link, but ${target.fileName} has no such heading")
+                assertTrue(anchor in anchorCache.getOrPut(target) { anchorsOf(target) },"$PAGE links $link, but ${target.fileName} has no such heading")
             }
         }
     }
@@ -88,7 +108,12 @@ class SecurityQuestionnaireDocsTest {
         val lines = page.lines().filter { it.contains("encrypt", ignoreCase = true) }
         assertTrue(lines.isNotEmpty(), "$PAGE says nothing about encryption")
         lines.forEach { assertTrue(ENCRYPTION_BASIS.containsMatchIn(it), "encryption line lacks host/disk or a security-overview.md link: $it") }
-        assertTrue("(security-overview.md#encryption-at-rest)" in section("Encryption"), "$PAGE '## Encryption' must link #encryption-at-rest")
+        page.lines().filter { ENCRYPTION_OVERCLAIM.containsMatchIn(it) }.forEach {
+            assertTrue(Regex("""\bnot\b|\bno\b""", RegexOption.IGNORE_CASE).containsMatchIn(it), "line claims Svod encrypts data itself: $it")
+        }
+        val enc = section("Encryption")
+        assertTrue("not by the engine" in enc.lowercase(), "$PAGE '## Encryption' must say data at rest is not encrypted by the engine")
+        assertTrue("(security-overview.md#encryption-at-rest)" in enc, "$PAGE '## Encryption' must link #encryption-at-rest")
     }
 
     @Test
@@ -116,6 +141,8 @@ class SecurityQuestionnaireDocsTest {
         page.lines().filter { Regex("""SOC 2|ISO 27001|HIPAA""", RegexOption.IGNORE_CASE).containsMatchIn(it) }.forEach {
             assertTrue(Regex("""\bno\b|\bnot\b|\bnone\b""", RegexOption.IGNORE_CASE).containsMatchIn(it), "line may claim a certification: $it")
         }
+        val audit = section("Audit trail").lowercase()
+        assertTrue("rewrite" in audit && "end" in audit && "at the start" in audit, "$PAGE '## Audit trail' must state the hash chain's limits (full rewrite, lines cut off the end, hash-less lines at the start)")
         val certs = section("Certifications")
         assertTrue("SOC 2" in certs && "ISO 27001" in certs && "HIPAA" in certs, "$PAGE '## Certifications' must name SOC 2, ISO 27001 and HIPAA as absent")
     }
@@ -136,6 +163,7 @@ class SecurityQuestionnaireDocsTest {
         val readme = Files.readString(repoRoot.resolve("README.md"))
         assertTrue("](docs/security-questionnaire.md)" in readme, "README.md does not link $PAGE")
         val llms = Files.readString(repoRoot.resolve("llms.txt"))
+        assertTrue("\n## Docs\n" in llms, "llms.txt has no '## Docs' section")
         val docs = llms.substringAfter("## Docs").substringBefore("\n## ")
         assertTrue("](docs/security-questionnaire.md)" in docs, "llms.txt '## Docs' does not link $PAGE")
         val overview = Files.readString(repoRoot.resolve("docs/security-overview.md"))
