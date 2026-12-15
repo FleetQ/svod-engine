@@ -795,7 +795,7 @@ What to do when an alert fires:
 - **SvodIndexNotSynced** / **SvodKeywordIndexNotReady**: the search index is rebuilding or behind. Watch it for a few minutes; if it stays, check the journal for index errors and restart the engine.
 - **SvodWriteQueueBacklog**: writes arrive faster than the engine commits them, or one is stuck. Look at the journal and at disk speed.
 - **SvodWriteLatencyHigh**: the value is a cumulative average since engine start, so one slow period can keep it high until a restart. Compare with `svod_write_latency_max_ms` and the disk.
-- **SvodOpenConflicts**: resolve them in the web viewer or through `POST /api/v1/conflicts`.
+- **SvodOpenConflicts**: resolve them in the web viewer or through `POST /api/v1/conflicts/resolve` (list them with `GET /api/v1/conflicts`).
 - **SvodSyncHeld**: sync is waiting on unresolved conflicts; resolve them as above.
-- **SvodOutOfSync**: check the sync `lastError` (admin only) in the sync status; typical causes are an unreachable remote or a refused remote (section 12).
+- **SvodOutOfSync**: check the sync `lastError` (admin only) in the sync status; typical causes are an unreachable remote or a refused remote (section 12, `denyPrivateRemotes`).
 - **SvodEmbeddingError**: the embedder failed. Check the embedder endpoint and its stored key, then run the embedder test.
