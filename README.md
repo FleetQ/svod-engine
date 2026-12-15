@@ -544,6 +544,7 @@ svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/pre
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
 svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
+svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 ```
 
 `undo-agent <config.json> <agent> --since <commit|date>` finds every commit since that commit (or the start of
@@ -552,6 +553,12 @@ only prints what it would do per path: put back the earlier content, move a file
 or bring back a file the agent deleted from `.trash/`. Paths that someone else changed after the agent are skipped
 and listed. `--apply` makes all of it in ONE new commit authored `svod-undo`; history is never rewritten and nothing
 is hard-deleted. Stop the engine first; the search index catches up on the next start.
+
+`agent-report <config.json> [--since <date|instant>] [--json]` prints, per agent, its commits, the notes it created,
+changed, deleted, moved and restored, and how many of its tool calls the audit log records as ok, blocked, denied,
+conflict or rate_limited. Commits are matched to agents like `undo-agent` does (trailer, or the author email of an
+unbound agent); commits by people or anyone else are counted as one "others" number. "Held" lists the notes whose
+last change in the window was by that agent and that now wait for review. Nothing is written; stop the engine first.
 
 `eval` reports recall@k, nDCG@10 and MRR per search mode for a golden set you write; see
 [Retrieval quality](docs/retrieval-quality.md) for the file format and the baseline numbers.
@@ -661,7 +668,7 @@ the model cache, and it never prints a secret, only the ref and who owns it. Eac
 - **embedder**: with `onnx-local`, whether the model is already downloaded (it is fetched on first start).
 
 For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-verify`. Instead of the text
-report they print one JSON object on one line:
+report they print one JSON object on one line (`agent-report` also accepts `--json`, but prints its own report shape, not a findings list):
 
 ```json
 {"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"staleDays":180,"reviewDays":7},
@@ -883,7 +890,7 @@ fields (no token or endpoint), and that this README and `llms.txt` link it.
 | `examples/` | Reference integrations — start with `examples/web-viewer/`. |
 | `docs/` | Architecture + ADRs. Start at [`docs/architecture.md`](docs/architecture.md) and [`docs/build-order.md`](docs/build-order.md). |
 
-For security reviews and questionnaires, see [`docs/security-overview.md`](docs/security-overview.md).
+For security reviews and questionnaires, see [`docs/security-overview.md`](docs/security-overview.md) and [`docs/security-questionnaire.md`](docs/security-questionnaire.md).
 
 ## Status
 

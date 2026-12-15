@@ -15,6 +15,7 @@ import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditChainReport
 import dev.svod.engine.mcp.AuditLog
+import dev.svod.engine.memory.AgentReport
 import dev.svod.engine.memory.FolderDigest
 import dev.svod.engine.memory.RulesExport
 import dev.svod.engine.memory.VaultLint
@@ -30,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -89,6 +91,10 @@ import kotlin.system.exitProcess
  * anything;
  * exits 1 when anything is found, with the engine stopped (see [VaultLint]).
  *
+ * Agent report: `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--json]` prints, per agent, its
+ * commits, notes created, changed, deleted, moved and restored, notes it last changed that await review and its audit-log
+ * outcomes, for the default vault, with the engine stopped; nothing is written (see [AgentReport]).
+ *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
  *
@@ -143,6 +149,7 @@ fun main(args: Array<String>) {
         is Command.Lint -> return runLint(cmd.args)
         is Command.AuditVerify -> return runAuditVerify(cmd.args)
         is Command.UndoAgent -> return runUndoAgent(cmd.args)
+        is Command.AgentReport -> return runAgentReport(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
         is Command.Run -> cmd.configPath
     }
@@ -183,6 +190,7 @@ internal sealed interface Command {
     data class Lint(val args: List<String>) : Command
     data class AuditVerify(val args: List<String>) : Command
     data class UndoAgent(val args: List<String>) : Command
+    data class AgentReport(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
@@ -209,6 +217,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "lint" -> Command.Lint(args.drop(1))
         first == "audit-verify" -> Command.AuditVerify(args.drop(1))
         first == "undo-agent" -> Command.UndoAgent(args.drop(1))
+        first == "agent-report" -> Command.AgentReport(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
@@ -239,6 +248,9 @@ internal fun usageText(): String = """
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]
     |      preview, or with --apply revert, everything one agent changed since a commit or date as one new commit authored svod-undo; later edits by others are skipped (engine stopped)
+    |  svod-engine agent-report <config.json> [--since <date|instant>] [--json]
+    |      per agent: commits, notes created, changed, deleted, moved and restored, notes waiting for review and audit-log outcomes; commits by people count as others; never writes (engine stopped)
+    |      --json prints one JSON object (summary, agents) instead of text; exits 0 for a report, 2 for usage or vault errors
     |  svod-engine stdio [--url <mcp-url>]
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
     |  svod-engine import <config.json> <obsidian-dir> [into]
@@ -581,6 +593,130 @@ private fun runLint(rawArgs: List<String>) {
     } catch (e: Exception) {
         // An uncaught exception would exit the JVM with 1, the code that means "findings".
         System.err.println("svod-engine lint: failed: $e")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/**
+ * Per-agent report of the config's default vault since [since] (an ISO-8601 date or instant, else the whole history),
+ * as lines and exit code 0. Commits are matched to agents by their `Svod-Agent` trailer, else by the author email of an
+ * unbound configured agent; all other commits count as "others". Reads the audit log for outcome counts. Writes nothing.
+ */
+internal fun agentReportReport(
+    config: SvodConfig,
+    since: String?,
+    json: Boolean = false,
+    nowEpoch: Long = System.currentTimeMillis() / 1000,
+): Pair<List<String>, Int> {
+    val vault = config.vault()
+    require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
+    val sinceMs: Long? = since?.let {
+        try {
+            java.time.Instant.parse(it).toEpochMilli()
+        } catch (_: java.time.format.DateTimeParseException) {
+            try {
+                java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+            } catch (_: java.time.format.DateTimeParseException) {
+                throw IllegalArgumentException("since must be an ISO-8601 date or instant")
+            }
+        }
+    }
+    // Same email rule as undo-agent: only an unbound agent's author email identifies it.
+    val unboundByEmail = config.agents.flatMap { a -> undoMatcher(config, a.agentId).emails.map { it to a.agentId } }.toMap()
+    val identify: (dev.svod.engine.core.ChangeEntry) -> String? = { c -> c.agent ?: unboundByEmail[c.authorEmail] }
+    // The git window gets the parsed instant, never the raw text: a branch or tag named like the date would
+    // otherwise resolve as a commit and the commit window would disagree with the audit window.
+    val sinceInstant = sinceMs?.let { java.time.Instant.ofEpochMilli(it).toString() }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val report = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        // Read the audit log only once the vault lock is held (a running engine fails fast above).
+        val page = AuditLog.query(AuditLog.fileFor(vault), sinceMs = sinceMs, limit = Int.MAX_VALUE)
+        val audit = page.entries.groupBy { it.agentId }
+            .mapValues { (_, list) -> list.groupingBy { it.outcome }.eachCount() }
+        runBlocking {
+            AgentReport.build(engine, identify, config.agents.map { it.agentId }, sinceInstant, audit, page.skipped, nowEpoch)
+        }
+    }
+    fun iso(epoch: Long?) = epoch?.let { java.time.Instant.ofEpochSecond(it).toString() }
+    val agentCommits = report.rows.sumOf { it.commits }
+    if (json) {
+        val obj = buildJsonObject {
+            put("command", "agent-report")
+            put("exitCode", 0)
+            putJsonObject("summary") {
+                put("since", since)
+                put("agents", report.rows.size)
+                put("agentCommits", agentCommits)
+                put("otherCommits", report.otherCommits)
+                put("auditSkipped", report.auditSkipped)
+            }
+            putJsonArray("agents") {
+                report.rows.forEach { r ->
+                    addJsonObject {
+                        put("agent", r.agent)
+                        put("configured", r.configured)
+                        put("commits", r.commits)
+                        put("created", r.created)
+                        put("changed", r.changed)
+                        put("deleted", r.deleted)
+                        put("moved", r.moved)
+                        put("restored", r.restored)
+                        put("paths", r.paths)
+                        put("firstAt", iso(r.firstEpoch))
+                        put("lastAt", iso(r.lastEpoch))
+                        putJsonArray("held") { r.held.forEach { add(it) } }
+                        putJsonObject("audit") { r.audit.toSortedMap().forEach { (k, v) -> put(k, v) } }
+                    }
+                }
+            }
+        }
+        return listOf(obj.toString()) to 0
+    }
+    val lines = ArrayList<String>()
+    lines += "agent-report: ${report.rows.size} agents since ${since ?: "start"} " +
+        "($agentCommits commits by agents, ${report.otherCommits} by others)"
+    report.rows.forEach { r ->
+        fun a(k: String) = r.audit[k] ?: 0
+        lines += "  ${r.agent}  commits ${r.commits}  created ${r.created}  changed ${r.changed}  deleted ${r.deleted}  " +
+            "moved ${r.moved}  restored ${r.restored}  held ${r.held.size}  ok ${a("ok")}  blocked ${a("blocked")}  denied ${a("denied")}  " +
+            "conflicts ${a("conflict")}  rate-limited ${a("rate_limited")}  last ${iso(r.lastEpoch) ?: "-"}"
+        r.held.forEach { lines += "    held  $it" }
+    }
+    return lines to 0
+}
+
+/** `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--json]`: read-only, engine stopped. */
+private fun runAgentReport(rawArgs: List<String>) {
+    val usage = "usage: svod-engine agent-report <config.json> [--since <date|instant>] [--json]"
+    val (json, argv) = splitJsonFlag(rawArgs)
+    val flag = argv.indexOf("--since")
+    val since = if (flag >= 0) argv.getOrNull(flag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
+    val args = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
+    if ((flag >= 0 && since == null) || args.size != 1 || args.any { it.startsWith("-") }) {
+        if (flag >= 0 && since == null) System.err.println("svod-engine agent-report: --since needs an ISO date or instant")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        agentReportReport(config, since, json)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine agent-report: ${e.message} — stop the engine first (agent-report runs with the engine stopped)")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine agent-report: ${e.message}")
+        exitProcess(2)
+    } catch (e: IllegalStateException) {
+        System.err.println("svod-engine agent-report: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine agent-report: cannot read ${e.message}")
+        exitProcess(2)
+    } catch (e: Exception) {
+        System.err.println("svod-engine agent-report: failed: $e")
         exitProcess(2)
     }
     lines.forEach(::println)

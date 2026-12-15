@@ -7,6 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine agent-report <config.json> [--since <date|instant>] [--json]` (engine stopped, read-only) shows per
+  agent its commits, notes created, changed, deleted, moved and restored, the notes it last changed that wait for
+  review, and its audit-log outcomes; commits by people count as one "others" number.
 - `POST /api/v1/file/revert` (`{path, revision, expectedRevision}`) writes a note's content at an earlier commit
   back as one new commit by the caller; history is not rewritten. Same 409, 422 and vault-grant rules as
   `PUT /file`. The reference web viewer's diff pane gets a "Restore this version" button.

@@ -78,6 +78,55 @@ class MainCliTest {
     }
 
     @Test
+    fun `agent-report is parsed and listed in the usage`() {
+        assertEquals(
+            Command.AgentReport(listOf("c.json", "--since", "2026-01-01", "--json")),
+            parseCommand(arrayOf("agent-report", "c.json", "--since", "2026-01-01", "--json")),
+        )
+        assertTrue("svod-engine agent-report <config.json> [--since <date|instant>] [--json]" in usageText(), usageText())
+    }
+
+    @Test
+    fun `agentReportReport refuses a missing vault without creating it`() {
+        val missing = Files.createTempDirectory("svod-cli-ar-").resolve("nope")
+        val cfg = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = missing.toString())))
+        assertFailsWith<IllegalArgumentException> { agentReportReport(cfg, null) }
+        assertFalse(Files.exists(missing))
+        val vault = seedVault()
+        val ok = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())))
+        assertFailsWith<IllegalArgumentException> { agentReportReport(ok, "yesterday") }
+    }
+
+    @Test
+    fun `agentReportReport prints text and JSON`() {
+        val vault = Files.createTempDirectory("svod-cli-ar-vault-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val out = engine.write("x.md", "hi\n", null, Author("bot", "bot@agents.svod.local"))
+                assertTrue(out is WriteOutcome.Success, "$out")
+            }
+        }
+        AuditLog(AuditLog.fileFor(vault)).record("bot", "write", "blocked", "x.md")
+        val cfg = SvodConfig(
+            vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())),
+            agents = listOf(SvodConfig.AgentSettings(token = "t", agentId = "bot", role = "writer")),
+        )
+        val (lines, code) = agentReportReport(cfg, null)
+        assertEquals(0, code)
+        assertTrue(lines.first().startsWith("agent-report:"), lines.joinToString("\n"))
+        assertTrue(lines.any { it.trimStart().startsWith("bot  commits 1") && "blocked 1" in it }, lines.joinToString("\n"))
+
+        val (jl, jc) = agentReportReport(cfg, null, json = true)
+        assertEquals(0, jc)
+        val obj = Json.parseToJsonElement(jl.single()).jsonObject
+        assertEquals("agent-report", obj["command"]!!.jsonPrimitive.content)
+        val row = obj["agents"]!!.jsonArray.single().jsonObject
+        assertEquals("bot", row["agent"]!!.jsonPrimitive.content)
+        assertEquals(1, row["commits"]!!.jsonPrimitive.int)
+        assertEquals(1, row["audit"]!!.jsonObject["blocked"]!!.jsonPrimitive.int)
+    }
+
+    @Test
     fun `doctor is parsed with or without a config and listed in the usage`() {
         assertEquals(Command.Doctor(emptyList()), parseCommand(arrayOf("doctor")))
         assertEquals(Command.Doctor(listOf("/x/cfg.json")), parseCommand(arrayOf("doctor", "/x/cfg.json")))

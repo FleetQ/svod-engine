@@ -35,6 +35,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 
 - [README](README.md): overview, feature tour, full MCP and App API reference, quickstart
 - [Security overview](docs/security-overview.md): threat model and controls for security reviews
+- [Security questionnaire](docs/security-questionnaire.md): pre-answered vendor security review questions
 - [Security policy](SECURITY.md): how to report a vulnerability
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
 - [Central team instance runbook](docs/runbook-central-instance.md): one shared engine for several people and agents
