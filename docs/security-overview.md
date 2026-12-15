@@ -6,6 +6,7 @@ repository (`svod-engine`). Every claim links to the code that implements it, an
 checks the defaults, paths and rules quoted here against that code, so CI fails if the page drifts.
 
 Svod is software you run yourself. It is not a hosted service, and no Svod operator receives your data.
+For the question-by-question version, see [security-questionnaire.md](security-questionnaire.md).
 
 ## At a glance
 
