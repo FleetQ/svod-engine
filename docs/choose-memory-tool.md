@@ -30,7 +30,9 @@ Svod notes are plain Markdown files you can open in any editor. See
 [Svod vs Basic Memory](compare-basic-memory.md) for two Markdown + MCP tools side by side, and
 [Svod vs Hindsight](compare-hindsight.md) for LLM-extracted facts versus memory you can read.
 A Basic Memory project imports directly with `svod-engine import-basic-memory`; see
-[Moving from Basic Memory](migrate-from-basic-memory.md).
+[Moving from Basic Memory](migrate-from-basic-memory.md). Notes from other Markdown memory servers
+import with plain `svod-engine import`; see
+[Moving from a Markdown memory server](migrate-from-markdown-memory.md).
 
 ### You are moving off a hosted store (Mem0, Supermemory)
 
@@ -111,4 +113,5 @@ checked against the projects' code or docs and may be out of date.
 - [Svod vs Zep](compare-zep.md)
 - [Moving off Supermemory](migrate-from-supermemory.md)
 - [Moving from Basic Memory](migrate-from-basic-memory.md)
+- [Moving from a Markdown memory server](migrate-from-markdown-memory.md)
 - [README comparison table](../README.md#how-it-compares)

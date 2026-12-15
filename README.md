@@ -745,6 +745,8 @@ restore it" beats "it's someone else's database."
 
 Choosing between Markdown + MCP memory tools? See [Svod vs Basic Memory](docs/compare-basic-memory.md). Moving over? See [Moving from Basic Memory](docs/migrate-from-basic-memory.md).
 
+Coming from a Markdown memory server (Engram, mnemonic, memory-mcp, smriti-mcp)? See [Moving from a Markdown memory server](docs/migrate-from-markdown-memory.md).
+
 Moving off a hosted memory store? See [Svod vs Mem0](docs/compare-mem0.md) and [Moving off Supermemory](docs/migrate-from-supermemory.md).
 
 Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/compare-letta.md).
