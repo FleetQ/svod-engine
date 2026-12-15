@@ -49,6 +49,8 @@ class WebhookDispatcher(
         .build(),
     private val maxAttempts: Int = 3,
     private val backoffMillis: Long = 500,
+    /** Times a delivery for the give-up warning. */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(WebhookDispatcher::class.java)
     private val jobs = mutableListOf<Job>()
@@ -87,6 +89,7 @@ class WebhookDispatcher(
         val body = bodyFor(a.hook, ev).toByteArray(Charsets.UTF_8)
         val deliveryId = UUID.randomUUID().toString()
         var wait = backoffMillis
+        val started = clock()
         for (attempt in 1..maxAttempts) {
             val retry = try {
                 guard.check(a.hook.url)
@@ -122,6 +125,9 @@ class WebhookDispatcher(
                 log.warn("webhook #{} ({}) attempt {}/{}: {}", a.index, ev.type, attempt, maxAttempts, e.javaClass.simpleName)
                 true
             }
+            if (retry && attempt == maxAttempts) {
+                log.warn("webhook #{} ({}): gave up after {} attempts in {} ms", a.index, ev.type, maxAttempts, clock() - started)
+            }
             if (!retry || attempt == maxAttempts) return
             delay(wait)
             wait *= 2
@@ -133,18 +139,14 @@ class WebhookDispatcher(
         fun str(k: String) = (d[k] as? JsonPrimitive)?.contentOrNull
         val vault = str("vault")
         val path = str("path")
-        // Only an agent id: `author` is a person's display name (App API) or "external" (file watcher).
-        val agent = str("agentId")
-        // sync.finished reports its commit as `head` (empty when there is none) and its outcome as `status`.
-        val commit = str("commit") ?: str("head")?.takeIf { it.isNotEmpty() }
-        val status = str("status")?.takeIf { ev.type == EventTypes.SYNC_FINISHED }
+        val agent = str("agentId") ?: str("author")
+        val commit = str("commit")
         if (hook.format == "slack") {
             val text = buildString {
                 append("Svod: ").append(ev.type)
                 vault?.let { append(" in ").append(slackEscape(it)) }
                 path?.let { append(" · ").append(slackEscape(it)) }
                 agent?.let { append(" · by ").append(slackEscape(it)) }
-                status?.let { append(" · ").append(slackEscape(it)) }
             }
             return buildJsonObject { put("text", text) }.toString()
         }
@@ -155,7 +157,6 @@ class WebhookDispatcher(
             path?.let { put("path", it) }
             agent?.let { put("agent", it) }
             commit?.let { put("commit", it) }
-            status?.let { put("status", it) }
         }.toString()
     }
 

@@ -47,8 +47,6 @@ class SvodConfigTest {
         }
         val tooSlow = base().copy(webhooks = listOf(hook().copy(timeoutSeconds = 31)))
         assertTrue(tooSlow.validate().any { it.contains("timeoutSeconds") })
-        val plainHttp = base().copy(denyPrivateRemotes = true, webhooks = listOf(hook(url = "http://example.com/hook")))
-        assertTrue(plainHttp.validate().any { it == "webhooks[0].url must be https when denyPrivateRemotes is on" })
     }
 
     @Test

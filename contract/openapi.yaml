@@ -1375,7 +1375,7 @@ paths:
         A cycle cancelled by engine shutdown sends no sync.finished.
         memory.review_pending { vault, path, commit, agentId, tool, reason } fires when an agent's
         write is waiting in the Memory review queue (reason = personalData | contentRule |
-        extracted | requested | requireReview); it follows the write's commit.created.
+        extracted | requireReview); it follows the write's commit.created.
         Authentication (0.42.0): a browser cannot set Authorization on a WebSocket, so the personal
         key may instead be offered as a subprotocol, `new WebSocket(url, ["svod.events",
         "svod.key.<key>"])`; the server then answers with the `svod.events` subprotocol. Accepted on

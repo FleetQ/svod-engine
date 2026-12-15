@@ -452,7 +452,7 @@ An admin can have the engine POST a small JSON body when an event happens. It is
 
 Events: `commit.created`, `conflict`, `agent.activity`, `memory.review_pending`, `sync.finished`,
 `source.synced`. The body is `{type, ts, vault, path, agent, commit}` (fields an event lacks are left out;
-`agent` is the agent id, `sync.finished` adds its `status` and gives its head as `commit`).
+`agent` is the agent id, else the commit author).
 With `secretRef` (`env:`, `file:` or `keychain:`) the request has `X-Svod-Signature: sha256=<hex>`, the
 HMAC-SHA256 of the raw body under the secret; recompute it and compare before trusting the call. Delivery is
 best effort: up to 3 attempts for network errors, 429 and 5xx, and it never blocks writes. Slack: set

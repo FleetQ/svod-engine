@@ -23,6 +23,7 @@ import javax.crypto.spec.SecretKeySpec
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -155,14 +156,20 @@ class WebhookDispatcherTest {
     }
 
     @Test
-    fun `denyPrivateRemotes refuses a loopback hook before any request`() {
-        Stub().use { stub ->
-            val bus = EventBus()
-            dispatcher(bus, SvodConfig.WebhookSettings(stub.url, listOf("conflict")), guard = RemoteGuard(true))
-            bus.publish(EventTypes.CONFLICT) { put("path", "a.md") }
-            runBlocking { delay(500) }
-            assertTrue(stub.hits.isEmpty())
-        }
+    fun `denyPrivateRemotes refuses a hook whose https host resolves to loopback`() {
+        // An https URL passes the scheme check; the injected resolver makes the address check the one that refuses.
+        val url = "https://hooks.example.test/hook"
+        val lookups = CopyOnWriteArrayList<String>()
+        val guard = RemoteGuard(true) { host -> lookups += host; listOf(InetAddress.getByName("127.0.0.1")) }
+        assertFailsWith<RemoteGuard.Refused> { guard.check(url) }
+        lookups.clear()
+        val bus = EventBus()
+        dispatcher(bus, SvodConfig.WebhookSettings(url, listOf("conflict")), guard = guard)
+        bus.publish(EventTypes.CONFLICT) { put("path", "a.md") }
+        waitFor("address check") { lookups.isNotEmpty() }
+        runBlocking { delay(400) }
+        // One lookup: the refusal is final (not retried like an I/O error), so no request was attempted.
+        assertEquals(listOf("hooks.example.test"), lookups.toList())
     }
 
     @Test
