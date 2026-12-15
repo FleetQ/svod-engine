@@ -37,6 +37,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Security overview](docs/security-overview.md): threat model and controls for security reviews
 - [Security policy](SECURITY.md): how to report a vulnerability
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
+- [Quickstart: agent memory with human review](docs/quickstart-reviewed-memory.md): init, requireReview, approve in the viewer, undo-agent, lint
 - [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
 - [MCP Registry manifest](server.json): server.json for MCP directories
 - [Glama manifest](glama.json): glama.json for claiming the glama.ai listing
