@@ -212,7 +212,7 @@ object Doctor {
             Status.WARN, "obsidian",
             "vault '${v.id}' at $path is an Obsidian vault: changes Obsidian makes under .obsidian/ (such as its workspace layout) " +
                 "are committed as `external`, except files that .gitignore lists and git does not track yet",
-            "expect those commits, or list them in .gitignore (and run git rm --cached on any already committed); if this vault syncs between machines, keep Obsidian open on one machine at a time so .obsidian/ files do not conflict (see docs/obsidian.md)",
+            "expect those commits, or list .obsidian/workspace*.json and .obsidian/cache in .gitignore (and run git rm --cached on any already committed); if this vault syncs between machines, keep Obsidian open on one machine at a time so .obsidian/ files do not conflict (see docs/obsidian.md)",
         )
     }
 

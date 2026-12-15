@@ -652,7 +652,9 @@ the model cache, and it never prints a secret, only the ref and who owns it. Eac
   keys and TLS passwords resolve (`keychain:` is macOS only), and TLS keystores exist.
 - **vault**: each vault folder is writable; a missing folder or one that is not yet a git repo is a warn, as
   the engine creates both on first start.
-- **obsidian**: a vault folder with an `.obsidian/` directory is a warn: Obsidian's settings changes are committed as `external` (see [docs/obsidian.md](docs/obsidian.md)).
+- **obsidian**: a vault folder with an `.obsidian/` directory is a warn, as Obsidian's settings changes are
+  committed as `external` unless `.gitignore` lists them and git does not track them yet (see
+  [docs/obsidian.md](docs/obsidian.md)).
 - **engine / ports**: `appApiPort` and `mcpPort` are free, and whether an engine is already running.
 - **embedder**: with `onnx-local`, whether the model is already downloaded (it is fetched on first start).
 
