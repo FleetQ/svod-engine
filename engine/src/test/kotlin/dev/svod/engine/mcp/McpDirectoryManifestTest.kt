@@ -18,7 +18,8 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps the MCP Registry manifest (`server.json` at the repo root) in line with the engine and README:
- * version, endpoint, auth header, identity fields and any stated tool count.
+ * version, endpoint, auth header, identity fields, any stated tool count, and the listing description shared with
+ * `gemini-extension.json` and the Claude Code plugin manifests.
  */
 class McpDirectoryManifestTest {
 
@@ -34,6 +35,37 @@ class McpDirectoryManifestTest {
     private fun manifest(): JsonObject = Json.parseToJsonElement(manifestText()).jsonObject
 
     private fun JsonObject.str(key: String): String? = this[key]?.jsonPrimitive?.content
+
+    private fun readFile(path: String): JsonObject {
+        val file = repoRoot.resolve(path)
+        assertTrue(Files.exists(file), "$path is missing at the repo root")
+        return Json.parseToJsonElement(Files.readString(file)).jsonObject
+    }
+
+    private fun readmeSection(heading: String): String {
+        val lines = Files.readString(repoRoot.resolve("README.md")).lines()
+        val start = lines.indexOfFirst { it.startsWith("## ") && it.removePrefix("## ").trim().startsWith(heading) }
+        assertTrue(start >= 0, "README has no '## $heading' section")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
+        return lines.subList(start, end).joinToString("\n")
+    }
+
+    @Test
+    fun `listing descriptions in every manifest equal the server json description`() {
+        val expected = manifest().str("description")
+        assertTrue(!expected.isNullOrBlank(), "server.json has no description to compare the other manifests against")
+        assertEquals(expected, readFile("gemini-extension.json").str("description"), "gemini-extension.json description must equal server.json description")
+        assertEquals(expected, readFile(".claude-plugin/plugin.json").str("description"), ".claude-plugin/plugin.json description must equal server.json description")
+        val entry = readFile(".claude-plugin/marketplace.json")["plugins"]?.jsonArray?.firstOrNull()?.jsonObject
+        assertEquals(expected, entry?.str("description"), ".claude-plugin/marketplace.json plugins[0].description must equal server.json description")
+    }
+
+    @Test
+    fun `README states that manifest descriptions must match server json`() {
+        val text = readmeSection("Find Svod in MCP directories").replace(Regex("\\s+"), " ")
+        assertTrue("carry the same description as `server.json`" in text, "README must say the manifests carry the same description as server.json")
+        assertTrue("`McpDirectoryManifestTest` fails if one drifts" in text, "README must name McpDirectoryManifestTest as the drift check")
+    }
 
     @Test
     fun `server json exists and its version equals the engine version`() {
