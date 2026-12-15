@@ -31,7 +31,7 @@ object AgentReport {
 
     data class Report(val since: String?, val rows: List<Row>, val otherCommits: Int, val auditSkipped: Int)
 
-    private fun ignored(path: String) = path.startsWith(".svod/") || path.startsWith(".git/")
+    private fun ignored(path: String) = path.substringBefore('/') in setOf(".svod", ".git")
 
     private class Acc {
         var commits = 0
