@@ -218,7 +218,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "audit-verify" -> Command.AuditVerify(args.drop(1))
         first == "undo-agent" -> Command.UndoAgent(args.drop(1))
         first == "agent-report" -> Command.AgentReport(args.drop(1))
-        first == "stdio" ->Command.Stdio(args.drop(1))
+        first == "stdio" -> Command.Stdio(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
     }
@@ -624,16 +624,20 @@ internal fun agentReportReport(
             }
         }
     }
-    val unboundByEmail = config.agents.filter { it.user == null }
-        .associate { (it.email ?: "${it.agentId}@agents.svod.local") to it.agentId }
+    // Same email rule as undo-agent: only an unbound agent's author email identifies it.
+    val unboundByEmail = config.agents.flatMap { a -> undoMatcher(config, a.agentId).emails.map { it to a.agentId } }.toMap()
     val identify: (dev.svod.engine.core.ChangeEntry) -> String? = { c -> c.agent ?: unboundByEmail[c.authorEmail] }
-    val page = AuditLog.query(AuditLog.fileFor(vault), sinceMs = sinceMs, limit = Int.MAX_VALUE)
-    val audit = page.entries.groupBy { it.agentId }
-        .mapValues { (_, list) -> list.groupingBy { it.outcome }.eachCount() }
+    // The git window gets the parsed instant, never the raw text: a branch or tag named like the date would
+    // otherwise resolve as a commit and the commit window would disagree with the audit window.
+    val sinceInstant = sinceMs?.let { java.time.Instant.ofEpochMilli(it).toString() }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val report = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        // Read the audit log only once the vault lock is held (a running engine fails fast above).
+        val page = AuditLog.query(AuditLog.fileFor(vault), sinceMs = sinceMs, limit = Int.MAX_VALUE)
+        val audit = page.entries.groupBy { it.agentId }
+            .mapValues { (_, list) -> list.groupingBy { it.outcome }.eachCount() }
         runBlocking {
-            AgentReport.build(engine, identify, config.agents.map { it.agentId }, since, audit, page.skipped, nowEpoch)
+            AgentReport.build(engine, identify, config.agents.map { it.agentId }, sinceInstant, audit, page.skipped, nowEpoch)
         }
     }
     fun iso(epoch: Long?) = epoch?.let { java.time.Instant.ofEpochSecond(it).toString() }
@@ -677,7 +681,7 @@ internal fun agentReportReport(
     report.rows.forEach { r ->
         fun a(k: String) = r.audit[k] ?: 0
         lines += "  ${r.agent}  commits ${r.commits}  created ${r.created}  changed ${r.changed}  deleted ${r.deleted}  " +
-            "moved ${r.moved}  held ${r.held.size}  blocked ${a("blocked")}  denied ${a("denied")}  " +
+            "moved ${r.moved}  restored ${r.restored}  held ${r.held.size}  ok ${a("ok")}  blocked ${a("blocked")}  denied ${a("denied")}  " +
             "conflicts ${a("conflict")}  rate-limited ${a("rate_limited")}  last ${iso(r.lastEpoch) ?: "-"}"
         r.held.forEach { lines += "    held  $it" }
     }

@@ -85,7 +85,8 @@ object AgentReport {
         }
         val held = HashMap<String, MutableList<String>>()
         for ((path, agent) in lastBy.entries.sortedBy { it.key }) {
-            if (agent.isEmpty() || !path.endsWith(".md") || path.startsWith(".trash/")) continue
+            // Session transcripts never enter the review queue (MemoryReview), so they are never held either.
+            if (agent.isEmpty() || !path.endsWith(".md") || path.startsWith(".trash/") || path.startsWith(SESSIONS_PREFIX)) continue
             val text = engine.read(path)?.text ?: continue
             if (VaultLint.awaitsReview(MarkdownChunker.parse(text), nowEpoch)) held.getOrPut(agent) { ArrayList() } += path
         }
