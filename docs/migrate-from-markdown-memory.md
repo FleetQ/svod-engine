@@ -57,8 +57,11 @@ files and compare them with the list above.
    puts a note in the queue, but a note can only be approved or declined when its frontmatter has a
    `status` or a `type`, so use `status: provisional`.)
 4. Check that no file holds a secret. If secret scanning is turned on in your config
-   (`secretScanning`, off by default), a file that trips it is skipped; with the default config it
-   is imported and committed to git history.
+   (`secretScanning`, off by default), it applies to imported Markdown files only: a `.md` file
+   that trips it is skipped. Files that are not Markdown (for example a `config.json`, `.yaml` or
+   `.txt` file) are never scanned and are committed as they are, even with scanning on, so remove
+   them from the folder or check them by hand first. With the default config, Markdown files with
+   secrets are imported and committed to git history too.
 
 ## Importing into Svod
 
@@ -74,7 +77,8 @@ svod-engine import <config.json> <folder> [into]
 - Running the import again is safe: a note whose content is unchanged is left alone, and a note
   whose content differs is skipped and never overwritten.
 - The import reports the paths it skipped (the command prints them; the App API returns them in
-  `skipped`), including files blocked by secret scanning when it is on, so check that list.
+  `skipped`), including Markdown files blocked by secret scanning when it is on, so check that
+  list.
 - While the engine is running, use the App API instead:
 
   ```bash
