@@ -130,7 +130,7 @@ class MigrateFromMarkdownMemoryDocsConsistencyTest {
     @Test
     fun `every svod-engine subcommand the page names exists`() {
         val words = codeOf(page).flatMap { code -> SUBCOMMAND.findAll(code).map { it.groupValues[1] } }.distinct()
-        assertTrue(words.isNotEmpty(), "$PAGE names no svod-engine subcommand")
+        assertTrue("import" in words, "$PAGE must name `svod-engine import`")
         val bad = words.filter {
             val cmd = parseCommand(arrayOf(it))
             cmd is Command.Unknown || cmd is Command.Run
@@ -173,9 +173,14 @@ class MigrateFromMarkdownMemoryDocsConsistencyTest {
         val chunker = Files.readString(
             repoRoot.resolve("engine/src/main/kotlin/dev/svod/engine/index/MarkdownChunker.kt"),
         )
-        listOf("superseded_by", "expires_at").forEach { key ->
-            assertTrue(key in page, "$PAGE must name `$key`")
-            assertTrue(key in chunker, "MarkdownChunker.kt no longer reads `$key`")
+        // Every key the page lists, aliases included, must still be a quoted lookup in the chunker
+        // (a bare substring would also match a comment left behind after the read is removed).
+        listOf(
+            "type", "status", "superseded_by", "supersededBy", "expires_at", "expiresAt", "expires",
+            "needs-review", "needsReview",
+        ).forEach { key ->
+            assertTrue("`$key`" in page, "$PAGE must name `$key`")
+            assertTrue("\"$key\"" in chunker, "MarkdownChunker.kt no longer reads `$key`")
         }
     }
 

@@ -3,8 +3,8 @@
 This page is for people who keep agent memory as Markdown files with YAML frontmatter in a tool such
 as Engram, mnemonic, memory-mcp (pali) or smriti-mcp, and want to move those notes into a Svod
 vault. It uses only tools Svod already has. Facts about Svod come from this repository. Facts about
-the other tools come from their public pages (see [Sources and date](#sources-and-date)); none of
-them could be checked again when this page was written, so each is marked ⚠️ and "reported". Look at
+the other tools come from Svod research notes (see [Sources and date](#sources-and-date)); none of
+them could be checked against the tools' own pages, so each is marked ⚠️ and "reported". Look at
 your own files and at each tool's docs before you act on any of them.
 
 ## Why move
@@ -18,10 +18,14 @@ your own files and at each tool's docs before you act on any of them.
 
 ## What carries over
 
-The import copies Markdown files into the vault as they are, through the same importer used for
-Obsidian vaults. Nothing is rewritten.
+The import copies the folder into the vault as it is, through the same importer used for Obsidian
+vaults. Nothing is rewritten.
 
 - **Body text and frontmatter** are kept verbatim, and so are `[[wikilinks]]`.
+- **Every other file comes along too.** Files that are not Markdown are copied byte for byte and
+  committed, so an index or database file in the folder ends up in the vault's git history.
+- **Dot entries are left out.** Files and folders whose names start with a dot (for example `.git`)
+  are skipped without being listed.
 - **Tags** stay in the frontmatter and are read from there for search.
 - **Keys Svod reads.** `type`, `status` (`revoked` or `provisional`), `superseded_by` (also
   `supersededBy`), `expires_at` (also `expiresAt` or `expires`) and `needs-review` (also
@@ -38,7 +42,10 @@ files and compare them with the list above.
 1. Find the folder where your tool keeps its Markdown files, and copy it somewhere safe.
 2. Open a few files. ⚠️ Engram, mnemonic, memory-mcp (pali) and smriti-mcp are reported to keep
    memories as Markdown, but their layout and keys may differ, and some may keep part of their
-   state elsewhere (for example an index or a database). Only the Markdown files can be imported.
+   state elsewhere (for example an index or a database). Only the Markdown files become notes, but
+   the import copies every file it finds, so remove any index or database file from your copy first.
+   If the tool keeps its notes in a folder whose name starts with a dot, import that folder itself,
+   not its parent.
 3. If you want the imported notes to wait for a person before they count as approved, add
    `status: provisional` to each file's frontmatter first. The plain `import` command has no
    `--review` flag; only `import-mem0` does, so frontmatter is the way. (`needs-review: true` also
@@ -62,8 +69,7 @@ svod-engine import <config.json> <folder> [into]
 - Running the import again is safe: a note whose content is unchanged is left alone, and a note
   whose content differs is skipped and never overwritten.
 - The import reports the paths it skipped (the command prints them; the App API returns them in
-  `skipped`). If secret scanning is turned on (`secretScanning`, off by default), a file with a
-  secret in it is also skipped, so check that list.
+  `skipped`), including files blocked by secret scanning when it is on, so check that list.
 - While the engine is running, use the App API instead:
 
   ```bash
@@ -111,9 +117,9 @@ App API: `GET /api/v1/memory/review` lists it and `POST /api/v1/memory/review` a
 ## Sources and date
 
 Written in 2026-12. The facts on this page about Engram, mnemonic, memory-mcp (pali) and smriti-mcp
-(that they keep Markdown with YAML frontmatter, and which keys and layout they use) could not be
-checked when this page was written, so each is marked ⚠️. Confirm them in each project's own
-repository and docs before you rely on them. Svod facts come from this repository's
+(that they keep Markdown with YAML frontmatter, and which keys and layout they use) come from Svod
+research notes and could not be checked against the projects' own pages, so each is marked ⚠️. Confirm them in each project's own repository and docs before you rely
+on them; Engram's is <https://github.com/rwnalds/engram>. Svod facts come from this repository's
 [README](../README.md), the
 [Obsidian import](obsidian.md#import-an-existing-obsidian-vault) and [Svod vs Engram](compare-engram.md).
 
