@@ -109,10 +109,11 @@ class WebhookDispatcherTest {
         Stub().use { stub ->
             val bus = EventBus()
             dispatcher(bus, SvodConfig.WebhookSettings(stub.url, listOf("memory.review_pending"), format = "slack"))
-            bus.publish(EventTypes.MEMORY_REVIEW_PENDING) { put("path", "memory/fact/x.md"); put("agentId", "scribe") }
+            bus.publish(EventTypes.MEMORY_REVIEW_PENDING) { put("path", "memory/fact/x<!channel>.md"); put("agentId", "scribe") }
             waitFor("post") { stub.hits.isNotEmpty() }
-            val j = Json.parseToJsonElement(stub.hits.first().body).jsonObject
-            assertTrue(j["text"]!!.jsonPrimitive.content.contains("memory/fact/x.md"))
+            val text = Json.parseToJsonElement(stub.hits.first().body).jsonObject["text"]!!.jsonPrimitive.content
+            assertTrue(text.contains("memory/fact/x&lt;!channel&gt;.md"), text)
+            assertFalse(text.contains("<!channel>"), "an agent-chosen path must not become Slack markup")
         }
     }
 

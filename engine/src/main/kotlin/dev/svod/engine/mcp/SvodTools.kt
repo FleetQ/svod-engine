@@ -1042,6 +1042,8 @@ class SvodTools(
                             personal.isNotEmpty() -> "personalData"
                             rules.isNotEmpty() -> "contentRule"
                             extracted -> "extracted"
+                            // The caller asked for provisional where review would not have required it.
+                            defaultStatusFor(t, agent) != "provisional" -> "requested"
                             else -> "requireReview"
                         }
                         publishReviewPending(agent, "remember", path, outcome.commit, reason)

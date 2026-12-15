@@ -106,6 +106,13 @@ class SvodNode private constructor(
             // UI shows "edited on <machineA> vs <machineB>". An explicit config.hostId still wins.
             val hostId = HostIdentity.resolve(config.hostId)
             val vaults = VaultManager.open(config, workScope, eventBus, hostId)
+            // Webhooks are read at startup only; changing them needs a restart. Subscribed before the
+            // servers and schedulers start, so their first events (an on-startup sync, an early write) are seen.
+            val webhooks = if (config.webhooks.isEmpty()) null else {
+                dev.svod.engine.events.WebhookDispatcher(
+                    workScope, eventBus, config.webhooks, dev.svod.engine.sync.RemoteGuard(config.denyPrivateRemotes),
+                ).also { it.start() }
+            }
             try {
                 // Per-agent vault scoping: each vault has its own tool set (own engine/index/audit).
                 // A call selects its target vault (default = the agent's first grant); the MCP layer
@@ -363,17 +370,11 @@ class SvodNode private constructor(
                 // as a coarse polling safety-net for hosts where native watching doesn't fire).
                 sourceWatch.start()
 
-                // Webhooks are read at startup only; changing them needs a restart.
-                val webhooks = if (config.webhooks.isEmpty()) null else {
-                    dev.svod.engine.events.WebhookDispatcher(
-                        workScope, eventBus, config.webhooks, dev.svod.engine.sync.RemoteGuard(config.denyPrivateRemotes),
-                    ).also { it.start() }
-                }
-
                 ready.set(true)
                 eventBus.publish(dev.svod.engine.events.EventTypes.ENGINE_STATUS) { put("status", "ready") }
                 return SvodNode(config, vaults, eventBus, mcp, api, backup, sourceScheduler, backupScheduler, syncScheduler, graphScheduler, sourceWatch, ready, workScope, webhooks)
             } catch (t: Throwable) {
+                runCatching { webhooks?.stop() }
                 vaults.close()
                 throw t
             }

@@ -610,6 +610,9 @@ data class SvodConfig(
                 errors += "$label.url must be an absolute http or https URL with a host"
             } else if (uri.rawUserInfo != null) {
                 errors += "$label.url must not embed credentials"
+            } else if (denyPrivateRemotes && scheme != "https") {
+                // RemoteGuard refuses every non-https URL, so each delivery would fail at runtime.
+                errors += "$label.url must be https when denyPrivateRemotes is on"
             }
             if (w.events.isEmpty()) errors += "$label.events must be non-empty"
             w.events.filter { it !in WEBHOOK_EVENTS }.forEach {
@@ -810,7 +813,9 @@ data class SvodConfig(
     companion object {
         val LOOPBACK = setOf("127.0.0.1", "::1", "localhost")
         val SECRET_REF_PREFIXES = listOf("env:", "file:", "keychain:")
-        val WEBHOOK_EVENTS = listOf("commit.created", "conflict", "agent.activity", "memory.review_pending", "sync.finished", "source.synced")
+        val WEBHOOK_EVENTS = with(dev.svod.engine.events.EventTypes) {
+            listOf(COMMIT_CREATED, CONFLICT, AGENT_ACTIVITY, MEMORY_REVIEW_PENDING, SYNC_FINISHED, SOURCE_SYNCED)
+        }
         val WEBHOOK_FORMATS = listOf("json", "slack")
         val USER_ROLES = listOf("READER", "EDITOR")
         val USER_ID = Regex("^[a-z0-9][a-z0-9_-]*$")

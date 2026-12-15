@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,16 +53,15 @@ class WebhookDispatcher(
     private val log = org.slf4j.LoggerFactory.getLogger(WebhookDispatcher::class.java)
     private val jobs = mutableListOf<Job>()
 
-    private class Delivery(val event: SvodEvent)
-
     private class Active(val index: Int, val hook: SvodConfig.WebhookSettings, val secret: ByteArray?) {
-        val queue = Channel<Delivery>(capacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        val queue = Channel<SvodEvent>(capacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     }
 
     fun start() {
         val active = hooks.mapIndexedNotNull { i, h ->
             val secret = try {
-                h.secretRef?.let { Secrets.resolve(it).toByteArray(Charsets.UTF_8) }
+                // A blank secret cannot key an HMAC (SecretKeySpec refuses it): treat it as unresolved.
+                h.secretRef?.let { Secrets.resolve(it).also { s -> require(s.isNotEmpty()) }.toByteArray(Charsets.UTF_8) }
             } catch (_: Exception) {
                 log.warn("webhook #{} skipped: its secretRef could not be resolved", i)
                 return@mapIndexedNotNull null
@@ -72,10 +72,10 @@ class WebhookDispatcher(
         // UNDISPATCHED: the collector subscribes before start() returns, so no later event is missed.
         jobs += scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             eventBus.events.collect { ev ->
-                for (a in active) if (ev.type in a.hook.events) a.queue.trySend(Delivery(ev))
+                for (a in active) if (ev.type in a.hook.events) a.queue.trySend(ev)
             }
         }
-        for (a in active) jobs += scope.launch(Dispatchers.IO) { for (d in a.queue) deliver(a, d.event) }
+        for (a in active) jobs += scope.launch(Dispatchers.IO) { for (ev in a.queue) deliver(a, ev) }
     }
 
     fun stop() {
@@ -99,7 +99,8 @@ class WebhookDispatcher(
                     .apply { a.secret?.let { header("X-Svod-Signature", "sha256=" + hmacHex(it, body)) } }
                     .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                     .build()
-                val code = http.send(req, HttpResponse.BodyHandlers.discarding()).statusCode()
+                // sendAsync + await: stop() cancels an in-flight request instead of waiting out its timeout.
+                val code = http.sendAsync(req, HttpResponse.BodyHandlers.discarding()).await().statusCode()
                 when {
                     code in 200..299 -> return
                     code == 429 || code >= 500 -> {
@@ -114,7 +115,8 @@ class WebhookDispatcher(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: RemoteGuard.Refused) {
-                log.warn("webhook #{} ({}): refused by denyPrivateRemotes", a.index, ev.type)
+                // RemoteGuard messages never contain the URL.
+                log.warn("webhook #{} ({}): refused by denyPrivateRemotes: {}", a.index, ev.type, e.message)
                 false
             } catch (e: Exception) {
                 log.warn("webhook #{} ({}) attempt {}/{}: {}", a.index, ev.type, attempt, maxAttempts, e.javaClass.simpleName)
@@ -131,14 +133,18 @@ class WebhookDispatcher(
         fun str(k: String) = (d[k] as? JsonPrimitive)?.contentOrNull
         val vault = str("vault")
         val path = str("path")
-        val agent = str("agentId") ?: str("author")
-        val commit = str("commit")
+        // Only an agent id: `author` is a person's display name (App API) or "external" (file watcher).
+        val agent = str("agentId")
+        // sync.finished reports its commit as `head` (empty when there is none) and its outcome as `status`.
+        val commit = str("commit") ?: str("head")?.takeIf { it.isNotEmpty() }
+        val status = str("status")?.takeIf { ev.type == EventTypes.SYNC_FINISHED }
         if (hook.format == "slack") {
             val text = buildString {
                 append("Svod: ").append(ev.type)
-                vault?.let { append(" in ").append(it) }
-                path?.let { append(" · ").append(it) }
-                agent?.let { append(" · by ").append(it) }
+                vault?.let { append(" in ").append(slackEscape(it)) }
+                path?.let { append(" · ").append(slackEscape(it)) }
+                agent?.let { append(" · by ").append(slackEscape(it)) }
+                status?.let { append(" · ").append(slackEscape(it)) }
             }
             return buildJsonObject { put("text", text) }.toString()
         }
@@ -149,8 +155,12 @@ class WebhookDispatcher(
             path?.let { put("path", it) }
             agent?.let { put("agent", it) }
             commit?.let { put("commit", it) }
+            status?.let { put("status", it) }
         }.toString()
     }
+
+    /** Slack reads `<!channel>`, `<@U…>` and `<url|label>` as markup; an agent-chosen path must not ping anyone. */
+    private fun slackEscape(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     private fun hmacHex(key: ByteArray, data: ByteArray): String {
         val mac = Mac.getInstance("HmacSHA256")
