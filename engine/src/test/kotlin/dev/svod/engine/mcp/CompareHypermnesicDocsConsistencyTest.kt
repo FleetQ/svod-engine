@@ -207,17 +207,25 @@ class CompareHypermnesicDocsConsistencyTest {
         val restoreTools = ADVERTISED_TOOLS.filter { tool -> RESTORE_WORDS.any { it in tool.lowercase() } }
         assertTrue(restoreTools == listOf("restore"), "tools/list restore-like tools are now $restoreTools; update $PAGE")
         assertTrue("no MCP restore tool" !in page, "$PAGE must not say Svod has no MCP restore tool")
-        val restoreRow = section("Decision points side by side").lines()
-            .firstOrNull { it.startsWith("| **Soft delete and restore**") }.orEmpty()
-        val svodCell = restoreRow.trim().removePrefix("|").removeSuffix("|").split('|').getOrNull(1).orEmpty()
+        val table = section("Decision points side by side").lines()
+        val svodCell = svodCell(table, "Soft delete and restore")
         assertTrue("`restore`" in svodCell, "$PAGE must say Svod agents restore through the MCP `restore` tool")
+        assertTrue("`file/restore`" in svodCell, "$PAGE must say Svod restores through the App API `file/restore`")
         assertTrue("web viewer" in svodCell, "$PAGE must say Svod restores through the web viewer")
-        val undoRow = section("Decision points side by side").lines()
-            .firstOrNull { it.startsWith("| **Undo**") }.orEmpty()
-        val undoCell = undoRow.trim().removePrefix("|").removeSuffix("|").split('|').getOrNull(1).orEmpty()
+        val undoCell = svodCell(table, "Undo")
+        assertTrue("`file/revert`" in undoCell, "$PAGE Undo row must name the App API `file/revert` single-note revert")
         assertTrue("`svod-engine undo-agent`" in undoCell, "$PAGE Undo row must name `svod-engine undo-agent`")
         assertTrue("Memory review queue" in undoCell, "$PAGE Undo row must name the Memory review queue")
+        val contract = read("contract/openapi.yaml")
+        listOf("file/restore", "file/revert").forEach {
+            assertTrue("/api/v1/$it:" in contract, "$PAGE names App API `$it`, which contract/openapi.yaml no longer has")
+        }
     }
+
+    /** The Svod cell of the decision-table row labelled [label]. */
+    private fun svodCell(table: List<String>, label: String): String =
+        table.firstOrNull { it.startsWith("| **$label**") }.orEmpty()
+            .trim().removePrefix("|").removeSuffix("|").split('|').getOrNull(1).orEmpty()
 
     @Test
     fun `every tool count on the page equals the advertised tool list`() {

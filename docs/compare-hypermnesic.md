@@ -29,7 +29,7 @@ a control, this page says "not reported" rather than claiming Hypermnesic lacks 
 | **Embeddings** | `onnx-local` by default (multilingual-e5-small, in-process); `local-ollama`, `remote-openai` and `none` as alternatives | ⚠️ OpenAI-only embeddings reported (as of 2026-12-13) |
 | **Soft delete and restore** | `delete` soft-deletes to `.trash/` with a commit; the MCP `restore` tool takes that `.trash/` path and moves the note back in one commit credited to the agent; people can also restore through the App API `file/restore` or the web viewer | ⚠️ Not reported (as of 2026-12-13) |
 | **History** | `history` lists a note's commits; `get_revision` reads the content at any of them | ⚠️ Not reported (as of 2026-12-13) |
-| **Undo** | `svod-engine undo-agent` previews, then reverts, everything one agent changed since a commit or date, including bringing back files it deleted from `.trash/`; the Memory review queue holds memories before they count | ⚠️ Single-file revert reported (as of 2026-12-13) |
+| **Undo** | A person reverts one note to an earlier version as one new commit through the App API `file/revert` or the web viewer's "Restore this version" button; `svod-engine undo-agent` previews, then reverts, everything one agent changed since a commit or date, including bringing back files it deleted from `.trash/`; the Memory review queue holds memories before they count | ⚠️ Single-file revert reported (as of 2026-12-13) |
 | **Human approval** | Per agent: with `agents[].requireReview` (agents without one follow `memory.requireReview`), an agent's fact, policy and procedure memories wait in the Memory review queue until a person approves them; memories from `extract_memories` always wait | ⚠️ Not reported (as of 2026-12-13) |
 | **Verifiable audit log** | A hash-chained `.svod/audit/audit.log` checked by `svod-engine audit-verify`, plus every change as a git commit | ⚠️ Not reported (as of 2026-12-13) |
 | **Obsidian** | The vault opens in Obsidian ([guide](obsidian.md)); Svod has no Obsidian plugin | ⚠️ Obsidian plugin reported (as of 2026-12-13) |
@@ -62,7 +62,7 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
 - **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself.
 
 Svod's agent interface is 24 MCP tools; none of them rolls a note back to an earlier version in
-one call.
+one call (an agent reads it with `get_revision` and writes it back; a person can use `file/revert`).
 
 ## Sources and date
 
