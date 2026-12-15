@@ -2,11 +2,16 @@ package dev.svod.engine.mcp
 
 import dev.svod.engine.Command
 import dev.svod.engine.parseCommand
+import dev.svod.engine.lifecycle.ConfigInit
+import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.usageText
+import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -104,6 +109,8 @@ class QuickstartReviewedMemoryDocsConsistencyTest {
         val API_PATH = Regex("""/api/v1/[A-Za-z0-9_/{}-]+""")
         val TOOL_MENTION = Regex("""(`[a-z_]+`(?:\s*(?:,\s*(?:and|or)?|and|or|/)\s*`[a-z_]+`)*)\s+(?:MCP\s+)?tools?\b""")
 
+        val LENIENT_JSON = Json { ignoreUnknownKeys = true }
+
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
     }
 
@@ -155,14 +162,16 @@ class QuickstartReviewedMemoryDocsConsistencyTest {
 
     @Test
     fun `the config snippet turns on review for the init agent`() {
-        val code = codeOf(page).joinToString("\n")
-        assertTrue(Regex(""""requireReview"\s*:\s*true""").containsMatchIn(code), "$PAGE config must set \"requireReview\": true")
-        assertTrue(Regex(""""agentId"\s*:\s*"agent"""").containsMatchIn(code), "$PAGE config must name \"agentId\": \"agent\"")
-        assertTrue(Regex(""""webViewerPath"\s*:""").containsMatchIn(code), "$PAGE config must set \"webViewerPath\"")
-        val init = Files.readString(
-            repoRoot.resolve("engine/src/main/kotlin/dev/svod/engine/lifecycle/ConfigInit.kt"),
-        )
-        assertTrue("""agentId = "agent"""" in init, "ConfigInit no longer writes agentId \"agent\"; update $PAGE")
+        val snippet = assertNotNull(codeOf(page).firstOrNull { "\"agents\"" in it }, "$PAGE has no config snippet with \"agents\"")
+        // Decoded like the engine loads a config (unknown keys ignored), so a misnamed or misplaced key lands nowhere.
+        val doc = LENIENT_JSON.decodeFromString(SvodConfig.serializer(), snippet)
+        val docAgent = assertNotNull(doc.agents.singleOrNull(), "$PAGE config snippet must hold exactly one agent")
+        assertEquals(true, docAgent.requireReview, "$PAGE config must set \"requireReview\": true on the agent")
+        assertTrue(!doc.webViewerPath.isNullOrBlank(), "$PAGE config must set a top-level \"webViewerPath\"")
+        val initAgent = ConfigInit.generate(Paths.get("svod"), "none", ConfigInit.newToken()).agents.single()
+        assertEquals(initAgent.agentId, docAgent.agentId, "$PAGE agentId must match what init writes")
+        assertEquals(initAgent.role, docAgent.role, "$PAGE role must match what init writes")
+        assertEquals(initAgent.name, docAgent.name, "$PAGE name must match what init writes")
     }
 
     @Test

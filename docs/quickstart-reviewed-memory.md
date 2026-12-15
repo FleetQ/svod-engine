@@ -48,12 +48,13 @@ without its own `requireReview` follows the engine-wide `memory.requireReview` s
 
 ## 3. Start the engine and the viewer
 
+To check the setup first, run `svod-engine doctor ~/svod/config.json`. Then start the engine:
+
 ```sh
 svod-engine ~/svod/config.json
 ```
 
-Open <http://127.0.0.1:7517/>. That is the reference web viewer. To check the setup first, run
-`svod-engine doctor ~/svod/config.json` in another terminal.
+Open <http://127.0.0.1:7517/>. That is the reference web viewer.
 
 ## 4. Connect a client
 
@@ -97,7 +98,7 @@ the approved memory.
 
 ## 7. Undo, lint and verify
 
-These commands run with the engine stopped. Stop it first.
+`undo-agent` and `lint` run with the engine stopped. Stop it first.
 
 Preview what the agent changed since a date. Nothing is changed until you add `--apply`:
 
@@ -106,7 +107,8 @@ svod-engine undo-agent ~/svod/config.json agent --since 2026-01-01
 svod-engine undo-agent ~/svod/config.json agent --since 2026-01-01 --apply
 ```
 
-`--apply` makes one new commit. History is never rewritten.
+`--apply` makes one new commit. History is never rewritten. A note that someone else changed after the agent
+is skipped and listed, not reverted. A memory you approved or declined in step 6 is such a note.
 
 Check the vault for memories that wait too long in review, expired notes and broken links. Use `--review-days` to
 set how many days count as too long:
@@ -115,7 +117,7 @@ set how many days count as too long:
 svod-engine lint ~/svod/config.json --review-days 3
 ```
 
-Check that the agent audit log has not been tampered with:
+Check that the agent audit log has not been tampered with. This check also works while the engine runs:
 
 ```sh
 svod-engine audit-verify ~/svod/config.json
