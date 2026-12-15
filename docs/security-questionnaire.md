@@ -1,0 +1,98 @@
+# Security questionnaire
+
+Answers to the questions buyer security reviews usually ask. Each answer is short and links to the
+place that backs it. The detail lives in [security-overview.md](security-overview.md), which is
+checked against the code by CI. This page is an index into it, not a second copy.
+
+Svod is software you run yourself. It is not a hosted service, and no Svod operator receives your data.
+
+## Access control
+
+**Q: How do people and agents authenticate?**
+**A:** People use personal API keys (`svk_…`). Each agent has its own MCP bearer token, so one agent can be
+revoked without affecting the others. See
+[Authentication and access control](security-overview.md#authentication-and-access-control).
+
+**Q: Is there role-based access?**
+**A:** Yes. People get per-vault grants of `READER` or `EDITOR`, and may be engine admins. Agents get a role
+per vault, and a `READ_ONLY` agent is never offered write tools. `agents[].tools` narrows an agent further.
+See [Authentication and access control](security-overview.md#authentication-and-access-control).
+
+**Q: Who can reach the engine over the network?**
+**A:** By default only the local machine: it binds to `127.0.0.1`, the App API on port `7517` and MCP on port
+`7518`. The keyless `localAdmin` mode is for a single-user desktop. To bind another address the engine
+refuses to start unless TLS is on for both ports, an admin user exists and `localAdmin` is false. See
+[Network exposure](security-overview.md#network-exposure).
+
+## Audit trail
+
+**Q: Is activity logged?**
+**A:** Yes. Agent writes and refused agent calls go to `.svod/audit/audit.log` in each vault, keyed App API
+requests go to `audit-api.log`, and every change is a git commit with its author. Successful agent reads and
+searches are not logged. See [Audit trail](security-overview.md#audit-trail).
+
+**Q: Can the audit log be tampered with?**
+**A:** The agent log is a SHA-256 hash chain and `audit-verify` detects edited, removed or reordered lines.
+It has no outside anchor, so a full rewrite is not detected. See
+[Known gaps](security-overview.md#known-gaps).
+
+## Encryption (host disk and network)
+
+**Q: Is data on the host disk encrypted at rest?**
+**A:** Not by the engine itself. The supported setup is host volume or full-disk encryption with a key you hold. See
+[Encryption at rest](security-overview.md#encryption-at-rest).
+
+**Q: Is data encrypted in transit to the host?**
+**A:** The engine listens on loopback by default. Off loopback, TLS is required on both the App API and MCP, and
+there is no plain-HTTP mode. Embedder and LLM endpoints you configure are not forced to HTTPS, so see
+[Network exposure](security-overview.md#network-exposure) and
+[Outbound connections](security-overview.md#outbound-connections).
+
+## Secret handling
+
+**Q: How are keys and tokens stored?**
+**A:** Config values can be secret references (`env:`, `file:`, `keychain:`) resolved at runtime. Personal keys
+must be references and are shown once. Secret files the engine writes are owner-only (0600). See
+[Secrets](security-overview.md#secrets).
+
+**Q: Are credentials blocked from entering notes?**
+**A:** Optionally. The pre-commit scan (`secretScanning`) is opt-in and off by default. Session transcripts
+and binary files are not scanned. See
+[Pre-commit secret scan](security-overview.md#pre-commit-secret-scan).
+
+## Data location
+
+**Q: Where is data stored?**
+**A:** On the machine running the engine: Markdown notes in a git repository per vault, plus a derived index
+under the vault's `.svod/`. Logs go to the log directory. The default engine binds `127.0.0.1` only. See
+[Data location](security-overview.md#data-location) and
+[`SvodConfig.kt`](../engine/src/main/kotlin/dev/svod/engine/lifecycle/SvodConfig.kt).
+
+## Sub-processors
+
+**Q: Does any third party process our data?**
+**A:** None by default. Note text goes only to endpoints the operator configures: an embedder, a reranker, a
+graph-summary or memory-extraction LLM, and sync or backup git remotes. Error logs go to Sentry only when
+`SENTRY_DSN` is set. There is no usage telemetry. See
+[Outbound connections](security-overview.md#outbound-connections).
+
+## Incident response
+
+**Q: How do we report a vulnerability, and which versions get fixes?**
+**A:** Privately, as described in [SECURITY.md](../SECURITY.md), which also lists the supported versions.
+
+**Q: What can we do if a key or an agent is compromised?**
+**A:** Revoke or rotate the key or token; it takes effect immediately
+([runbook](runbook-central-instance.md#7-per-colleague-issuance-revocation-rotation)). Check the agent log
+with `audit-verify`, revert one agent's changes with `undo-agent`
+([Deletion and retention](security-overview.md#deletion-and-retention)), and restore from a backup remote
+([runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014)).
+
+## Certifications
+
+**Q: Which certifications are held?**
+**A:** None: no SOC 2, ISO 27001 or HIPAA attestation. Svod is software you run yourself, not a hosted service.
+
+**Q: Is there SSO?**
+**A:** No SSO (SAML, OIDC) and no SCIM. People authenticate with personal keys. See all limits in
+[Known gaps](security-overview.md#known-gaps).
