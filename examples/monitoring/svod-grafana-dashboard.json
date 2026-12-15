@@ -1,0 +1,77 @@
+{
+  "__inputs": [
+    { "name": "DS_PROMETHEUS", "label": "Prometheus", "type": "datasource", "pluginId": "prometheus", "pluginName": "Prometheus" }
+  ],
+  "title": "Svod engine",
+  "uid": "svod-engine",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "tags": ["svod"],
+  "templating": {
+    "list": [
+      {
+        "name": "vault",
+        "label": "Vault",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+        "query": "label_values(svod_index_doc_count, vault)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true
+      }
+    ]
+  },
+  "panels": [
+    { "id": 1, "type": "stat", "title": "Engine up", "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [ { "refId": "A", "expr": "svod_up" } ] },
+    { "id": 2, "type": "stat", "title": "MCP sessions", "description": "Only present when the engine serves MCP.", "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [ { "refId": "A", "expr": "svod_mcp_live_sessions" } ] },
+    { "id": 3, "type": "timeseries", "title": "Write rate", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [ { "refId": "A", "legendFormat": "{{vault}}", "expr": "rate(svod_write_total{vault=~\"$vault\"}[5m])" } ] },
+    { "id": 4, "type": "timeseries", "title": "Write latency (ms, cumulative avg / max)", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [
+        { "refId": "A", "legendFormat": "avg {{vault}}", "expr": "svod_write_latency_avg_ms{vault=~\"$vault\"}" },
+        { "refId": "B", "legendFormat": "max {{vault}}", "expr": "svod_write_latency_max_ms{vault=~\"$vault\"}" }
+      ] },
+    { "id": 5, "type": "timeseries", "title": "Write queue depth and peak", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [
+        { "refId": "A", "legendFormat": "depth {{vault}}", "expr": "svod_queue_depth{vault=~\"$vault\"}" },
+        { "refId": "B", "legendFormat": "peak {{vault}}", "expr": "svod_queue_depth_peak{vault=~\"$vault\"}" }
+      ] },
+    { "id": 6, "type": "stat", "title": "Index synced", "gridPos": { "h": 4, "w": 4, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [ { "refId": "A", "legendFormat": "{{vault}}", "expr": "svod_index_synced{vault=~\"$vault\"}" } ] },
+    { "id": 7, "type": "stat", "title": "Keyword index ready", "gridPos": { "h": 4, "w": 4, "x": 16, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [ { "refId": "A", "legendFormat": "{{vault}}", "expr": "svod_index_keyword_ready{vault=~\"$vault\"}" } ] },
+    { "id": 8, "type": "stat", "title": "Indexed documents (chunks)", "gridPos": { "h": 4, "w": 4, "x": 20, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [ { "refId": "A", "legendFormat": "{{vault}}", "expr": "svod_index_doc_count{vault=~\"$vault\"}" } ] },
+    { "id": 9, "type": "timeseries", "title": "Embedding progress (done / total)", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
+      "targets": [ { "refId": "A", "legendFormat": "{{vault}}", "expr": "svod_embedding_done{vault=~\"$vault\"} / clamp_min(svod_embedding_total{vault=~\"$vault\"}, 1)" } ] },
+    { "id": 10, "type": "stat", "title": "Embedding state", "gridPos": { "h": 4, "w": 6, "x": 0, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "options": { "textMode": "name" },
+      "targets": [ { "refId": "A", "legendFormat": "{{vault}} {{state}}", "expr": "svod_embedding_state{vault=~\"$vault\"} == 1" } ] },
+    { "id": 11, "type": "stat", "title": "Open conflicts", "gridPos": { "h": 4, "w": 6, "x": 6, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "targets": [ { "refId": "A", "legendFormat": "{{vault}}", "expr": "svod_conflicts{vault=~\"$vault\"}" } ] },
+    { "id": 12, "type": "timeseries", "title": "Sync held / out of sync (seconds)", "description": "Only present for vaults with sync.", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "held {{vault}}", "expr": "svod_sync_held_seconds{vault=~\"$vault\"}" },
+        { "refId": "B", "legendFormat": "out of sync {{vault}}", "expr": "svod_sync_out_of_sync_seconds{vault=~\"$vault\"}" }
+      ] }
+  ]
+}

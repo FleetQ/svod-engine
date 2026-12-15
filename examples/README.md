@@ -33,6 +33,11 @@ The engine serves it **same-origin** (so its WebSocket + fetch need no CORS). It
 unless `webViewerPath` is set. You can also point the endpoint box at any reachable engine.
 See [ADR-0008](../docs/adr/0008-reference-web-viewer.md).
 
+## Monitoring — `monitoring/`
+
+Prometheus alert rules, a scrape config and a Grafana dashboard for the engine's `/metrics` endpoint.
+See [monitoring/README.md](monitoring/README.md).
+
 ## Agent frameworks
 
 Copy-paste MCP setups for LangGraph / LangChain, the OpenAI Agents SDK, the Vercel AI SDK and Mastra

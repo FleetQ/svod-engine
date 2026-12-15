@@ -1,0 +1,16 @@
+# Fragment for prometheus.yml: merge `rule_files` and the `svod` job into your config.
+rule_files:
+  - svod-alerts.yml
+
+scrape_configs:
+  - job_name: svod
+    metrics_path: /metrics
+    scheme: http            # use https when the engine or its reverse proxy terminates TLS
+    static_configs:
+      - targets: ["127.0.0.1:7517"]   # or the engine's TLS host:port
+    # On a shared engine (localAdmin=false) /metrics needs the App API key of an ADMIN user,
+    # because it lists every vault. The path below is a placeholder: put the key in that file
+    # (readable by the prometheus user only), never in this config.
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/svod-admin.key
