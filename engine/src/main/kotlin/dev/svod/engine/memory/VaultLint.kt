@@ -149,7 +149,7 @@ object VaultLint {
      * The Memory review queue's rule (provisional or needs-review, not revoked, superseded, expired or private);
      * unlike the queue, lint never sees `messy/` drafts.
      */
-    private fun awaitsReview(doc: ParsedDoc, now: Long): Boolean =
+    internal fun awaitsReview(doc: ParsedDoc, now: Long): Boolean =
         (doc.status == "provisional" || doc.needsReview) && doc.status != "revoked" && doc.supersededBy == null &&
             !(doc.expiresAt != null && doc.expiresAt <= now) && !doc.private
 
