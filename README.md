@@ -871,7 +871,7 @@ fields (no token or endpoint), and that this README and `llms.txt` link it.
 | `examples/` | Reference integrations — start with `examples/web-viewer/`. |
 | `docs/` | Architecture + ADRs. Start at [`docs/architecture.md`](docs/architecture.md) and [`docs/build-order.md`](docs/build-order.md). |
 
-For security reviews and questionnaires, see [`docs/security-overview.md`](docs/security-overview.md).
+For security reviews and questionnaires, see [`docs/security-overview.md`](docs/security-overview.md) and [`docs/security-questionnaire.md`](docs/security-questionnaire.md).
 
 ## Status
 
