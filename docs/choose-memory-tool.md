@@ -22,7 +22,9 @@ and conflicts, lands in an append-only audit log. See
 governance-led evaluation (access policies, audit receipts, tenant isolation), see
 [Svod vs Statewave](compare-statewave.md). For an agent memory reported to keep Markdown in git
 with diff, blame and rollback tools, see [Svod vs Palinode](compare-palinode.md). For an MCP server
-that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md).
+that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md). For a tool reported
+to keep Markdown as the truth, make writes git commits, and use AGPL and OpenAI embeddings, see
+[Svod vs Hypermnesic](compare-hypermnesic.md).
 
 ### You want Markdown you can read and edit
 
@@ -104,6 +106,7 @@ checked against the projects' code or docs and may be out of date.
 - [Svod vs Basic Memory](compare-basic-memory.md)
 - [Svod vs Engram](compare-engram.md)
 - [Svod vs Hindsight](compare-hindsight.md)
+- [Svod vs Hypermnesic](compare-hypermnesic.md)
 - [Svod vs Letta Context Repositories](compare-letta.md)
 - [Svod vs Medha](compare-medha.md)
 - [Svod vs Mem0](compare-mem0.md)
