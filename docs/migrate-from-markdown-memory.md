@@ -40,10 +40,13 @@ files and compare them with the list above.
    memories as Markdown, but their layout and keys may differ, and some may keep part of their
    state elsewhere (for example an index or a database). Only the Markdown files can be imported.
 3. If you want the imported notes to wait for a person before they count as approved, add
-   `status: provisional` (or `needs-review: true`) to each file's frontmatter first. The plain
-   `import` command has no `--review` flag; only `import-mem0` does, so frontmatter is the way.
-4. Check that no file holds a secret. Secret scanning applies on import, and a file that trips it is
-   skipped.
+   `status: provisional` to each file's frontmatter first. The plain `import` command has no
+   `--review` flag; only `import-mem0` does, so frontmatter is the way. (`needs-review: true` also
+   puts a note in the queue, but a note can only be approved or declined when its frontmatter has a
+   `status` or a `type`, so use `status: provisional`.)
+4. Check that no file holds a secret. If secret scanning is turned on in your config
+   (`secretScanning`, off by default), a file that trips it is skipped; with the default config it
+   is imported and committed to git history.
 
 ## Importing into Svod
 
@@ -59,7 +62,8 @@ svod-engine import <config.json> <folder> [into]
 - Running the import again is safe: a note whose content is unchanged is left alone, and a note
   whose content differs is skipped and never overwritten.
 - The import reports the paths it skipped (the command prints them; the App API returns them in
-  `skipped`). A file is also skipped when secret scanning finds a secret in it, so check that list.
+  `skipped`). If secret scanning is turned on (`secretScanning`, off by default), a file with a
+  secret in it is also skipped, so check that list.
 - While the engine is running, use the App API instead:
 
   ```bash
@@ -77,8 +81,10 @@ memory. `remember` turns each one into a typed memory note and deduplicates by c
 
 ## Reviewing what you imported
 
-Notes imported with `status: provisional` or `needs-review: true` appear in the app's Memory review
-queue. A person can approve, decline or reopen each one there. The same queue is available over the
+Notes imported with `status: provisional` appear in the app's Memory review queue. A person can
+approve, decline or reopen each one there. A note marked only `needs-review: true`, with neither a
+`status` nor a `type` in its frontmatter, also shows in the queue but cannot be approved or
+declined; add `status: provisional` to it. The same queue is available over the
 App API: `GET /api/v1/memory/review` lists it and `POST /api/v1/memory/review` applies a decision.
 
 ## What you gain
