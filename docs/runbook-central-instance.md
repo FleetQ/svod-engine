@@ -774,3 +774,28 @@ time only. A firewall that blocks the team engines' egress to private ranges and
 outer layer for both.
 
 Leave it off (the default) on a self-hosted engine that syncs to a LAN Gitea.
+
+## 14. Monitoring (Prometheus + Grafana)
+
+The engine serves Prometheus text at `GET /metrics` on the App API port. Ready-made files are in
+`examples/monitoring/`: `examples/monitoring/prometheus-scrape.yml` (scrape job and `rule_files`),
+`examples/monitoring/svod-alerts.yml` (alert rules) and `examples/monitoring/svod-grafana-dashboard.json`
+(dashboard). The alert thresholds are documented starting values, not tuned numbers.
+
+**Scraping.** With `localAdmin=false` (the setting for a shared engine) `/metrics` needs the App API key of
+an `admin` user, because it lists every vault; the check is in the `/metrics` route itself. Store that key in a
+file only Prometheus can read and point `credentials_file` at it. Only `/health`, `/ready` and the web viewer
+are open. **Alerts:** add `svod-alerts.yml` under `rule_files`. **Dashboard:** in Grafana use Dashboards → Import,
+upload the JSON and choose your Prometheus data source. Sync series exist only for synced vaults and
+`svod_mcp_live_sessions` only when MCP is served. Latency is an average (since engine start) and a maximum, not a histogram.
+
+What to do when an alert fires:
+
+- **SvodEngineDown**: check `systemctl status` and the journal (section 5) and `/ready`. If the engine runs but the alert fires, the scrape fails: check the admin key and the target.
+- **SvodIndexNotSynced** / **SvodKeywordIndexNotReady**: the search index is rebuilding or behind. Watch it for a few minutes; if it stays, check the journal for index errors and restart the engine.
+- **SvodWriteQueueBacklog**: writes arrive faster than the engine commits them, or one is stuck. Look at the journal and at disk speed.
+- **SvodWriteLatencyHigh**: the value is a cumulative average since engine start, so one slow period can keep it high until a restart. Compare with `svod_write_latency_max_ms` and the disk.
+- **SvodOpenConflicts**: resolve them in the web viewer or through `POST /api/v1/conflicts`.
+- **SvodSyncHeld**: sync is waiting on unresolved conflicts; resolve them as above.
+- **SvodOutOfSync**: check the sync `lastError` (admin only) in the sync status; typical causes are an unreachable remote or a refused remote (section 12).
+- **SvodEmbeddingError**: the embedder failed. Check the embedder endpoint and its stored key, then run the embedder test.
