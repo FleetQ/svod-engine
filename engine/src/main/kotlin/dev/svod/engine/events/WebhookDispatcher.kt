@@ -54,7 +54,7 @@ class WebhookDispatcher(
     fun start() {
         val targets = hooks.mapIndexedNotNull { i, h ->
             val secret = try {
-                h.secretRef?.let { Secrets.resolve(it) }
+                h.secretRef?.let { Secrets.resolve(it).also { s -> check(s.isNotEmpty()) } }
             } catch (_: Exception) {
                 log.warn("webhook #{} skipped: its secretRef cannot be resolved", i)
                 return@mapIndexedNotNull null

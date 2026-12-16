@@ -457,7 +457,7 @@ startup; restart to change it):
 `{"type", "ts", "vault", "path", "agent", "commit"}` (fields an event lacks are left out).
 With `secretRef` set, the request carries `X-Svod-Signature: sha256=<hex>`, the HMAC-SHA256 of the
 raw body under the secret; recompute it and compare before trusting the call. Delivery is best-effort:
-a failed request is retried up to 3 times (network errors, 429, 5xx), then dropped, and it never
+a failed request (network error, 429 or 5xx) is tried up to 3 times in all, then dropped, and it never
 blocks a write. For Slack use `"format": "slack"`, which sends `{"text": "..."}`:
 
 ```json

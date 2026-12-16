@@ -906,7 +906,7 @@ class SvodTools(
             }
         val src = source?.trim()?.takeIf { it.isNotEmpty() } ?: fmt ?: "extract_memories"
         val results = candidates.take(max).map { c ->
-            rememberUnguarded(agent, c.content, c.type, c.subject, confidence = null, source = src, status = "provisional", into = null, supersedes = null)
+            rememberUnguarded(agent, c.content, c.type, c.subject, confidence = null, source = src, status = "provisional", into = null, supersedes = null, extracted = true)
         }
         audit.record(agent.agentId, "extract_memories", "ok", detail = "${results.size} candidate(s)")
         ToolResult.ok {
@@ -926,6 +926,8 @@ class SvodTools(
         agent: AgentIdentity, content: String, type: String?, subject: String?, confidence: Double?,
         source: String?, status: String?, into: String?, supersedes: String?,
         expiresAt: String? = null,
+        /** True only when called by [extractMemories]; names the `memory.review_pending` reason. */
+        extracted: Boolean = false,
     ): ToolResult {
         if (content.isBlank()) return ToolResult.badRequest("content must not be blank")
         val expires = expiresAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -1037,11 +1039,10 @@ class SvodTools(
                     eventBus.publish(EventTypes.AGENT_ACTIVITY) { put("agentId", agent.agentId); put("tool", "remember"); put("path", path); put("commit", outcome.commit); putVault() }
                     eventBus.publish(EventTypes.COMMIT_CREATED) { put("commit", outcome.commit); put("path", path); put("author", agent.author.name); put("agentId", agent.agentId); putVault() }
                     if (st == "provisional") {
-                        // callerStatus "provisional" with no finding is how extract_memories calls this.
                         val reason = when {
                             personal.isNotEmpty() -> "personalData"
                             rules.isNotEmpty() -> "contentRule"
-                            callerStatus == "provisional" -> "extracted"
+                            extracted -> "extracted"
                             else -> "requireReview"
                         }
                         eventBus.publish(EventTypes.MEMORY_REVIEW_PENDING) { put("commit", outcome.commit); put("path", path); put("agentId", agent.agentId); put("tool", "remember"); put("reason", reason); putVault() }
