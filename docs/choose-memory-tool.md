@@ -24,7 +24,8 @@ governance-led evaluation (access policies, audit receipts, tenant isolation), s
 with diff, blame and rollback tools, see [Svod vs Palinode](compare-palinode.md). For an MCP server
 that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md). For a tool reported
 to keep Markdown as the truth, make writes git commits, and use AGPL and OpenAI embeddings, see
-[Svod vs Hypermnesic](compare-hypermnesic.md).
+[Svod vs Hypermnesic](compare-hypermnesic.md). Moving over from Letta? See
+[Moving from Letta](migrate-from-letta.md).
 
 ### You want Markdown you can read and edit
 
@@ -117,4 +118,5 @@ checked against the projects' code or docs and may be out of date.
 - [Moving off Supermemory](migrate-from-supermemory.md)
 - [Moving from Basic Memory](migrate-from-basic-memory.md)
 - [Moving from a Markdown memory server](migrate-from-markdown-memory.md)
+- [Moving from Letta](migrate-from-letta.md)
 - [README comparison table](../README.md#how-it-compares)
