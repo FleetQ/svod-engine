@@ -58,6 +58,15 @@ class McpWritePathsTest {
                 val inside = fx.tools.remember(agent, "a fact", null, null, null, null, null, "projects/x", null)
                 assertTrue(inside.status != "denied", inside.toString())
 
+                // superseding a note outside writePaths would revoke it, so it is refused even into an allowed folder
+                val sup = fx.tools.remember(agent, "the new policy", null, null, null, null, null, "projects/x", "rules/p.md")
+                assertEquals("denied", sup.status, sup.toString())
+                assertEquals("# P\nbody", fx.engine.read("rules/p.md")!!.text)
+                val supEntry = fx.audit.entries().last()
+                assertEquals("remember" to "denied", supEntry.tool to supEntry.outcome)
+                assertEquals("rules/p.md", supEntry.path)
+                assertTrue(fx.engine.list().filter { it.startsWith("projects/x/") }.none { "the new policy" in fx.engine.read(it)!!.text })
+
                 val w = fx.tools.write(fx.write, "rules/d.md", "# D", null)
                 val del = fx.tools.delete(fx.write, "rules/d.md", w.str("revision"))
                 assertEquals("denied", fx.tools.restore(agent, del.str("path")!!, null).status)

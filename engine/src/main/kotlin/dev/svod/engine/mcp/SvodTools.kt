@@ -1026,7 +1026,7 @@ class SvodTools(
             val guards = LinkedHashMap<String, String?>()
             plan.guards.forEach { (p, rev) -> guards[p] = rev }
             guards[path] = existing?.revision
-
+            pathDenial(agent, "remember", *files.keys.toTypedArray())?.let { return it } // a revoked predecessor too
             when (val outcome = engine.writeGuarded(files, guards, agent.author, "remember: $path (${plan.classification})")) {
                 is GuardedWrite.Applied -> {
                     audit.record(
