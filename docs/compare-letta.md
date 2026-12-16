@@ -31,7 +31,8 @@ pages (see [Sources and date](#sources-and-date)). Anything we could not confirm
 
 What this means in practice: if you want memory that any MCP agent can read and write, with
 conflicts surfaced and "which agent wrote this, when, and what did it say before?" answered by
-git, Svod does that locally out of the box, with no extra service to run.
+git, Svod does that locally out of the box, with no extra service to run. Moving over? See
+[Moving from Letta](migrate-from-letta.md).
 
 ## Where Letta is ahead
 
