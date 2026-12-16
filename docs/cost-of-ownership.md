@@ -12,10 +12,10 @@ Semantic search needs embeddings. The provider is set in the `embedder` block of
 
 - `onnx-local` is the default. It runs the multilingual-e5-small model on the CPU of the engine host. It has no per-call cost.
 - `local-ollama` uses an Ollama server that you run, on your own GPU or CPU.
-- `remote-openai` calls an OpenAI-compatible API. It is the only option with a per-token bill from a third party. The key is given as an `apiKeyRef` secret ref, never as plaintext.
+- `remote-openai` calls an OpenAI-compatible API. It is the only option with a per-token bill from a third party. The key is given in `apiKeyRef`; use a secret ref such as `env:` or `file:` rather than a literal key.
 - `none` turns embeddings off. Search is keyword only and embedding cost is zero.
 
-The `skipTypes` setting lists note types that are not embedded. Its default is `session`, so session transcripts, which are usually the bulkiest text, do not add embedding work.
+The `skipTypes` setting lists note types that are not embedded. Its default is `session`, so session transcripts do not add embedding work.
 
 Reranking is off by default. If you set the `reranker` provider to `remote`, each search also calls that reranking endpoint, which can carry its own per-call bill.
 
@@ -33,7 +33,7 @@ An upgrade swaps the binary or tarball (see [Download & install](../README.md#do
 
 ## Operator time
 
-Operator time is usually the largest self-hosted cost. The recurring tasks are:
+Operator time is easy to leave out of a comparison, so count it. The recurring tasks are:
 
 - Issuing, revoking and rotating keys for colleagues and agents ([runbook section 7](runbook-central-instance.md#7-per-colleague-issuance-revocation-rotation)).
 - Reviewing queued memory writes in a shared vault.
