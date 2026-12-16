@@ -24,7 +24,7 @@ governance-led evaluation (access policies, audit receipts, tenant isolation), s
 with diff, blame and rollback tools, see [Svod vs Palinode](compare-palinode.md). For an MCP server
 that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md). For a tool reported
 to keep Markdown as the truth, make writes git commits, and use AGPL and OpenAI embeddings, see
-[Svod vs Hypermnesic](compare-hypermnesic.md). To choose among git-first Markdown servers, see
+[Svod vs Hypermnesic](compare-hypermnesic.md). To choose among Markdown memory servers, see
 [Svod vs mnemonic and memory-mcp](compare-git-first-servers.md). Moving over from Letta? See
 [Moving from Letta](migrate-from-letta.md).
 

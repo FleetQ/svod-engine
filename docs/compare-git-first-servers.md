@@ -1,6 +1,6 @@
 # Svod vs mnemonic and memory-mcp
 
-This page is for teams choosing between git-first Markdown memory servers. It compares Svod with
+This page is for teams choosing between Markdown memory servers built on plain files. It compares Svod with
 mnemonic (danielmarbach) and memory-mcp, also called pali (butterflyskies). Svod keeps memory as
 Markdown in a git repository that people and agents both read and edit, with agents writing through
 MCP tools. ⚠️ mnemonic and memory-mcp are both reported (as of 2026-12-13) to keep memories as
@@ -40,8 +40,8 @@ agent-memory-mcp, which is covered in [Svod vs Memmo and agent-memory-mcp](compa
 - ⚠️ **Rust with hybrid search.** memory-mcp is reported to be written in Rust and to offer hybrid
   search (as of 2026-12-13). Svod's default build is a bundled JVM app; its native single executable
   needs no JVM but has no in-process `onnx-local` semantic search.
-- ⚠️ **An active git and Markdown project.** mnemonic is reported to be an active git and Markdown
-  project with about 895 commits (as of 2026-12-13).
+- ⚠️ **An active git and Markdown project.** If a long, active commit record matters to you, mnemonic
+  is reported to be an active git and Markdown project with about 895 commits (as of 2026-12-13).
 
 ## Where Svod has gaps
 

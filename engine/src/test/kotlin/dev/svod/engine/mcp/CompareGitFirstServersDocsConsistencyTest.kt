@@ -89,6 +89,9 @@ class CompareGitFirstServersDocsConsistencyTest {
             "hash-less lines at the start",
         )
 
+        /** Substrings that would make an advertised tool a way for an agent to bring back or roll back a note. */
+        val RESTORE_WORDS = listOf("restore", "undelete", "untrash", "undo", "revert", "rollback")
+
         val URL = Regex("""https?://""")
 
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
@@ -159,7 +162,7 @@ class CompareGitFirstServersDocsConsistencyTest {
     fun `the fits better section is marked and dated and names both tools`() {
         val bullets = bullets("When mnemonic or memory-mcp fits better")
         assertTrue(bullets.size >= 2, "$PAGE '## When mnemonic or memory-mcp fits better' needs at least two '- ' bullets")
-        assertTrue(bullets.any { "memory-mcp" in it && "Rust" in it }, "$PAGE fits-better section must name memory-mcp's Rust binary")
+        assertTrue(bullets.any { "memory-mcp" in it && "Rust" in it }, "$PAGE fits-better section must name memory-mcp's Rust implementation")
         assertTrue(bullets.any { "mnemonic" in it }, "$PAGE fits-better section must name mnemonic")
         val bad = bullets.filter { "⚠️" !in it || RESEARCH_DATE !in it }
         assertTrue(bad.isEmpty(), "$PAGE fits-better bullets must be marked ⚠️ with $RESEARCH_DATE: $bad")
@@ -205,6 +208,12 @@ class CompareGitFirstServersDocsConsistencyTest {
 
     @Test
     fun `the page describes Svod's restore and undo paths as they are`() {
+        val restoreTools = ADVERTISED_TOOLS.filter { tool -> RESTORE_WORDS.any { it in tool.lowercase() } }
+        assertTrue(restoreTools == listOf("restore"), "tools/list restore-like tools are now $restoreTools; update $PAGE")
+        assertTrue(
+            "none of them rolls a note back" in page.replace(Regex("""\s+"""), " "),
+            "$PAGE must say no MCP tool rolls a note back in one call",
+        )
         val table = section("Decision points side by side").lines()
         val restoreCell = svodCell(table, "Soft delete and restore")
         assertTrue("`restore`" in restoreCell, "$PAGE must say Svod agents restore through the MCP `restore` tool")
