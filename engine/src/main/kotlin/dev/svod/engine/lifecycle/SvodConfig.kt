@@ -291,6 +291,11 @@ data class SvodConfig(
         val syncIntervalSeconds: Int = 0,
         /** This vault's own off-site backup remote (each environment can back up to its own server). */
         val backup: BackupSettings? = null,
+        /**
+         * Published read-only for MCP: agents may only call reader tools on this vault, whatever their grant.
+         * People on the App API, sync pulls, source sync and the file watcher can still change it.
+         */
+        val readOnly: Boolean = false,
     )
 
     @Serializable

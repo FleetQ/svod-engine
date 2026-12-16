@@ -222,6 +222,9 @@ class SvodNode private constructor(
                     { vid -> toolsByVault[vid] }, defaultId, registry, host = config.host,
                     requireReview = config.memory.requireReview,
                     sessionIdleTtl = java.time.Duration.ofMinutes(config.mcp.sessionIdleMinutes.toLong()),
+                    // Read live, like toolsByVault: a vault deleted and re-created at runtime under the
+                    // same id must not keep (or miss) the flag from the startup config.
+                    readOnlyVaults = { configStore.config.resolvedVaults().filter { it.readOnly }.mapTo(HashSet()) { it.id } },
                 )
                 val api = AppApiServer(
                     vaults = vaults,
