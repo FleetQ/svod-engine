@@ -24,7 +24,8 @@ governance-led evaluation (access policies, audit receipts, tenant isolation), s
 with diff, blame and rollback tools, see [Svod vs Palinode](compare-palinode.md). For an MCP server
 that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md). For a tool reported
 to keep Markdown as the truth, make writes git commits, and use AGPL and OpenAI embeddings, see
-[Svod vs Hypermnesic](compare-hypermnesic.md). Moving over from Letta? See
+[Svod vs Hypermnesic](compare-hypermnesic.md). To choose among Markdown memory servers, see
+[Svod vs mnemonic and memory-mcp](compare-git-first-servers.md). Moving over from Letta? See
 [Moving from Letta](migrate-from-letta.md).
 
 ### You want Markdown you can read and edit
@@ -84,6 +85,9 @@ checked against the projects' code or docs and may be out of date.
 - memory-mcp: ⚠️ reported (as of 2026-12-13) as written in Rust with hybrid search. It is not
   agent-memory-mcp, which is covered in [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md).
 
+For a side-by-side of Svod with mnemonic and memory-mcp, see
+[Svod vs mnemonic and memory-mcp](compare-git-first-servers.md).
+
 ## When Svod is not the right pick
 
 - **You want a fully hosted SaaS with zero ops.** There is no hosted Svod product; Mem0, Letta
@@ -112,6 +116,7 @@ checked against the projects' code or docs and may be out of date.
 - [Svod vs Medha](compare-medha.md)
 - [Svod vs Mem0](compare-mem0.md)
 - [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md)
+- [Svod vs mnemonic and memory-mcp](compare-git-first-servers.md)
 - [Svod vs Palinode](compare-palinode.md)
 - [Svod vs Statewave](compare-statewave.md)
 - [Svod vs Zep](compare-zep.md)
