@@ -36,6 +36,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [README](README.md): overview, feature tour, full MCP and App API reference, quickstart
 - [Security overview](docs/security-overview.md): threat model and controls for security reviews
 - [Security questionnaire](docs/security-questionnaire.md): pre-answered vendor security review questions
+- [Cost of ownership](docs/cost-of-ownership.md): self-hosted cost drivers and how to compare with hosted memory pricing
 - [Security policy](SECURITY.md): how to report a vulnerability
 - [FAQ](docs/faq.md): short answers on data location, telemetry, embeddings, licence, backups and leaving
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
