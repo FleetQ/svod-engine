@@ -40,6 +40,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [FAQ](docs/faq.md): short answers on data location, telemetry, embeddings, licence, backups and leaving
 - [Cost of ownership](docs/cost-of-ownership.md): self-hosted cost drivers and how to compare with hosted memory pricing
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
+- [Connect MCP clients](docs/connect-clients.md): copy-paste setup for Cursor, Windsurf, VS Code, Claude Desktop, Gemini CLI, Claude Code and Codex CLI, plus a check-it-works step
 - [Central team instance runbook](docs/runbook-central-instance.md): one shared engine for several people and agents
 - [Quickstart: agent memory with human review](docs/quickstart-reviewed-memory.md): init, requireReview, approve in the viewer, undo-agent, lint
 - [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
@@ -53,6 +54,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Mem0](docs/compare-mem0.md): comparison
 - [Moving off Supermemory](docs/migrate-from-supermemory.md): migration guide
 - [Svod vs Letta](docs/compare-letta.md): comparison
+- [Moving from Letta](docs/migrate-from-letta.md): migration guide
 - [Svod vs Basic Memory](docs/compare-basic-memory.md): comparison
 - [Moving from Basic Memory](docs/migrate-from-basic-memory.md): migration guide
 - [Svod vs Hindsight](docs/compare-hindsight.md): comparison
