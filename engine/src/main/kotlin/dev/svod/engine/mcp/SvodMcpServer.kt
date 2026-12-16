@@ -89,6 +89,8 @@ class SvodMcpServer(
     private val sessionIdleTtl: java.time.Duration = java.time.Duration.ofMinutes(DEFAULT_SESSION_IDLE_MINUTES.toLong()),
     /** Milliseconds clock for session idle times; injectable for tests. */
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Vault ids published read-only: every non-reader tool is refused there for every agent. */
+    private val readOnlyVaults: () -> Set<String> = { emptySet() },
 ) {
     /** Single-vault convenience: one tool set for every vault id. */
     constructor(tools: SvodTools, registry: AgentRegistry, host: String = "127.0.0.1", requireReview: Boolean = true)
@@ -428,6 +430,7 @@ class SvodMcpServer(
             if (agent.vaults.isNotEmpty() && target !in agent.vaults)
                 return null to ToolResult.denied("vault '$target' is not granted to agent '${agent.agentId}'").toCallToolResult()
             GrantResolver.deny(agent, target, tool)?.let { return null to ToolResult.denied(it).toCallToolResult() }
+            GrantResolver.denyReadOnly(target, tool, readOnlyVaults())?.let { return null to ToolResult.denied(it).toCallToolResult() }
             val t = toolsByVault(target) ?: return null to ToolResult.notFound("vault: $target").toCallToolResult()
             return t to null
         }
@@ -605,6 +608,7 @@ class SvodMcpServer(
         if (agent.vaults.isNotEmpty() && toVault !in agent.vaults)
             return ToolResult.denied("vault '$toVault' is not granted to agent '${agent.agentId}'")
         GrantResolver.deny(agent, toVault, "move")?.let { return ToolResult.denied(it) }
+        GrantResolver.denyReadOnly(toVault, "move", readOnlyVaults())?.let { return ToolResult.denied(it) }
         val target = toolsByVault(toVault) ?: return ToolResult.notFound("vault: $toVault")
         // Single-vault servers answer every id with the same tools: that is the same vault, a plain move.
         if (target === t) return t.move(agent, from, to, expected)

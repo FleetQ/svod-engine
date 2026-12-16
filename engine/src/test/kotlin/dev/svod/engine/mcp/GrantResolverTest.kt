@@ -104,6 +104,23 @@ class GrantResolverTest {
     }
 
     @Test
+    fun `read-only vault refuses every non-reader tool and unknown tools`() {
+        val ro = setOf("refs")
+        reads.forEach { assertNull(GrantResolver.denyReadOnly("refs", it, ro), it) }
+        (writes + "promote" + "no_such_tool").forEach {
+            assertEquals("vault 'refs' is published read-only; '$it' is not allowed", GrantResolver.denyReadOnly("refs", it, ro), it)
+        }
+    }
+
+    @Test
+    fun `other vaults are not affected by the read-only set`() {
+        (reads + writes + "promote" + "no_such_tool").forEach {
+            assertNull(GrantResolver.denyReadOnly("work", it, setOf("refs")), it)
+            assertNull(GrantResolver.denyReadOnly("refs", it, emptySet()), it)
+        }
+    }
+
+    @Test
     fun `denial message names agent role vault and tool`() {
         val msg = GrantResolver.deny(agent(roles = mapOf("v" to GrantRole.READER)), "v", "write")
         assertEquals("agent 'a1' (role reader in vault 'v') may not call 'write'", msg)

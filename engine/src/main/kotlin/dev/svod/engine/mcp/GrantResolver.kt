@@ -29,6 +29,11 @@ object GrantResolver {
         (agent.role != AgentRole.READ_ONLY || REQUIRED[tool] == GrantRole.READER) &&
             (agent.tools == null || tool in agent.tools)
 
+    /** null = allowed; otherwise the denial for a non-reader [tool] (unknown tools included) on a read-only vault. */
+    fun denyReadOnly(vault: String, tool: String, readOnlyVaults: Set<String>): String? =
+        if (vault !in readOnlyVaults || REQUIRED[tool] == GrantRole.READER) null
+        else "vault '$vault' is published read-only; '$tool' is not allowed"
+
     /** null = allowed; otherwise the denial message. Call after the vault grant itself has passed. */
     fun deny(agent: AgentIdentity, vault: String, tool: String): String? {
         if (!optedIn(agent)) return null
