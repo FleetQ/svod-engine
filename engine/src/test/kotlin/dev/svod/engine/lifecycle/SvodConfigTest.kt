@@ -136,6 +136,34 @@ class SvodConfigTest {
     }
 
     @Test
+    fun `agent writePaths parses and flows into the identity normalised`() {
+        val file = Files.createTempFile("svod-config-writepaths", ".json")
+        Files.writeString(
+            file,
+            """{"vaultPath": "/tmp/vault", "agents": [{"token": "tok", "agentId": "a1", "role": "WRITE", "writePaths": ["projects/x/"]}]}""",
+        )
+        val cfg = SvodConfig.load(file)
+        assertEquals(emptyList(), cfg.validate())
+        val spec = cfg.toAgentSpecs().single()
+        val identity = dev.svod.engine.mcp.AgentRegistry(listOf(spec)).byAgentId("a1")!!
+        assertEquals(listOf("projects/x"), identity.writePaths)
+        assertTrue(identity.mayWrite("projects/x/a.md"))
+        assertTrue(!identity.mayWrite("projects/xy/a.md"))
+        assertEquals(null, base().toAgentSpecs().single().writePaths)
+    }
+
+    @Test
+    fun `bad writePaths entries are rejected`() {
+        fun errorsFor(p: List<String>) =
+            base().copy(agents = listOf(SvodConfig.AgentSettings("tok", "x", "WRITE", writePaths = p))).validate()
+        assertTrue(errorsFor(emptyList()).any { "agent 'x' writePaths must list at least one folder" in it })
+        assertTrue(errorsFor(listOf(" ")).any { "agent 'x' writePaths must be non-blank" in it })
+        assertTrue(errorsFor(listOf("projects/*")).any { "agent 'x' writePaths must be folders, not globs" in it })
+        assertTrue(errorsFor(listOf("projects/../x")).any { "agent 'x' writePaths must be valid vault folders" in it })
+        assertTrue(errorsFor(listOf(".git")).any { "agent 'x' writePaths must be valid vault folders" in it })
+    }
+
+    @Test
     fun `a config without the new memory keys still loads`() {
         val file = Files.createTempFile("svod-config-old-memory", ".json")
         Files.writeString(

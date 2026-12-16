@@ -633,7 +633,7 @@ class SvodTools(
     // ---- mutating tools (WRITE role) ----
 
     suspend fun write(agent: AgentIdentity, path: String, content: String, expectedRevision: String?): ToolResult =
-        guarded(agent, "write", write = true) {
+        guarded(agent, "write", write = true) { pathDenial(agent, "write", path)?.let { return@guarded it }
             val prev = if (personalDataScanner.enabled || contentRuleScanner.enabled) engine.read(path) else null
             val rules = contentRuleGate(path, content, prev?.text)
             contentRuleRejection(agent, "write", path, rules)?.let { return@guarded it }
@@ -726,7 +726,7 @@ class SvodTools(
         newString: String,
         replaceAll: Boolean,
         expectedRevision: String?,
-    ): ToolResult = guarded(agent, "edit", write = true) {
+    ): ToolResult = guarded(agent, "edit", write = true) { pathDenial(agent, "edit", path)?.let { return@guarded it }
         if (oldString.isEmpty()) return@guarded ToolResult.badRequest("oldString must be non-empty")
         if (oldString == newString) return@guarded ToolResult.badRequest("oldString and newString are identical")
         val cur = engine.read(path) ?: return@guarded ToolResult.notFound(path)
@@ -800,12 +800,12 @@ class SvodTools(
     }
 
     suspend fun delete(agent: AgentIdentity, path: String, expectedRevision: String?): ToolResult =
-        guarded(agent, "delete", write = true) {
+        guarded(agent, "delete", write = true) { pathDenial(agent, "delete", path)?.let { return@guarded it }
             outcomeResult("delete", agent, engine.delete(path, expectedRevision, agent.author), path)
         }
 
     suspend fun move(agent: AgentIdentity, from: String, to: String, expectedRevision: String?): ToolResult =
-        guarded(agent, "move", write = true) {
+        guarded(agent, "move", write = true) { pathDenial(agent, "move", from, to)?.let { return@guarded it }
             val moved = engine.moveWithLinks(from, to, expectedRevision, agent.author)
             val base = outcomeResult("move", agent, moved.outcome, from, to)
             if (moved.outcome is dev.svod.engine.core.WriteOutcome.Success && moved.rewrittenBacklinks.isNotEmpty()) {
@@ -819,7 +819,7 @@ class SvodTools(
         }
 
     suspend fun promote(agent: AgentIdentity, from: String, to: String, expectedRevision: String?): ToolResult =
-        guarded(agent, "promote", write = true) {
+        guarded(agent, "promote", write = true) { pathDenial(agent, "promote", from, to)?.let { return@guarded it }
             try {
                 outcomeResult("promote", agent, engine.promote(from, to, expectedRevision, agent.author), from, to)
             } catch (e: IllegalArgumentException) {
@@ -941,7 +941,7 @@ class SvodTools(
         val callerStatus = status?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val dir = (into ?: "memory").trim('/').ifEmpty { "memory" }
         val hash = dev.svod.engine.index.sha256Hex("$t\n${content.trim()}").take(12)
-        val path = "$dir/$t/$hash.md"
+        val path = "$dir/$t/$hash.md"; pathDenial(agent, "remember", path)?.let { return it }
 
         // Secret-scan BEFORE classification. The engine scans again on write, but classification may
         // embed the content with a REMOTE provider or hand it to an LLM — content that must never
@@ -1144,6 +1144,7 @@ class SvodTools(
                 // move the file but leave its `.trash/` entry staged in git. `.`/`..` segments are refused here.
                 val tp = dev.svod.engine.core.VaultPath.ofHistory(trashPath).value
                 val dest = to ?: restoreTarget(tp)
+                pathDenial(agent, "restore", dest)?.let { return@guarded it }
                 outcomeResult("restore", agent, engine.restore(tp, dest, agent.author), tp, dest)
             } catch (e: IllegalArgumentException) {
                 audit.record(agent.agentId, "restore", "bad_request", trashPath, to, detail = e.message)
@@ -1180,6 +1181,7 @@ class SvodTools(
         agent: AgentIdentity, from: String, to: String, expectedRevision: String?,
         sourceVaultId: String, target: SvodTools, targetVaultId: String,
     ): ToolResult = guarded(agent, "move", write = true) {
+        pathDenial(agent, "move", from, to)?.let { return@guarded it }
         val qualifiedTo = "$targetVaultId:$to"
         val fromPath = dev.svod.engine.core.VaultPath.of(from).value
         val bytes = engine.readBytes(from) ?: return@guarded outcomeResult("move", agent, WriteOutcome.NotFound(fromPath), from, qualifiedTo)
@@ -1357,6 +1359,13 @@ class SvodTools(
             return ToolResult.rateLimited("agent '${agent.agentId}' exceeded its rate limit")
         }
         return body()
+    }
+
+    /** Refuses (and audits) the first of [paths] outside the agent's `writePaths`; null when all are allowed. */
+    private fun pathDenial(agent: AgentIdentity, tool: String, vararg paths: String?): ToolResult? {
+        val bad = paths.firstOrNull { it != null && !agent.mayWrite(it) } ?: return null
+        audit.record(agent.agentId, tool, "denied", bad, detail = "outside writePaths")
+        return ToolResult.denied("agent '${agent.agentId}' may not write '$bad' (outside its writePaths)")
     }
 
     /** `; personal data: email, phone` for an audit detail — rule names only, never a value. */

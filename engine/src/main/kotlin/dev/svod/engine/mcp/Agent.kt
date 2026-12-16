@@ -61,7 +61,16 @@ data class AgentIdentity(
     val grantRoles: Map<String, GrantRole> = emptyMap(),
     /** Optional MCP tool allowlist (`agents[].tools`); null ⇒ every tool the role allows. Never widens the role. */
     val tools: Set<String>? = null,
+    /** Folders this agent may write in (`agents[].writePaths`), normalised; null ⇒ anywhere. Never widens the role. */
+    val writePaths: List<String>? = null,
 ) {
+    /** Whether a mutation of [path] is inside [writePaths] (always true when unset; an invalid path is refused). */
+    fun mayWrite(path: String): Boolean {
+        val folders = writePaths ?: return true
+        val p = dev.svod.engine.core.VaultPath.ofOrNull(path)?.value ?: return false
+        return folders.any { f -> p == f || p.startsWith("$f/") }
+    }
+
     /** The vault this agent's MCP session is bound to (its first grant, else [default]). */
     fun primaryVault(default: String): String = vaults.firstOrNull() ?: default
 
@@ -90,6 +99,8 @@ class AgentRegistry(agents: List<AgentSpec>) {
         val grantRoles: Map<String, GrantRole> = emptyMap(),
         /** Optional MCP tool allowlist; null ⇒ every tool the role allows. */
         val tools: List<String>? = null,
+        /** Optional folders the agent may write in; null ⇒ anywhere. */
+        val writePaths: List<String>? = null,
     )
 
     @Volatile private var byToken: Map<String, AgentIdentity> = buildByToken(agents)
@@ -138,6 +149,6 @@ class AgentRegistry(agents: List<AgentSpec>) {
         fun buildByAgentId(agents: List<AgentSpec>): Map<String, AgentIdentity> =
             agents.associate { it.agentId to it.identity() }
 
-        fun AgentSpec.identity() = AgentIdentity(agentId, role, Author(name, email, agent = if (userId != null) agentId else null), vaults, requireReview, userId, grantRoles, tools?.toSet())
+        fun AgentSpec.identity() = AgentIdentity(agentId, role, Author(name, email, agent = if (userId != null) agentId else null), vaults, requireReview, userId, grantRoles, tools?.toSet(), writePaths?.map { it.replace('\\', '/').trim('/') })
     }
 }
