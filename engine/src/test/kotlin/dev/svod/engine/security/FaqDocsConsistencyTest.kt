@@ -6,6 +6,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Keeps docs/faq.md honest: its defaults are read from the code and every link and anchor must resolve. */
@@ -25,6 +26,10 @@ class FaqDocsConsistencyTest {
     private companion object {
         const val PAGE = "docs/faq.md"
         val LINK = Regex("""\]\(([^)\s]+)\)""")
+        val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
+        val ENCRYPTION_BASIS = Regex("""host|disk|security-overview\.md""", RegexOption.IGNORE_CASE)
+        /** A sentence that says Svod or the engine itself encrypts data. */
+        val ENCRYPTION_OVERCLAIM = Regex("""\b(?:svod|the engine)\s+(?:encrypts|is encrypted|provides encryption)""", RegexOption.IGNORE_CASE)
     }
 
     /** The text from the `## <heading>` line up to the next `## ` heading. */
@@ -36,17 +41,36 @@ class FaqDocsConsistencyTest {
         return lines.subList(start, end).joinToString("\n")
     }
 
-    /** GitHub-style anchors of every heading in [text]. */
-    private fun anchorsOf(text: String): Set<String> = text.lines()
-        .filter { Regex("""^#{1,6} """).containsMatchIn(it) }
-        .map { it.trimStart('#').trim().lowercase().replace(Regex("""[^\p{L}\p{N} _-]"""), "").replace(' ', '-') }
-        .toSet()
+    /**
+     * GitHub-style heading anchors, as in SecurityQuestionnaireDocsTest: `# ` lines inside fenced code
+     * blocks are not headings, and a repeated heading gets a `-1`, `-2`, ... suffix.
+     */
+    private fun anchorsOf(file: Path): Set<String> {
+        var inFence = false
+        val seen = mutableMapOf<String, Int>()
+        val anchors = mutableSetOf<String>()
+        Files.readAllLines(file).forEach { line ->
+            if (line.trimStart().startsWith("```")) {
+                inFence = !inFence
+                return@forEach
+            }
+            if (inFence) return@forEach
+            val heading = HEADING.matchEntire(line) ?: return@forEach
+            val slug = heading.groupValues[1].trim().lowercase()
+                .filter { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' }
+                .replace(' ', '-')
+            val n = seen.getOrDefault(slug, 0)
+            seen[slug] = n + 1
+            anchors += if (n == 0) slug else "$slug-$n"
+        }
+        return anchors
+    }
 
     @Test
     fun pageHasH1AndSections() {
         assertTrue(page.lines().first().startsWith("# "), "$PAGE must start with an H1")
         assertTrue(page.lines().count { it.startsWith("## ") } >= 5, "$PAGE needs a '## ' section per question")
-        listOf("Where is my data", "telemetry", "embeddings", "licence", "backups", "I leave").forEach { word ->
+        listOf("Where is my data", "telemetry", "embeddings", "licence", "backups", "encrypted", "I leave").forEach { word ->
             assertTrue(
                 page.lines().any { it.startsWith("## ") && word in it },
                 "$PAGE has no '## ' question mentioning '$word'",
@@ -64,7 +88,7 @@ class FaqDocsConsistencyTest {
             assertTrue(Files.exists(target), "$PAGE links $link, which does not exist")
             if ('#' in link) {
                 val anchor = link.substringAfter('#')
-                assertTrue(anchor in anchorsOf(Files.readString(target)), "$PAGE links $link, but $file has no such heading")
+                assertTrue(anchor in anchorsOf(target), "$PAGE links $link, but $file has no such heading")
             }
         }
         listOf(
@@ -80,7 +104,8 @@ class FaqDocsConsistencyTest {
         assertEquals("onnx-local", defaults.embedder.provider, "default embedder changed; update $PAGE")
         assertTrue("`onnx-local`" in section("What about embeddings"), "$PAGE must name the default `onnx-local` embedder")
         // Backups are off until a per-vault remote is configured.
-        assertEquals(null, defaults.backup, "backup is no longer off by default; update $PAGE")
+        assertNull(defaults.backup, "backup is no longer off by default; update $PAGE")
+        assertNull(SvodConfig.VaultSettings(id = "x", path = "x").backup, "per-vault backup is no longer off by default; update $PAGE")
         val backups = section("How do backups")
         assertTrue("off by default" in backups.lowercase(), "$PAGE backups answer must say it is off by default")
         assertTrue("`backup`" in backups, "$PAGE backups answer must name the `backup` setting")
@@ -89,6 +114,10 @@ class FaqDocsConsistencyTest {
         assertTrue("`SENTRY_DSN`" in telemetry, "$PAGE telemetry answer must name `SENTRY_DSN`")
         val logback = Files.readString(engineDir.resolve("src/main/resources/logback.xml"))
         assertTrue("SENTRY_DSN" in logback, "logback.xml no longer reads SENTRY_DSN; update $PAGE")
+        // Logs: SVOD_LOG_DIR, default ~/.svod/logs.
+        val data = section("Where is my data")
+        assertTrue("SVOD_LOG_DIR" in logback && "SVOD_LOG_DIR" in data, "$PAGE data answer must name the SVOD_LOG_DIR log directory")
+        assertTrue("/.svod/logs" in logback && "~/.svod/logs" in data, "default log directory changed or missing; update $PAGE")
         // Licence.
         assertTrue("Apache-2.0" in section("What licence"), "$PAGE licence answer must say Apache-2.0")
         assertTrue("Apache License" in Files.readString(repoRoot.resolve("LICENSE")), "LICENSE is no longer Apache")
@@ -99,11 +128,16 @@ class FaqDocsConsistencyTest {
 
     @Test
     fun encryptionStatementsStayOnTheHostVolume() {
-        page.lines().filter { "encrypt" in it.lowercase() }.forEach { line ->
+        val lines = page.lines().filter { !it.startsWith("#") && it.contains("encrypt", ignoreCase = true) }
+        assertTrue(lines.isNotEmpty(), "$PAGE says nothing about encryption")
+        lines.forEach { line ->
             assertTrue(
-                "host" in line || "disk" in line || "security-overview.md" in line,
+                ENCRYPTION_BASIS.containsMatchIn(line),
                 "$PAGE line says 'encrypt' without 'host', 'disk' or a security-overview link: $line",
             )
+        }
+        page.lines().filter { ENCRYPTION_OVERCLAIM.containsMatchIn(it) }.forEach {
+            assertTrue(Regex("""\bnot\b|\bno\b""", RegexOption.IGNORE_CASE).containsMatchIn(it), "$PAGE line claims Svod encrypts data itself: $it")
         }
     }
 
