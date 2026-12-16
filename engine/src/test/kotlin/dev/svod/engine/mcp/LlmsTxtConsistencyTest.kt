@@ -51,6 +51,16 @@ class LlmsTxtConsistencyTest {
     }
 
     @Test
+    fun `llms txt Docs section links the connect-clients page`() {
+        val lines = llms().lines()
+        val start = lines.indexOfFirst { it.trim() == "## Docs" }
+        assertTrue(start >= 0, "llms.txt has no '## Docs' section")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
+        val text = lines.subList(start, end).joinToString("\n")
+        assertTrue("](docs/connect-clients.md)" in text, "llms.txt '## Docs' does not link docs/connect-clients.md")
+    }
+
+    @Test
     fun `llms txt exists and starts with an H1 and a blockquote summary`() {
         val lines = llms().lines()
         assertEquals("# Svod", lines.first(), "llms.txt line 1 must be '# Svod'")

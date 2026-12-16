@@ -415,18 +415,30 @@ class ReadmeConsistencyTest {
         )
     }
 
-    @Test
-    fun `the Connecting an LLM agent section links the agent-framework page`() {
+    /** The README text under `### Connecting an LLM agent`, up to the next `####` or `##` heading. */
+    private fun connectingAgentText(): String {
         val lines = readme.lines()
         val start = lines.indexOfFirst { it.trim() == "### Connecting an LLM agent" }
         assertTrue(start >= 0, "README has no '### Connecting an LLM agent' section")
         val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("#### ") || lines[it].startsWith("## ") } ?: lines.size
-        val text = lines.subList(start, end).joinToString("\n")
+        return lines.subList(start, end).joinToString("\n")
+    }
+
+    @Test
+    fun `the Connecting an LLM agent section links the agent-framework page`() {
+        val text = connectingAgentText()
         assertTrue(
             "](docs/integrations-agent-frameworks.md)" in text,
             "README '### Connecting an LLM agent' does not link docs/integrations-agent-frameworks.md",
         )
         assertTrue(Files.exists(repoRoot.resolve("docs/integrations-agent-frameworks.md")), "docs/integrations-agent-frameworks.md does not exist")
+    }
+
+    @Test
+    fun `the Connecting an LLM agent section links the connect-clients page`() {
+        val text = connectingAgentText()
+        assertTrue("](docs/connect-clients.md)" in text, "README '### Connecting an LLM agent' does not link docs/connect-clients.md")
+        assertTrue(Files.exists(repoRoot.resolve("docs/connect-clients.md")), "docs/connect-clients.md does not exist")
     }
 
     @Test

@@ -40,6 +40,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [FAQ](docs/faq.md): short answers on data location, telemetry, embeddings, licence, backups and leaving
 - [Cost of ownership](docs/cost-of-ownership.md): self-hosted cost drivers and how to compare with hosted memory pricing
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
+- [Connect MCP clients](docs/connect-clients.md): copy-paste setup for Cursor, Windsurf, VS Code, Claude Desktop, Gemini CLI, Claude Code and Codex CLI, plus a check-it-works step
 - [Central team instance runbook](docs/runbook-central-instance.md): one shared engine for several people and agents
 - [Quickstart: agent memory with human review](docs/quickstart-reviewed-memory.md): init, requireReview, approve in the viewer, undo-agent, lint
 - [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
