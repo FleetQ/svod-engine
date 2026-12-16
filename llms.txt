@@ -41,6 +41,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Cost of ownership](docs/cost-of-ownership.md): self-hosted cost drivers and how to compare with hosted memory pricing
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
 - [Connect MCP clients](docs/connect-clients.md): copy-paste setup for Cursor, Windsurf, VS Code, Claude Desktop, Gemini CLI, Claude Code and Codex CLI, plus a check-it-works step
+- [Moving from Claude Code memory](docs/migrate-from-claude-code-memory.md): import a Claude Code auto-memory folder, then connect Claude Code
 - [Central team instance runbook](docs/runbook-central-instance.md): one shared engine for several people and agents
 - [Quickstart: agent memory with human review](docs/quickstart-reviewed-memory.md): init, requireReview, approve in the viewer, undo-agent, lint
 - [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
