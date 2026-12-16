@@ -53,6 +53,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Mem0](docs/compare-mem0.md): comparison
 - [Moving off Supermemory](docs/migrate-from-supermemory.md): migration guide
 - [Svod vs Letta](docs/compare-letta.md): comparison
+- [Moving from Letta](docs/migrate-from-letta.md): migration guide
 - [Svod vs Basic Memory](docs/compare-basic-memory.md): comparison
 - [Moving from Basic Memory](docs/migrate-from-basic-memory.md): migration guide
 - [Svod vs Hindsight](docs/compare-hindsight.md): comparison

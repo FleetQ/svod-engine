@@ -777,7 +777,7 @@ Coming from a Markdown memory server (Engram, mnemonic, memory-mcp, smriti-mcp)?
 
 Moving off a hosted memory store? See [Svod vs Mem0](docs/compare-mem0.md) and [Moving off Supermemory](docs/migrate-from-supermemory.md).
 
-Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/compare-letta.md).
+Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/compare-letta.md). Moving off Letta? See [Moving from Letta](docs/migrate-from-letta.md).
 
 Want LLM-extracted facts vs memory you can read? See [Svod vs Hindsight](docs/compare-hindsight.md).
 
