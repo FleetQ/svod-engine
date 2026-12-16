@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,8 +30,8 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Posts selected [EventBus] events to operator-configured URLs. The body is metadata only (type, ts,
  * vault, path, agent, commit), never note text. Delivery is best-effort: each hook has a bounded queue
- * (oldest dropped) and its own worker, so a slow or dead receiver never blocks a write. Failed
- * deliveries are retried [maxAttempts] times; nothing is thrown. Logs never contain the URL query or a secret.
+ * (oldest dropped) and its own worker, so a slow or dead receiver never blocks a write. A failed
+ * delivery is tried up to [maxAttempts] times in all; nothing is thrown. Logs never contain the URL query or a secret.
  */
 class WebhookDispatcher(
     private val scope: CoroutineScope,
@@ -77,11 +78,12 @@ class WebhookDispatcher(
 
     internal fun body(hook: SvodConfig.WebhookSettings, e: SvodEvent): String {
         fun str(k: String) = (e.data[k] as? JsonPrimitive)?.contentOrNull
-        val agent = str("agentId") ?: str("author")
+        // Only an agent id: `author` on a person's commit is that person's name, not an agent.
+        val agent = str("agentId")
         if (hook.format == "slack") {
             val where = listOfNotNull(str("vault"), str("path")).joinToString(":")
             val text = "Svod: ${e.type}" + (if (where.isNotEmpty()) " $where" else "") + (agent?.let { " by $it" } ?: "")
-            return buildJsonObject { put("text", text) }.toString()
+            return buildJsonObject { put("text", slackEscape(text)) }.toString()
         }
         val obj: JsonObject = buildJsonObject {
             put("type", e.type)
@@ -94,6 +96,9 @@ class WebhookDispatcher(
         return obj.toString()
     }
 
+    /** Slack treats `<...>` as a mention/link (`<!channel>`); an agent-chosen path must stay plain text. */
+    private fun slackEscape(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
     internal fun sign(secret: String, payload: ByteArray): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
@@ -102,25 +107,30 @@ class WebhookDispatcher(
 
     private suspend fun deliver(t: Target, e: SvodEvent) {
         val payload = body(t.hook, e).toByteArray(Charsets.UTF_8)
-        val delivery = UUID.randomUUID().toString()
+        // The request is immutable, so it (and its signature) is built once and reused by every attempt.
+        val req = try {
+            HttpRequest.newBuilder(URI.create(t.hook.url.trim()))
+                .timeout(Duration.ofSeconds(t.hook.timeoutSeconds.toLong()))
+                .header("Content-Type", "application/json")
+                .header("User-Agent", "svod-engine/${SvodNode.ENGINE_VERSION}")
+                .header("X-Svod-Event", e.type)
+                .header("X-Svod-Delivery", UUID.randomUUID().toString())
+                .apply { t.secret?.let { header("X-Svod-Signature", sign(it, payload)) } }
+                .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
+                .build()
+        } catch (x: Exception) {
+            log.warn("webhook #{} skipped {}: {}", t.index, e.type, x.javaClass.simpleName)
+            return
+        }
         var wait = backoffMillis
         for (attempt in 1..maxAttempts) {
-            val retry: Boolean
-            try {
+            val retry = try {
                 guard.check(t.hook.url)
-                val req = HttpRequest.newBuilder(URI.create(t.hook.url.trim()))
-                    .timeout(Duration.ofSeconds(t.hook.timeoutSeconds.toLong()))
-                    .header("Content-Type", "application/json")
-                    .header("User-Agent", "svod-engine/${SvodNode.ENGINE_VERSION}")
-                    .header("X-Svod-Event", e.type)
-                    .header("X-Svod-Delivery", delivery)
-                    .apply { t.secret?.let { header("X-Svod-Signature", sign(it, payload)) } }
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
-                    .build()
-                val code = http.send(req, HttpResponse.BodyHandlers.discarding()).statusCode()
+                // sendAsync + await, so stop() cancels an in-flight request instead of waiting out its timeout.
+                val code = http.sendAsync(req, HttpResponse.BodyHandlers.discarding()).await().statusCode()
                 if (code in 200..299) return
-                retry = code == 429 || code >= 500
                 log.warn("webhook #{} got HTTP {} for {} (attempt {}/{})", t.index, code, e.type, attempt, maxAttempts)
+                code == 429 || code >= 500
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
             } catch (x: RemoteGuard.Refused) {
@@ -128,12 +138,11 @@ class WebhookDispatcher(
                 return
             } catch (x: Exception) {
                 log.warn("webhook #{} delivery of {} failed: {} (attempt {}/{})", t.index, e.type, x.javaClass.simpleName, attempt, maxAttempts)
-                // an IO error or timeout is retried
-                if (attempt < maxAttempts) { delay(wait); wait *= 2 }
-                continue
+                true // an IO error or timeout is retried
             }
-            if (!retry) return
-            if (attempt < maxAttempts) { delay(wait); wait *= 2 }
+            if (!retry || attempt == maxAttempts) return
+            delay(wait)
+            wait *= 2
         }
     }
 }

@@ -594,6 +594,9 @@ data class SvodConfig(
                     (!uri.scheme.equals("http", true) && !uri.scheme.equals("https", true)) ->
                     errors += "$p.url must be an absolute http or https URL with a host"
                 uri.rawUserInfo != null -> errors += "$p.url must not embed credentials; use secretRef for a signing secret"
+                // RemoteGuard refuses every non-https URL then, so an http hook would never deliver.
+                denyPrivateRemotes && !uri.scheme.equals("https", true) ->
+                    errors += "$p.url must be https while denyPrivateRemotes is on"
             }
             if (h.events.isEmpty()) errors += "$p.events must list at least one event"
             for (e in h.events) if (e !in WEBHOOK_EVENTS) errors += "$p.events has unknown event '${e.take(64)}'; known: $WEBHOOK_EVENTS"

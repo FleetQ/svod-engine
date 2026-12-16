@@ -140,6 +140,22 @@ class WebhookDispatcherTest {
     }
 
     @Test
+    fun `slack text escapes mentions and a person's author name is never sent as agent`() {
+        val d = WebhookDispatcher(CoroutineScope(Dispatchers.Default), EventBus(), emptyList(), RemoteGuard.OFF)
+        val e = SvodEvent(
+            EventTypes.COMMIT_CREATED, 1L,
+            kotlinx.serialization.json.buildJsonObject {
+                put("path", kotlinx.serialization.json.JsonPrimitive("notes/<!channel>&.md"))
+                put("author", kotlinx.serialization.json.JsonPrimitive("Jane Doe"))
+            },
+        )
+        val text = Json.parseToJsonElement(d.body(hook("http://x", format = "slack"), e)).jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue("<!channel>" !in text && "&lt;!channel&gt;&amp;" in text, text)
+        assertTrue("Jane Doe" !in text, text)
+        assertNull(Json.parseToJsonElement(d.body(hook("http://x"), e)).jsonObject["agent"])
+    }
+
+    @Test
     fun `an unreachable receiver never throws and the slack format sends text`() {
         withDispatcher(listOf(hook("http://127.0.0.1:1/x"))) { bus ->
             bus.publish(EventTypes.COMMIT_CREATED) { }

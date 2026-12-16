@@ -25,6 +25,9 @@ class SvodConfigTest {
         assertTrue(hookErrors(goodHook().copy(events = listOf("nope"))).any { it.contains("unknown event") })
         assertTrue(hookErrors(goodHook().copy(secretRef = "raw-secret")).any { it.contains("secretRef") })
         assertTrue(hookErrors(goodHook().copy(format = "teams")).any { it.contains("format") })
+        val httpHook = goodHook().copy(url = "http://example.com/hook")
+        assertTrue(base().copy(denyPrivateRemotes = true, webhooks = listOf(httpHook)).validate().any { it.contains("must be https") })
+        assertTrue(hookErrors(httpHook).none { it.contains("webhooks[0].url") })
         val withQuery = hookErrors(goodHook().copy(url = "ftp://example.com/x?token=QUERYSECRET"))
         assertTrue(withQuery.none { it.contains("QUERYSECRET") }, withQuery.toString())
     }
