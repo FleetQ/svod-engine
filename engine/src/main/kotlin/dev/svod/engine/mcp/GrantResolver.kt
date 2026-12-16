@@ -39,4 +39,9 @@ object GrantResolver {
         return if (effective.covers(required)) null
         else "agent '${agent.agentId}' (role ${effective.label} in vault '$vault') may not call '$tool'"
     }
+
+    /** null = allowed; otherwise the denial. A vault published read-only allows only READER tools, for every agent. */
+    fun denyReadOnly(vault: String, tool: String, readOnlyVaults: Set<String>): String? =
+        if (vault !in readOnlyVaults || REQUIRED[tool] == GrantRole.READER) null
+        else "vault '$vault' is published read-only; '$tool' is not allowed"
 }

@@ -125,6 +125,11 @@ not a running, unlocked host.
   answered like a tool that does not exist. For least privilege, `agents[].tools` narrows an agent
   further to a named list of tools. It is applied on top of the role and never grants a tool the
   role denies, and an unknown tool name stops the engine from starting.
+- **Read-only vaults.** A vault with `readOnly: true` in its `vaults[]` entry is published read-only
+  for every MCP agent: only the reading tools work on it, whatever the agent's role or grant,
+  maintainer included, and a cross-vault `move` into it is refused too. It is not an App API or
+  filesystem lock: people with editor or admin keys, sync and source sync still change the vault,
+  and that is how updates are published.
 - **People (App API).** Personal keys are `svk_`-prefixed, 256 random bits from `SecureRandom`
   ([`lifecycle/UserController.kt`](../engine/src/main/kotlin/dev/svod/engine/lifecycle/UserController.kt)).
   The config holds only a reference to the key: `env:`, `file:` or `keychain:`.

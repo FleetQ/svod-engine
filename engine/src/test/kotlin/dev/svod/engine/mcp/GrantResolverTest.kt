@@ -20,6 +20,20 @@ class GrantResolverTest {
     private val writes = listOf("write", "edit", "move", "delete", "restore", "remember", "extract_memories")
 
     @Test
+    fun `read-only vault allows only reader tools and denies unknown tools`() {
+        val ro = setOf("refs")
+        reads.forEach { assertNull(GrantResolver.denyReadOnly("refs", it, ro), it) }
+        (writes + "promote" + "no_such_tool").forEach {
+            val msg = GrantResolver.denyReadOnly("refs", it, ro)
+            assertTrue(msg != null && msg.contains("read-only") && msg.contains("'$it'"), "$it: $msg")
+        }
+        (reads + writes + "promote").forEach {
+            assertNull(GrantResolver.denyReadOnly("work", it, ro), it)
+            assertNull(GrantResolver.denyReadOnly("refs", it, emptySet()), it)
+        }
+    }
+
+    @Test
     fun `table has exactly the ADR tools`() {
         assertEquals((reads + writes + "promote").toSet(), GrantResolver.REQUIRED.keys)
     }

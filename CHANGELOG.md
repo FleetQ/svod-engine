@@ -7,6 +7,8 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Per-vault `readOnly` config flag (default false): MCP agents may only call reader tools on that vault, whatever
+  their role or grant. The App API, sync and source sync can still change it.
 - `svod-engine agent-report <config.json> [--since <date|instant>] [--json]` (engine stopped, read-only) shows per
   agent its commits, notes created, changed, deleted, moved and restored, the notes it last changed that wait for
   review, and its audit-log outcomes; commits by people count as one "others" number.

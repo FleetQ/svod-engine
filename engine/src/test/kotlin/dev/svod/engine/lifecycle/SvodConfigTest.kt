@@ -65,6 +65,18 @@ class SvodConfigTest {
     }
 
     @Test
+    fun `vault readOnly parses from JSON and defaults to false`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val cfg = json.decodeFromString(
+            SvodConfig.serializer(),
+            """{"vaults":[{"id":"refs","path":"/tmp/refs","readOnly":true},{"id":"work","path":"/tmp/work"}]}""",
+        )
+        assertEquals(listOf(true, false), cfg.resolvedVaults().map { it.readOnly })
+        assertEquals(listOf("refs"), cfg.resolvedVaults().filter { it.readOnly }.map { it.id })
+        assertEquals(false, base().resolvedVaults().single().readOnly)
+    }
+
+    @Test
     fun `memory extraction defaults to none`() {
         val cfg = base()
         assertEquals("none", cfg.memory.extractionProvider)
