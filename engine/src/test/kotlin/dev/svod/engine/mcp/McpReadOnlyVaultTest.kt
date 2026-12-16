@@ -81,24 +81,30 @@ class McpReadOnlyVaultTest {
         val revP = personal.engine.read("p.md")!!.revision
         for (token in listOf("bare", "maint")) {
             val c = connect(port, token)
-            val calls = listOf(
-                "write" to mapOf("vault" to "refs", "path" to "new.md", "content" to "x"),
-                "edit" to mapOf("vault" to "refs", "path" to "a.md", "expectedRevision" to revA),
-                "delete" to mapOf("vault" to "refs", "path" to "a.md", "expectedRevision" to revA),
-                "move" to mapOf("vault" to "refs", "from" to "a.md", "to" to "b.md", "expectedRevision" to revA),
-                "move" to mapOf("vault" to "personal", "toVault" to "refs", "from" to "p.md", "to" to "in/p.md", "expectedRevision" to revP),
-            )
-            for ((tool, args) in calls) {
-                val r = c.callTool(tool, args)
-                assertEquals(true, r.isError, "$token $tool: ${r.text()}")
-                assertTrue(r.text().contains("read-only"), "$token $tool: ${r.text()}")
-            }
-            val read = c.callTool("read", mapOf("vault" to "refs", "path" to "a.md"))
-            assertTrue(read.isError != true, read.text())
-            assertTrue(read.text().contains("alpha"), read.text())
-            // the other vault is unaffected
-            val w = c.callTool("write", mapOf("vault" to "personal", "path" to "$token.md", "content" to "ok"))
-            assertTrue(w.isError != true, w.text())
+            try {
+                val calls = listOf(
+                    "write" to mapOf("vault" to "refs", "path" to "new.md", "content" to "x"),
+                    "edit" to mapOf("vault" to "refs", "path" to "a.md", "oldString" to "alpha", "newString" to "beta", "expectedRevision" to revA),
+                    "delete" to mapOf("vault" to "refs", "path" to "a.md", "expectedRevision" to revA),
+                    "move" to mapOf("vault" to "refs", "from" to "a.md", "to" to "b.md", "expectedRevision" to revA),
+                    "move" to mapOf("vault" to "personal", "toVault" to "refs", "from" to "p.md", "to" to "in/p.md", "expectedRevision" to revP),
+                    "restore" to mapOf("vault" to "refs", "trashPath" to ".trash/a.md"),
+                    "remember" to mapOf("vault" to "refs", "content" to "a durable fact"),
+                    "extract_memories" to mapOf("vault" to "refs", "transcript" to "user: hi"),
+                    "promote" to mapOf("vault" to "refs", "from" to "messy/d.md", "to" to "d.md"),
+                )
+                for ((tool, args) in calls) {
+                    val r = c.callTool(tool, args)
+                    assertEquals(true, r.isError, "$token $tool: ${r.text()}")
+                    assertTrue(r.text().contains("read-only"), "$token $tool: ${r.text()}")
+                }
+                val read = c.callTool("read", mapOf("vault" to "refs", "path" to "a.md"))
+                assertTrue(read.isError != true, read.text())
+                assertTrue(read.text().contains("alpha"), read.text())
+                // the other vault is unaffected
+                val w = c.callTool("write", mapOf("vault" to "personal", "path" to "$token.md", "content" to "ok"))
+                assertTrue(w.isError != true, w.text())
+            } finally { c.close() }
         }
         assertNull(refs.engine.read("new.md"))
         assertNull(refs.engine.read("b.md"))
