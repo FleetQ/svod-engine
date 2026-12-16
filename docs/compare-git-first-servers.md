@@ -17,7 +17,8 @@ agent-memory-mcp, which is covered in [Svod vs Memmo and agent-memory-mcp](compa
   create, update, delete and move is a commit. ⚠️ mnemonic is reported to keep memories as Markdown
   with YAML frontmatter, in a git project (as of 2026-12-13).
 - **The same file format.** ⚠️ memory-mcp is reported to keep memories as Markdown with YAML
-  frontmatter (as of 2026-12-13), so notes from either tool can be moved over; see
+  frontmatter (as of 2026-12-13); whether it keeps them in git is not reported. Notes from either
+  tool can be moved over; see
   [Moving from a Markdown memory server](migrate-from-markdown-memory.md).
 
 ## Decision points side by side
@@ -36,10 +37,11 @@ agent-memory-mcp, which is covered in [Svod vs Memmo and agent-memory-mcp](compa
 
 ## When mnemonic or memory-mcp fits better
 
-- ⚠️ **A single Rust binary with hybrid search.** memory-mcp is reported to be written in Rust and to
-  offer hybrid search (as of 2026-12-13). Svod is heavier to run: it is a JVM service.
-- ⚠️ **A mature, very active git and Markdown project.** mnemonic is reported to be an active git and
-  Markdown project with about 895 commits (as of 2026-12-13).
+- ⚠️ **Rust with hybrid search.** memory-mcp is reported to be written in Rust and to offer hybrid
+  search (as of 2026-12-13). Svod's default build is a bundled JVM app; its native single executable
+  needs no JVM but has no in-process `onnx-local` semantic search.
+- ⚠️ **An active git and Markdown project.** mnemonic is reported to be an active git and Markdown
+  project with about 895 commits (as of 2026-12-13).
 
 ## Where Svod has gaps
 

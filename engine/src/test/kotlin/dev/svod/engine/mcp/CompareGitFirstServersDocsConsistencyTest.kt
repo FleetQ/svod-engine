@@ -89,8 +89,6 @@ class CompareGitFirstServersDocsConsistencyTest {
             "hash-less lines at the start",
         )
 
-        val DATE = Regex("""\b\d{4}-\d{2}-\d{2}\b""")
-
         val URL = Regex("""https?://""")
 
         /** The tool names a WRITE agent sees over a stateless tools/list, fetched once per test class. */
@@ -255,11 +253,6 @@ class CompareGitFirstServersDocsConsistencyTest {
         assertTrue("adr/0020-" in sources, "$PAGE '## Sources and date' must link ADR-0020")
         assertTrue("LICENSE" in sources, "$PAGE '## Sources and date' must link the LICENSE")
         assertTrue("migrate-from-markdown-memory.md" in sources, "$PAGE '## Sources and date' must link the migration guide")
-        val sourceLines = sectionLines("Sources and date")
-        val undated = page.lines().withIndex()
-            .filter { (i, line) -> URL.containsMatchIn(line) && i !in sourceLines && !DATE.containsMatchIn(line) }
-            .map { (i, line) -> "line ${i + 1}: '${line.trim()}'" }
-        assertTrue(undated.isEmpty(), "$PAGE links outside '## Sources and date' must carry a date: $undated")
         assertTrue(!URL.containsMatchIn(page), "$PAGE must not carry repository URLs for mnemonic or memory-mcp")
     }
 }
