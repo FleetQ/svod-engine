@@ -430,6 +430,17 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `the Connecting an LLM agent section links the connect-clients page`() {
+        val lines = readme.lines()
+        val start = lines.indexOfFirst { it.trim() == "### Connecting an LLM agent" }
+        assertTrue(start >= 0, "README has no '### Connecting an LLM agent' section")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("#### ") || lines[it].startsWith("## ") } ?: lines.size
+        val text = lines.subList(start, end).joinToString("\n")
+        assertTrue("](docs/connect-clients.md)" in text, "README '### Connecting an LLM agent' does not link docs/connect-clients.md")
+        assertTrue(Files.exists(repoRoot.resolve("docs/connect-clients.md")), "docs/connect-clients.md does not exist")
+    }
+
+    @Test
     fun `README has a Find Svod in MCP directories section that links server json`() {
         val text = section("Find Svod in MCP directories")
         assertTrue("`server.json`" in text, "README '## Find Svod in MCP directories' does not name `server.json`")

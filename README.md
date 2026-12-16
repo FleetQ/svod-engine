@@ -241,7 +241,8 @@ Point any MCP-capable client (Claude Desktop/Code, Cursor, OpenAI Codex CLI, VS 
 Windsurf, Gemini CLI, or an agent framework such as LangGraph,
 the OpenAI Agents SDK, the Vercel AI SDK or Mastra) at the engine's **MCP endpoint** and authenticate
 with one of the bearer tokens from your config's `agents` list. For copy-paste framework setups, see
-[Use Svod from your agent framework](docs/integrations-agent-frameworks.md).
+[Use Svod from your agent framework](docs/integrations-agent-frameworks.md). For one page per MCP client
+with a check-it-works step, see [Connect your MCP client](docs/connect-clients.md).
 
 - **URL:** `http://127.0.0.1:7518/mcp` (streamable HTTP; HTTPS when `mcpTls` is configured — required
   for any non-loopback access).
