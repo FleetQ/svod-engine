@@ -18,6 +18,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.Test
@@ -38,7 +39,7 @@ class McpReadOnlyVaultTest {
     }
 
     private fun io.modelcontextprotocol.kotlin.sdk.types.CallToolResult.text(): String =
-        (content.firstOrNull { it is TextContent } as TextContent).text!!
+        content.filterIsInstance<TextContent>().firstOrNull()?.text ?: "<no text content>"
 
     private val agents = listOf(
         AgentRegistry.AgentSpec("bare", "bare", AgentRole.WRITE, name = "Bare", email = "bare@agents.test", vaults = listOf("personal", "refs")),
@@ -107,6 +108,7 @@ class McpReadOnlyVaultTest {
             server.stop()
             indexes.values.forEach { it.close() }
             engines.values.forEach { it.close() }
+            scope.cancel()
         }
     }
 }
