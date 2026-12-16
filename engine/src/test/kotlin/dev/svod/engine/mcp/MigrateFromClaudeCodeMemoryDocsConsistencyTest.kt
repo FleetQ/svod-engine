@@ -3,6 +3,7 @@ package dev.svod.engine.mcp
 import dev.svod.engine.Command
 import dev.svod.engine.migrate.ClaudeMemoryImport
 import dev.svod.engine.parseCommand
+import dev.svod.engine.usageText
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -141,6 +142,7 @@ class MigrateFromClaudeCodeMemoryDocsConsistencyTest {
 
     @Test
     fun `the import command line matches the engine usage`() {
+        assertTrue("svod-engine $USAGE" in usageText(), "the engine's usage no longer contains 'svod-engine $USAGE'")
         assertTrue(USAGE in page, "$PAGE must contain the usage '$USAGE'")
         assertTrue("`${ClaudeMemoryImport.TAG}`" in page, "$PAGE must name the default prefix `${ClaudeMemoryImport.TAG}`")
         assertTrue("import: " in page && "imported," in page && "unchanged," in page && "skipped" in page,
@@ -169,6 +171,10 @@ class MigrateFromClaudeCodeMemoryDocsConsistencyTest {
     fun `the page does not claim the import goes through review`() {
         val review = section(page, "Reviewing what you imported", PAGE)
         assertTrue("claude-memory-import" in review, "$PAGE review section must name the author 'claude-memory-import'")
+        // The importer writes straight into the vault: say so, and never offer a review flag it does not have.
+        assertTrue("do not go through the review queue" in review, "$PAGE must say imports do not go through the review queue")
+        val reviewFlag = codeOf(page).filter { "import-claude-memory" in it && "--review" in it }
+        assertTrue(reviewFlag.isEmpty(), "$PAGE offers a --review flag import-claude-memory does not have: $reviewFlag")
         assertTrue(
             "svod-engine agent-report" in review || "svod-engine undo-agent" in review,
             "$PAGE review section must name `svod-engine agent-report` or `svod-engine undo-agent`",

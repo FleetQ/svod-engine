@@ -5,7 +5,9 @@ Svod vault. It uses the `svod-engine import-claude-memory` command that Svod alr
 
 ## Where Claude Code keeps memory
 
-Claude Code keeps auto-memory per project in `~/.claude/projects/<project>/memory/`. Each memory is
+Claude Code keeps auto-memory per project in `~/.claude/projects/<project>/memory/`, where
+`<project>` is the project's path with its separators turned into dashes (run `ls ~/.claude/projects`
+to find yours). Each memory is
 one Markdown file with `name`, `description` and `metadata.type` frontmatter, and a `MEMORY.md` file
 indexes them. Open a few of your own files before you import, because the layout can change between
 Claude Code versions.
@@ -29,15 +31,16 @@ the notes land in; it defaults to `claude-memory`. For example:
 svod-engine import-claude-memory config.json ~/.claude/projects/my-project/memory
 ```
 
-It prints one line:
+It prints a summary line, plus a second line listing the skipped paths when any were skipped:
 
 ```
 import: 12 imported, 0 unchanged, 1 skipped
+  skipped (present-but-differs / blocked): claude-memory/notes.md
 ```
 
 Re-running is safe: a note whose content is unchanged is reported as unchanged, and a note that
-already exists with different content is skipped and never overwritten. The skipped paths are listed
-under the line.
+already exists with different content is skipped and never overwritten. Symlinks, unreadable files
+and writes the vault refuses (for example by secret scanning) are reported as skipped too.
 
 There is no App API import format for Claude Code memory; the command line is the only route.
 
@@ -46,12 +49,12 @@ There is no App API import format for Claude Code memory; the command line is th
 - **Notes under `claude-memory/`** (or under `into`), one per memory file, with frontmatter and body
   kept.
 - **Tags.** `tags: [claude-memory, <type>]` is added, with the type taken from `metadata.type` or
-  `type`. If the frontmatter already has `tags` or `tag`, or cannot be parsed, it is kept byte for
-  byte.
+  `type`. If the frontmatter is missing, already has `tags` or `tag`, or cannot be parsed, the file
+  is kept byte for byte.
 - **Links.** A `[[name]]` link to another memory's `name` is rewritten to `[[path|name]]` so it
   resolves in the vault.
 - **MEMORY.md.** The top-level `MEMORY.md` index is skipped. One in a subfolder is imported.
-- **Symlinks** are not followed.
+- **Symlinks** are not followed; each one is listed as skipped.
 
 ## What is not imported
 
