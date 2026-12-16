@@ -59,8 +59,11 @@ class ConnectClientsDocsConsistencyTest {
         assertTrue(snippets.isNotEmpty())
         snippets.forEach { s ->
             val text = section(s.client)
-            val where = s.where.removePrefix("add to ").trim()
-            assertTrue(where in text.replace("`", ""),"$PAGE '## ${s.client}' does not name '$where'")
+            val leadIn = "${s.where}:"
+            assertTrue(
+                text.replace("`", "").lines().any { it.trim() == leadIn },
+                "$PAGE '## ${s.client}' has no '$leadIn' line",
+            )
             val match = blocks(text).firstOrNull { it.lang == s.lang }
             assertTrue(match != null, "$PAGE '## ${s.client}' has no ```${s.lang} block")
             assertEquals(s.body.trim(), match.body.trim(), "$PAGE '## ${s.client}' snippet differs from ConfigInit.clientSnippets")
@@ -78,7 +81,7 @@ class ConnectClientsDocsConsistencyTest {
     fun `the page names the MCP url and uses only the placeholder token`() {
         assertTrue(ConfigInit.mcpUrl(defaults) in page, "$PAGE does not name ${ConfigInit.mcpUrl(defaults)}")
         assertFalse("friday-" in page, "$PAGE contains a 'friday-' sample token")
-        val bearers = Regex("""Bearer\s+([A-Za-z0-9_-]+)""").findAll(page).map { it.groupValues[1] }.toList()
+        val bearers = Regex("""Bearer\s+([^"`\s]+)""").findAll(page).map { it.groupValues[1] }.toList()
         assertTrue(bearers.isNotEmpty())
         assertTrue(bearers.all { it == TOKEN }, "$PAGE has a Bearer value other than $TOKEN: ${bearers.filter { it != TOKEN }}")
     }

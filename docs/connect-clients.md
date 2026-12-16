@@ -5,7 +5,7 @@ Copy-paste setup for every MCP client Svod supports, then a short check that it 
 ## Before you start
 
 - `svod-engine init ~/svod` prints these blocks filled in with your real token. Use that output if you can.
-- Start the engine. Its MCP endpoint is `http://127.0.0.1:7518/mcp`.
+- Start the engine with `svod-engine ~/svod/config.json`. Its MCP endpoint is `http://127.0.0.1:7518/mcp`.
 - Replace `PASTE-YOUR-AGENT-TOKEN` with the `token` of an agent in your config's `agents` list. The token is the
   identity: its `agentId` becomes the git commit author and its `role` (`WRITE` or `READ_ONLY`) gates writes.
 
@@ -128,10 +128,12 @@ Or install the extension with `gemini extensions install https://github.com/Flee
 
 ## Check it works
 
-1. Run `svod-engine doctor ~/svod/config.json`. Every check should be ok and the exit code 0.
+1. Run `svod-engine doctor ~/svod/config.json`. No check should say `FAIL` and the exit code should be 0. With the
+   engine running, doctor warns that an engine is already running and that its ports are in use. That is expected here.
 2. Run `curl -s http://127.0.0.1:7517/ready`. It should return `"ready":true`.
 3. Restart your client and ask the agent to call `remember` with a test fact, then `search` for it.
-4. Run `git -C <your vault> log --oneline`. The newest commit is authored by your agent's `agentId`.
+4. Run `git -C ~/svod/vault log -1 --format='%an <%ae> %s'`. The newest commit is authored by your agent: its `name`
+   (`agentId` if it has none) and `<agentId>@agents.svod.local` unless the agent sets an `email`.
 
 If it fails:
 
