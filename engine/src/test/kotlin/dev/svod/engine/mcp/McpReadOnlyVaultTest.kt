@@ -71,22 +71,26 @@ class McpReadOnlyVaultTest {
 
             for (agent in listOf("bare", "maint")) {
                 val c = connect(server.port, agent)
-                val calls = listOf(
-                    "write" to mapOf("vault" to "refs", "path" to "b.md", "content" to "x"),
-                    "edit" to mapOf("vault" to "refs", "path" to "a.md", "oldString" to "body", "newString" to "x", "expectedRevision" to rev),
-                    "delete" to mapOf("vault" to "refs", "path" to "a.md", "expectedRevision" to rev),
-                    "move" to mapOf("vault" to "refs", "from" to "a.md", "to" to "c.md", "expectedRevision" to rev),
-                    "move" to mapOf("vault" to "personal", "toVault" to "refs", "from" to "p.md", "to" to "p.md", "expectedRevision" to pRev),
-                    "promote" to mapOf("vault" to "refs", "from" to "a.md", "to" to "b.md", "expectedRevision" to rev),
-                )
-                for ((tool, args) in calls) {
-                    val r = c.callTool(tool, args)
-                    assertEquals(true, r.isError, "$agent $tool: ${r.text()}")
-                    assertTrue(r.text().contains("published read-only"), "$agent $tool: ${r.text()}")
-                }
-                val read = c.callTool("read", mapOf("vault" to "refs", "path" to "a.md"))
-                assertTrue(read.isError != true, read.text())
-                assertTrue(read.text().contains("body"), read.text())
+                try {
+                    val calls = listOf(
+                        "write" to mapOf("vault" to "refs", "path" to "b.md", "content" to "x"),
+                        "edit" to mapOf("vault" to "refs", "path" to "a.md", "oldString" to "body", "newString" to "x", "expectedRevision" to rev),
+                        "delete" to mapOf("vault" to "refs", "path" to "a.md", "expectedRevision" to rev),
+                        "move" to mapOf("vault" to "refs", "from" to "a.md", "to" to "c.md", "expectedRevision" to rev),
+                        "move" to mapOf("vault" to "personal", "toVault" to "refs", "from" to "p.md", "to" to "p.md", "expectedRevision" to pRev),
+                        "promote" to mapOf("vault" to "refs", "from" to "a.md", "to" to "b.md", "expectedRevision" to rev),
+                        "restore" to mapOf("vault" to "refs", "trashPath" to ".trash/a.md"),
+                        "remember" to mapOf("vault" to "refs", "content" to "a fact"),
+                    )
+                    for ((tool, args) in calls) {
+                        val r = c.callTool(tool, args)
+                        assertEquals(true, r.isError, "$agent $tool: ${r.text()}")
+                        assertTrue(r.text().contains("published read-only"), "$agent $tool: ${r.text()}")
+                    }
+                    val read = c.callTool("read", mapOf("vault" to "refs", "path" to "a.md"))
+                    assertTrue(read.isError != true, read.text())
+                    assertTrue(read.text().contains("body"), read.text())
+                } finally { c.close() }
             }
 
             assertEquals(head, refs.head())
@@ -94,8 +98,11 @@ class McpReadOnlyVaultTest {
             assertNull(refs.read("b.md"))
 
             // the other vault stays writable
-            val ok = connect(server.port, "bare").callTool("write", mapOf("vault" to "personal", "path" to "q.md", "content" to "# Q"))
-            assertTrue(ok.isError != true, ok.text())
+            val w = connect(server.port, "bare")
+            try {
+                val ok = w.callTool("write", mapOf("vault" to "personal", "path" to "q.md", "content" to "# Q"))
+                assertTrue(ok.isError != true, ok.text())
+            } finally { w.close() }
         } finally {
             server.stop()
             indexes.values.forEach { it.close() }

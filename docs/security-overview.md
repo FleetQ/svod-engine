@@ -116,7 +116,8 @@ not a running, unlocked host.
 ## Authentication and access control
 
 - **Read-only vaults (MCP).** A vault with `"readOnly": true` in its `vaults[]` entry accepts only reader
-  tools (read, search, context_pack, graph, history) from every MCP agent; write, edit, move in or out,
+  tools (read, list, tree, search, grep, context_pack, history, diff, get_revision, blame, link,
+  recent_changes and the graph tools) from every MCP agent; write, edit, move in or out,
   delete, restore, remember, extract_memories, promote and unknown tools are refused whatever the agent's
   role or grant, maintainer included. It is not an App API or filesystem lock: people with editor or admin
   keys, sync and source sync still change the vault, which is how updates are published.

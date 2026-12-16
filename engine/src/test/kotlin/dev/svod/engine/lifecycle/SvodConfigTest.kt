@@ -21,6 +21,9 @@ class SvodConfigTest {
             """{"vaults":[{"id":"refs","path":"/tmp/refs","readOnly":true},{"id":"work","path":"/tmp/work"}]}""",
         )
         assertEquals(mapOf("refs" to true, "work" to false), cfg.resolvedVaults().associate { it.id to it.readOnly })
+        // Runtime config edits rewrite the file through toJson: the flag must survive that.
+        val rewritten = json.decodeFromString(SvodConfig.serializer(), SvodConfig.toJson(cfg))
+        assertEquals(mapOf("refs" to true, "work" to false), rewritten.resolvedVaults().associate { it.id to it.readOnly })
         val old = json.decodeFromString(SvodConfig.serializer(), """{"vaults":[{"id":"a","path":"/tmp/a"}]}""")
         assertEquals(false, old.resolvedVaults().single().readOnly)
         assertEquals(false, base().resolvedVaults().single().readOnly)
