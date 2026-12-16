@@ -798,6 +798,8 @@ Want git-audited shared memory with one commit per change? See [Svod vs Medha](d
 
 Want git-first memory where writes are reviewable commits? See [Svod vs Hypermnesic](docs/compare-hypermnesic.md).
 
+Comparing git-first Markdown memory servers (mnemonic, memory-mcp)? See [Svod vs mnemonic and memory-mcp](docs/compare-git-first-servers.md).
+
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
 ---
