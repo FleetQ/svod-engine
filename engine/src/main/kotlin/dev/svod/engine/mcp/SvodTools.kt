@@ -1036,6 +1036,16 @@ class SvodTools(
                     )
                     eventBus.publish(EventTypes.AGENT_ACTIVITY) { put("agentId", agent.agentId); put("tool", "remember"); put("path", path); put("commit", outcome.commit); putVault() }
                     eventBus.publish(EventTypes.COMMIT_CREATED) { put("commit", outcome.commit); put("path", path); put("author", agent.author.name); put("agentId", agent.agentId); putVault() }
+                    if (st == "provisional") {
+                        // callerStatus "provisional" with no finding is how extract_memories calls this.
+                        val reason = when {
+                            personal.isNotEmpty() -> "personalData"
+                            rules.isNotEmpty() -> "contentRule"
+                            callerStatus == "provisional" -> "extracted"
+                            else -> "requireReview"
+                        }
+                        eventBus.publish(EventTypes.MEMORY_REVIEW_PENDING) { put("commit", outcome.commit); put("path", path); put("agentId", agent.agentId); put("tool", "remember"); put("reason", reason); putVault() }
+                    }
                     return ToolResult.ok {
                         put("status", "written"); put("path", path); put("type", t); put("memoryStatus", st)
                         put("revision", outcome.revisions[path]); put("commit", outcome.commit)
@@ -1265,6 +1275,12 @@ class SvodTools(
         eventBus.publish(EventTypes.COMMIT_CREATED) {
             put("commit", written.commit); put("path", written.path); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
         }
+        if (personal.isNotEmpty() || rules.isNotEmpty()) {
+            eventBus.publish(EventTypes.MEMORY_REVIEW_PENDING) {
+                put("commit", written.commit); put("path", written.path); put("agentId", agent.agentId); put("tool", "move")
+                put("reason", if (personal.isNotEmpty()) "personalData" else "contentRule"); putVault()
+            }
+        }
     }
 
     // ---- MCP resources (read-only; recall's visibility, not `read`'s) ----
@@ -1386,6 +1402,12 @@ class SvodTools(
                 }
                 eventBus.publish(EventTypes.COMMIT_CREATED) {
                     put("commit", outcome.commit); put("path", outcome.path); put("author", agent.author.name); put("agentId", agent.agentId); putVault()
+                }
+                if (personalData.isNotEmpty() || contentRules.isNotEmpty()) {
+                    eventBus.publish(EventTypes.MEMORY_REVIEW_PENDING) {
+                        put("commit", outcome.commit); put("path", outcome.path); put("agentId", agent.agentId); put("tool", tool)
+                        put("reason", if (personalData.isNotEmpty()) "personalData" else "contentRule"); putVault()
+                    }
                 }
                 ToolResult.ok {
                     put("path", outcome.path); put("revision", outcome.revision); put("commit", outcome.commit)

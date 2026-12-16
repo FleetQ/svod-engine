@@ -77,6 +77,8 @@ data class SvodConfig(
      * ([dev.svod.engine.sync.PinnedHttps]), and redirects are not followed. Default off: a LAN Gitea is legitimate.
      */
     val denyPrivateRemotes: Boolean = false,
+    /** Opt-in outbound webhooks for memory events (metadata only, never note text). Read at startup. */
+    val webhooks: List<WebhookSettings> = emptyList(),
     /** Auto-sync interval in seconds; 0 disables the background loop (manual sync only). */
     val syncIntervalSeconds: Int = 0,
     /** Optional off-site backup of every vault's canonical branch (disaster recovery). */
@@ -577,8 +579,42 @@ data class SvodConfig(
             b.syncBranch?.let { name -> syncBranchError(name)?.let { errors += "backup.syncBranch $it" } }
         }
         errors += contentRuleErrors()
+        errors += webhookErrors()
         return errors
     }
+
+    /** Problems in [webhooks]; a url's query and userinfo are never echoed. */
+    private fun webhookErrors(): List<String> {
+        val errors = mutableListOf<String>()
+        webhooks.forEachIndexed { i, h ->
+            val p = "webhooks[$i]"
+            val uri = runCatching { java.net.URI(h.url.trim()) }.getOrNull()
+            when {
+                uri == null || !uri.isAbsolute || uri.host.isNullOrBlank() ||
+                    (!uri.scheme.equals("http", true) && !uri.scheme.equals("https", true)) ->
+                    errors += "$p.url must be an absolute http or https URL with a host"
+                uri.rawUserInfo != null -> errors += "$p.url must not embed credentials; use secretRef for a signing secret"
+            }
+            if (h.events.isEmpty()) errors += "$p.events must list at least one event"
+            for (e in h.events) if (e !in WEBHOOK_EVENTS) errors += "$p.events has unknown event '${e.take(64)}'; known: $WEBHOOK_EVENTS"
+            h.secretRef?.let { r ->
+                if (SECRET_REF_PREFIXES.none { r.startsWith(it) }) errors += "$p.secretRef must be a reference (env:, file: or keychain:), never the secret itself"
+            }
+            if (h.format !in WEBHOOK_FORMATS) errors += "$p.format must be one of $WEBHOOK_FORMATS, was '${h.format.take(32)}'"
+            if (h.timeoutSeconds !in 1..30) errors += "$p.timeoutSeconds must be in 1..30, was ${h.timeoutSeconds}"
+        }
+        return errors
+    }
+
+    /** One outbound webhook: [events] are posted to [url] as JSON metadata, signed with HMAC-SHA256 when [secretRef] is set. */
+    @Serializable
+    data class WebhookSettings(
+        val url: String,
+        val events: List<String>,
+        val secretRef: String? = null,
+        val format: String = "json",
+        val timeoutSeconds: Int = 5,
+    )
 
     /** Problems in [contentRules]; a pattern is never echoed, only the rule's name. */
     private fun contentRuleErrors(): List<String> {
@@ -764,6 +800,8 @@ data class SvodConfig(
     companion object {
         val LOOPBACK = setOf("127.0.0.1", "::1", "localhost")
         val SECRET_REF_PREFIXES = listOf("env:", "file:", "keychain:")
+        val WEBHOOK_EVENTS = listOf("commit.created", "conflict", "agent.activity", "memory.review_pending", "sync.finished", "source.synced")
+        val WEBHOOK_FORMATS = listOf("json", "slack")
         val USER_ROLES = listOf("READER", "EDITOR")
         val USER_ID = Regex("^[a-z0-9][a-z0-9_-]*$")
         val CONTENT_RULE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")

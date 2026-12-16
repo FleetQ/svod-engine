@@ -13,6 +13,35 @@ class SvodConfigTest {
         agents = listOf(SvodConfig.AgentSettings("tok", "a1", "WRITE")),
     )
 
+    private fun hookErrors(h: SvodConfig.WebhookSettings) = base().copy(webhooks = listOf(h)).validate()
+    private fun goodHook() = SvodConfig.WebhookSettings("https://example.com/hook", listOf("conflict"))
+
+    @Test
+    fun `webhooks validation rejects bad urls, events, refs and formats`() {
+        for (u in listOf("ftp://example.com/x", "file:///etc/passwd", "", "  ", "https://user:pw@example.com/x")) {
+            assertTrue(hookErrors(goodHook().copy(url = u)).any { it.contains("webhooks[0].url") }, u)
+        }
+        assertTrue(hookErrors(goodHook().copy(events = emptyList())).any { it.contains("webhooks[0].events") })
+        assertTrue(hookErrors(goodHook().copy(events = listOf("nope"))).any { it.contains("unknown event") })
+        assertTrue(hookErrors(goodHook().copy(secretRef = "raw-secret")).any { it.contains("secretRef") })
+        assertTrue(hookErrors(goodHook().copy(format = "teams")).any { it.contains("format") })
+        val withQuery = hookErrors(goodHook().copy(url = "ftp://example.com/x?token=QUERYSECRET"))
+        assertTrue(withQuery.none { it.contains("QUERYSECRET") }, withQuery.toString())
+    }
+
+    @Test
+    fun `a valid webhooks list validates and round-trips through JSON`() {
+        val cfg = base().copy(
+            webhooks = listOf(
+                goodHook().copy(events = listOf("memory.review_pending", "conflict"), secretRef = "env:HOOK_SECRET", format = "slack"),
+            ),
+        )
+        assertEquals(emptyList(), cfg.validate())
+        val reloaded = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString(SvodConfig.serializer(), SvodConfig.toJson(cfg))
+        assertEquals(cfg.webhooks, reloaded.webhooks)
+    }
+
     @Test
     fun `a sane config validates`() {
         assertEquals(emptyList(), base().validate())

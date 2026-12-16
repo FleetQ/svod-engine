@@ -36,6 +36,7 @@ class SvodNode private constructor(
     private val sourceWatch: dev.svod.engine.sources.SourceWatchManager,
     private val ready: AtomicBoolean,
     private val ownsScope: CoroutineScope,
+    private val webhooks: dev.svod.engine.events.WebhookDispatcher? = null,
 ) : AutoCloseable {
 
     val appApiPort: Int get() = api.port
@@ -58,6 +59,7 @@ class SvodNode private constructor(
         stopped = true
         ready.set(false)
         // 1. stop accepting new work
+        runCatching { webhooks?.stop() }
         runCatching { sourceScheduler.stop() }
         runCatching { backupScheduler.stop() }
         runCatching { syncScheduler.stop() }
@@ -361,9 +363,15 @@ class SvodNode private constructor(
                 // as a coarse polling safety-net for hosts where native watching doesn't fire).
                 sourceWatch.start()
 
+                // Opt-in outbound webhooks; read at startup only.
+                val webhooks = if (config.webhooks.isEmpty()) null else
+                    dev.svod.engine.events.WebhookDispatcher(
+                        workScope, eventBus, config.webhooks, dev.svod.engine.sync.RemoteGuard(config.denyPrivateRemotes),
+                    ).also { it.start() }
+
                 ready.set(true)
                 eventBus.publish(dev.svod.engine.events.EventTypes.ENGINE_STATUS) { put("status", "ready") }
-                return SvodNode(config, vaults, eventBus, mcp, api, backup, sourceScheduler, backupScheduler, syncScheduler, graphScheduler, sourceWatch, ready, workScope)
+                return SvodNode(config, vaults, eventBus, mcp, api, backup, sourceScheduler, backupScheduler, syncScheduler, graphScheduler, sourceWatch, ready, workScope, webhooks)
             } catch (t: Throwable) {
                 vaults.close()
                 throw t
