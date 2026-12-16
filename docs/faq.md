@@ -1,0 +1,36 @@
+# FAQ for buyers and security reviewers
+
+Short answers; each links to the source of record.
+
+## Where is my data stored?
+
+On the machine that runs the engine, not in a hosted service. Notes are plain Markdown in a git repository per vault, and the search index is derived data under the vault's `.svod/` directory. Engine logs go to `~/.svod/logs`. See [Data location](security-overview.md#data-location).
+
+## Is there telemetry?
+
+No usage or analytics telemetry. The only reporting is opt-in error reporting to Sentry, and it sends nothing unless the operator sets the `SENTRY_DSN` environment variable. See [Outbound connections](security-overview.md#outbound-connections).
+
+## What about embeddings: does my note text leave the machine?
+
+Not with the default. The default embedder `onnx-local` runs in-process, so note text stays on the machine. The first run downloads the model over HTTPS. The native-image binary does not serve `onnx-local`; use the JVM app-image for that ([ADR-0015](adr/0015-native-image-and-cross-platform-releases.md)). An Ollama or OpenAI-compatible embedder, a remote reranker, a graph-summary endpoint and a memory-extraction endpoint are opt-in, and each one receives note text at the endpoint the operator sets. The full list is in [Outbound connections](security-overview.md#outbound-connections).
+
+## What licence is it under?
+
+Apache-2.0. See the [LICENSE](../LICENSE) file and [ADR-0002](adr/0002-repo-split-and-license.md).
+
+## How do backups work?
+
+Backup is off by default. To turn it on, configure a per-vault `backup` git remote, as described in the [runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014) and [ADR-0014](adr/0014-per-vault-backup-and-mcp-vault-selection.md). The remote receives the vault's full git history.
+The engine does not encrypt data itself; it relies on host volume or full-disk encryption with a key you hold. See [Encryption at rest](security-overview.md#encryption-at-rest) and [ADR-0021](adr/0021-encryption-at-rest.md).
+
+## What happens if I leave?
+
+A vault is a plain git repository of Markdown and YAML files, so leaving is a `git clone` or a copy of the folder. The same folder opens in Obsidian, see [obsidian.md](obsidian.md). Notes you purged stay in git history, see [Deletion and retention](security-overview.md#deletion-and-retention).
+
+## Does it support SSO?
+
+No. People use personal API keys and agents use MCP bearer tokens. See the [At a glance](security-overview.md#at-a-glance) table.
+
+## Does it have security certifications?
+
+None: there is no SOC 2, ISO 27001 or HIPAA attestation. See the [At a glance](security-overview.md#at-a-glance) table.
