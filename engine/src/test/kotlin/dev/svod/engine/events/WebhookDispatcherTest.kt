@@ -140,7 +140,7 @@ class WebhookDispatcherTest {
     }
 
     @Test
-    fun `slack text escapes mentions and a person's author name is never sent as agent`() {
+    fun `slack text escapes mentions and agent falls back to the author`() {
         val d = WebhookDispatcher(CoroutineScope(Dispatchers.Default), EventBus(), emptyList(), RemoteGuard.OFF)
         val e = SvodEvent(
             EventTypes.COMMIT_CREATED, 1L,
@@ -151,8 +151,8 @@ class WebhookDispatcherTest {
         )
         val text = Json.parseToJsonElement(d.body(hook("http://x", format = "slack"), e)).jsonObject["text"]!!.jsonPrimitive.content
         assertTrue("<!channel>" !in text && "&lt;!channel&gt;&amp;" in text, text)
-        assertTrue("Jane Doe" !in text, text)
-        assertNull(Json.parseToJsonElement(d.body(hook("http://x"), e)).jsonObject["agent"])
+        assertTrue(text.endsWith(" by Jane Doe"), text)
+        assertEquals("Jane Doe", Json.parseToJsonElement(d.body(hook("http://x"), e)).jsonObject["agent"]!!.jsonPrimitive.content)
     }
 
     @Test

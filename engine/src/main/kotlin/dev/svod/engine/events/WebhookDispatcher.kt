@@ -78,8 +78,8 @@ class WebhookDispatcher(
 
     internal fun body(hook: SvodConfig.WebhookSettings, e: SvodEvent): String {
         fun str(k: String) = (e.data[k] as? JsonPrimitive)?.contentOrNull
-        // Only an agent id: `author` on a person's commit is that person's name, not an agent.
-        val agent = str("agentId")
+        // The agent id, else the commit's author (a person's App API write, or "external" from the watcher).
+        val agent = str("agentId") ?: str("author")
         if (hook.format == "slack") {
             val where = listOfNotNull(str("vault"), str("path")).joinToString(":")
             val text = "Svod: ${e.type}" + (if (where.isNotEmpty()) " $where" else "") + (agent?.let { " by $it" } ?: "")
