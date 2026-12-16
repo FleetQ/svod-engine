@@ -87,8 +87,10 @@ class SvodMcpServer(
      * memory for the life of the process (#37). A client that comes back gets 404 and re-initializes.
      */
     private val sessionIdleTtl: java.time.Duration = java.time.Duration.ofMinutes(DEFAULT_SESSION_IDLE_MINUTES.toLong()),
-    /** Milliseconds clock for session idle times (injectable for tests); then the vault ids published read-only. */
-    private val clock: () -> Long = System::currentTimeMillis, private val readOnlyVaults: () -> Set<String> = { emptySet() },
+    /** Milliseconds clock for session idle times; injectable for tests. */
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** The vault ids published read-only (`vaults[].readOnly`), read on every call. */
+    private val readOnlyVaults: () -> Set<String> = { emptySet() },
 ) {
     /** Single-vault convenience: one tool set for every vault id. */
     constructor(tools: SvodTools, registry: AgentRegistry, host: String = "127.0.0.1", requireReview: Boolean = true)
@@ -427,7 +429,7 @@ class SvodMcpServer(
             // Empty grants ⇒ no restriction (single-vault / back-compat); otherwise enforce the grant.
             if (agent.vaults.isNotEmpty() && target !in agent.vaults)
                 return null to ToolResult.denied("vault '$target' is not granted to agent '${agent.agentId}'").toCallToolResult()
-            (GrantResolver.deny(agent, target, tool) ?: GrantResolver.denyReadOnly(target, tool, readOnlyVaults()))?.let { return null to ToolResult.denied(it).toCallToolResult() }
+            roleDenial(agent, target, tool)?.let { return null to ToolResult.denied(it).toCallToolResult() }
             val t = toolsByVault(target) ?: return null to ToolResult.notFound("vault: $target").toCallToolResult()
             return t to null
         }
@@ -604,13 +606,16 @@ class SvodMcpServer(
         if (toVault == null || toVault == source) return t.move(agent, from, to, expected)
         if (agent.vaults.isNotEmpty() && toVault !in agent.vaults)
             return ToolResult.denied("vault '$toVault' is not granted to agent '${agent.agentId}'")
-        GrantResolver.deny(agent, toVault, "move")?.let { return ToolResult.denied(it) }
-        GrantResolver.denyReadOnly(toVault, "move", readOnlyVaults())?.let { return ToolResult.denied(it) }
+        roleDenial(agent, toVault, "move")?.let { return ToolResult.denied(it) }
         val target = toolsByVault(toVault) ?: return ToolResult.notFound("vault: $toVault")
         // Single-vault servers answer every id with the same tools: that is the same vault, a plain move.
         if (target === t) return t.move(agent, from, to, expected)
         return t.moveToVault(agent, from, to, expected, source, target, toVault)
     }
+
+    /** null = allowed; otherwise why [agent] may not call [tool] on [vault]: its grant role, then a read-only vault. */
+    private fun roleDenial(agent: AgentIdentity, vault: String, tool: String): String? =
+        GrantResolver.deny(agent, vault, tool) ?: GrantResolver.denyReadOnly(vault, tool, readOnlyVaults())
 
     /** The agent's resources in its main vault, or null when it may not call `read` there. */
     private fun resourcesFor(agent: AgentIdentity): ResourceAccess? {

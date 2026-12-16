@@ -79,17 +79,18 @@ class McpReadOnlyVaultTest {
             val c = connect(port, agent)
             val calls = listOf(
                 "write" to mapOf("vault" to "refs", "path" to "b.md", "content" to "x"),
-                "edit" to mapOf("vault" to "refs", "path" to "a.md", "oldText" to "hello", "newText" to "bye", "expectedRevision" to rev),
+                "edit" to mapOf("vault" to "refs", "path" to "a.md", "oldString" to "hello", "newString" to "bye", "expectedRevision" to rev),
                 "delete" to mapOf("vault" to "refs", "path" to "a.md", "expectedRevision" to rev),
                 "move" to mapOf("vault" to "refs", "from" to "a.md", "to" to "c.md", "expectedRevision" to rev),
+                "restore" to mapOf("vault" to "refs", "trashPath" to ".trash/a.md"),
                 "remember" to mapOf("vault" to "refs", "content" to "fact"),
-                "promote" to mapOf("vault" to "refs", "path" to "a.md"),
-                "no_such_tool" to mapOf("vault" to "refs"),
+                "promote" to mapOf("vault" to "refs", "from" to "messy/a.md", "to" to "a2.md"),
             )
+            // An unknown tool never reaches the vault checks over MCP; GrantResolverTest covers denyReadOnly for it.
             for ((tool, args) in calls) {
-                val r = runCatching { c.callTool(tool, args) }.getOrNull() ?: continue
+                val r = c.callTool(tool, args)
                 assertEquals(true, r.isError, "$agent $tool: ${r.text()}")
-                assertTrue(r.text().contains("read-only") || tool == "no_such_tool", "$agent $tool: ${r.text()}")
+                assertTrue(r.text().contains("read-only"), "$agent $tool: ${r.text()}")
             }
             val read = c.callTool("read", mapOf("vault" to "refs", "path" to "a.md"))
             assertTrue(read.isError != true, read.text())
