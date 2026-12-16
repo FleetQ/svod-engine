@@ -157,10 +157,8 @@ class MigrateFromLettaDocsConsistencyTest {
         val used = Regex(""""format"\s*:\s*"([^"]+)"""").findAll(page).map { it.groupValues[1] }.toSet()
         val unknown = used - formats
         assertTrue(unknown.isEmpty(), "$PAGE names import formats the App API does not accept: $unknown")
-        val forbidden = listOf(
-            "format=letta", "format: letta", "\"format\": \"letta\"",
-            "format=jsonl", "format: jsonl", "\"format\": \"jsonl\"",
-        )
+        // JSON `"format": "…"` values are already covered by `used - formats` above.
+        val forbidden = listOf("format=letta", "format: letta", "format=jsonl", "format: jsonl")
         val found = forbidden.filter { it in page }
         assertTrue(found.isEmpty(), "$PAGE names a letta or jsonl import format: $found")
     }

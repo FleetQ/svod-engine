@@ -47,8 +47,9 @@ instead of a second copy here.
 passages. Svod has no Letta import format, so do not wait for one. Use whatever export Letta
 documents today, and convert it by hand as below:
 
-1. Write each core memory block as one Markdown file named after its label, for example `human.md`
-   and `persona.md`, with the block text as the body:
+1. Write each core memory block as one Markdown file named after its label, in a folder per agent
+   so that two agents' `human` blocks do not land on the same path, for example
+   `agent-123/human.md` and `agent-123/persona.md`, with the block text as the body:
 
    ```markdown
    ---
@@ -59,20 +60,20 @@ documents today, and convert it by hand as below:
    The user prefers short status updates on Fridays.
    ```
 
-2. Write each archival passage as `archival/<passage id>.md`, with `created_at` and tags if the
-   passage has any:
+2. Write each archival passage as `archival/<passage id>.md`, with its creation time as `created`
+   (the key Svod's search date filters read) and tags if the passage has any:
 
    ```markdown
    ---
    source: letta
    letta_passage_id: passage-456
-   created_at: 2026-01-15T10:00:00Z
+   created: 2026-01-15T10:00:00Z
    tags: [work, project-x]
    ---
    Project X ships in March.
    ```
 
-3. Keep all the files in one folder. Stable names mean a second export lands on the same paths
+3. Keep all the files under one folder. Stable names mean a second export lands on the same paths
    and is not imported twice.
 
 ## Importing into Svod
@@ -88,9 +89,12 @@ svod-engine import <config.json> <folder> letta
 - The files are copied as they are, frontmatter included, through the single writer. The import is
   committed to git in batches, and the notes are indexed for search.
 - Running the import again is safe: a note whose content is unchanged is left alone, and a note
-  whose content differs is skipped and never overwritten, so edit that note in Svod.
+  whose content differs is skipped and never overwritten. That includes a memory you changed in
+  Letta after the first import: the import does not update it, so edit that note in Svod.
 - The import reports the paths it skipped (the command prints them; the App API returns them in
-  `skipped`). A file is also skipped when secret scanning finds a secret in it, so check that list.
+  `skipped`). If secret scanning is turned on in your config (`secretScanning`, off by default), a
+  Markdown file in which it finds a secret is also skipped, so check that list. With it off,
+  secrets in your export are imported and committed to git history.
 - While the engine is running, use the App API instead, with the same folder:
 
   ```bash
@@ -133,7 +137,7 @@ so each is marked ⚠️. Confirm them on Letta's own pages before you rely on t
 - Letta docs: <https://docs.letta.com>
 - Letta website: <https://www.letta.com>
 - Letta repository: <https://github.com/letta-ai/letta>
-- Svod facts: this repository's [README](../README.md), the
-  [Obsidian import](obsidian.md#import-an-existing-obsidian-vault) and its [LICENSE](../LICENSE)
+- Svod facts: this repository's [README](../README.md) and the
+  [Obsidian import](obsidian.md#import-an-existing-obsidian-vault)
 
 Corrections are welcome.
