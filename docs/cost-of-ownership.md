@@ -17,6 +17,8 @@ Semantic search needs embeddings. The provider is set in the `embedder` block of
 
 The `skipTypes` setting lists note types that are not embedded. Its default is `session`, so session transcripts, which are usually the bulkiest text, do not add embedding work.
 
+Reranking is off by default. If you set the `reranker` provider to `remote`, each search also calls that reranking endpoint, which can carry its own per-call bill.
+
 ## Storage
 
 Notes are Markdown files in a git repository. Storage grows with the text of your notes plus their git history. The search index kept next to the vault is derived data and can be rebuilt from the notes. There is no database licence to buy.
@@ -27,7 +29,7 @@ A per-vault backup remote (`backup.remote`) pushes the vault to any git host you
 
 ## Upgrades
 
-An upgrade swaps the binary or tarball (see [Download & install](../README.md#download--install)). The vault is plain Markdown in git, so there is no export fee and no lock-in migration when you move or stop using Svod.
+An upgrade swaps the binary or tarball (see [Download & install](../README.md#download--install)). If a new version changes the index schema, or you change the embedding model, the engine rebuilds the index and embeds every note again. With `remote-openai` that is a one-off token bill for the whole vault, so plan for it. The vault is plain Markdown in git, so there is no export fee and no lock-in migration when you move or stop using Svod.
 
 ## Operator time
 
@@ -51,6 +53,6 @@ Inputs:
 
 Hosted cost = per-seat price × seats + per-call price × calls + overage. Take every figure from the vendor's current pricing page on the day you compare. Prices change, so do not copy them from this page or from an old quote.
 
-Self-hosted cost = VM + storage + git host + (optional) remote embedding tokens + operator hours × your hourly rate.
+Self-hosted cost = VM + storage + git host + (optional) remote embedding tokens + (optional) remote reranker calls + operator hours × your hourly rate.
 
 Two costs appear on neither bill. One is the cost of leaving: with Svod your notes are Markdown in git, so you can take them with you. With a hosted service, check what export gives you. The other is where the data lives, which matters for residency and review. For procurement, see [the pre-answered security questionnaire](security-questionnaire.md).

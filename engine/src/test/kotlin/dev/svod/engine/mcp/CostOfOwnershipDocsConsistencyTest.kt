@@ -56,7 +56,7 @@ class CostOfOwnershipDocsConsistencyTest {
         val SECTIONS = listOf("Compute", "Embeddings", "Storage", "Backups", "Upgrades", "Operator time", "Comparing with hosted memory")
         val LINK = Regex("""\]\(([^)\s]+)\)""")
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
-        val CURRENCY = Regex("""[$€£]\s?\d|\d\s?(?:USD|EUR)\b""", RegexOption.IGNORE_CASE)
+        val CURRENCY = Regex("""[$€£¥₹]\s*\d|\d\s*(?:USD|EUR|GBP|CHF|dollars?|euros?)\b|\b(?:USD|EUR|GBP|CHF)\s*\d""", RegexOption.IGNORE_CASE)
     }
 
     @Test
@@ -69,19 +69,25 @@ class CostOfOwnershipDocsConsistencyTest {
     fun `embedding section matches EmbedderSettings`() {
         val emb = section("Embeddings")
         listOf("onnx-local", "local-ollama", "remote-openai", "none").forEach {
+            assertTrue(it in SvodConfig.PROVIDERS, "`$it` is no longer an embedder provider in SvodConfig.PROVIDERS")
             assertTrue("`$it`" in emb, "$PAGE '## Embeddings' must name `$it`")
         }
-        assertTrue("`${defaults.embedder.provider}`" in emb, "$PAGE '## Embeddings' must name the default `${defaults.embedder.provider}`")
+        assertTrue("`${defaults.embedder.provider}` is the default" in emb, "$PAGE '## Embeddings' must say `${defaults.embedder.provider}` is the default")
         assertTrue(defaults.embedder.onnxModelId in emb, "$PAGE '## Embeddings' must mention ${defaults.embedder.onnxModelId}")
-        assertTrue("`apiKeyRef`" in emb, "$PAGE '## Embeddings' must mention `apiKeyRef`")
-        assertTrue("`skipTypes`" in emb, "$PAGE '## Embeddings' must mention `skipTypes`")
+        listOf(SvodConfig.EmbedderSettings::apiKeyRef.name, SvodConfig.EmbedderSettings::skipTypes.name).forEach {
+            assertTrue("`$it`" in emb, "$PAGE '## Embeddings' must mention `$it`")
+        }
         defaults.embedder.skipTypes.forEach { assertTrue("`$it`" in emb, "$PAGE '## Embeddings' must name skipped type `$it`") }
     }
 
     @Test
     fun `backup section matches BackupSettings`() {
         val b = section("Backups")
-        listOf("backupOnStartup", "backupIntervalMinutes", "backupOnChange").forEach {
+        listOf(
+            SvodConfig.BackupSettings::backupOnStartup.name,
+            SvodConfig.BackupSettings::backupIntervalMinutes.name,
+            SvodConfig.BackupSettings::backupOnChange.name,
+        ).forEach {
             assertTrue("`$it`" in b, "$PAGE '## Backups' must name `$it`")
         }
         assertTrue("](runbook-central-instance.md#11-per-vault-backup-adr-0014)" in b, "$PAGE '## Backups' must link the runbook backup section")
@@ -117,7 +123,7 @@ class CostOfOwnershipDocsConsistencyTest {
         assertTrue("](docs/cost-of-ownership.md)" in readme, "README.md does not link $PAGE")
         val llms = Files.readString(repoRoot.resolve("llms.txt"))
         assertTrue("\n## Docs\n" in llms, "llms.txt has no '## Docs' section")
-        val docs = llms.substringAfter("## Docs").substringBefore("\n## ")
+        val docs = llms.substringAfter("\n## Docs\n").substringBefore("\n## ")
         assertTrue("](docs/cost-of-ownership.md)" in docs, "llms.txt '## Docs' does not link $PAGE")
     }
 }
