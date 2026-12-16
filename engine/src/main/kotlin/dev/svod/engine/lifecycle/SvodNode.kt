@@ -218,10 +218,12 @@ class SvodNode private constructor(
                 )
 
                 // Built before the API so /metrics can report its live sessions; started after it.
+                val readOnlyIds = config.resolvedVaults().filter { it.readOnly }.map { it.id }.toSet()
                 val mcpServer = dev.svod.engine.mcp.SvodMcpServer(
                     { vid -> toolsByVault[vid] }, defaultId, registry, host = config.host,
                     requireReview = config.memory.requireReview,
                     sessionIdleTtl = java.time.Duration.ofMinutes(config.mcp.sessionIdleMinutes.toLong()),
+                    readOnlyVaults = { readOnlyIds },
                 )
                 val api = AppApiServer(
                     vaults = vaults,
