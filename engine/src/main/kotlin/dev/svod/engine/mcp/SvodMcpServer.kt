@@ -87,10 +87,8 @@ class SvodMcpServer(
      * memory for the life of the process (#37). A client that comes back gets 404 and re-initializes.
      */
     private val sessionIdleTtl: java.time.Duration = java.time.Duration.ofMinutes(DEFAULT_SESSION_IDLE_MINUTES.toLong()),
-    /** Milliseconds clock for session idle times; injectable for tests. */
-    private val clock: () -> Long = System::currentTimeMillis,
-    /** Vault ids published read-only: every non-reader tool is refused there for every agent. */
-    private val readOnlyVaults: () -> Set<String> = { emptySet() },
+    /** Milliseconds clock for session idle times; injectable for tests. */ private val clock: () -> Long = System::currentTimeMillis,
+    /** Vault ids published read-only: every non-reader tool is refused there for every agent. */ private val readOnlyVaults: () -> Set<String> = { emptySet() },
 ) {
     /** Single-vault convenience: one tool set for every vault id. */
     constructor(tools: SvodTools, registry: AgentRegistry, host: String = "127.0.0.1", requireReview: Boolean = true)
@@ -429,8 +427,7 @@ class SvodMcpServer(
             // Empty grants ⇒ no restriction (single-vault / back-compat); otherwise enforce the grant.
             if (agent.vaults.isNotEmpty() && target !in agent.vaults)
                 return null to ToolResult.denied("vault '$target' is not granted to agent '${agent.agentId}'").toCallToolResult()
-            GrantResolver.deny(agent, target, tool)?.let { return null to ToolResult.denied(it).toCallToolResult() }
-            GrantResolver.denyReadOnly(target, tool, readOnlyVaults())?.let { return null to ToolResult.denied(it).toCallToolResult() }
+            (GrantResolver.deny(agent, target, tool) ?: GrantResolver.denyReadOnly(target, tool, readOnlyVaults()))?.let { return null to ToolResult.denied(it).toCallToolResult() }
             val t = toolsByVault(target) ?: return null to ToolResult.notFound("vault: $target").toCallToolResult()
             return t to null
         }

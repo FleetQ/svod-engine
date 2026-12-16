@@ -73,11 +73,11 @@ class McpReadOnlyVaultTest {
                 val c = connect(server.port, agent)
                 val calls = listOf(
                     "write" to mapOf("vault" to "refs", "path" to "b.md", "content" to "x"),
-                    "edit" to mapOf("vault" to "refs", "path" to "a.md", "old" to "body", "new" to "x", "expectedRevision" to rev),
+                    "edit" to mapOf("vault" to "refs", "path" to "a.md", "oldString" to "body", "newString" to "x", "expectedRevision" to rev),
                     "delete" to mapOf("vault" to "refs", "path" to "a.md", "expectedRevision" to rev),
                     "move" to mapOf("vault" to "refs", "from" to "a.md", "to" to "c.md", "expectedRevision" to rev),
                     "move" to mapOf("vault" to "personal", "toVault" to "refs", "from" to "p.md", "to" to "p.md", "expectedRevision" to pRev),
-                    "promote" to mapOf("vault" to "refs", "path" to "a.md"),
+                    "promote" to mapOf("vault" to "refs", "from" to "a.md", "to" to "b.md", "expectedRevision" to rev),
                 )
                 for ((tool, args) in calls) {
                     val r = c.callTool(tool, args)
