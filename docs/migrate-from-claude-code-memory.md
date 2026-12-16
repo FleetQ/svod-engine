@@ -61,11 +61,15 @@ those into the vault is a manual step.
 ## Reviewing what you imported
 
 Imports are written straight into the vault as git commits by the author `claude-memory-import`.
-They do not go through the review queue, so look at them yourself: open the notes in the web viewer,
-read the git history, or list agents with `svod-engine agent-report <config.json>`. To roll the
-import back, run `svod-engine undo-agent <config.json> import@svod.localhost --since <commit|date>`
-(a preview; add `--apply` to do it). The import's commits carry that author email, and `undo-agent`
-accepts an email as the agent.
+They do not go through the review queue, so look at them yourself in the web viewer or in the
+vault's git history. The import is not a configured agent, so `svod-engine agent-report <config.json>`
+does not give it a row of its own; its commits are only counted in the report's "by others" total.
+
+To roll the import back, `svod-engine undo-agent <config.json> import@svod.localhost --since <commit>`
+previews reverting the commits with that author email made after `<commit>`; add `--apply` to do
+it. Every Svod importer (Obsidian, Notion, Basic Memory, Mem0 and this one) commits with the same
+email, so pass as `<commit>` the last commit before this import, never a wide date, and read the
+preview before you apply it.
 
 From then on, new agent writes can wait for a person to approve them: see
 [Reviewed memory quickstart](quickstart-reviewed-memory.md).

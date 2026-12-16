@@ -173,6 +173,18 @@ class MigrateFromClaudeCodeMemoryDocsConsistencyTest {
             "svod-engine agent-report" in review || "svod-engine undo-agent" in review,
             "$PAGE review section must name `svod-engine agent-report` or `svod-engine undo-agent`",
         )
+        // Import commits carry no Svod-Agent trailer and the importer is not a configured agent, so agent-report
+        // only counts them in its "by others" total.
+        if ("svod-engine agent-report" in review) {
+            assertTrue("by others" in review, "$PAGE must say agent-report counts the import only under 'by others'")
+            assertTrue("list agents with" !in review, "$PAGE must not suggest agent-report lists the import as an agent")
+        }
+        // undo-agent by email matches every importer, since they all commit as import@svod.localhost.
+        if ("svod-engine undo-agent" in review && "import@svod.localhost" in review) {
+            listOf("Obsidian", "Notion", "Basic Memory", "Mem0", "preview").forEach {
+                assertTrue(it in review, "$PAGE must warn that the import email is shared (missing '$it')")
+            }
+        }
     }
 
     @Test
