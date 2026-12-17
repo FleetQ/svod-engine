@@ -40,13 +40,13 @@ this page was written (see [Sources and date](#sources-and-date)), so every one 
 | **Human approval** | Per agent: with `agents[].requireReview` (agents without one follow `memory.requireReview`), an agent's fact, policy and procedure memories wait in the Memory review queue until a person approves them; memories from `extract_memories` always wait | ⚠️ Not reported (as of 2026-12-07) |
 | **Per-agent grants** | A bearer token per agent, roles per vault, and `agents[].tools` to narrow an agent to a named tool list; a READ_ONLY agent is never offered write tools | ⚠️ Not reported (as of 2026-12-07) |
 | **Verifiable audit log** | A hash-chained `.svod/audit/audit.log` checked by `svod-engine audit-verify`, plus every change as a git commit | ⚠️ Not reported (as of 2026-12-07) |
-| **SSO** | None; people authenticate with personal keys | ⚠️ SAML reported (as of 2026-12-07) |
+| **SSO** | No SAML; OIDC for people (App API), otherwise personal keys | ⚠️ SAML reported (as of 2026-12-07) |
 | **Incident recovery** | `svod-engine undo-agent` previews, then reverts, everything one agent changed since a commit or date, including bringing back files it deleted from `.trash/` | ⚠️ Not reported (as of 2026-12-07) |
 
 ## Where Medha is ahead
 
 - ⚠️ **SSO via SAML.** Medha is reported to support SAML single sign-on (as of 2026-12-07). Svod
-  has no SSO; people authenticate with personal keys.
+  has no SAML; people can sign in with OIDC or personal keys.
 - ⚠️ **Possibly a one-call rollback to an earlier version.** Medha's restore tools are reported
   alongside its history tools (as of 2026-12-07); if they roll a memory back to an earlier
   version, that is a single tool call. Svod's `restore` only undoes a soft delete: to go back to
@@ -57,7 +57,7 @@ this page was written (see [Sources and date](#sources-and-date)), so every one 
 
 These come from [Known gaps](security-overview.md#known-gaps) in the security overview:
 
-- **No SSO** (SAML, OIDC) and no SCIM provisioning. People authenticate with personal keys.
+- **No SAML SSO** and no SCIM provisioning; OIDC sign-in covers people on the App API only, not MCP agents.
 - **No key or token expiry.** Keys stay valid until revoked or rotated.
 - **The audit hash chain has no outside anchor.** Someone with write access to the audit log can
   rewrite it in full, cut lines off the end, or add made-up hash-less lines at the start of the

@@ -25,7 +25,9 @@ with diff, blame and rollback tools, see [Svod vs Palinode](compare-palinode.md)
 that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md). For a tool reported
 to keep Markdown as the truth, make writes git commits, and use AGPL and OpenAI embeddings, see
 [Svod vs Hypermnesic](compare-hypermnesic.md). To choose among Markdown memory servers, see
-[Svod vs mnemonic and memory-mcp](compare-git-first-servers.md). Moving over from Letta? See
+[Svod vs mnemonic and memory-mcp](compare-git-first-servers.md). For small git and Markdown memory
+projects, see [Svod vs saga, memgit, DiffMem and zircote/mnemonic](compare-small-git-memory.md).
+Moving over from Letta? See
 [Moving from Letta](migrate-from-letta.md).
 
 ### You want Markdown you can read and edit
@@ -43,9 +45,12 @@ import with plain `svod-engine import`; see
 Svod imports a Mem0 JSON export into a vault, one note per memory, through the local App API.
 Run `svod-engine import-mem0` with the engine stopped, or call the App API while it runs; add
 `--review` to approve the imported memories before agents use them. See
-[Importing an existing Mem0 export](compare-mem0.md#importing-an-existing-mem0-export).
+[Importing an existing Mem0 export](compare-mem0.md#importing-an-existing-mem0-export), or the
+full walkthrough in [Moving from Mem0](migrate-from-mem0.md).
 Svod has no Supermemory import format; [Moving off Supermemory](migrate-from-supermemory.md)
 shows how to bring those memories over as Markdown files with the existing import.
+Saved ChatGPT or Claude.ai memories import with `svod-engine import-chat-memory`; see
+[Moving from ChatGPT or Claude.ai memory](migrate-from-chatgpt-claude-memory.md).
 
 ### Your team reviews what agents remember
 
@@ -55,7 +60,8 @@ person behind them, and vault grants carry roles. See
 [ADR-0018](adr/0018-memory-fact-classification.md) for typed memory and review, and
 [ADR-0020](adr/0020-team-sharing-users-and-roles.md) for users and roles. For other tools built
 around human review, see [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md). If you
-want procedures (how-to memory) that a person approves, see [Svod vs Zep](compare-zep.md). For
+want procedures (how-to memory) that a person approves, see [Svod vs Zep](compare-zep.md). Moving over from Zep? See
+[Moving from Zep](migrate-from-zep.md). For
 coding-agent memory, where automatic capture through hooks is weighed against reviewed writes, see
 [Svod vs agentmemory](compare-agentmemory.md).
 
@@ -118,10 +124,14 @@ For a side-by-side of Svod with mnemonic and memory-mcp, see
 - [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md)
 - [Svod vs mnemonic and memory-mcp](compare-git-first-servers.md)
 - [Svod vs Palinode](compare-palinode.md)
+- [Svod vs saga, memgit, DiffMem and zircote/mnemonic](compare-small-git-memory.md)
 - [Svod vs Statewave](compare-statewave.md)
 - [Svod vs Zep](compare-zep.md)
 - [Moving off Supermemory](migrate-from-supermemory.md)
 - [Moving from Basic Memory](migrate-from-basic-memory.md)
 - [Moving from a Markdown memory server](migrate-from-markdown-memory.md)
 - [Moving from Letta](migrate-from-letta.md)
+- [Moving from Mem0](migrate-from-mem0.md)
+- [Moving from Zep](migrate-from-zep.md)
+- [Moving from ChatGPT or Claude.ai memory](migrate-from-chatgpt-claude-memory.md)
 - [README comparison table](../README.md#how-it-compares)

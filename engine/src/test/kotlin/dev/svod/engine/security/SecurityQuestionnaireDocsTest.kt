@@ -136,7 +136,7 @@ class SecurityQuestionnaireDocsTest {
     @Test
     fun `known gaps are stated, not overclaimed`() {
         val lower = page.lowercase()
-        assertTrue("no sso" in lower && "saml" in lower && "oidc" in lower, "$PAGE must say there is no SSO (SAML/OIDC)")
+        assertTrue("oidc is supported" in lower && "no saml" in lower && "no scim" in lower, "$PAGE must name OIDC as supported for people and say there is no SAML and no SCIM")
         assertTrue("(security-overview.md#known-gaps)" in page, "$PAGE must link security-overview.md#known-gaps")
         page.lines().filter { Regex("""SOC 2|ISO 27001|HIPAA""", RegexOption.IGNORE_CASE).containsMatchIn(it) }.forEach {
             assertTrue(Regex("""\bno\b|\bnot\b|\bnone\b""", RegexOption.IGNORE_CASE).containsMatchIn(it), "line may claim a certification: $it")

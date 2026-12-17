@@ -58,7 +58,7 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
 - **No audit log rotation or retention.** The audit log files grow until the operator rotates them.
 - **Purge does not rewrite git history.** A purged note stays in git history and in sync or backup
   remotes; erasing it fully means rewriting git history outside Svod.
-- **No SSO** (SAML, OIDC) and no SCIM provisioning. People authenticate with personal keys.
+- **No SAML SSO** and no SCIM provisioning; OIDC sign-in covers people on the App API only, not MCP agents.
 - **No key or token expiry.** Keys stay valid until revoked or rotated.
 - **Personal-data scanning is a review aid**, not a security boundary: an agent with write access
   can still read the note or remove the personal data.

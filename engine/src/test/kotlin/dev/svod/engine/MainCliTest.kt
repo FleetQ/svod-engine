@@ -7,6 +7,7 @@ import dev.svod.engine.lifecycle.ApiCompatibility
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditLog
+import dev.svod.engine.migrate.ChatMemoryImport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -486,6 +487,39 @@ class MainCliTest {
         val e = assertFailsWith<IllegalArgumentException> { importMem0Report(config, exportDir, "", review = false) }
         assertTrue("export is not a file" in (e.message ?: ""), e.message)
         assertFailsWith<IllegalArgumentException> { importMem0Report(config, exportDir.resolve("nope.json"), "", review = false) }
+    }
+
+    @Test
+    fun `import-chat-memory is parsed and listed in the usage`() {
+        assertEquals(
+            Command.ImportChatMemory(listOf("c", "m.txt", "--from", "claude", "--review")),
+            parseCommand(arrayOf("import-chat-memory", "c", "m.txt", "--from", "claude", "--review")),
+        )
+        val u = usageText()
+        assertTrue("svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]" in u, u)
+    }
+
+    @Test
+    fun `importChatMemoryReport imports into the config vault and refuses a directory source`() {
+        val dir = Files.createTempDirectory("svod-cli-chatmem-")
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { }
+        val exportDir = Files.createTempDirectory("svod-cli-chatmem-export-")
+        val export = exportDir.resolve("m.txt")
+        Files.writeString(export, "- Likes tea\n- Lives in Sofia\n")
+        val config = SvodConfig(vaultPath = dir.toString())
+
+        val (lines, code) = importChatMemoryReport(config, export, ChatMemoryImport.Source.CLAUDE, "", review = true)
+        assertEquals(0, code)
+        assertEquals("import: 2 imported, 0 unchanged, 0 skipped", lines.first(), lines.joinToString("\n"))
+        assertTrue(lines.any { it.startsWith("  2 memories await review") }, lines.joinToString("\n"))
+        assertEquals(2, Files.list(dir.resolve("claude-ai-memory")).use { it.count() }.toInt())
+
+        val (again, _) = importChatMemoryReport(config, export, ChatMemoryImport.Source.CLAUDE, "", review = true)
+        assertEquals("import: 0 imported, 2 unchanged, 0 skipped", again.first(), again.joinToString("\n"))
+        val e = assertFailsWith<IllegalArgumentException> {
+            importChatMemoryReport(config, exportDir, ChatMemoryImport.Source.CHATGPT, "", review = false)
+        }
+        assertTrue("export is not a file" in (e.message ?: ""), e.message)
     }
 
     @Test

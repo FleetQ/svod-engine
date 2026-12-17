@@ -45,6 +45,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Central team instance runbook](docs/runbook-central-instance.md): one shared engine for several people and agents
 - [Quickstart: agent memory with human review](docs/quickstart-reviewed-memory.md): init, requireReview, approve in the viewer, undo-agent, lint
 - [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
+- [Troubleshooting](docs/troubleshooting.md): symptom → cause → fix for first-hour problems, with the svod-engine doctor check for each
 - [MCP Registry manifest](server.json): server.json for MCP directories
 - [Glama manifest](glama.json): glama.json for claiming the glama.ai listing
 - [License](LICENSE): Apache-2.0
@@ -53,7 +54,9 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 
 - [Choosing an agent memory tool](docs/choose-memory-tool.md): decision guide
 - [Svod vs Mem0](docs/compare-mem0.md): comparison
+- [Moving from Mem0](docs/migrate-from-mem0.md): migration guide
 - [Moving off Supermemory](docs/migrate-from-supermemory.md): migration guide
+- [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md): migration guide
 - [Svod vs Letta](docs/compare-letta.md): comparison
 - [Moving from Letta](docs/migrate-from-letta.md): migration guide
 - [Svod vs Basic Memory](docs/compare-basic-memory.md): comparison
@@ -61,6 +64,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Hindsight](docs/compare-hindsight.md): comparison
 - [Svod vs human-reviewed agent memory tools](docs/compare-reviewed-memory.md): comparison
 - [Svod vs Zep](docs/compare-zep.md): comparison
+- [Moving from Zep](docs/migrate-from-zep.md): migration guide
 - [Svod vs agentmemory](docs/compare-agentmemory.md): comparison
 - [Svod vs Statewave](docs/compare-statewave.md): comparison
 - [Svod vs Palinode](docs/compare-palinode.md): comparison
@@ -68,4 +72,5 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Hypermnesic](docs/compare-hypermnesic.md): comparison
 - [Svod vs Engram](docs/compare-engram.md): comparison
 - [Svod vs mnemonic and memory-mcp](docs/compare-git-first-servers.md): comparison
+- [Svod vs saga, memgit, DiffMem and zircote/mnemonic](docs/compare-small-git-memory.md): comparison
 - [Moving from a Markdown memory server](docs/migrate-from-markdown-memory.md): migration guide

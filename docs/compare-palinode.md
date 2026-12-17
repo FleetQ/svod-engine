@@ -78,7 +78,7 @@ These come from the security overview, mostly its [Known gaps](security-overview
   remotes.
 - **The secret scan has exceptions.** Session transcripts stored through memory capture, and binary
   files, are committed without scanning, even with `secretScanning` on.
-- **No SSO** (SAML, OIDC) and no SCIM provisioning. People authenticate with personal keys.
+- **No SAML SSO** and no SCIM provisioning; OIDC sign-in covers people on the App API only, not MCP agents.
 - **No key or token expiry.** Keys stay valid until revoked or rotated.
 - **Personal-data scanning and content rules are review aids**, not a security boundary.
 - **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself.

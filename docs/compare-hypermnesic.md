@@ -33,7 +33,7 @@ a control, this page says "not reported" rather than claiming Hypermnesic lacks 
 | **Human approval** | Per agent: with `agents[].requireReview` (agents without one follow `memory.requireReview`), an agent's fact, policy and procedure memories wait in the Memory review queue until a person approves them; memories from `extract_memories` always wait | ⚠️ Not reported (as of 2026-12-13) |
 | **Verifiable audit log** | A hash-chained `.svod/audit/audit.log` checked by `svod-engine audit-verify`, plus every change as a git commit | ⚠️ Not reported (as of 2026-12-13) |
 | **Obsidian** | The vault opens in Obsidian ([guide](obsidian.md)); an [example review plugin](../examples/obsidian-review-plugin/) can be installed by hand | ⚠️ Obsidian plugin reported (as of 2026-12-13) |
-| **Shared sign-in** | None; people authenticate with personal keys and agents with bearer tokens, with no OAuth or SSO | ⚠️ Shared OAuth reported (as of 2026-12-13) |
+| **Shared sign-in** | No SAML; OIDC for people (App API), personal keys otherwise, and agents use bearer tokens | ⚠️ Shared OAuth reported (as of 2026-12-13) |
 
 ## Where Hypermnesic is ahead
 
@@ -42,13 +42,13 @@ a control, this page says "not reported" rather than claiming Hypermnesic lacks 
   [example plugin](../examples/obsidian-review-plugin/) that is not in Obsidian's plugin directory
   and is limited to the review queue.
 - ⚠️ **Shared OAuth.** Hypermnesic is reported to offer shared OAuth sign-in (as of 2026-12-13).
-  Svod has no OAuth or SSO; people authenticate with personal keys and agents with bearer tokens.
+  Svod has no SAML; people can sign in with OIDC or personal keys, and agents use bearer tokens.
 
 ## Where Svod has gaps
 
 These come from [Known gaps](security-overview.md#known-gaps) in the security overview:
 
-- **No SSO** (SAML, OIDC) and no SCIM provisioning. People authenticate with personal keys.
+- **No SAML SSO** and no SCIM provisioning; OIDC sign-in covers people on the App API only, not MCP agents.
 - **No key or token expiry.** Keys stay valid until revoked or rotated.
 - **The audit hash chain has no outside anchor.** Someone with write access to the audit log can
   rewrite it in full, cut lines off the end, or add made-up hash-less lines at the start of the
