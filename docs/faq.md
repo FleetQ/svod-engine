@@ -34,6 +34,10 @@ A vault is a plain git repository of Markdown files with YAML frontmatter, so le
 
 No. People use personal API keys and agents use MCP bearer tokens. See the [At a glance](security-overview.md#at-a-glance) table.
 
+## Something does not work: where do I start?
+
+Run `svod-engine doctor <config.json>` and read the `warn` and `FAIL` lines. Then look up your symptom in [troubleshooting](troubleshooting.md).
+
 ## Does it have security certifications?
 
 None: there is no SOC 2, ISO 27001 or HIPAA attestation. See the [At a glance](security-overview.md#at-a-glance) table.

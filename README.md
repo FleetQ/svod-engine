@@ -655,6 +655,9 @@ plist in [`dist/`](dist/). Build & test:
 
 ### Troubleshooting
 
+For symptom-first fixes (client does not connect, search returns nothing, note stuck in review), see
+[docs/troubleshooting.md](docs/troubleshooting.md).
+
 Run `svod-engine doctor <config.json>` (no argument checks the default `~/svod-vault` setup) and paste its
 output when you ask for help. It only reads: it never writes to the vault, the config, the discovery file or
 the model cache, and it never prints a secret, only the ref and who owns it. Each line is `ok`, `warn` or
