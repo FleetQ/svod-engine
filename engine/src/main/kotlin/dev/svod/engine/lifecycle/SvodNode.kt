@@ -252,6 +252,12 @@ class SvodNode private constructor(
                     secrets = secretStore,
                     activity = userActivity,
                     audit = apiAudit,
+                    oidc = config.oidc?.let {
+                        dev.svod.engine.security.OidcVerifier(
+                            it.issuer, it.clientId, it.jwksUri, it.emailClaim, it.requireEmailVerified,
+                            dev.svod.engine.security.OidcVerifier.httpFetcher(),
+                        )
+                    },
                     lastAgentRequestAt = { registry.lastAuthenticatedAt },
                     backup = backup,
                     syncConfig = { vc ->

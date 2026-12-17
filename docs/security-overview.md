@@ -17,7 +17,7 @@ For the question-by-question version, see [security-questionnaire.md](security-q
 | Is data encrypted in transit? | Loopback-only by default. A shared engine must enable TLS on both the App API and MCP before it may bind off loopback. |
 | How do users authenticate? | People: personal API keys (`svk_…`, 256 random bits). Agents: one MCP bearer token per agent. |
 | Role-based access? | Yes. Per-vault grants: `READER` / `EDITOR` for people, plus engine admin. Agents get per-vault roles. |
-| SSO / SAML / OIDC? | No. |
+| SSO / SAML / OIDC? | OIDC (App API, people only); no SAML. |
 | Audit logging? | Yes. Append-only JSON-lines logs for agent writes and refused agent calls and for keyed App API requests, plus git authorship on every commit. Successful agent reads and searches are not logged. |
 | Deletion? | Soft delete to `.trash/`, restore, and admin purge. Purged content remains in git history. |
 | Telemetry? | No usage or analytics telemetry. Opt-in error reporting: ERROR log lines go to Sentry only when the operator sets the `SENTRY_DSN` environment variable. |
@@ -139,6 +139,15 @@ not a running, unlocked host.
   `SvodConfig.validate()` rejects a key written inline. Keys are compared in constant time
   ([`api/Principal.kt`](../engine/src/main/kotlin/dev/svod/engine/api/Principal.kt)), and revoking or
   rotating a key takes effect immediately.
+- **OIDC sign-in (App API, people only).** Off unless `oidc` is set in the config. The engine then
+  also accepts an RS256 OIDC ID token from the company identity provider as the bearer credential. It
+  checks the signature against the provider's JWKS, the issuer, that the audience contains `clientId`,
+  the expiry (60 s skew) and, by default, `email_verified`. The verified email is matched, case-insensitively,
+  to the explicitly configured `users[].email` of an existing person, whose admin flag and vault grants
+  apply unchanged. There is no automatic user creation, and a token whose email matches nobody is a 401.
+  Personal keys and MCP agent tokens work as before
+  ([`security/OidcVerifier.kt`](../engine/src/main/kotlin/dev/svod/engine/security/OidcVerifier.kt),
+  [ADR-0022](adr/0022-oidc-bearer-sign-in.md)).
 - **Roles.** A person has per-vault grants of `READER` or `EDITOR`, and may be an engine admin.
   Admin-only routes (users, agents, vaults, backup, settings and so on) return 403 to non-admins. A
   vault the caller has no grant for returns 404, the same as an unknown vault, so vault names
@@ -353,6 +362,10 @@ The engine makes no outbound connections except these:
     configured for each vault and for `backup`
     ([`sync/SyncGit.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncGit.kt),
     [`sync/SyncBootstrap.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncBootstrap.kt)).
+- **Identity provider (opt-in).** Only when `oidc` is set, the engine fetches the provider's discovery
+  document (unless `oidc.jwksUri` is given) and its signing keys (JWKS) over HTTPS, with a 5 s timeout
+  and no redirects. Keys are cached for 10 minutes. No note text and no token is sent
+  ([`security/OidcVerifier.kt`](../engine/src/main/kotlin/dev/svod/engine/security/OidcVerifier.kt)).
 - **Stdio bridge.** `svod-engine stdio` (started by an MCP client such as Claude Desktop) does not run an
   engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
   in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)
@@ -378,7 +391,7 @@ The engine makes no outbound connections except these:
 
 - **No encryption at rest** by Svod. Rely on full-disk or volume encryption on the host, with a key
   you hold ([Encryption at rest](#encryption-at-rest), [ADR-0021](adr/0021-encryption-at-rest.md)).
-- **No SSO** (SAML, OIDC) and no SCIM provisioning. People authenticate with personal keys.
+- **No SAML SSO** and no SCIM provisioning; OIDC sign-in covers people on the App API only, not MCP agents.
 - **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself, not a hosted
   service.
 - **No audit log rotation or retention.** The audit log files grow until the operator rotates them.

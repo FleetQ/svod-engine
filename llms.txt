@@ -45,6 +45,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Central team instance runbook](docs/runbook-central-instance.md): one shared engine for several people and agents
 - [Quickstart: agent memory with human review](docs/quickstart-reviewed-memory.md): init, requireReview, approve in the viewer, undo-agent, lint
 - [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
+- [Troubleshooting](docs/troubleshooting.md): symptom → cause → fix for first-hour problems, with the svod-engine doctor check for each
 - [MCP Registry manifest](server.json): server.json for MCP directories
 - [Glama manifest](glama.json): glama.json for claiming the glama.ai listing
 - [License](LICENSE): Apache-2.0
@@ -55,6 +56,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Mem0](docs/compare-mem0.md): comparison
 - [Moving from Mem0](docs/migrate-from-mem0.md): migration guide
 - [Moving off Supermemory](docs/migrate-from-supermemory.md): migration guide
+- [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md): migration guide
 - [Svod vs Letta](docs/compare-letta.md): comparison
 - [Moving from Letta](docs/migrate-from-letta.md): migration guide
 - [Svod vs Basic Memory](docs/compare-basic-memory.md): comparison
