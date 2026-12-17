@@ -24,8 +24,8 @@ Neither vendor documents a stable machine-readable memory export, so the simples
 
 The importer reads two kinds of file:
 
-- A text list: one memory per line, with an optional leading bullet (`-`, `*`, `•`, `1.` or `1)`). Blank lines and lines starting with `#` are skipped.
-- A simple JSON file: an array of strings, an array of objects with a `content`, `memory` or `text` field, or an object with a `memories` array.
+- A text list: one memory per line, with an optional leading bullet (`-`, `*`, `•`, `1.` or `1)`). Blank lines, Markdown headings (`# Memories`) and horizontal rules (`---`) are skipped.
+- A simple JSON file: an array of strings, an array of objects with a `content`, `memory` or `text` field, or an object with a `memories` array. A `.json` file must be valid JSON; any other file is read as JSON only when it starts with `[` or `{` and parses as JSON, otherwise as a text list.
 
 ## Importing into Svod
 

@@ -81,6 +81,23 @@ class ChatMemoryImportTest {
     }
 
     @Test
+    fun `a text list keeps hash-led and bracket-led memories and drops rules and bare bullets`() = runBlocking {
+        val src = export("m.txt", "[Work] Uses Kotlin\n## Section\n#1 priority is family\n---\n* * *\n-\n- Likes tea\n")
+        engineOn().use { engine ->
+            val r = ChatMemoryImport.import(src, engine, ChatMemoryImport.Source.CHATGPT)
+            val expected = listOf("[Work] Uses Kotlin", "#1 priority is family", "Likes tea")
+                .map { "chatgpt-memory/${id(it)}.md" }.sorted()
+            assertEquals(expected, r.imported, r.toString())
+            assertTrue(r.skipped.isEmpty(), r.toString())
+        }
+        val json = export("m.json", """[{"content":"","memory":"Has a cat"}]""")
+        engineOn().use { engine ->
+            val r = ChatMemoryImport.import(json, engine, ChatMemoryImport.Source.CHATGPT)
+            assertEquals(listOf("chatgpt-memory/${id("Has a cat")}.md"), r.imported, r.toString())
+        }
+    }
+
+    @Test
     fun `title is cut without splitting a surrogate pair and bad input is refused`() = runBlocking {
         val long = "a".repeat(79) + "😀 tail"
         val src = export("m.txt", "- $long\n")
@@ -96,6 +113,7 @@ class ChatMemoryImportTest {
             }
         }
         assertEquals(ChatMemoryImport.Source.CLAUDE, ChatMemoryImport.Source.parse("claude-ai"))
+        assertEquals(ChatMemoryImport.Source.CHATGPT, ChatMemoryImport.Source.parse("ChatGPT"))
         assertEquals(null, ChatMemoryImport.Source.parse("other"))
     }
 }
