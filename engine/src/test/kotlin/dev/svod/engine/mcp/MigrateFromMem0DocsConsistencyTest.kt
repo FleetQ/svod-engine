@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 /**
  * Keeps docs/migrate-from-mem0.md honest: its sections exist, every `svod-engine` subcommand and
  * MCP tool it names is real, it documents --review and the review queue, every frontmatter key it lists is
- * written by Mem0Import, it names no import format the engine lacks, its relative links resolve, it is linked
+ * written by Mem0Import, its size, title and batch limits match Mem0Import, it names no import format the engine lacks, its relative links resolve, it is linked
  * from README, llms.txt, the decision guide and the Mem0 comparison, and any tool count matches tools/list.
  */
 class MigrateFromMem0DocsConsistencyTest {
@@ -167,6 +167,23 @@ class MigrateFromMem0DocsConsistencyTest {
             !literal && !derived
         }
         assertTrue(unwritten.isEmpty(), "$PAGE lists keys that Mem0Import does not write: $unwritten")
+    }
+
+    @Test
+    fun `the limits and commit message on the page match Mem0Import`() {
+        val source = Files.readString(
+            repoRoot.resolve("engine/src/main/kotlin/dev/svod/engine/migrate/Mem0Import.kt"),
+        )
+        val facts = listOf(
+            "64 MiB" to "MAX_BYTES = 64L * 1024 * 1024",
+            "80 characters" to "take(80)",
+            "up to 512 memories" to "CHUNK = 512",
+            "import: mem0, N memories" to "\"import: mem0, ",
+        )
+        // Prose wraps across lines, so compare against the page with whitespace runs collapsed.
+        val flat = page.replace(Regex("""\s+"""), " ")
+        val wrong = facts.filter { (onPage, inSource) -> onPage !in flat || inSource !in source }
+        assertTrue(wrong.isEmpty(), "$PAGE and Mem0Import disagree on: ${wrong.map { it.first }}")
     }
 
     @Test

@@ -61,6 +61,7 @@ With the engine stopped (the vault lock is exclusive), use the CLI:
 svod-engine import-mem0 /path/to/config.json /path/to/mem0-export.json [into] [--review]
 ```
 
+- The notes go into the config's default vault.
 - `into` is the folder in your vault the notes land in. The default is `mem0`.
 - Add `--review` to mark every imported memory for review (see below). Only the CLI has it.
 
@@ -89,15 +90,20 @@ single writer and committed to git.
   `mem0_run_id` keep those Mem0 fields. `tags` holds `mem0` plus the Mem0 categories, with spaces
   turned into hyphens. `mem0_metadata` keeps the metadata object.
 - **With `--review`:** the note also gets `type: fact` and `status: provisional`.
-- **Re-runs are safe.** The path depends only on the Mem0 id, so importing again changes nothing
-  for unchanged memories. A note you edited locally is skipped and never overwritten, and a memory
-  you changed in Mem0 after the first import is not updated, so edit that note in Svod.
+- **Re-runs are safe.** The path depends only on the Mem0 id, so importing again with the same
+  `into` and the same `--review` choice changes nothing for unchanged memories. A note that differs
+  from what the import would write is skipped and never overwritten: a note you edited locally, a
+  note you approved or declined in review (that rewrites its frontmatter), and every earlier note
+  if you switch `--review` on or off. A memory you changed in Mem0 after the first import is not
+  updated, so edit that note in Svod.
 
 ## What does not carry over
 
-- **Skipped entries.** An entry with no `id`, an unsafe id, a blank memory or a duplicate id is
-  not imported. The result lists it under `skipped` as `entry N: reason`, and the rest of the
-  import carries on.
+- **Skipped entries.** An entry that is not an object, has no string `id`, an unsafe id, a blank
+  memory or a duplicate id is not imported. The result lists it under `skipped` as
+  `entry N: reason`, and the rest of the import carries on.
+- **Memories that look like secrets.** A note the secret scanner blocks is not written and is
+  listed under `skipped` by its path.
 - **Embeddings.** Mem0's vector embeddings are not copied. Svod builds its own search index.
 - **History and graph.** Mem0's per-memory change history and graph relations are not imported.
 - **Automatic extraction.** Nothing is extracted from conversations unless you configure the
@@ -105,17 +111,23 @@ single writer and committed to git.
 
 ## Checking the import
 
-1. Read the lists the import returns: `imported`, `unchanged` and `skipped`. The CLI prints them
-   and the App API returns them. Look at every skipped entry.
+1. Read what the import reports. The App API returns the `imported`, `unchanged` and `skipped`
+   lists; the CLI prints how many are in each and the full `skipped` list. Look at every skipped
+   entry.
 2. If you used `--review`, list the queue with `GET /api/v1/memory/review`, and approve the
-   memories you trust. They stay out of default recall until a person approves them.
+   memories you trust with `POST /api/v1/memory/review` (`"action": "approve"`) or in the app's
+   review queue. They stay out of default recall until a person approves them.
 3. Run a few searches over the vault for facts you know were in Mem0.
-4. Look at the git log: each batch is a commit with the message `import: mem0, N memories`.
+4. Look at the git log: each batch of up to 512 memories that wrote something is a commit with the
+   message `import: mem0, N memories`, where N counts every memory in the batch.
 
 ## Cutting over
 
 1. Point your agents' MCP client at Svod. See the setup in the [README](../README.md).
-2. Run the import again for any memories added in Mem0 meanwhile. It is idempotent.
+2. Export again and run the import again for any memories added in Mem0 meanwhile, with the same
+   `into` and the same `--review` choice as the first time. If you used `--review`, stop the
+   engine and use the CLI: the App API import never sets a status, so new memories would skip the
+   review queue and the earlier, still provisional notes would all be reported as skipped.
 3. When agents work well against Svod, retire Mem0.
 
 ## Sources and date
