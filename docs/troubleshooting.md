@@ -2,8 +2,8 @@
 
 Problems in the first hour, looked up by what you see. Run `svod-engine doctor <config.json>` first and paste
 its output when you ask for help. It only reads, and it never prints a secret. Each line is `ok`, `warn` or
-`FAIL`, with a one-line fix for a warn or fail. For problems in the notes themselves, run
-`svod-engine lint <config.json>`.
+`FAIL`, with a one-line fix for a warn or fail. For problems in the notes themselves, such as
+broken links or expired notes, stop the engine and run `svod-engine lint <config.json>`.
 
 ## MCP client does not connect
 
@@ -19,14 +19,18 @@ file must exist). Then compare the client's URL and token with the config. Guide
 
 ## Search returns nothing
 
-**What you see:** `context_pack` or search comes back empty although notes exist.
+**What you see:** `context_pack` or search comes back empty, or misses notes that match by meaning but not by
+words.
 
-**Likely cause:** with the `onnx-local` embedder, the model is not downloaded yet (it is fetched on first start),
-or the embedder provider is set to `none`, so there are no embeddings to search with.
+**Likely cause:** keyword search does not need embeddings. The engine builds its keyword index first, within
+seconds of start, and fills in embeddings afterwards in the background. With the embedder provider set to `none`,
+search stays keyword-only. So a missing or still-downloading `onnx-local` model, or provider `none`, gives
+weaker results for queries phrased differently from the note, not empty results. If `context_pack` leaves out a memory an agent just
+wrote, check whether it is still waiting in review (see below).
 
 **Fix:** run `svod-engine doctor <config.json>` and read the doctor check `embedder`. A warn means the model will be
 fetched on first start; let the first start finish. A fail means `onnxLocalPath` or the model id is wrong; follow
-its fix line. If you set the provider to `none` on purpose, expect weaker results. Guide:
+its fix line. To test whether search works at all, search for a word that appears in the note. Guide:
 [Retrieval quality](retrieval-quality.md).
 
 ## Note stuck in review
@@ -37,7 +41,8 @@ its fix line. If you set the provider to `none` on purpose, expect weaker result
 approves them.
 
 **Fix:** open the Memory review pane in the viewer, or use the review API, and approve or decline the memory.
-Run `svod-engine lint <config.json>` to list memories still pending review. Guide:
+`svod-engine lint <config.json>` only reports memories that have waited
+in review longer than `--review-days` (7 by default), so it will not show a memory written in the last hour. Guide:
 [Approve or decline](quickstart-reviewed-memory.md#6-approve-or-decline).
 
 ## Obsidian edits show up as external commits
@@ -59,8 +64,10 @@ Guide: [Obsidian](obsidian.md).
 writes to.
 
 **Fix:** run `svod-engine doctor <config.json>`: the doctor check `config` lists every validation error, not only
-the first. On a loopback host, a stale grant is a warn and is ignored. Fix or remove the grant. For a shared engine
-see [Central team instance runbook](runbook-central-instance.md).
+the first. On a loopback host, a stale grant is a warn and is ignored. Fix or remove the grant. Doctor only
+validates the config: it does not know which path an agent tried to write, so a valid grant that simply does not
+cover that path shows as `ok`. In that case compare the path in the refused write with the agent's grants in the
+config. For a shared engine see [Central team instance runbook](runbook-central-instance.md).
 
 ## Port or token wrong
 
