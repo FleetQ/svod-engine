@@ -20,6 +20,7 @@ import dev.svod.engine.memory.FolderDigest
 import dev.svod.engine.memory.RulesExport
 import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.migrate.BasicMemoryImport
+import dev.svod.engine.migrate.ChatMemoryImport
 import dev.svod.engine.migrate.ClaudeMemoryImport
 import dev.svod.engine.migrate.Mem0Import
 import dev.svod.engine.migrate.NotionImport
@@ -60,6 +61,8 @@ import kotlin.system.exitProcess
  * `svod-engine import-mem0 <config.json> <export.json> [into] [--review]` imports a Mem0 JSON export file, one note
  * per memory under `into` (default `mem0`), like POST /api/v1/import with format mem0; `--review` also marks each
  * note `type: fact`, `status: provisional` so it waits in the memory review queue until approved (see [Mem0Import]).
+ * `svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]` imports saved
+ * ChatGPT or Claude.ai memories (a text list or simple JSON file), one note per memory (see [ChatMemoryImport]).
  *
  * First run: `svod-engine init [dir] [--embedder none|onnx-local]` writes a new `dir/config.json`
  * (default `~/svod`, one WRITE agent with a random token; never overwrites) and prints the MCP
@@ -140,6 +143,7 @@ fun main(args: Array<String>) {
         is Command.ImportNotion -> return runImportNotion(cmd.args)
         is Command.ImportClaudeMemory -> return runImportClaudeMemory(cmd.args)
         is Command.ImportMem0 -> return runImportMem0(cmd.args)
+        is Command.ImportChatMemory -> return runImportChatMemory(cmd.args)
         is Command.Clone -> return runClone(cmd.args)
         is Command.Init -> return runInit(cmd.args)
         is Command.Doctor -> return runDoctor(cmd.args)
@@ -181,6 +185,7 @@ internal sealed interface Command {
     data class ImportNotion(val args: List<String>) : Command
     data class ImportClaudeMemory(val args: List<String>) : Command
     data class ImportMem0(val args: List<String>) : Command
+    data class ImportChatMemory(val args: List<String>) : Command
     data class Clone(val args: List<String>) : Command
     data class Init(val args: List<String>) : Command
     data class Doctor(val args: List<String>) : Command
@@ -208,6 +213,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "import-notion" -> Command.ImportNotion(args.drop(1))
         first == "import-claude-memory" -> Command.ImportClaudeMemory(args.drop(1))
         first == "import-mem0" -> Command.ImportMem0(args.drop(1))
+        first == "import-chat-memory" -> Command.ImportChatMemory(args.drop(1))
         first == "clone" -> Command.Clone(args.drop(1))
         first == "init" -> Command.Init(args.drop(1))
         first == "doctor" -> Command.Doctor(args.drop(1))
@@ -263,6 +269,8 @@ internal fun usageText(): String = """
     |      import a Claude Code memory folder (type → tag, [[name]] links resolved, MEMORY.md skipped), then exit (engine stopped)
     |  svod-engine import-mem0 <config.json> <export.json> [into] [--review]
     |      import a Mem0 JSON export, one note per memory (default into: mem0); --review marks them type fact, status provisional for the review queue, then exit (engine stopped)
+    |  svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]
+    |      import saved ChatGPT or Claude.ai memories (text list or simple JSON), one note per memory (default into: chatgpt-memory or claude-ai-memory); --review marks them type fact, status provisional, then exit (engine stopped)
     |  svod-engine clone <remote> <dest-dir> <vaultId> [local-branch] [--branch <sync-branch>]
     |      clone an existing synced vault onto this machine, then exit
     |  svod-engine --help | -h
@@ -960,6 +968,63 @@ private fun runImportMem0(argv: List<String>) {
         exitProcess(2)
     } catch (e: IllegalArgumentException) {
         System.err.println("svod-engine import-mem0: ${e.message}")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/**
+ * Imports the saved-memory file [export] from ChatGPT or Claude.ai into the config's default vault under [into]
+ * (default `chatgpt-memory` or `claude-ai-memory`) and returns the report lines and exit code 0. With [review] the
+ * notes are `type: fact`, `status: provisional`. Run with the engine stopped.
+ */
+internal fun importChatMemoryReport(
+    config: SvodConfig,
+    export: Path,
+    source: ChatMemoryImport.Source,
+    into: String,
+    review: Boolean,
+): Pair<List<String>, Int> {
+    val vault = config.vault()
+    require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
+    require(Files.isRegularFile(export)) { "export is not a file: $export" }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    return SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        val r = runBlocking {
+            ChatMemoryImport.import(export, engine, source, into = into.ifEmpty { source.defaultInto }, review = review)
+        }
+        val lines = ArrayList<String>()
+        lines += "import: ${r.imported.size} imported, ${r.unchanged.size} unchanged, ${r.skipped.size} skipped"
+        if (r.skipped.isNotEmpty()) lines += "  skipped (duplicate / present-but-differs / blocked): ${r.skipped.joinToString(", ")}"
+        if (review && r.imported.isNotEmpty()) {
+            lines += "  ${r.imported.size} memories await review: GET /api/v1/memory/review or the app's review queue"
+        }
+        lines to 0
+    }
+}
+
+/** `svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]`: engine stopped. */
+private fun runImportChatMemory(argv: List<String>) {
+    val usage = "usage: svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]"
+    val review = "--review" in argv
+    val rest = argv.filter { it != "--review" }
+    val fromAt = rest.indexOf("--from")
+    val source = rest.getOrNull(fromAt + 1)?.takeIf { fromAt >= 0 }?.let(ChatMemoryImport.Source::parse)
+    val args = if (fromAt >= 0) rest.filterIndexed { i, _ -> i != fromAt && i != fromAt + 1 } else rest
+    if (source == null || args.size !in 2..3 || args.any { it.startsWith("-") }) {
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        importChatMemoryReport(config, Paths.get(args[1]), source, args.getOrNull(2) ?: "", review)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine import-chat-memory: ${e.message} — stop the engine first")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine import-chat-memory: ${e.message}")
         exitProcess(2)
     }
     lines.forEach(::println)
