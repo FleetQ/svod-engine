@@ -62,6 +62,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Hindsight](docs/compare-hindsight.md): comparison
 - [Svod vs human-reviewed agent memory tools](docs/compare-reviewed-memory.md): comparison
 - [Svod vs Zep](docs/compare-zep.md): comparison
+- [Moving from Zep](docs/migrate-from-zep.md): migration guide
 - [Svod vs agentmemory](docs/compare-agentmemory.md): comparison
 - [Svod vs Statewave](docs/compare-statewave.md): comparison
 - [Svod vs Palinode](docs/compare-palinode.md): comparison

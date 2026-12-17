@@ -33,6 +33,8 @@ so each one is marked ⚠️ with the date it was reported.
 What this means in practice: if you want to answer "who changed this procedure, when, and who
 approved it?" with git history and an audit log on your own machine, Svod does that today.
 
+Moving over? See [Moving from Zep](migrate-from-zep.md).
+
 ## Where Zep fits better
 
 - **A hosted dashboard and zero ops.** ⚠️ Zep is a hosted service with a dashboard where people
