@@ -1,6 +1,7 @@
 package dev.svod.engine.mcp
 
 import dev.svod.engine.core.Author
+import dev.svod.engine.core.VaultPath
 
 /** What an agent is allowed to do. */
 enum class AgentRole {
@@ -67,7 +68,7 @@ data class AgentIdentity(
     /** Whether a mutation of [path] is inside [writePaths] (always true when unset; an invalid path is refused). */
     fun mayWrite(path: String): Boolean {
         val folders = writePaths ?: return true
-        val p = dev.svod.engine.core.VaultPath.ofOrNull(path)?.value ?: return false
+        val p = VaultPath.ofOrNull(path)?.value ?: return false
         return folders.any { f -> p == f || p.startsWith("$f/") }
     }
 
@@ -149,6 +150,6 @@ class AgentRegistry(agents: List<AgentSpec>) {
         fun buildByAgentId(agents: List<AgentSpec>): Map<String, AgentIdentity> =
             agents.associate { it.agentId to it.identity() }
 
-        fun AgentSpec.identity() = AgentIdentity(agentId, role, Author(name, email, agent = if (userId != null) agentId else null), vaults, requireReview, userId, grantRoles, tools?.toSet(), writePaths?.map { it.replace('\\', '/').trim('/') })
+        fun AgentSpec.identity() = AgentIdentity(agentId, role, Author(name, email, agent = if (userId != null) agentId else null), vaults, requireReview, userId, grantRoles, tools?.toSet(), writePaths?.map { VaultPath.ofOrNull(it)?.value ?: it })
     }
 }

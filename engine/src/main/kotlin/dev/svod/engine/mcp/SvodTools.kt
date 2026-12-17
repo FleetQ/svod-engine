@@ -633,7 +633,8 @@ class SvodTools(
     // ---- mutating tools (WRITE role) ----
 
     suspend fun write(agent: AgentIdentity, path: String, content: String, expectedRevision: String?): ToolResult =
-        guarded(agent, "write", write = true) { pathDenial(agent, "write", path)?.let { return@guarded it }
+        guarded(agent, "write", write = true) {
+            pathDenial(agent, "write", path)?.let { return@guarded it }
             val prev = if (personalDataScanner.enabled || contentRuleScanner.enabled) engine.read(path) else null
             val rules = contentRuleGate(path, content, prev?.text)
             contentRuleRejection(agent, "write", path, rules)?.let { return@guarded it }
@@ -726,7 +727,8 @@ class SvodTools(
         newString: String,
         replaceAll: Boolean,
         expectedRevision: String?,
-    ): ToolResult = guarded(agent, "edit", write = true) { pathDenial(agent, "edit", path)?.let { return@guarded it }
+    ): ToolResult = guarded(agent, "edit", write = true) {
+        pathDenial(agent, "edit", path)?.let { return@guarded it }
         if (oldString.isEmpty()) return@guarded ToolResult.badRequest("oldString must be non-empty")
         if (oldString == newString) return@guarded ToolResult.badRequest("oldString and newString are identical")
         val cur = engine.read(path) ?: return@guarded ToolResult.notFound(path)
@@ -800,12 +802,14 @@ class SvodTools(
     }
 
     suspend fun delete(agent: AgentIdentity, path: String, expectedRevision: String?): ToolResult =
-        guarded(agent, "delete", write = true) { pathDenial(agent, "delete", path)?.let { return@guarded it }
+        guarded(agent, "delete", write = true) {
+            pathDenial(agent, "delete", path)?.let { return@guarded it }
             outcomeResult("delete", agent, engine.delete(path, expectedRevision, agent.author), path)
         }
 
     suspend fun move(agent: AgentIdentity, from: String, to: String, expectedRevision: String?): ToolResult =
-        guarded(agent, "move", write = true) { pathDenial(agent, "move", from, to)?.let { return@guarded it }
+        guarded(agent, "move", write = true) {
+            pathDenial(agent, "move", from, to)?.let { return@guarded it }
             val moved = engine.moveWithLinks(from, to, expectedRevision, agent.author)
             val base = outcomeResult("move", agent, moved.outcome, from, to)
             if (moved.outcome is dev.svod.engine.core.WriteOutcome.Success && moved.rewrittenBacklinks.isNotEmpty()) {
@@ -819,7 +823,8 @@ class SvodTools(
         }
 
     suspend fun promote(agent: AgentIdentity, from: String, to: String, expectedRevision: String?): ToolResult =
-        guarded(agent, "promote", write = true) { pathDenial(agent, "promote", from, to)?.let { return@guarded it }
+        guarded(agent, "promote", write = true) {
+            pathDenial(agent, "promote", from, to)?.let { return@guarded it }
             try {
                 outcomeResult("promote", agent, engine.promote(from, to, expectedRevision, agent.author), from, to)
             } catch (e: IllegalArgumentException) {
@@ -941,7 +946,8 @@ class SvodTools(
         val callerStatus = status?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val dir = (into ?: "memory").trim('/').ifEmpty { "memory" }
         val hash = dev.svod.engine.index.sha256Hex("$t\n${content.trim()}").take(12)
-        val path = "$dir/$t/$hash.md"; pathDenial(agent, "remember", path)?.let { return it }
+        val path = "$dir/$t/$hash.md"
+        pathDenial(agent, "remember", path)?.let { return it }
 
         // Secret-scan BEFORE classification. The engine scans again on write, but classification may
         // embed the content with a REMOTE provider or hand it to an LLM — content that must never
