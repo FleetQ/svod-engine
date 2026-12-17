@@ -158,6 +158,7 @@ class SvodConfigTest {
             base().copy(agents = listOf(SvodConfig.AgentSettings("tok", "x", "WRITE", writePaths = p))).validate()
         assertTrue(errorsFor(emptyList()).any { "agent 'x' writePaths must list at least one folder" in it })
         assertTrue(errorsFor(listOf(" ")).any { "agent 'x' writePaths must be non-blank" in it })
+        assertTrue(errorsFor(listOf("projects/x ")).any { "agent 'x' writePaths must not start or end with spaces" in it })
         assertTrue(errorsFor(listOf("projects/*")).any { "agent 'x' writePaths must be folders, not globs" in it })
         assertTrue(errorsFor(listOf("projects/../x")).any { "agent 'x' writePaths must be valid vault folders" in it })
         assertTrue(errorsFor(listOf(".git")).any { "agent 'x' writePaths must be valid vault folders" in it })

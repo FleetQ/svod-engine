@@ -578,6 +578,7 @@ data class SvodConfig(
                 val label = "agent '${a.agentId}' writePaths"
                 if (p.isEmpty()) errors += "$label must list at least one folder (omit it for anywhere)"
                 else if (p.any { it.isBlank() }) errors += "$label must be non-blank"
+                else if (p.any { it != it.trim() }) errors += "$label must not start or end with spaces"
                 else if (p.any { f -> f.any { it in "*?[" } }) errors += "$label must be folders, not globs"
                 else if (p.any { dev.svod.engine.core.VaultPath.ofOrNull(it) == null }) errors += "$label must be valid vault folders (no '.' or '..', no reserved top level)"
             }
