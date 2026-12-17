@@ -789,7 +789,7 @@ Picking memory for coding agents (Claude Code, Codex, Cursor)? See [Svod vs agen
 
 Want a person to approve what agents remember? See [Svod vs Memmo and agent-memory-mcp](docs/compare-reviewed-memory.md).
 
-Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-zep.md).
+Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-zep.md). Moving off Zep? See [Moving from Zep](docs/migrate-from-zep.md).
 
 Buying on governance (access policies, audit receipts, tenant isolation)? See [Svod vs Statewave](docs/compare-statewave.md).
 
