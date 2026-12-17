@@ -387,6 +387,11 @@ data class SvodConfig(
          * the role allows; tools outside the list fail like unknown tools.
          */
         val tools: List<String>? = null,
+        /**
+         * Optional vault folders (such as `projects/x`) this agent may write in; every mutating tool refuses
+         * a path outside them. Null ⇒ anywhere. Reads are not limited, and it never widens the role.
+         */
+        val writePaths: List<String>? = null,
     ) {
         /**
          * This agent with its grants narrowed to [keep]. Roles of dropped vaults go with them; if that
@@ -569,6 +574,14 @@ data class SvodConfig(
                 val known = GrantResolver.REQUIRED.keys
                 for (t in listed) if (t !in known) errors += "agent '${a.agentId}' lists unknown tool '$t'; known: ${known.sorted()}"
             }
+            a.writePaths?.let { p ->
+                val label = "agent '${a.agentId}' writePaths"
+                if (p.isEmpty()) errors += "$label must list at least one folder (omit it for anywhere)"
+                else if (p.any { it.isBlank() }) errors += "$label must be non-blank"
+                else if (p.any { it != it.trim() }) errors += "$label must not start or end with spaces"
+                else if (p.any { f -> f.any { it in "*?[" } }) errors += "$label must be folders, not globs"
+                else if (p.any { dev.svod.engine.core.VaultPath.ofOrNull(it) == null }) errors += "$label must be valid vault folders (no '.' or '..', no reserved top level)"
+            }
         }
         if (syncRemotes.isNotEmpty() && hostId.isBlank()) errors += "hostId must be set when syncRemotes is configured"
         if (mcp.sessionIdleMinutes < 1) errors += "mcp.sessionIdleMinutes must be >= 1, was ${mcp.sessionIdleMinutes}"
@@ -734,6 +747,7 @@ data class SvodConfig(
             userId = person?.userId,
             grantRoles = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap(),
             tools = a.tools,
+            writePaths = a.writePaths,
         )
     }
 

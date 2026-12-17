@@ -51,6 +51,7 @@ class McpCrossVaultMoveTest {
     private fun json(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
 
     private val agents = listOf(
+        AgentRegistry.AgentSpec("limited", "limited", AgentRole.WRITE, vaults = listOf("personal", "work"), writePaths = listOf("projects/x")),
         AgentRegistry.AgentSpec("both", "both", AgentRole.WRITE, name = "Both", email = "both@agents.test", vaults = listOf("personal", "work")),
         AgentRegistry.AgentSpec("solo", "solo", AgentRole.WRITE, vaults = listOf("personal")),
         AgentRegistry.AgentSpec("rdwork", "rdwork", AgentRole.WRITE, vaults = listOf("personal", "work"), grantRoles = mapOf("work" to GrantRole.READER)),
@@ -115,6 +116,17 @@ class McpCrossVaultMoveTest {
         assertEquals("move" to "ok", dst.tool to dst.outcome)
         assertEquals("in/n.md", dst.path)
         assertTrue(dst.detail!!.contains("personal:notes/n.md"), dst.detail)
+    }
+
+    @Test
+    fun `writePaths denies a cross-vault move out of the allowed folder`() = run { port, personal, work ->
+        assertTrue(personal.engine.write("projects/x/a.md", "# A", null, ui) is WriteOutcome.Success)
+        val rev = personal.engine.read("projects/x/a.md")!!.revision
+        val r = connect(port, "limited").callTool("move", mapOf("vault" to "personal", "toVault" to "work", "from" to "projects/x/a.md", "to" to "archive/a.md", "expectedRevision" to rev))
+        assertEquals(true, r.isError, r.text())
+        assertTrue(r.text().contains("denied"), r.text())
+        assertEquals("# A", personal.engine.read("projects/x/a.md")!!.text)
+        assertNull(work.engine.read("archive/a.md"))
     }
 
     @Test

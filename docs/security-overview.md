@@ -124,7 +124,10 @@ not a running, unlocked host.
   write tools: its `tools/list` lists only the reading tools, and a write tool called by name is
   answered like a tool that does not exist. For least privilege, `agents[].tools` narrows an agent
   further to a named list of tools. It is applied on top of the role and never grants a tool the
-  role denies, and an unknown tool name stops the engine from starting.
+  role denies, and an unknown tool name stops the engine from starting. The optional
+  `"writePaths": ["projects/x"]` limits where the agent may write: a mutating tool aimed at a path
+  outside those folders is denied and audited. Reads are not limited, the list never widens the
+  role, and a bad entry stops the engine from starting.
 - **Read-only vaults.** A vault with `readOnly: true` in its `vaults[]` entry only accepts reader tools
   from MCP agents: write, edit, move (also as the target of a cross-vault move), delete, restore, remember,
   extract_memories, promote and unknown tools are refused for every agent, whatever its role or grant,
