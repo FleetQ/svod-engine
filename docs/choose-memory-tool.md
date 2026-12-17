@@ -43,7 +43,8 @@ import with plain `svod-engine import`; see
 Svod imports a Mem0 JSON export into a vault, one note per memory, through the local App API.
 Run `svod-engine import-mem0` with the engine stopped, or call the App API while it runs; add
 `--review` to approve the imported memories before agents use them. See
-[Importing an existing Mem0 export](compare-mem0.md#importing-an-existing-mem0-export).
+[Importing an existing Mem0 export](compare-mem0.md#importing-an-existing-mem0-export), or the
+full walkthrough in [Moving from Mem0](migrate-from-mem0.md).
 Svod has no Supermemory import format; [Moving off Supermemory](migrate-from-supermemory.md)
 shows how to bring those memories over as Markdown files with the existing import.
 
@@ -124,4 +125,5 @@ For a side-by-side of Svod with mnemonic and memory-mcp, see
 - [Moving from Basic Memory](migrate-from-basic-memory.md)
 - [Moving from a Markdown memory server](migrate-from-markdown-memory.md)
 - [Moving from Letta](migrate-from-letta.md)
+- [Moving from Mem0](migrate-from-mem0.md)
 - [README comparison table](../README.md#how-it-compares)

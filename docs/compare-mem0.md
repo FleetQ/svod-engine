@@ -82,6 +82,8 @@ The vault lock is exclusive, so while the engine runs use the App API call above
 - **Without `--review`** no type or status is written, the same as the App API import, so notes
   from an earlier import stay unchanged on a re-run.
 
+For the full walkthrough, see [Moving from Mem0](migrate-from-mem0.md).
+
 ## Sources and date
 
 Written in 2026-11. The Mem0 facts (licence, hosted platform, SDKs, automatic extraction) come
