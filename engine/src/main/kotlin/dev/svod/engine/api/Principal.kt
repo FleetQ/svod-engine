@@ -95,12 +95,12 @@ class UserRegistry(specs: List<UserSpec>) {
         fun build(specs: List<UserSpec>, keyOf: (UserSpec) -> String): Map<String, Principal> =
             specs.associate { keyOf(it) to Principal(it.userId, Author(it.name, it.email), it.admin, it.grants) }
 
-        fun buildByEmail(specs: List<UserSpec>): Map<String, Principal> = buildMap {
-            for (s in specs) {
-                val e = s.oidcEmail?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: continue
-                put(e, Principal(s.userId, Author(s.name, s.email), s.admin, s.grants))
-            }
-        }
+        /** An email configured for more than one person (case-insensitive) matches nobody, never the last one. */
+        fun buildByEmail(specs: List<UserSpec>): Map<String, Principal> =
+            specs.mapNotNull { s -> s.oidcEmail?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { it to s } }
+                .groupBy({ it.first }, { it.second })
+                .filterValues { it.size == 1 }
+                .mapValues { (_, l) -> l.single().let { s -> Principal(s.userId, Author(s.name, s.email), s.admin, s.grants) } }
 
         fun constantTimeEquals(a: String, b: String): Boolean {
             val ab = a.toByteArray(); val bb = b.toByteArray()

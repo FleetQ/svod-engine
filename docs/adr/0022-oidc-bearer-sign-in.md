@@ -24,8 +24,10 @@ instead of handing out long-lived keys.
    a 5 s timeout and follows no redirects.
 3. **Mapping.** The verified email is matched, case-insensitively, to the explicitly configured
    `users[].email` of an existing person. That person's admin flag and per-vault grants apply
-   unchanged. A token whose email matches nobody is a 401. Configured emails must be unique
-   (case-insensitive) when `oidc` is set.
+   unchanged. A token whose email matches nobody is a 401. When `oidc` is set, the config check at
+   startup refuses emails that are not unique (case-insensitive). Users changed at runtime are not
+   checked yet: an email configured for more than one person matches nobody, so its OIDC sign-in
+   is a 401 rather than going to one of them.
 4. **Not included.** No automatic user creation, no SAML, no SCIM, no group-to-grant mapping, and
    MCP agent tokens are unchanged. Personal keys and keyless loopback behave exactly as before.
 5. **Off by default.** Without `oidc` nothing changes and no connection to an identity provider

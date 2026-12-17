@@ -101,6 +101,24 @@ class OidcAuthTest {
     }
 
     @Test
+    fun `an email configured for two people matches nobody`() {
+        Fixture(verifier()).use { fx ->
+            assertEquals(200, fx.req("GET", "/api/v1/me", tok("boss@co.test")).statusCode())
+            // a runtime user change that duplicates an email (case differs) must not pick the last entry
+            fx.registry.reload(listOf(
+                UserRegistry.UserSpec("k-boss", "boss", "Boss", "boss@co.test", admin = true, oidcEmail = "boss@co.test"),
+                UserRegistry.UserSpec("k-other", "other", "Other", "Boss@Co.test", oidcEmail = "Boss@Co.test"),
+                UserRegistry.UserSpec("k-editor", "maria", "Maria", "maria@co.test", grants = mapOf("a" to VaultRole.EDITOR), oidcEmail = "maria@co.test"),
+            ))
+            assertEquals(401, fx.req("GET", "/api/v1/me", tok("boss@co.test")).statusCode(), "ambiguous email")
+            assertEquals(401, fx.req("GET", "/api/v1/me", tok("BOSS@co.test")).statusCode(), "ambiguous email, any case")
+            assertEquals(200, fx.req("GET", "/api/v1/me", tok("maria@co.test")).statusCode(), "a unique email still works")
+            assertEquals(200, fx.req("GET", "/api/v1/me", "k-boss").statusCode(), "personal keys are unaffected")
+            assertEquals(null, fx.registry.byOidcEmail("boss@co.test"))
+        }
+    }
+
+    @Test
     fun `personal keys still work and oidc off refuses tokens`() {
         Fixture(verifier()).use { fx ->
             assertEquals(200, fx.req("GET", "/api/v1/me", "k-editor").statusCode())
