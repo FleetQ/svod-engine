@@ -103,7 +103,10 @@ class CompareSmallGitMemoryDocsConsistencyTest {
         listOf("saga", "memgit", "DiffMem", "zircote/mnemonic").forEach {
             assertTrue(it in intro, "$PAGE introduction must name $it")
         }
-        assertTrue(marked(intro), "$PAGE introduction's facts must be marked ⚠️ with a date of $RESEARCH_DATE or later")
+        assertTrue(
+            "⚠️" in intro && DATE.findAll(intro).any { it.value >= RESEARCH_DATE },
+            "$PAGE introduction's facts must be marked ⚠️ with a date of $RESEARCH_DATE or later",
+        )
         assertTrue(RESEARCH_DATE in intro, "$PAGE introduction must name the research date $RESEARCH_DATE")
         assertTrue("not reported" in intro, "$PAGE introduction must say 'not reported' instead of claiming a lack")
         assertTrue("danielmarbach" in intro, "$PAGE introduction must say zircote/mnemonic is not the danielmarbach mnemonic")
@@ -170,10 +173,9 @@ class CompareSmallGitMemoryDocsConsistencyTest {
     }
 
     @Test
-    fun `competitor URLs appear only next to a check date`() {
-        val bad = page.lines().withIndex().filter { (_, l) -> URL.containsMatchIn(l) && !DATE.containsMatchIn(l) }
-            .map { "line ${it.index + 1}" }
-        assertTrue(bad.isEmpty(), "$PAGE has URLs without a check date on the same line: $bad")
+    fun `the page carries no competitor repository URLs`() {
+        val bad = page.lines().withIndex().filter { (_, l) -> URL.containsMatchIn(l) }.map { "line ${it.index + 1}" }
+        assertTrue(bad.isEmpty(), "$PAGE says it gives no repository link, but has URLs on: $bad")
     }
 
     @Test

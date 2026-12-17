@@ -34,9 +34,10 @@ mnemonic (danielmarbach) covered in [Svod vs mnemonic and memory-mcp](compare-gi
 
 ## When to pick them
 
-- ⚠️ **A small single-user tool.** If you want a small git or Markdown memory project with no server
-  or review queue to run, any of the four is reported to be that kind of project (as of 2026-12-15).
-  Check on each project's own page that it does what you need.
+- ⚠️ **A small git or Markdown project.** If you want a small git or Markdown memory project, any of
+  the four is reported to be that kind of project (as of 2026-12-15). Whether each one runs a
+  server, is meant for one user or has a review step is not reported. Check on each project's own
+  page that it does what you need.
 
 ## When to pick Svod
 
@@ -44,8 +45,8 @@ mnemonic (danielmarbach) covered in [Svod vs mnemonic and memory-mcp](compare-gi
   person approves them (per-agent `requireReview`).
 - **A verifiable audit chain.** `svod-engine audit-verify` checks the hash-chained audit log.
 - **Undoing an agent.** `svod-engine undo-agent` previews, then reverts, everything one agent changed.
-- **One vault for several agents.** When you run several agents against one vault, each is bound
-  to a person, with roles per vault.
+- **One vault for several agents.** When you run several agents against one vault, each can be
+  bound to a person, with roles per vault.
 
 ## Where Svod has gaps
 
