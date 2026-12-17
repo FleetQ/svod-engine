@@ -57,10 +57,13 @@ class UserRegistry(specs: List<UserSpec>) {
         val email: String,
         val admin: Boolean = false,
         val grants: Map<String, VaultRole> = emptyMap(),
+        /** The explicitly configured email an OIDC sign-in is matched against (null ⇒ not reachable by OIDC). */
+        val oidcEmail: String? = null,
     )
 
     @Volatile private var byKey: Map<String, Principal> = build(specs) { it.key }
     @Volatile private var byId: Map<String, Principal> = build(specs) { it.userId }
+    @Volatile private var byEmail: Map<String, Principal> = buildByEmail(specs)
 
     val size: Int get() = byId.size
 
@@ -68,9 +71,14 @@ class UserRegistry(specs: List<UserSpec>) {
     fun reload(specs: List<UserSpec>) {
         val newByKey = build(specs) { it.key }
         val newById = build(specs) { it.userId }
+        val newByEmail = buildByEmail(specs)
         byKey = newByKey
         byId = newById
+        byEmail = newByEmail
     }
+
+    /** The person whose configured email is [email] (case-insensitive), or null. For a verified OIDC token only. */
+    fun byOidcEmail(email: String?): Principal? = email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { byEmail[it] }
 
     /** Resolve a bearer key to a principal, or null if unknown. Constant-time over all keys. */
     fun authenticate(key: String?): Principal? {
@@ -86,6 +94,13 @@ class UserRegistry(specs: List<UserSpec>) {
     private companion object {
         fun build(specs: List<UserSpec>, keyOf: (UserSpec) -> String): Map<String, Principal> =
             specs.associate { keyOf(it) to Principal(it.userId, Author(it.name, it.email), it.admin, it.grants) }
+
+        /** An email configured for more than one person (case-insensitive) matches nobody, never the last one. */
+        fun buildByEmail(specs: List<UserSpec>): Map<String, Principal> =
+            specs.mapNotNull { s -> s.oidcEmail?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { it to s } }
+                .groupBy({ it.first }, { it.second })
+                .filterValues { it.size == 1 }
+                .mapValues { (_, l) -> l.single().let { s -> Principal(s.userId, Author(s.name, s.email), s.admin, s.grants) } }
 
         fun constantTimeEquals(a: String, b: String): Boolean {
             val ab = a.toByteArray(); val bb = b.toByteArray()

@@ -108,6 +108,8 @@ class AppApiServer(
     private val activity: UserActivity? = null,
     /** Per-request audit of keyed principals; null ⇒ off. */
     private val audit: ApiAuditLog? = null,
+    /** Accepts an OIDC ID token as a bearer credential (ADR-0022); null ⇒ off. */
+    private val oidc: dev.svod.engine.security.OidcVerifier? = null,
     /** The two-way sync engine of a synced vault, for the sync-age gauges in `/metrics`; null ⇒ not synced. */
     private val syncEngineOf: (VaultView) -> dev.svod.engine.sync.SyncEngine? = { null },
     /** Live MCP sessions for `/metrics`; null ⇒ the gauge is not emitted (no MCP server in this process). */
@@ -207,7 +209,7 @@ class AppApiServer(
     private fun Application.module() {
         install(ContentNegotiation) { json(jsonFormat) }
         install(WebSockets)
-        AppApiAuth.install(this, users, config.localAdmin, localPrincipal, { id -> vaults.resolve(id)?.id }, activity, audit)
+        AppApiAuth.install(this, users, config.localAdmin, localPrincipal, { id -> vaults.resolve(id)?.id }, activity, audit, oidc)
 
         routing {
             get("/health") { call.respond(HealthDto()) }

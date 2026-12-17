@@ -85,6 +85,7 @@ index. The result:
 | **Basic Memory import** | `svod-engine import-basic-memory <config.json> <dir> [into]` (engine stopped) imports a Basic Memory project the same way: observations, relations and frontmatter kept verbatim, and relations that point at a note's `title` or `permalink` turned into resolvable `[[path\|Original]]` wikilinks. Idempotent, never clobbers. See [Moving from Basic Memory](docs/migrate-from-basic-memory.md). |
 | **Claude Code memory import** | `svod-engine import-claude-memory <config.json> <memory-dir> [into]` (engine stopped) imports a Claude Code auto-memory folder (`~/.claude/projects/*/memory/`) under `into` (default `claude-memory`), one note per memory: frontmatter and body kept, the memory's type (`metadata.type` or `type`) added as a tag next to `claude-memory`, and `[[name]]` links to another memory's `name` turned into resolvable `[[path\|name]]` wikilinks. The top-level `MEMORY.md` index is skipped. Idempotent, never clobbers. See [Moving from Claude Code memory](docs/migrate-from-claude-code-memory.md). |
 | **Mem0 import** | `svod-engine import-mem0 <config.json> <export.json> [into] [--review]` (engine stopped) or `POST /api/v1/import` with `format: mem0` and a local JSON export file: one note per memory, idempotent by Mem0 id, through the single writer; categories become tags, a locally edited note is never overwritten. `--review` marks the memories `type: fact`, `status: provisional`, so they wait in the review queue until approved. |
+| **ChatGPT / Claude.ai memory import** | `svod-engine import-chat-memory <config.json> <export> --from chatgpt\|claude [into] [--review]` (engine stopped) imports saved memories copied from ChatGPT or Claude.ai (a text list, one memory per line or bullet, or a simple JSON file): one note per memory, idempotent by a hash of the text, a locally edited note is never overwritten. `--review` marks them `type: fact`, `status: provisional` for the review queue. See [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md). |
 | **Notion import** | `svod-engine import-notion <config.json> <notion-export-dir> [into]` (engine stopped) or `POST /api/v1/import` with `format: notion` imports an unzipped Notion "Markdown & CSV" export under `notion/`: page ids are removed from file and folder names, links between pages become `[[wikilinks]]`, attachment links follow the renamed files, and database CSVs are skipped (listed in `skipped`). Idempotent, never overwrites a local edit. |
 | **External sources (re-syncable)** | Register a file/dir living *outside* the vault and re-sync its content in — the git-friendly answer to Obsidian's symlinked notes. *external-wins-unless-locally-edited*: external edits flow in, a vault copy you edited is a conflict (never clobbered). Optional `prune` soft-deletes files gone from the source (an edited copy is still protected); optional auto-sync on startup + interval. See [ADR-0016](docs/adr/0016-external-sources-and-symlink-import.md). |
 | **UTF-8 / Cyrillic everywhere** | Filenames and content in any script. `core.quotepath=false`, tested with Cyrillic paths + YAML. |
@@ -784,6 +785,8 @@ Coming from a Markdown memory server (Engram, mnemonic, memory-mcp, smriti-mcp)?
 
 Moving off a hosted memory store? See [Svod vs Mem0](docs/compare-mem0.md), [Moving from Mem0](docs/migrate-from-mem0.md) and [Moving off Supermemory](docs/migrate-from-supermemory.md).
 
+Moving from ChatGPT or Claude.ai memory? See [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md).
+
 Weighing git-backed agent memory? See [Svod vs Letta Context Repositories](docs/compare-letta.md). Moving off Letta? See [Moving from Letta](docs/migrate-from-letta.md).
 
 Want LLM-extracted facts vs memory you can read? See [Svod vs Hindsight](docs/compare-hindsight.md).
@@ -792,7 +795,7 @@ Picking memory for coding agents (Claude Code, Codex, Cursor)? See [Svod vs agen
 
 Want a person to approve what agents remember? See [Svod vs Memmo and agent-memory-mcp](docs/compare-reviewed-memory.md).
 
-Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-zep.md).
+Comparing procedural memory with human approval? See [Svod vs Zep](docs/compare-zep.md). Moving off Zep? See [Moving from Zep](docs/migrate-from-zep.md).
 
 Buying on governance (access policies, audit receipts, tenant isolation)? See [Svod vs Statewave](docs/compare-statewave.md).
 
@@ -921,7 +924,7 @@ guard for hosted engines (`denyPrivateRemotes`) → admin-only `GET /stats` coun
 Full suite green;
 CI gates every change; packaged as self-contained app-images **and** GraalVM `native-image` single
 binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.43.0**
-(versioned independently of the engine). See [`docs/adr/`](docs/adr/) (ADR-0001 through 0021) for the decision record.
+(versioned independently of the engine). See [`docs/adr/`](docs/adr/) (ADR-0001 through 0022) for the decision record.
 
 Deferred (documented, not hidden): encryption built into the engine. Encryption at rest is handled by host volume encryption with a key the customer holds ([ADR-0021](docs/adr/0021-encryption-at-rest.md), [paths to put on the volume](docs/security-overview.md#encryption-at-rest)).
 The GraalVM `native-image` binary now ships for all three OSes (built on Oracle GraalVM/JDK 23; serves

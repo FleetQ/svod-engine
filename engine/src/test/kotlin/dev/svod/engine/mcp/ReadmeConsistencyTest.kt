@@ -261,6 +261,20 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `the chat memory import row names the CLI subcommand`() {
+        val row = readme.lines().firstOrNull { it.startsWith("| **ChatGPT / Claude.ai memory import**") }
+        assertTrue(row != null, "README has no '**ChatGPT / Claude.ai memory import**' table row")
+        // The pipe is escaped (`\|`): GitHub splits a table row on any bare `|`, even inside backticks.
+        assertTrue(
+            "svod-engine import-chat-memory <config.json> <export> --from chatgpt\\|claude [into] [--review]" in row,
+            "README chat memory import row does not name the import-chat-memory subcommand: $row",
+        )
+        val cells = row.trim().removePrefix("|").removeSuffix("|").split(Regex("""(?<!\\)\|"""))
+        assertTrue(cells.size == 2, "README chat memory import row must have 2 cells (escape every pipe): $row")
+        assertTrue("](docs/migrate-from-chatgpt-claude-memory.md)" in row, "row must link the migration page: $row")
+    }
+
+    @Test
     fun `How it compares links to the Mem0 page and the file exists`() {
         assertTrue(
             "](docs/compare-mem0.md)" in section("How it compares"),

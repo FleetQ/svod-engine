@@ -226,6 +226,11 @@ class SecurityOverviewDocsTest {
         ).validate()
         assertTrue(inline.any { "keyRef" in it }, "validate() no longer rejects an inline personal key: $inline")
         assertBackticked(auth, "svk_", "## Authentication and access control")
+        assertBackticked(auth, "oidc", "## Authentication and access control")
+        assertTrue(
+            "(../engine/src/main/kotlin/dev/svod/engine/security/OidcVerifier.kt)" in auth,
+            "$PAGE '## Authentication and access control' must link security/OidcVerifier.kt",
+        )
     }
 
     @Test

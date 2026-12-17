@@ -47,6 +47,8 @@ Run `svod-engine import-mem0` with the engine stopped, or call the App API while
 full walkthrough in [Moving from Mem0](migrate-from-mem0.md).
 Svod has no Supermemory import format; [Moving off Supermemory](migrate-from-supermemory.md)
 shows how to bring those memories over as Markdown files with the existing import.
+Saved ChatGPT or Claude.ai memories import with `svod-engine import-chat-memory`; see
+[Moving from ChatGPT or Claude.ai memory](migrate-from-chatgpt-claude-memory.md).
 
 ### Your team reviews what agents remember
 
@@ -56,7 +58,8 @@ person behind them, and vault grants carry roles. See
 [ADR-0018](adr/0018-memory-fact-classification.md) for typed memory and review, and
 [ADR-0020](adr/0020-team-sharing-users-and-roles.md) for users and roles. For other tools built
 around human review, see [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md). If you
-want procedures (how-to memory) that a person approves, see [Svod vs Zep](compare-zep.md). For
+want procedures (how-to memory) that a person approves, see [Svod vs Zep](compare-zep.md). Moving over from Zep? See
+[Moving from Zep](migrate-from-zep.md). For
 coding-agent memory, where automatic capture through hooks is weighed against reviewed writes, see
 [Svod vs agentmemory](compare-agentmemory.md).
 
@@ -126,4 +129,6 @@ For a side-by-side of Svod with mnemonic and memory-mcp, see
 - [Moving from a Markdown memory server](migrate-from-markdown-memory.md)
 - [Moving from Letta](migrate-from-letta.md)
 - [Moving from Mem0](migrate-from-mem0.md)
+- [Moving from Zep](migrate-from-zep.md)
+- [Moving from ChatGPT or Claude.ai memory](migrate-from-chatgpt-claude-memory.md)
 - [README comparison table](../README.md#how-it-compares)

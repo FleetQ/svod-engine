@@ -56,6 +56,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Mem0](docs/compare-mem0.md): comparison
 - [Moving from Mem0](docs/migrate-from-mem0.md): migration guide
 - [Moving off Supermemory](docs/migrate-from-supermemory.md): migration guide
+- [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md): migration guide
 - [Svod vs Letta](docs/compare-letta.md): comparison
 - [Moving from Letta](docs/migrate-from-letta.md): migration guide
 - [Svod vs Basic Memory](docs/compare-basic-memory.md): comparison
@@ -63,6 +64,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Hindsight](docs/compare-hindsight.md): comparison
 - [Svod vs human-reviewed agent memory tools](docs/compare-reviewed-memory.md): comparison
 - [Svod vs Zep](docs/compare-zep.md): comparison
+- [Moving from Zep](docs/migrate-from-zep.md): migration guide
 - [Svod vs agentmemory](docs/compare-agentmemory.md): comparison
 - [Svod vs Statewave](docs/compare-statewave.md): comparison
 - [Svod vs Palinode](docs/compare-palinode.md): comparison
