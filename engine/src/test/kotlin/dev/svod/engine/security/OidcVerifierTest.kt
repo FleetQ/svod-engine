@@ -124,6 +124,28 @@ class OidcVerifierTest {
     }
 
     @Test
+    fun `a failing identity provider is asked at most once per 30 seconds`() {
+        var t = 1_000_000_000_000L
+        var calls = 0
+        val v = OidcVerifier(ISSUER, CLIENT, null, "email", true, { calls++; error("down") }, { t })
+        repeat(20) { assertNull(v.verify(token(good))) }
+        assertEquals(1, calls, "a failed load must not be retried on every request")
+        t += 31_000
+        repeat(5) { assertNull(v.verify(token(good))) }
+        assertEquals(2, calls)
+
+        // a stale cache whose refresh fails is rate-limited too
+        var up = true
+        var fetches = 0
+        val w = OidcVerifier(ISSUER, CLIENT, "$ISSUER/jwks", "email", true, { fetches++; if (up) jwks("k1" to good) else error("down") }, { t })
+        assertEquals("maria@co.test", w.verify(token(good)))
+        up = false
+        t += 11 * 60_000
+        repeat(10) { assertNull(w.verify(token(good))) }
+        assertEquals(2, fetches)
+    }
+
+    @Test
     fun `a failing fetcher means null, not an exception`() {
         val v = OidcVerifier(ISSUER, CLIENT, "$ISSUER/jwks", "email", true, { error("down") })
         assertNull(v.verify(token(good)))

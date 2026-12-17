@@ -91,20 +91,23 @@ class OidcVerifier(
         return claims[emailClaim]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
     }
 
-    private fun keyFor(kid: String): RSAPublicKey? {
-        val now = clock()
+    /**
+     * A cached key, or one fetch — but never more than one fetch per [REFETCH_MS], whether the cache
+     * is fresh, stale or empty after a failed load: a JWT-shaped bearer must not make the engine call
+     * the identity provider on every request while it is down.
+     */
+    private fun cachedOrNull(kid: String, now: Long): Pair<RSAPublicKey?, Boolean> {
         val current = cache
-        if (current != null && now - current.loadedAt < CACHE_MS) {
-            current.keys[kid]?.let { return it }
-            if (now - lastFetchAttempt < REFETCH_MS) return null
-        }
+        val fresh = current != null && now - current.loadedAt < CACHE_MS
+        if (fresh) current!!.keys[kid]?.let { return it to true }
+        return null to (now - lastFetchAttempt < REFETCH_MS)
+    }
+
+    private fun keyFor(kid: String): RSAPublicKey? {
+        cachedOrNull(kid, clock()).let { (key, settled) -> if (key != null || settled) return key }
         synchronized(lock) {
-            val again = cache
             val t = clock()
-            if (again != null && t - again.loadedAt < CACHE_MS) {
-                again.keys[kid]?.let { return it }
-                if (t - lastFetchAttempt < REFETCH_MS) return null
-            }
+            cachedOrNull(kid, t).let { (key, settled) -> if (key != null || settled) return key }
             lastFetchAttempt = t
             val fresh = runCatching { loadKeys(t) }.getOrElse {
                 log.warn("oidc JWKS could not be loaded: {}", it.javaClass.simpleName)

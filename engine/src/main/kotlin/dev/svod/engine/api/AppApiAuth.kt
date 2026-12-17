@@ -106,7 +106,7 @@ object AppApiAuth {
         return originHostPort == requestHostPort && hostAllowed(call)
     }
     private val JWS_SHAPE = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
-    private val IPV4 =Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+    private val IPV4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
 
     /**
      * The path Ktor's router will actually match: empty segments dropped, each segment
