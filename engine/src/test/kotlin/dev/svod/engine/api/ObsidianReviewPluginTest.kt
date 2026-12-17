@@ -1,0 +1,91 @@
+package dev.svod.engine.api
+
+import dev.svod.engine.core.Author
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The example Obsidian review plugin (examples/obsidian-review-plugin): its files, and the HTTP calls it makes. */
+class ObsidianReviewPluginTest {
+
+    private val UI = Author("ui", "ui@svod.local")
+    private val repoRoot: Path =
+        Paths.get(System.getProperty("svod.projectDir") ?: System.getProperty("user.dir")).toAbsolutePath().parent
+    private val dir: Path = repoRoot.resolve("examples/obsidian-review-plugin")
+    private val mainJs: String by lazy { Files.readString(dir.resolve("main.js")) }
+
+    @Test
+    fun `manifest has the fields Obsidian needs`() {
+        val m = Json.parseToJsonElement(Files.readString(dir.resolve("manifest.json"))).jsonObject
+        listOf("id", "name", "version", "minAppVersion", "description", "author", "isDesktopOnly").forEach {
+            assertTrue(it in m, "manifest.json lacks $it")
+        }
+        val id = m["id"]!!.jsonPrimitive.content
+        assertTrue(Regex("[a-z]+(-[a-z]+)*").matches(id) && "obsidian" !in id, "bad plugin id $id")
+        assertTrue(Files.exists(dir.resolve("styles.css")))
+    }
+
+    @Test
+    fun `main js is a dependency-free CommonJS plugin that uses requestUrl with a bearer key`() {
+        val requires = Regex("""require\(\s*["']([^"']+)["']\s*\)""").findAll(mainJs).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("obsidian"), requires)
+        assertTrue(Regex("""module\.exports\s*=\s*class\s+\w+\s+extends\s+Plugin""").containsMatchIn(mainJs))
+        assertTrue("requestUrl" in mainJs)
+        assertTrue(!Regex("""\bfetch\(|XMLHttpRequest|innerHTML""").containsMatchIn(mainJs), "no fetch, XHR or innerHTML")
+        assertTrue("Authorization" in mainJs && "Bearer " in mainJs)
+        assertTrue("expectedRevision" in mainJs)
+    }
+
+    private fun pluginPaths(): List<String> =
+        Regex("""["'](/api/v1/[a-z/]+)["']""").findAll(mainJs).map { it.groupValues[1] }.toSet().toList()
+
+    @Test
+    fun `every API path the plugin calls is a real route`(): Unit = runBlocking {
+        val paths = pluginPaths()
+        assertTrue(paths.size >= 3, "expected the review, history and diff routes, got $paths")
+        ApiFixture.create().use { fx ->
+            paths.forEach { p ->
+                val r = fx.get("$p?path=x.md&from=a&to=b")
+                assertTrue(!(r.statusCode() == 404 && "unknown_route" in r.body()), "$p is not a route")
+            }
+        }
+    }
+
+    @Test
+    fun `the review flow works without an Origin header`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/x.md"
+            fx.engine.write(path, "---\ntype: fact\nstatus: provisional\n---\nFirst.", null, UI)
+            val first = fx.engine.read(path)!!.revision
+            fx.engine.write(path, "---\ntype: fact\nstatus: provisional\n---\nSecond.", first, UI)
+            fx.index.waitIdle()
+
+            val list = Json.parseToJsonElement(fx.get("/api/v1/memory/review?limit=100").body()).jsonObject
+            val item = list["items"]!!.jsonArray.single().jsonObject
+            val revision = item["revision"]!!.jsonPrimitive.content
+
+            val commits = Json.parseToJsonElement(fx.get("/api/v1/file/history?path=$path&max=2").body())
+                .jsonObject["commits"]!!.jsonArray
+            assertEquals(2, commits.size)
+            val to = commits[0].jsonObject["commit"]!!.jsonPrimitive.content
+            val from = commits[1].jsonObject["commit"]!!.jsonPrimitive.content
+            val diff = Json.parseToJsonElement(fx.get("/api/v1/file/diff?path=$path&from=$from&to=$to").body())
+                .jsonObject["diff"]!!.jsonPrimitive.content
+            assertTrue("+Second." in diff && "-First." in diff, diff)
+
+            val stale = fx.post("/api/v1/memory/review", """{"path":"$path","action":"approve","expectedRevision":"$first"}""")
+            assertEquals(409, stale.statusCode())
+            val ok = fx.post("/api/v1/memory/review", """{"path":"$path","action":"approve","expectedRevision":"$revision"}""")
+            assertEquals(200, ok.statusCode(), ok.body())
+            assertEquals("active",Json.parseToJsonElement(ok.body()).jsonObject["status"]!!.jsonPrimitive.content)
+        }
+    }
+}

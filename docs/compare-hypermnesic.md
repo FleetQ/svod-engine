@@ -32,13 +32,15 @@ a control, this page says "not reported" rather than claiming Hypermnesic lacks 
 | **Undo** | A person reverts one note to an earlier version as one new commit through the App API `file/revert` or the web viewer's "Restore this version" button; `svod-engine undo-agent` previews, then reverts, everything one agent changed since a commit or date, including bringing back files it deleted from `.trash/`; the Memory review queue holds memories before they count | ⚠️ Single-file revert reported (as of 2026-12-13) |
 | **Human approval** | Per agent: with `agents[].requireReview` (agents without one follow `memory.requireReview`), an agent's fact, policy and procedure memories wait in the Memory review queue until a person approves them; memories from `extract_memories` always wait | ⚠️ Not reported (as of 2026-12-13) |
 | **Verifiable audit log** | A hash-chained `.svod/audit/audit.log` checked by `svod-engine audit-verify`, plus every change as a git commit | ⚠️ Not reported (as of 2026-12-13) |
-| **Obsidian** | The vault opens in Obsidian ([guide](obsidian.md)); Svod has no Obsidian plugin | ⚠️ Obsidian plugin reported (as of 2026-12-13) |
+| **Obsidian** | The vault opens in Obsidian ([guide](obsidian.md)); an [example review plugin](../examples/obsidian-review-plugin/) can be installed by hand | ⚠️ Obsidian plugin reported (as of 2026-12-13) |
 | **Shared sign-in** | None; people authenticate with personal keys and agents with bearer tokens, with no OAuth or SSO | ⚠️ Shared OAuth reported (as of 2026-12-13) |
 
 ## Where Hypermnesic is ahead
 
 - ⚠️ **An Obsidian plugin.** Hypermnesic is reported to ship an Obsidian plugin (as of 2026-12-13).
-  Svod's vault opens in Obsidian as a folder of Markdown, but Svod has no plugin.
+  Svod's vault opens in Obsidian as a folder of Markdown, and Svod has only an
+  [example plugin](../examples/obsidian-review-plugin/) that is not in Obsidian's plugin directory
+  and is limited to the review queue.
 - ⚠️ **Shared OAuth.** Hypermnesic is reported to offer shared OAuth sign-in (as of 2026-12-13).
   Svod has no OAuth or SSO; people authenticate with personal keys and agents with bearer tokens.
 

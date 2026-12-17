@@ -165,6 +165,13 @@ class CompareHypermnesicDocsConsistencyTest {
     }
 
     @Test
+    fun `the page links the example Obsidian plugin instead of saying there is none`() {
+        assertTrue("Svod has no Obsidian plugin" !in page, "$PAGE still says Svod has no Obsidian plugin")
+        assertTrue("](../examples/obsidian-review-plugin/)" in page, "$PAGE must link ../examples/obsidian-review-plugin/")
+        assertTrue(Files.exists(repoRoot.resolve("examples/obsidian-review-plugin/manifest.json")), "the linked plugin does not exist")
+    }
+
+    @Test
     fun `every Hypermnesic mention in What both share is marked and dated`() {
         val items = bullets("What both share")
         assertTrue(items.isNotEmpty(), "$PAGE '## What both share' has no bullets")

@@ -1,0 +1,9 @@
+{
+  "id": "svod-memory-review",
+  "name": "Svod memory review",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "Review the memories your agents wrote to a Svod vault: see the last change, then approve, decline or reopen.",
+  "author": "FleetQ",
+  "isDesktopOnly": true
+}

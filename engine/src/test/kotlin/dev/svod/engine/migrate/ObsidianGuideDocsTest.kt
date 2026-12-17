@@ -324,4 +324,16 @@ class ObsidianGuideDocsTest {
             assertTrue(ws.isEmpty(), "the path-scoped ingest skips untracked files that .gitignore lists")
         }
     }
+
+    @Test
+    fun reviewPluginSectionIsDocumented() {
+        val s = section("Review memory in Obsidian")
+        assertTrue("](../examples/obsidian-review-plugin/)" in s, "$PAGE review section must link ../examples/obsidian-review-plugin/")
+        assertTrue(".obsidian/plugins/" in s, "$PAGE review section must mention .obsidian/plugins/")
+        assertTrue("write-capable key" in s, "$PAGE review section must mention a write-capable key")
+        val server = Files.readString(engineDir.resolve("src/main/kotlin/dev/svod/engine/api/AppApiServer.kt"))
+        val routes = Regex("`(?:GET|POST) (/api/v1/[a-z/]+)`").findAll(s).map { it.groupValues[1] }.toSet()
+        assertTrue("/api/v1/memory/review" in routes, "$PAGE review section must name the review queue route")
+        routes.forEach { assertTrue("\"$it\"" in server, "$PAGE names $it, which AppApiServer does not serve") }
+    }
 }
