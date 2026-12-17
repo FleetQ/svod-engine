@@ -1,0 +1,84 @@
+# Troubleshooting: symptom, cause, fix
+
+Problems in the first hour, looked up by what you see. Run `svod-engine doctor <config.json>` first and paste
+its output when you ask for help. It only reads, and it never prints a secret. Each line is `ok`, `warn` or
+`FAIL`, with a one-line fix for a warn or fail. For problems in the notes themselves, run
+`svod-engine lint <config.json>`.
+
+## MCP client does not connect
+
+**What you see:** the client lists no Svod tools, or reports a connection or authorisation error.
+
+**Likely cause:** the config has no agent, the agent token ref does not resolve, a TLS keystore is missing, or the
+client uses a different URL or token than the config.
+
+**Fix:** run `svod-engine doctor <config.json>` and read the doctor check `agents` (at least one agent must exist),
+the doctor check `secrets` (every `env:` or `file:` token ref must resolve) and the doctor check `tls` (the keystore
+file must exist). Then compare the client's URL and token with the config. Guide:
+[Connect MCP clients](connect-clients.md#check-it-works).
+
+## Search returns nothing
+
+**What you see:** `context_pack` or search comes back empty although notes exist.
+
+**Likely cause:** with the `onnx-local` embedder, the model is not downloaded yet (it is fetched on first start),
+or the embedder provider is set to `none`, so there are no embeddings to search with.
+
+**Fix:** run `svod-engine doctor <config.json>` and read the doctor check `embedder`. A warn means the model will be
+fetched on first start; let the first start finish. A fail means `onnxLocalPath` or the model id is wrong; follow
+its fix line. If you set the provider to `none` on purpose, expect weaker results. Guide:
+[Retrieval quality](retrieval-quality.md).
+
+## Note stuck in review
+
+**What you see:** an agent wrote a memory, but `context_pack` does not return it.
+
+**Likely cause:** the agent has `requireReview` set, so its writes wait in the review queue until a person
+approves them.
+
+**Fix:** open the Memory review pane in the viewer, or use the review API, and approve or decline the memory.
+Run `svod-engine lint <config.json>` to list memories still pending review. Guide:
+[Approve or decline](quickstart-reviewed-memory.md#6-approve-or-decline).
+
+## Obsidian edits show up as external commits
+
+**What you see:** commits authored as `external` that you did not make, often touching `.obsidian/` files.
+
+**Likely cause:** Obsidian's own settings files live inside the vault folder and the engine commits any change
+it finds there.
+
+**Fix:** run `svod-engine doctor <config.json>` and read the doctor check `obsidian`. It warns when a vault folder
+has an `.obsidian/` directory; list those files in `.gitignore`, and stop git tracking any it already tracks.
+Guide: [Obsidian](obsidian.md).
+
+## Write refused for a grant
+
+**What you see:** an agent's write is refused, or the config is rejected at start with an error about a grant.
+
+**Likely cause:** the agent's path or folder grants in the config are invalid, or do not cover the path it
+writes to.
+
+**Fix:** run `svod-engine doctor <config.json>`: the doctor check `config` lists every validation error, not only
+the first. On a loopback host, a stale grant is a warn and is ignored. Fix or remove the grant. For a shared engine
+see [Central team instance runbook](runbook-central-instance.md).
+
+## Port or token wrong
+
+**What you see:** the engine does not start because a port is in use, or requests are rejected as unauthorised.
+
+**Likely cause:** `appApiPort` or `mcpPort` is taken by another process (or by an engine already running), or the
+token the caller sends is not the one the config resolves to.
+
+**Fix:** run `svod-engine doctor <config.json>` and read the doctor check `ports` (stop the process using the port
+or change the port in the config), the doctor check `engine` (whether an engine is already running) and the doctor
+check `secrets` (the token ref resolves). Guide: [Connect MCP clients](connect-clients.md#check-it-works).
+
+## Vault is not a git repo
+
+**What you see:** doctor warns that a vault folder is not a git repo yet, or does not exist.
+
+**Likely cause:** the folder is new. This is only a warn.
+
+**Fix:** none needed: the engine creates the folder and the git repo on first start. Read the doctor check `vault`
+if it is a `FAIL` instead; that means the folder is not writable by the engine user. Run
+`svod-engine lint <config.json>` once notes exist to check their content.
