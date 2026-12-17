@@ -41,7 +41,8 @@ class ChatMemoryImportTest {
             val expected = listOf("Likes tea", "Lives in Sofia", "Has a cat", "Plays chess", "Reads a lot")
                 .map { "chatgpt-memory/${id(it)}.md" }.sorted()
             assertEquals(expected, r.imported)
-            assertEquals(listOf("entry 8: duplicate memory"), r.skipped.map { it.replace(Regex("entry \\d+"), "entry 8") })
+            // Entries count the memory lines kept (the heading and blank lines are not entries).
+            assertEquals(listOf("entry 5: duplicate memory"), r.skipped)
 
             val note = assertNotNull(engine.read("chatgpt-memory/${id("Likes tea")}.md"))
             val doc = MarkdownChunker.parse(note.text)
