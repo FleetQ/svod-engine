@@ -101,5 +101,7 @@ with `audit-verify`, revert one agent's changes with `undo-agent`
 **A:** None: no SOC 2, ISO 27001 or HIPAA attestation. Svod is software you run yourself, not a hosted service.
 
 **Q: Is there SSO?**
-**A:** No SSO (SAML, OIDC) and no SCIM. People authenticate with personal keys. See all limits in
+**A:** OIDC is supported for people on the App API, when `oidc` is configured: an ID token from your identity
+provider is matched by verified email to an existing user. There is no SAML SSO and no SCIM provisioning, and MCP
+agents keep their own tokens. See all limits in
 [Known gaps](security-overview.md#known-gaps).
