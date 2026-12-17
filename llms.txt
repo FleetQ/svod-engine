@@ -55,6 +55,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Mem0](docs/compare-mem0.md): comparison
 - [Moving from Mem0](docs/migrate-from-mem0.md): migration guide
 - [Moving off Supermemory](docs/migrate-from-supermemory.md): migration guide
+- [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md): migration guide
 - [Svod vs Letta](docs/compare-letta.md): comparison
 - [Moving from Letta](docs/migrate-from-letta.md): migration guide
 - [Svod vs Basic Memory](docs/compare-basic-memory.md): comparison

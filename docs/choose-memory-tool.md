@@ -47,6 +47,8 @@ Run `svod-engine import-mem0` with the engine stopped, or call the App API while
 full walkthrough in [Moving from Mem0](migrate-from-mem0.md).
 Svod has no Supermemory import format; [Moving off Supermemory](migrate-from-supermemory.md)
 shows how to bring those memories over as Markdown files with the existing import.
+Saved ChatGPT or Claude.ai memories import with `svod-engine import-chat-memory`; see
+[Moving from ChatGPT or Claude.ai memory](migrate-from-chatgpt-claude-memory.md).
 
 ### Your team reviews what agents remember
 
@@ -128,4 +130,5 @@ For a side-by-side of Svod with mnemonic and memory-mcp, see
 - [Moving from Letta](migrate-from-letta.md)
 - [Moving from Mem0](migrate-from-mem0.md)
 - [Moving from Zep](migrate-from-zep.md)
+- [Moving from ChatGPT or Claude.ai memory](migrate-from-chatgpt-claude-memory.md)
 - [README comparison table](../README.md#how-it-compares)
