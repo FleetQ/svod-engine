@@ -38,6 +38,8 @@ Svod has no Zep or Graphiti import format, so do not wait for one.
 
 Write three kinds of notes. Every note carries `source: zep` and `status: provisional`, so that
 it waits in the review queue (see [Reviewing what you imported](#reviewing-what-you-imported)).
+The paths below are where the notes land in the vault. In your folder, leave off the leading
+`zep/` (the import adds it), so `zep/entities/<name>.md` is `entities/<name>.md` in the folder.
 
 1. One note per entity node, for example `zep/entities/<name>.md`:
 
@@ -65,7 +67,9 @@ it waits in the review queue (see [Reviewing what you imported](#reviewing-what-
    Alice leads [[zep/entities/Project X]]. ([[zep/entities/Alice]] to [[zep/entities/Project X]])
    ```
 
-   A fact whose invalid date has passed gets `status: revoked` instead, or is left out.
+   A fact whose invalid date has passed gets `status: revoked` instead, or is left out. A fact
+   whose invalid date is still ahead can also carry `expires_at` with that date, so Svod hides it
+   from search and `context_pack` once the date passes.
 
 3. One note per session or thread, for example `zep/sessions/<session id>.md`, with the episodes
    or messages as a dated list:
@@ -84,8 +88,9 @@ is not imported twice.
 
 ## Importing into Svod
 
-Put all the files in one folder and import it with the engine stopped (the vault lock is
-exclusive):
+Put all the notes in one folder and import it with the engine stopped (the vault lock is
+exclusive). Keep the raw Zep export out of that folder: any file that is not Markdown is copied
+into the vault as an attachment.
 
 ```bash
 svod-engine import <config.json> <folder> zep
@@ -95,7 +100,9 @@ svod-engine import <config.json> <folder> zep
 - The files are copied as they are, frontmatter included. The import is committed to git in
   batches, and the notes are indexed for search.
 - Running the import again is safe: a note whose content is unchanged is left alone, and a note
-  whose content differs is skipped and never overwritten.
+  whose content differs is skipped and never overwritten. That includes a note you approved or
+  declined in review (that rewrites its frontmatter) and a fact that changed in Zep after the
+  first import: the import does not update it, so edit that note in Svod.
 - The import reports the paths it skipped (the command prints them; the App API returns them in
   `skipped`). If secret scanning is turned on in your config (`secretScanning`, off by default), a
   Markdown file in which it finds a secret is also skipped, so check that list. With it off,
@@ -112,7 +119,8 @@ svod-engine import <config.json> <folder> zep
   [Import an existing Obsidian vault](obsidian.md#import-an-existing-obsidian-vault) for who may
   call it.
 
-Svod has no Zep or Graphiti import format: the `obsidian` format above only reads Markdown files.
+Svod has no Zep or Graphiti import format: the `obsidian` format above copies the folder as it
+is and does not parse Zep or Graphiti data.
 
 For only a few facts, skip the files: ask your agent to call the `remember` MCP tool once per
 fact.
@@ -129,16 +137,19 @@ pane, or through `GET` and `POST /api/v1/memory/review`. Approve or decline them
   one contradicts it. Svod does not do this: a stale fact stays until someone edits or revokes it.
 - **Graph traversal queries.** Svod searches notes; it does not walk the graph.
 - **Embeddings.** They are not imported. Svod embeds the notes again with its own embedder.
+  Semantic search needs one, such as the in-process `onnx-local`.
 - **Zep user and group objects.** They have no equivalent: use folders and per-agent tokens.
 - **Agent Skills and the hosted dashboard.** ⚠️ Reported Zep features that Svod does not have.
   See [where Zep fits better](compare-zep.md#where-zep-fits-better).
 
 ## Verification checklist
 
-- [ ] The number of files you exported matches the notes imported.
+- [ ] The number of Markdown files you wrote matches the notes imported (plus unchanged, on a
+  re-run).
 - [ ] You read the skipped list and understood every path on it.
 - [ ] A fact's wikilinks resolve in the viewer.
-- [ ] Search finds a fact you know is in the export.
+- [ ] Search with `includeAll` (or with `status` set to `provisional`) finds a fact you know is in
+  the export. Default search hides provisional notes until you approve them.
 - [ ] The provisional notes show in the Memory review queue, and `context_pack` does not return
   them before you approve them.
 - [ ] `git log` in the vault shows the import commits.
@@ -146,7 +157,7 @@ pane, or through `GET` and `POST /api/v1/memory/review`. Approve or decline them
 
 ## Sources and date
 
-Written in 2026-12-17. The Zep facts on this page (the state of its open-source core, the export
+Written on 2026-12-17. The Zep facts on this page (the state of its open-source core, the export
 and API, Graphiti's fact invalidation, user and group objects, Agent Skills, the dashboard) could
 not be fetched when this page was written, so each is marked ⚠️. Confirm them on Zep's own pages
 before you rely on them:

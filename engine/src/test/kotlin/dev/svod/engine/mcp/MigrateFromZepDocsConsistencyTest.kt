@@ -115,7 +115,7 @@ class MigrateFromZepDocsConsistencyTest {
         val LINK = Regex("""\]\(([^)\s]+)\)""")
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
         val INLINE_CODE = Regex("`([^`\n]+)`")
-        val SUBCOMMAND = Regex("""svod-engine\s+([a-z][a-z-]*)""")
+        val SUBCOMMAND = Regex("""svod-engine\s+([a-z][a-z0-9-]*)""")
 
         /** A backticked name, or a list of them joined by commas / and / or, followed by "tool(s)". */
         val TOOL_MENTION = Regex("""(`[a-z_]+`(?:\s*(?:,\s*(?:and|or)?|and|or|/)\s*`[a-z_]+`)*)\s+(?:MCP\s+)?tools?\b""")
@@ -134,7 +134,7 @@ class MigrateFromZepDocsConsistencyTest {
     @Test
     fun `every svod-engine subcommand the page names exists`() {
         val words = codeOf(page).flatMap { code -> SUBCOMMAND.findAll(code).map { it.groupValues[1] } }.distinct()
-        assertTrue(words.isNotEmpty(), "$PAGE names no svod-engine subcommand")
+        assertTrue("import" in words, "$PAGE must name svod-engine import")
         val bad = words.filter {
             val cmd = parseCommand(arrayOf(it))
             cmd is Command.Unknown || cmd is Command.Run
