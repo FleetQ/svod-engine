@@ -25,7 +25,9 @@ with diff, blame and rollback tools, see [Svod vs Palinode](compare-palinode.md)
 that is reported to commit every memory change to git, see [Svod vs Medha](compare-medha.md). For a tool reported
 to keep Markdown as the truth, make writes git commits, and use AGPL and OpenAI embeddings, see
 [Svod vs Hypermnesic](compare-hypermnesic.md). To choose among Markdown memory servers, see
-[Svod vs mnemonic and memory-mcp](compare-git-first-servers.md). Moving over from Letta? See
+[Svod vs mnemonic and memory-mcp](compare-git-first-servers.md). For small git and Markdown memory
+projects, see [Svod vs saga, memgit, DiffMem and zircote/mnemonic](compare-small-git-memory.md).
+Moving over from Letta? See
 [Moving from Letta](migrate-from-letta.md).
 
 ### You want Markdown you can read and edit
@@ -119,6 +121,7 @@ For a side-by-side of Svod with mnemonic and memory-mcp, see
 - [Svod vs Mem0](compare-mem0.md)
 - [Svod vs Memmo and agent-memory-mcp](compare-reviewed-memory.md)
 - [Svod vs mnemonic and memory-mcp](compare-git-first-servers.md)
+- [Svod vs saga, memgit, DiffMem and zircote/mnemonic](compare-small-git-memory.md)
 - [Svod vs Palinode](compare-palinode.md)
 - [Svod vs Statewave](compare-statewave.md)
 - [Svod vs Zep](compare-zep.md)
