@@ -47,7 +47,7 @@ agent-memory-mcp, which is covered in [Svod vs Memmo and agent-memory-mcp](compa
 
 These come from [Known gaps](security-overview.md#known-gaps) in the security overview:
 
-- **No SSO** (SAML, OIDC) and no SCIM provisioning. People authenticate with personal keys.
+- **No SAML SSO** and no SCIM provisioning; OIDC sign-in covers people on the App API only, not MCP agents.
 - **No key or token expiry.** Keys stay valid until revoked or rotated.
 - **The audit hash chain has no outside anchor.** Someone with write access to the audit log can
   rewrite it in full, cut lines off the end, or add made-up hash-less lines at the start of the

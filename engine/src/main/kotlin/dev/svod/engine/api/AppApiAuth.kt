@@ -23,7 +23,9 @@ import java.net.URLDecoder
  *     local UI (admin) only when `localAdmin` is on, the peer address is loopback, the `Host`
  *     header names a loopback host and there is no foreign `Origin` — see [hostAllowed] and
  *     [originAllowed] for why a browser on the same machine would otherwise qualify. Anything
- *     else is 401.
+ *     else is 401. When `oidc` is configured, a bearer that is not a personal key but is a
+ *     valid OIDC ID token from the company identity provider resolves to the `users[]` entry
+ *     whose configured email equals the token's verified email (ADR-0022).
  *  2. **Engine admin** — the routes in [ADMIN_ROUTES] (users, agents, backup, vaults, update,
  *     sources, import, index/embedder control, stats, the agent audit trail, the vault lint report) need `admin`; otherwise 403.
  *  3. **Vault access** — every vault-scoped route resolves its `?vault=` (default when omitted): no
@@ -103,6 +105,7 @@ object AppApiAuth {
         val requestHostPort = call.request.headers[HttpHeaders.Host]?.trim()?.lowercase() ?: return false
         return originHostPort == requestHostPort && hostAllowed(call)
     }
+    private val JWS_SHAPE = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
     private val IPV4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
 
     /**
@@ -130,6 +133,8 @@ object AppApiAuth {
         activity: UserActivity? = null,
         /** One line per request by a keyed principal; null ⇒ no audit. */
         audit: ApiAuditLog? = null,
+        /** Verifies an OIDC ID token presented as the bearer (ADR-0022); null ⇒ off. */
+        oidc: dev.svod.engine.security.OidcVerifier? = null,
     ) {
         if (audit != null) {
             // Monitoring runs first and wraps the whole call: after proceed() the response status
@@ -195,7 +200,7 @@ object AppApiAuth {
                 return@intercept finish()
             }
 
-            val principal = authenticate(call, users, localAdmin, localPrincipal, activity)
+            val principal = authenticate(call, users, localAdmin, localPrincipal, activity, oidc)
             if (principal == null) {
                 val reason = when {
                     call.request.headers[HttpHeaders.Authorization] != null || protocolKey(call) != null -> "key not accepted"
@@ -245,13 +250,22 @@ object AppApiAuth {
     internal fun authenticate(
         call: ApplicationCall, users: UserRegistry?, localAdmin: Boolean, localPrincipal: Principal,
         activity: UserActivity? = null,
+        oidc: dev.svod.engine.security.OidcVerifier? = null,
     ): Principal? {
+        fun resolve(key: String): Principal? {
+            val p = users?.authenticate(key) ?: if (oidc != null && users != null && JWS_SHAPE.matches(key)) {
+                val found = oidc.verify(key)?.let(users::byOidcEmail)
+                if (found == null) log.warn("oidc token not accepted")
+                found
+            } else null
+            return p?.also { activity?.touch(it.userId) }
+        }
         val header = call.request.headers[HttpHeaders.Authorization]
         if (header != null) {
             val key = header.trim().let { if (it.startsWith("Bearer ", ignoreCase = true)) it.substring(7).trim() else it }
-            return users?.authenticate(key)?.also { activity?.touch(it.userId) }
+            return resolve(key)
         }
-        protocolKey(call)?.let { key -> return users?.authenticate(key)?.also { activity?.touch(it.userId) } }
+        protocolKey(call)?.let { key -> return resolve(key) }
         return if (localAdmin && isLoopback(call) && hostAllowed(call) && originAllowed(call)) localPrincipal else null
     }
 

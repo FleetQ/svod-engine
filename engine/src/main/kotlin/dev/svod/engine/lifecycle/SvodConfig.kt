@@ -109,7 +109,19 @@ data class SvodConfig(
     val localAdmin: Boolean = true,
     /** People who may reach the App API with a personal key (ADR-0019). Managed at runtime via /api/v1/users. */
     val users: List<UserSettings> = emptyList(),
+    /** Accept an OIDC ID token from the company identity provider as an App API bearer credential (ADR-0022). Null ⇒ off. */
+    val oidc: OidcSettings? = null,
 ) {
+    /** The identity provider whose RS256 ID tokens are accepted; [jwksUri] null ⇒ discovered from [issuer]. */
+    @Serializable
+    data class OidcSettings(
+        val issuer: String,
+        val clientId: String,
+        val jwksUri: String? = null,
+        val emailClaim: String = "email",
+        val requireEmailVerified: Boolean = true,
+    )
+
     /**
      * One [contentRules] entry: [pattern] is a regex matched line by line, [action] is `reject` or
      * `review` (any case), and [paths] (folder prefixes) limits the rule; null applies it everywhere.
@@ -535,6 +547,17 @@ data class SvodConfig(
             }
             if (u.grants.map { it.vault }.let { it.size != it.toSet().size }) errors += "user '${u.userId}' grants a vault twice"
         }
+        oidc?.let { oidc ->
+            val uri = runCatching { java.net.URI(oidc.issuer.trim()) }.getOrNull()
+            val scheme = uri?.scheme?.lowercase()
+            val issuerHost = uri?.host?.removePrefix("[")?.removeSuffix("]")?.lowercase()
+            if (!(scheme == "https" || (scheme == "http" && issuerHost in LOOPBACK))) {
+                errors += "oidc.issuer must be an https URL (http only for a loopback host), was '${oidc.issuer}'"
+            }
+            if (oidc.clientId.isBlank()) errors += "oidc.clientId must be non-blank"
+            val emails = users.mapNotNull { it.email?.trim()?.lowercase()?.takeIf { e -> e.isNotEmpty() } }
+            if (emails.size != emails.toSet().size) errors += "user emails must be unique (case-insensitive) when oidc is set"
+        }
         if (appApiPort !in 0..65535) errors += "appApiPort out of range: $appApiPort"
         if (mcpPort !in 0..65535) errors += "mcpPort out of range: $mcpPort"
         // port 0 = ephemeral (any free port); only fixed ports must differ.
@@ -773,6 +796,7 @@ data class SvodConfig(
             userId = u.userId,
             name = u.name,
             email = u.email ?: "${u.userId}@users.svod.local",
+            oidcEmail = u.email,
             admin = u.admin,
             grants = u.grants.associate { g ->
                 g.vault to (if (g.role.equals("EDITOR", ignoreCase = true)) dev.svod.engine.api.VaultRole.EDITOR else dev.svod.engine.api.VaultRole.READER)
