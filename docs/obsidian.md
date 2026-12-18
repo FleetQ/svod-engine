@@ -120,6 +120,28 @@ source instead. See [ADR-0016](adr/0016-external-sources-and-symlink-import.md) 
   the engine starts, and `sourceSync.intervalMinutes` repeats it at that interval. With neither set,
   a source without `autoSync` syncs only when you call the API.
 
+## Review memory in Obsidian
+
+[`examples/obsidian-review-plugin/`](../examples/obsidian-review-plugin/) is an example Obsidian
+plugin (plain `main.js`, no build step) that shows the memory review queue in a side view. It is an
+example, not listed in Obsidian's community plugin directory.
+
+- **Install.** Copy `manifest.json`, `main.js` and `styles.css` to
+  `<vault>/.obsidian/plugins/svod-memory-review/`, then turn on "Svod memory review" under
+  Settings → Community plugins. It is desktop only.
+- **Settings.** Engine URL (default `http://127.0.0.1:7517`), API key, and an optional vault id.
+- **What it does.** For each memory it shows the title, path, type, status, confidence and source,
+  and a badge when it needs review, contradicts or supersedes another. **Open** opens the note,
+  **Show change** shows the last change as a diff, and **Approve**, **Decline** and **Reopen** act
+  on the memory with the revision it loaded, so a memory that changed since is refused (409) and
+  the list reloads.
+- **Routes it calls.** `GET /api/v1/memory/review`, `POST /api/v1/memory/review`,
+  `GET /api/v1/file/history` and `GET /api/v1/file/diff`.
+- **Keys.** Approve and decline need a write-capable key for the vault. No key is needed from
+  127.0.0.1 with `localAdmin`.
+- **Attribution.** An approval is a commit credited to the person who owns the key, not to
+  `external`.
+
 ## What Obsidian does not do here
 
 - **Obsidian plugins do not run in the engine.** Agents see the Markdown files only. Anything a

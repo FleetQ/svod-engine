@@ -1,0 +1,27 @@
+.svod-review-row {
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding: 8px 4px;
+}
+.svod-review-title { font-weight: var(--font-semibold); }
+.svod-review-meta { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.svod-review-badge {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-hover);
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+}
+.svod-review-buttons { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
+.svod-review-diff {
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow-x: auto;
+  background: var(--background-secondary);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  white-space: pre;
+}
+.svod-diff-add { color: var(--color-green); }
+.svod-diff-del { color: var(--color-red); }
