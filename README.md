@@ -713,6 +713,7 @@ no image. Work through this checklist; the details are in the
 - [ ] Run the runbook's section 9 gate and check that `git log` shows the person as author.
 
 Roles and binding are described in [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md).
+For org / team / personal layers, see [Layered memory](docs/layered-memory.md).
 
 ---
 
