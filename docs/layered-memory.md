@@ -34,11 +34,11 @@ config, so it needs no TLS and no `users`. The tokens are placeholders.
       "role": "WRITE",
       "name": "Alice's agent",
       "vaults": [
-        { "vault": "org", "role": "reader" },
+        { "vault": "personal", "role": "maintainer" },
         { "vault": "team", "role": "writer" },
-        { "vault": "personal", "role": "maintainer" }
+        { "vault": "org", "role": "reader" }
       ],
-      "writePaths": ["projects/alpha", "inbox"]
+      "writePaths": ["memory", "messy", "projects/alpha", "inbox"]
     },
     {
       "token": "sva_placeholder-token-for-ci-bot",
@@ -46,8 +46,8 @@ config, so it needs no TLS and no `users`. The tokens are placeholders.
       "role": "READ_ONLY",
       "name": "CI bot",
       "vaults": [
-        { "vault": "org", "role": "reader" },
-        { "vault": "team", "role": "reader" }
+        { "vault": "team", "role": "reader" },
+        { "vault": "org", "role": "reader" }
       ]
     }
   ]
@@ -56,10 +56,15 @@ config, so it needs no TLS and no `users`. The tokens are placeholders.
 
 - `readOnly: true` on `org` makes the engine refuse every write tool on that vault for every MCP agent, whatever
   its role. Even a `maintainer` grant cannot write there.
-- Each `vaults` entry is `{vault, role}` with `reader`, `writer` or `maintainer`. `alice-claude` reads `org`,
-  writes to `team` and maintains `personal`. `ci-bot` only reads.
+- Each `vaults` entry is `{vault, role}` with `reader`, `writer` or `maintainer`. `alice-claude` maintains
+  `personal`, writes to `team` and reads `org`. `ci-bot` only reads.
+- The order of `vaults` matters: the first entry is the agent's primary vault, used when a call leaves out
+  `vault`. `defaultVault` only applies to agents with no `vaults` list. Put the vault the agent should write to
+  first, never the read-only `org`. Here `alice-claude` defaults to `personal` and `ci-bot` to `team`.
 - `writePaths` limits the folders where an agent may write. Today one list applies to every vault the agent is
-  granted. Reads are not limited.
+  granted. Reads are not limited. Keep `memory` in the list so `remember` can store memories (it writes under
+  `memory/` unless you pass an `into` folder). Keep `messy` in the list so the `maintainer` can `promote` drafts,
+  because `promote` moves a note out of `messy/` and checks both paths.
 - The global `role` of `ci-bot` is `READ_ONLY`, so its `tools/list` shows only the reading tools.
 
 For a shared engine, add the people. Each person gets a `users` entry with `grants` (`reader` or `editor` per
@@ -69,8 +74,8 @@ and the [central-instance runbook](runbook-central-instance.md). Give people `ed
 
 ## How an agent reads each layer
 
-Each MCP call takes an optional `vault` argument. When it is left out, the agent's primary vault is used. An
-agent is refused any vault it is not granted.
+Each MCP call takes an optional `vault` argument. When it is left out, the agent's primary vault (the first
+entry of its `vaults` list) is used. An agent is refused any vault it is not granted.
 
 The `search` and `context_pack` MCP tools both take it. Search the org layer:
 
@@ -114,7 +119,8 @@ Agents cannot change `org`, so people do. Options:
 
 - [ ] A write to `org` is refused for every agent, the `maintainer` included.
 - [ ] `ci-bot` gets no write tools in `tools/list`.
-- [ ] A write by `alice-claude` outside `projects/alpha` and `inbox` is refused and shows in the audit trail.
+- [ ] A `remember` by `alice-claude` with no `vault` lands in `personal` under `memory/`.
+- [ ] A write by `alice-claude` outside `memory`, `messy`, `projects/alpha` and `inbox` is refused and shows in the audit trail.
 - [ ] A `search` on `org` works for both agents.
 - [ ] A `search` on a vault the agent is not granted is refused.
 - [ ] `svod-engine doctor <config.json>` reports no `FAIL` lines.

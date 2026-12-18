@@ -133,7 +133,7 @@ class LayeredMemoryDocsConsistencyTest {
         val TOOL_MENTION = Regex("""(`[a-z_]+`(?:\s*(?:,\s*(?:and|or)?|and|or|/)\s*`[a-z_]+`)*)\s+(?:MCP\s+)?tools?\b""")
 
         val STRICT_JSON = Json
-        val WRITE_TOOLS = listOf("write", "edit", "remember", "delete", "promote")
+        val WRITE_TOOLS = listOf("write", "edit", "move", "delete", "restore", "remember", "extract_memories", "promote")
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
     }
 
@@ -161,6 +161,37 @@ class LayeredMemoryDocsConsistencyTest {
         val bot = assertNotNull(cfg.agents.firstOrNull { it.agentId == "ci-bot" }, "ci-bot agent missing")
         assertEquals("READ_ONLY", bot.role)
         assertTrue(bot.vaultRoles.values.all { it == "reader" }, "ci-bot must only be a reader")
+        // Every tool that is not a reader tool must be in the list checked against the read-only vault.
+        assertEquals(
+            GrantResolver.REQUIRED.filterValues { it != GrantRole.READER }.keys, WRITE_TOOLS.toSet(),
+            "WRITE_TOOLS must cover every write tool",
+        )
+    }
+
+    @Test
+    fun `agents default to a writable vault and can store and promote memories`() {
+        val cfg = config()
+        val readOnlyIds = cfg.resolvedVaults().filter { it.readOnly }.map { it.id }.toSet()
+        val alice = cfg.agents.first { it.agentId == "alice-claude" }
+        val bot = cfg.agents.first { it.agentId == "ci-bot" }
+        // The primary vault is the first grant, not defaultVault; it must never be the read-only org vault.
+        fun identity(a: SvodConfig.AgentSettings) = AgentIdentity(
+            a.agentId, if (a.role == "WRITE") AgentRole.WRITE else AgentRole.READ_ONLY, Author.SYSTEM,
+            vaults = a.vaults, writePaths = a.writePaths,
+        )
+        val aliceId = identity(alice)
+        assertEquals("personal", aliceId.primaryVault(cfg.defaultVaultId()), "alice-claude must default to personal")
+        assertEquals("team", identity(bot).primaryVault(cfg.defaultVaultId()), "ci-bot must default to team")
+        cfg.agents.forEach { a ->
+            assertTrue(identity(a).primaryVault(cfg.defaultVaultId()) !in readOnlyIds, "${a.agentId} defaults to a read-only vault")
+        }
+        // remember writes memory/<type>/<hash>.md by default; promote moves out of messy/.
+        assertTrue(aliceId.mayWrite("memory/fact/abcdef123456.md"), "alice-claude writePaths must allow remember's memory/ folder")
+        assertTrue(aliceId.mayWrite("messy/draft.md"), "alice-claude writePaths must allow promote's messy/ source")
+        assertTrue(aliceId.mayWrite("projects/alpha/note.md"))
+        assertTrue(!aliceId.mayWrite("projects/beta/note.md"), "a folder outside writePaths must be refused")
+        val page = page
+        assertTrue("first entry" in page && "primary vault" in page, "$PAGE must say the first vaults entry is the primary vault")
     }
 
     @Test

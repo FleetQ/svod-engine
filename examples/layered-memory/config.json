@@ -12,11 +12,11 @@
       "role": "WRITE",
       "name": "Alice's agent",
       "vaults": [
-        { "vault": "org", "role": "reader" },
+        { "vault": "personal", "role": "maintainer" },
         { "vault": "team", "role": "writer" },
-        { "vault": "personal", "role": "maintainer" }
+        { "vault": "org", "role": "reader" }
       ],
-      "writePaths": ["projects/alpha", "inbox"]
+      "writePaths": ["memory", "messy", "projects/alpha", "inbox"]
     },
     {
       "token": "sva_placeholder-token-for-ci-bot",
@@ -24,8 +24,8 @@
       "role": "READ_ONLY",
       "name": "CI bot",
       "vaults": [
-        { "vault": "org", "role": "reader" },
-        { "vault": "team", "role": "reader" }
+        { "vault": "team", "role": "reader" },
+        { "vault": "org", "role": "reader" }
       ]
     }
   ]
