@@ -93,8 +93,10 @@ Agents cannot change `org`, so people do. Options:
 
 - A person with an `editor` or `admin` key edits notes through the App API or the web viewer.
 - Edit the vault's git repository directly and let the engine pick the change up.
-- Replicate the vault from a curated remote with two-way sync, or with backup `syncBranch`. See
-  [the runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014).
+- Replicate the vault from a curated remote with two-way sync. With `syncBranch` set, the engine syncs
+  through a plain branch such as `main`, so people can push their changes there with plain git. See
+  [the runbook](runbook-central-instance.md#sync-through-a-plain-branch-syncbranch). Backup is
+  push-only and does not bring changes in.
 
 `readOnly` stops MCP agents only. It is not an App API or filesystem lock; see the
 [security overview](security-overview.md#authentication-and-access-control).
