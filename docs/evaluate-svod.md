@@ -78,8 +78,8 @@ curl -X POST http://localhost:7517/api/v1/memory/review \
   -d '{"path": "‹path from the list›", "action": "approve", "expectedRevision": "‹revision from the list›"}'
 ```
 
-Pass when `git log` on the note in the vault shows the write commit attributed to agent A, followed by the
-approval commit attributed to you.
+Pass when `git log` on the note in the vault shows the write commit attributed to agent A, followed by a
+separate approval commit.
 
 ## 4. Search
 
@@ -88,7 +88,11 @@ Pass when both tools return it.
 
 ## 5. Roll back
 
-About 30 minutes. Stop the engine first: `undo-agent` runs with the engine stopped. Preview, then apply:
+About 30 minutes. First give agent A something to undo: ask it to write a plain scratch note, for example
+`messy/poc-scratch.md`, with the `write` tool. Review only applies to memories from `remember`, so this note is
+stored at once and nobody else changes it.
+
+Then stop the engine: `undo-agent` runs with the engine stopped. Preview, then apply:
 
 ```sh
 svod-engine undo-agent ~/svod-poc/config.json agent-a --since 2026-01-01
@@ -97,7 +101,7 @@ svod-engine undo-agent ~/svod-poc/config.json agent-a --since 2026-01-01 --apply
 
 Without `--apply` nothing changes. `--apply` makes one new commit and does not rewrite history. A note that
 someone else changed after the agent is skipped and listed, not reverted: the memory you approved in step 3 is
-such a note, so it stays. Restart the engine and check the result with the `history` tool. Note that the
+such a note, so it stays. The scratch note is reverted: a note the agent created moves to `.trash/`. Restart the engine and check the result with the `history` tool. Note that the
 `restore` tool brings a deleted note back from `.trash/`. It is not a backup restore.
 
 ## 6. Check agent isolation
@@ -164,7 +168,7 @@ Fill in one line per step and forward the table to your team.
 | 2 Connect two agents | Both agents connect with their own token | An agent is rejected or sees the other's identity |
 | 3 Write and review | Agent A's memory waits, is hidden from `context_pack`, then is approved; the write commit is attributed to A | The memory is live without approval, or the write commit is not attributed to A |
 | 4 Search | `search` and `context_pack` from agent B find the approved note | The note is not found, or a provisional note is returned |
-| 5 Roll back | Preview lists the changes and `--apply` adds one commit | Nothing is listed, or history is rewritten |
+| 5 Roll back | Preview lists the scratch note to revert and the approved memory as skipped; `--apply` adds one commit that moves the scratch note to `.trash/` | The scratch note is not reverted, the approved memory is reverted, or history is rewritten |
 | 6 Isolation | Write outside `projects/poc` is refused; inside succeeds | Agent B writes outside its path |
 | 7 Back up and restore | A second engine on the fetched backup finds the note | The backup ref is missing or the restored vault lacks the note |
 | 8 Import | Imported notes appear, in review when `--review` is used | The import fails or notes go live despite `--review` |
