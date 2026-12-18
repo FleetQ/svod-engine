@@ -711,6 +711,7 @@ no image. Work through this checklist; the details are in the
 - [ ] Optionally set `requireReview` to `true` on agents whose memories a person must approve in `/api/v1/memory/review` or the viewer's Memory review pane.
 - [ ] Colleagues paste the `claude mcp add` command from runbook section 8.
 - [ ] Run the runbook's section 9 gate and check that `git log` shows the person as author.
+- [ ] Set up per-vault backup and rehearse a restore, as in [Restore a vault from its backup](docs/restore-from-backup.md).
 
 Roles and binding are described in [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md).
 For org / team / personal layers, see [Layered memory](docs/layered-memory.md).

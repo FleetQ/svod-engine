@@ -47,6 +47,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Central team instance runbook](docs/runbook-central-instance.md): one shared engine for several people and agents
 - [Layered memory](docs/layered-memory.md): org / team / personal vaults with per-vault roles, a read-only org vault and writePaths
 - [Quickstart: agent memory with human review](docs/quickstart-reviewed-memory.md): init, requireReview, approve in the viewer, undo-agent, lint
+- [Restore from backup](docs/restore-from-backup.md): restore a vault from its backup remote, check it with doctor and audit-verify, and restore config, keys and agent tokens
 - [Obsidian](docs/obsidian.md): using a Svod vault with Obsidian
 - [Troubleshooting](docs/troubleshooting.md): symptom → cause → fix for first-hour problems, with the svod-engine doctor check for each
 - [MCP Registry manifest](server.json): server.json for MCP directories
