@@ -292,6 +292,84 @@ class DoctorTest {
         assertTrue(ok.all { it.status == Status.OK }, ok.toString())
     }
 
+    private fun multi(
+        users: List<SvodConfig.UserSettings> = emptyList(),
+        agents: List<SvodConfig.AgentSettings>,
+        readOnlyOrg: Boolean = false,
+    ) = SvodConfig(
+        vaults = listOf(
+            SvodConfig.VaultSettings("org", Files.createDirectories(tmp.resolve("org")).toString(), readOnly = readOnlyOrg),
+            SvodConfig.VaultSettings("me", Files.createDirectories(tmp.resolve("me")).toString()),
+        ),
+        defaultVault = "org",
+        embedder = SvodConfig.EmbedderSettings(provider = "none"),
+        users = users,
+        agents = agents,
+    )
+
+    private fun ana(vararg grants: Pair<String, String>, admin: Boolean = false) = SvodConfig.UserSettings(
+        "ana", "Ana", keyRef = "env:ANA_KEY", admin = admin, grants = grants.map { SvodConfig.VaultGrant(it.first, it.second) },
+    )
+
+    private fun agent(id: String = "bot", user: String? = null, vaults: List<String>) =
+        SvodConfig.AgentSettings(token = "t-$id", agentId = id, role = "WRITE", user = user, vaults = vaults)
+
+    private fun grantWarns(c: SvodConfig) = Doctor.grants(c)
+
+    @Test
+    fun `an agent bound to a reader user that can write the vault warns under grants`() {
+        val c = multi(listOf(ana("org" to "READER", "me" to "EDITOR")), listOf(agent(user = "ana", vaults = listOf("org", "me"))))
+        val w = grantWarns(c)
+        assertEquals(1, w.size, w.text())
+        assertTrue(w.all { it.status == Status.WARN && it.name == "grants" })
+        assertTrue("'org'" in w[0].message && "READER" in w[0].message, w[0].message)
+        assertTrue(grantWarns(multi(listOf(ana("org" to "EDITOR", "me" to "EDITOR")), listOf(agent(user = "ana", vaults = listOf("org", "me"))))).isEmpty())
+    }
+
+    @Test
+    fun `a bound agent reaching a vault its user has no grant on warns`() {
+        val agents = listOf(agent(user = "ana", vaults = listOf("org", "me")))
+        val w = grantWarns(multi(listOf(ana("me" to "EDITOR")), agents))
+        assertEquals(1, w.size, w.text())
+        assertTrue("'org'" in w[0].message, w[0].message)
+        assertTrue(grantWarns(multi(listOf(ana(admin = true)), agents)).isEmpty())
+    }
+
+    @Test
+    fun `a vault people only read but an unbound agent can write warns`() {
+        val users = listOf(ana("org" to "READER"))
+        val w = grantWarns(multi(users, listOf(agent(vaults = listOf("org", "me")))))
+        assertEquals(1, w.size, w.text())
+        assertTrue("'org'" in w[0].message && "'bot'" in w[0].message, w[0].message)
+        val ro = SvodConfig.AgentSettings("t", "bot", "WRITE", vaults = listOf("org", "me"), vaultRoles = mapOf("org" to "reader", "me" to "writer"))
+        assertTrue(grantWarns(multi(users, listOf(ro))).isEmpty())
+        assertTrue(grantWarns(multi(users, listOf(agent(vaults = listOf("org", "me"))), readOnlyOrg = true)).isEmpty())
+    }
+
+    @Test
+    fun `a vault no agent reaches warns, but not when there are no agents`() {
+        val w = grantWarns(multi(agents = listOf(agent(vaults = listOf("org")))))
+        assertEquals(1, w.size, w.text())
+        assertTrue("'me'" in w[0].message, w[0].message)
+        assertTrue(grantWarns(multi(agents = emptyList())).isEmpty())
+    }
+
+    @Test
+    fun `an agent with no vaults in a multi-vault config warns it reaches only the default vault`() {
+        val w = grantWarns(multi(agents = listOf(agent(vaults = emptyList()))))
+        assertTrue(w.any { "'bot'" in it.message && "'org'" in it.message && "default" in it.message }, w.text())
+        assertTrue(Doctor.grants(validConfig()).isEmpty())
+    }
+
+    @Test
+    fun `grant warnings never fail doctor and ignore unknown vaults`() {
+        val c = multi(listOf(ana("org" to "READER")), listOf(agent(vaults = listOf("org", "me", "gone"))))
+        val w = Doctor.grants(c)
+        assertTrue(w.isNotEmpty() && w.all { it.status == Status.WARN }, w.text())
+        assertTrue(w.none { "gone" in it.message }, w.text())
+        assertEquals(0, Doctor.exitCode(w))
+    }
+
     @Test
     fun `formatJson renders every check and matches exitCode`() {
         val checks = listOf(

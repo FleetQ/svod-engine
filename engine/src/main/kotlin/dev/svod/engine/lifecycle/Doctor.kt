@@ -1,6 +1,8 @@
 package dev.svod.engine.lifecycle
 
 import dev.svod.engine.index.ModelManager
+import dev.svod.engine.mcp.GrantResolver
+import dev.svod.engine.mcp.GrantRole
 import dev.svod.engine.security.Secrets
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -80,7 +82,7 @@ object Doctor {
 
     fun run(config: SvodConfig, env: Env = Env()): List<Check> {
         val engine = runningEngine(env)
-        return validation(config) + agents(config) + secrets(config, env) + vaults(config) + obsidian(config) +
+        return validation(config) + agents(config) + grants(config) + secrets(config, env) + vaults(config) + obsidian(config) +
             listOfNotNull(engine?.let { engineCheck(it) }) + ports(config, env, engine) + embedder(config, env)
     }
 
@@ -140,6 +142,84 @@ object Doctor {
                 "add one to agents[] in the config or from the app (POST /api/v1/agents)",
             ),
         )
+
+    // (b2) grant layout across vaults: warnings only, never a FAIL.
+    internal fun grants(config: SvodConfig): List<Check> {
+        val vaultList = config.resolvedVaults()
+        val ids = vaultList.map { it.id }.toSet()
+        val readOnly = vaultList.filter { it.readOnly }.map { it.id }.toSet()
+        fun reach(a: SvodConfig.AgentSettings) = a.vaults.ifEmpty { listOf(config.defaultVaultId()) }.filter { it in ids }
+        fun roles(a: SvodConfig.AgentSettings) = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap()
+        fun canWrite(a: SvodConfig.AgentSettings, v: String): Boolean {
+            if (v !in reach(a) || !a.role.equals("WRITE", ignoreCase = true) || v in readOnly) return false
+            val tools = a.tools
+            if (tools != null && tools.none { t -> GrantResolver.REQUIRED[t]?.covers(GrantRole.WRITER) == true }) return false
+            val r = roles(a)
+            return if (a.user != null || r.isNotEmpty()) (r[v] ?: GrantRole.WRITER).covers(GrantRole.WRITER) else true
+        }
+        return buildList {
+            for (a in config.agents) {
+                val u = a.user?.let { uid -> config.users.firstOrNull { it.userId == uid } }
+                if (u == null || u.admin) continue
+                for (v in reach(a)) {
+                    val g = u.grants.firstOrNull { it.vault == v }
+                    if (g == null) {
+                        add(
+                            Check(
+                                Status.WARN, "grants",
+                                "agent '${a.agentId}' acts for user '${u.userId}' but reaches vault '$v', which '${u.userId}' has no grant on",
+                                "remove '$v' from the agent's vaults or grant '${u.userId}' the vault",
+                            ),
+                        )
+                    } else if (g.role.equals("READER", ignoreCase = true) && canWrite(a, v)) {
+                        add(
+                            Check(
+                                Status.WARN, "grants",
+                                "agent '${a.agentId}' acts for user '${u.userId}' and can write vault '$v', where '${u.userId}' is only a READER",
+                                "grant the agent {\"vault\": \"$v\", \"role\": \"reader\"}, set the vault's readOnly, or make '${u.userId}' an EDITOR",
+                            ),
+                        )
+                    }
+                }
+            }
+            for (v in vaultList.map { it.id }) {
+                if (v in readOnly) continue
+                val people = config.users.filter { !it.admin && it.grants.any { g -> g.vault == v } }
+                if (people.isEmpty() || !people.all { p -> p.grants.filter { it.vault == v }.all { it.role.equals("READER", ignoreCase = true) } }) continue
+                for (a in config.agents.filter { it.user == null && canWrite(it, v) }) {
+                    add(
+                        Check(
+                            Status.WARN, "grants",
+                            "people only read vault '$v' (every user grant is READER) but agent '${a.agentId}' can write it",
+                            "grant the agent {\"vault\": \"$v\", \"role\": \"reader\"} or set readOnly on the vault; ignore this if the writer is intended",
+                        ),
+                    )
+                }
+            }
+            if (config.agents.isNotEmpty()) {
+                val reached = config.agents.flatMap { reach(it) }.toSet()
+                for (v in ids.filter { it !in reached }) {
+                    add(
+                        Check(
+                            Status.WARN, "grants", "vault '$v' is reached by no agent",
+                            "add it to an agent's vaults in agents[].vaults, or ignore this if only people use it",
+                        ),
+                    )
+                }
+            }
+            if (ids.size > 1) {
+                for (a in config.agents.filter { it.vaults.isEmpty() }) {
+                    add(
+                        Check(
+                            Status.WARN, "grants",
+                            "agent '${a.agentId}' lists no vaults, so it reaches only the default vault '${config.defaultVaultId()}'",
+                            "list the vaults it needs in agents[].vaults",
+                        ),
+                    )
+                }
+            }
+        }
+    }
 
     // (c) secret refs: only env:/file:/keychain: values are resolved; literal values are never printed.
     internal fun secrets(config: SvodConfig, env: Env): List<Check> = buildList {
