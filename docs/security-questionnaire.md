@@ -92,7 +92,7 @@ graph-summary or memory-extraction LLM, and sync or backup git remotes. Error lo
 **A:** Revoke or rotate the key or token; it takes effect immediately
 ([runbook](runbook-central-instance.md#7-per-colleague-issuance-revocation-rotation)). Check the agent log
 with `audit-verify`, revert one agent's changes with `undo-agent`
-([Deletion and retention](security-overview.md#deletion-and-retention)), and restore from a backup remote
+([Deletion and retention](security-overview.md#deletion-and-retention)), and [restore from a backup remote](restore-from-backup.md)
 ([runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014)).
 
 ## Certifications

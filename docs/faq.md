@@ -20,7 +20,7 @@ Apache-2.0. See the [LICENSE](../LICENSE) file and [ADR-0002](adr/0002-repo-spli
 
 ## How do backups work?
 
-Backup is off by default. To turn it on, configure a per-vault `backup` git remote, as described in the [runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014) and [ADR-0014](adr/0014-per-vault-backup-and-mcp-vault-selection.md). The remote receives the vault's full git history.
+Backup is off by default. To turn it on, configure a per-vault `backup` git remote, as described in the [runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014) and [ADR-0014](adr/0014-per-vault-backup-and-mcp-vault-selection.md). The remote receives the vault's full git history. To restore, follow [Restore a vault from its backup](restore-from-backup.md).
 
 ## Is my data encrypted at rest?
 
