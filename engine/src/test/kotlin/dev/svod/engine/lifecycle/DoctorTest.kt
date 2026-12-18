@@ -368,6 +368,16 @@ class DoctorTest {
         assertTrue(w.isNotEmpty() && w.all { it.status == Status.WARN }, w.text())
         assertTrue(w.none { "gone" in it.message }, w.text())
         assertEquals(0, Doctor.exitCode(w))
+
+        val app = freePort()
+        var mcp = freePort()
+        while (mcp == app) mcp = freePort()
+        val all = Doctor.run(c.copy(appApiPort = app, mcpPort = mcp), env(mapOf("ANA_KEY" to "k")))
+        val inRun = all.filter { it.name == "grants" }
+        assertTrue(inRun.isNotEmpty() && inRun.all { it.status == Status.WARN }, all.text())
+        assertEquals(w, inRun)
+        assertTrue(all.fails().isEmpty(), all.text())
+        assertEquals(0, Doctor.exitCode(all))
     }
 
     @Test
