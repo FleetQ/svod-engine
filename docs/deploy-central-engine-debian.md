@@ -105,8 +105,9 @@ sudo -u svod git clone https://x-access-token:<PAT>@github.com/escapeboy/svod-ba
 sudo -u svod git -C /srv/svod/vaults/socialscore remote remove origin   # engine-ът държи remote-а в собствен файл, не в .git/config
 ```
 
-**[непроверено]**: engine-ът отваря готов git clone като vault (`SvodEngine.open` + `recover()`
-реконсилира дърво ↔ git). Първия път провери `GET /api/v1/tree?vault=socialscore` и `history`.
+Проверено: engine-ът отваря готов git clone като vault. Пълната процедура (с `refs/svod/backup/<id>`,
+audit лога и конфига) е в [restore-from-backup.md](restore-from-backup.md). Първия път провери
+`GET /api/v1/tree?vault=socialscore` и `history`.
 Индексът (`.svod/`) се строи наново при първия старт — при e5-small на CPU за няколко хиляди
 бележки са минути, не секунди. Не копирай `.svod/` от Mac-а: векторите са от друг embedder.
 
@@ -185,7 +186,7 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl daemon-reload && sudo systemctl enable --now svod
-sudo journalctl -u svod -f        # чакай "svod-engine ready"
+sudo journalctl -u svod -f        # чакай "svod-engine ‹версия› ready on java"
 curl -s 127.0.0.1:7517/ready       # {"ready":true,...} — от сървъра, локално
 ```
 

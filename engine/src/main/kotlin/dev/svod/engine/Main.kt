@@ -9,6 +9,7 @@ import dev.svod.engine.core.VaultLockedException
 import dev.svod.engine.index.VaultEval
 import dev.svod.engine.lifecycle.ApiCompatibility
 import dev.svod.engine.lifecycle.ConfigInit
+import dev.svod.engine.lifecycle.DemoVault
 import dev.svod.engine.lifecycle.Doctor
 import dev.svod.engine.lifecycle.EngineDiscovery
 import dev.svod.engine.lifecycle.SvodConfig
@@ -64,7 +65,7 @@ import kotlin.system.exitProcess
  * `svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]` imports saved
  * ChatGPT or Claude.ai memories (a text list or simple JSON file), one note per memory (see [ChatMemoryImport]).
  *
- * First run: `svod-engine init [dir] [--embedder none|onnx-local]` writes a new `dir/config.json`
+ * First run: `svod-engine init [dir] [--embedder none|onnx-local] [--demo]` writes a new `dir/config.json`
  * (default `~/svod`, one WRITE agent with a random token; never overwrites) and prints the MCP
  * client snippets and system prompt, then exits.
  *
@@ -234,7 +235,7 @@ internal fun usageText(): String = """
     |usage:
     |  svod-engine [config.json]
     |      start the engine (default vault ~/svod-vault when no config is given)
-    |  svod-engine init [dir] [--embedder none|onnx-local]
+    |  svod-engine init [dir] [--embedder none|onnx-local] [--demo]
     |      write a new config.json in dir (default ~/svod) and print how to connect an agent
     |  svod-engine doctor [config.json] [--json]
     |      check the setup (config, secrets, vault, ports, model) without changing anything; exits 1 on any failure
@@ -321,19 +322,29 @@ private fun runClone(argv: List<String>) {
     println("  next: add this dir to the engine config with sync enabled + the same remote, then start the engine")
 }
 
-/** `svod-engine init [dir] [--embedder none|onnx-local]`: write a new config, print the client setup. */
-private fun runInit(argv: List<String>) {
+/**
+ * `svod-engine init [dir] [--embedder none|onnx-local] [--demo]`: write a new config, print the client setup.
+ * `--demo` also seeds the vault with sample notes.
+ */
+private fun runInit(allArgs: List<String>) {
+    val demo = "--demo" in allArgs
+    val argv = allArgs.filter { it != "--demo" }
     val flag = argv.indexOf("--embedder")
     require(flag < 0 || flag + 1 < argv.size) { "--embedder needs a value (none or onnx-local)" }
     val embedder = if (flag >= 0) argv[flag + 1] else "none"
     val args = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
     // A leftover option (`--embedder=onnx-local`, `--help`) must not become a directory name.
-    require(args.size <= 1 && args.none { it.startsWith("-") }) { "usage: svod-engine init [dir] [--embedder none|onnx-local]" }
+    require(args.size <= 1 && args.none { it.startsWith("-") }) { "usage: svod-engine init [dir] [--embedder none|onnx-local] [--demo]" }
     val dir = args.firstOrNull()?.let { Paths.get(it) } ?: Paths.get(System.getProperty("user.home"), "svod")
-    val result = ConfigInit.write(dir, embedder)
+    val result = ConfigInit.write(dir, embedder, demo)
     val configPath = result.configPath.toAbsolutePath().toString()
+    val quoted = if (configPath.any { it.isWhitespace() }) "\"$configPath\"" else configPath
     println("init: wrote $configPath")
-    println("  start: svod-engine ${if (configPath.any { it.isWhitespace() }) "\"$configPath\"" else configPath}")
+    if (demo) {
+        println("init: seeded demo vault at ${result.config.vaultPath} (${DemoVault.NOTES.size} notes: one awaits review, one duplicate for lint)")
+        println("  try: svod-engine lint $quoted, then open Memory review")
+    }
+    println("  start: svod-engine $quoted")
     println("  the agent token below is a secret; it is kept in that file (owner-only where supported)")
     println()
     println(ConfigInit.clientSetup(result.config, result.token))

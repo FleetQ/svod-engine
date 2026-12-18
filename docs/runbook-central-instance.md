@@ -253,7 +253,7 @@ sudo journalctl -u svod -n 50 --no-pager
 ```
 
 What to look for: `Responding at https://…:7517` and `…:7518` (or `http://` without engine TLS) and a
-line `svod-engine ready on java …`. The banner under it still prints `http://… (loopback)` even with TLS
+line `svod-engine ‹version› ready on java …`. The banner under it still prints `http://… (loopback)` even with TLS
 on a non-loopback host; ignore it and test with `/ready`:
 
 ```bash
@@ -634,6 +634,8 @@ reachable remote and was not run in the gate.
 Not covered by vault backup, back these up separately: `/srv/svod/config/` (config, user keys, agent
 tokens, TLS). Without it a lost server means new keys for everybody.
 
+Restoring: see [Restore a vault from its backup](restore-from-backup.md).
+
 ## 12. fleetq-01 appendix — first real deployment (2026-11-15, engine 1.31.0)
 
 Executed by the DevOps stage (S6). The files used are in `dist/central-docker/` (no secrets in them):
@@ -736,8 +738,8 @@ is already the person (observed above).
    does not force `localAdmin:false`, and you must set it yourself (section 4).
 5. Engine-native TLS was one sentence ("works"); the fields, that passwords are `file:` refs, that both
    ports need it, and the keystore recipe are now written out.
-6. Starting a vault from a git clone of a backup repo was "[unverified]" and is not repeated here: a new
-   vault directory is initialised by the engine (git init plus `init: svod vault`).
+6. Starting a vault from a git clone of a backup repo is now tested by `BackupRestoreRoundTripTest` (a local
+   bare repository, not a hosted remote): see [Restore a vault from its backup](restore-from-backup.md).
 7. The config directory had to be `/etc/svod` plus a symlink to `secrets`; simpler and verified: keep
    `config.json` and `secrets/` together in one writable directory, because the engine rewrites the file.
 8. `dist/README.md` still says a non-loopback host is refused outright. That is outdated for a shared

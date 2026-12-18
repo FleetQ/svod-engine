@@ -23,6 +23,15 @@ This writes `~/svod/config.json` and never overwrites an existing one. The confi
 id `agent` and a random token. The command prints that token and ready-made client setups. Keep the token for
 step 4.
 
+To try it on sample data first, add `--demo`:
+
+```sh
+svod-engine init ~/svod-demo --demo
+```
+
+This also seeds a few linked sample notes, one note waiting in Memory review and one duplicate that
+`svod-engine lint` reports. It never overwrites an existing config or a non-empty vault folder.
+
 ## 2. Turn on review for one agent
 
 Open `~/svod/config.json`. Add `"requireReview": true` to the agent's entry. Add a top-level `webViewerPath` that

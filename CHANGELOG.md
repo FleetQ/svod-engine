@@ -7,6 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine doctor` has a warn-only `grants` check: it flags agents bound to a user that can write a vault the
+  user only reads or has no grant on, unbound agents that can write a vault people only read, vaults no agent
+  reaches, and agents with no vaults in a multi-vault config. It never changes the exit code.
 - Per-vault `readOnly` config flag (default false): MCP agents may only call reader tools on that vault, whatever
   their role or grant, including as the target of a cross-vault `move`. App API editors and admins, sync and source
   sync can still change the vault.

@@ -29,6 +29,7 @@ with a conflict, never silently overwritten.
 [Quickstart](#quickstart) ·
 [Example scenarios](#example-scenarios) ·
 [How it compares](#how-it-compares) ·
+[Svod in 5 minutes](docs/overview-for-buyers.md) ·
 [Status](#status)
 
 ---
@@ -710,8 +711,10 @@ no image. Work through this checklist; the details are in the
 - [ ] Optionally set `requireReview` to `true` on agents whose memories a person must approve in `/api/v1/memory/review` or the viewer's Memory review pane.
 - [ ] Colleagues paste the `claude mcp add` command from runbook section 8.
 - [ ] Run the runbook's section 9 gate and check that `git log` shows the person as author.
+- [ ] Set up per-vault backup and rehearse a restore, as in [Restore a vault from its backup](docs/restore-from-backup.md).
 
 Roles and binding are described in [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md).
+For org / team / personal layers, see [Layered memory](docs/layered-memory.md).
 
 ---
 
@@ -813,6 +816,8 @@ Looking at small git/Markdown memory projects (saga, memgit, DiffMem, zircote/mn
 
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
+Evaluating Svod for a team? Start with [Svod in 5 minutes](docs/overview-for-buyers.md).
+
 ---
 
 ## Products & repos
@@ -904,7 +909,7 @@ fields (no token or endpoint), and that this README and `llms.txt` link it.
 | `examples/` | Reference integrations — start with `examples/web-viewer/`. |
 | `docs/` | Architecture + ADRs. Start at [`docs/architecture.md`](docs/architecture.md) and [`docs/build-order.md`](docs/build-order.md). |
 
-For security reviews and questionnaires, see [`docs/security-overview.md`](docs/security-overview.md) and [`docs/security-questionnaire.md`](docs/security-questionnaire.md). Short answers to common buyer questions: [`docs/faq.md`](docs/faq.md). For procurement and cost questions, see [`docs/cost-of-ownership.md`](docs/cost-of-ownership.md).
+For security reviews and questionnaires, see [`docs/security-overview.md`](docs/security-overview.md) and [`docs/security-questionnaire.md`](docs/security-questionnaire.md). Short answers to common buyer questions: [`docs/faq.md`](docs/faq.md). For procurement and cost questions, see [`docs/cost-of-ownership.md`](docs/cost-of-ownership.md). To run a time-boxed proof of concept, follow [Evaluate Svod in one day](docs/evaluate-svod.md).
 
 ## Status
 

@@ -49,6 +49,11 @@ See [docs/obsidian.md](../docs/obsidian.md#review-memory-in-obsidian).
 Prometheus alert rules, a scrape config and a Grafana dashboard for the engine's `/metrics` endpoint.
 See [monitoring/README.md](monitoring/README.md).
 
+## Layered memory config — `layered-memory/`
+
+An org / team / personal vault layout with a read-only org vault, per-vault agent roles and `writePaths`.
+See [Layered memory](../docs/layered-memory.md).
+
 ## Agent frameworks
 
 Copy-paste MCP setups for LangGraph / LangChain, the OpenAI Agents SDK, the Vercel AI SDK and Mastra

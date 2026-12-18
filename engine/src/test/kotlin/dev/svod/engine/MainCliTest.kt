@@ -49,6 +49,11 @@ class MainCliTest {
     }
 
     @Test
+    fun `usage shows init --demo`() {
+        assertTrue("svod-engine init [dir] [--embedder none|onnx-local] [--demo]" in usageText(), usageText())
+    }
+
+    @Test
     fun `usage lists every form and the flags`() {
         val u = usageText()
         assertTrue("svod-engine [config.json]" in u, u)

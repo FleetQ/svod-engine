@@ -60,11 +60,17 @@ object ConfigInit {
      * existing file is never touched (no check-then-write race). On POSIX the file is created
      * owner-only (rw-------), never briefly world-readable. A write that fails part-way removes the
      * file again, so a retry is not blocked by a truncated config.
+     *
+     * With [demo] it also seeds the vault with [DemoVault]'s sample notes. That refuses an existing config
+     * or a non-empty vault folder before writing anything, and removes the new config if seeding fails.
      */
-    fun write(dir: Path, embedder: String = "none"): Result {
+    fun write(dir: Path, embedder: String = "none", demo: Boolean = false): Result {
         val token = newToken()
         val config = generate(dir, embedder, token)
         require(!Files.exists(dir) || Files.isDirectory(dir)) { "$dir exists and is not a directory" }
+        // Refuse a non-empty vault before the config is written; an existing config is refused by the atomic
+        // create below, which also runs before seeding. Either way a refused demo leaves nothing behind.
+        if (demo) DemoVault.requireSeedable(Path.of(config.vaultPath))
         Files.createDirectories(dir)
         val path = dir.resolve("config.json")
         try {
@@ -81,6 +87,14 @@ object ConfigInit {
         } catch (e: Exception) {
             runCatching { Files.deleteIfExists(path) }
             throw e
+        }
+        if (demo) {
+            try {
+                DemoVault.seed(Path.of(config.vaultPath), config.secretScanning)
+            } catch (e: Exception) {
+                runCatching { Files.deleteIfExists(path) }
+                throw e
+            }
         }
         return Result(path, config, token)
     }
