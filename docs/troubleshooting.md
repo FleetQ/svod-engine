@@ -67,7 +67,11 @@ writes to.
 the first. On a loopback host, a stale grant is a warn and is ignored. Fix or remove the grant. Doctor only
 validates the config: it does not know which path an agent tried to write, so a valid grant that simply does not
 cover that path shows as `ok`. In that case compare the path in the refused write with the agent's grants in the
-config. For a shared engine see [Central team instance runbook](runbook-central-instance.md).
+config. Also read the doctor check `grants`: it only warns, and it flags an agent bound to a person that can write
+a vault that person only reads (or reaches a vault that person has no grant on), an unbound agent that can write a
+vault people only read, a vault no agent reaches, and an agent that lists no vaults and so gets only the default
+vault. Fixes: a `{vault, role: reader}` grant for the agent, the vault's `readOnly` flag, or listing the vault in the
+agent's `vaults`. For a shared engine see [Central team instance runbook](runbook-central-instance.md).
 
 ## Port or token wrong
 

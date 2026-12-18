@@ -85,7 +85,7 @@ class TroubleshootingDocsConsistencyTest {
             "MCP client does not connect", "Search returns nothing", "Note stuck in review",
             "Obsidian", "Write refused", "Port or token wrong", "Vault is not a git repo",
         )
-        val CHECKS = listOf("config", "agents", "secrets", "tls", "vault", "obsidian", "engine", "ports", "embedder")
+        val CHECKS = listOf("config", "agents", "secrets", "tls", "vault", "obsidian", "engine", "ports", "embedder", "grants")
 
         val LINK = Regex("""\]\(([^)\s]+)\)""")
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
