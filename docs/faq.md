@@ -20,7 +20,7 @@ Apache-2.0. See the [LICENSE](../LICENSE) file and [ADR-0002](adr/0002-repo-spli
 
 ## How do backups work?
 
-Backup is off by default. To turn it on, configure a per-vault `backup` git remote, as described in the [runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014) and [ADR-0014](adr/0014-per-vault-backup-and-mcp-vault-selection.md). The remote receives the vault's full git history.
+Backup is off by default. To turn it on, configure a per-vault `backup` git remote, as described in the [runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014) and [ADR-0014](adr/0014-per-vault-backup-and-mcp-vault-selection.md). The remote receives the vault's full git history. To restore, follow [Restore a vault from its backup](restore-from-backup.md).
 
 ## How do I upgrade without losing memory?
 
@@ -45,6 +45,10 @@ Run `svod-engine doctor <config.json>` and read the `warn` and `FAIL` lines. The
 ## How do I evaluate it before buying?
 
 Follow the one-day plan in [the evaluation guide](evaluate-svod.md). It has timed steps, the commands for each and a pass/fail scorecard.
+
+## Can I share memory across an organisation, a team and individuals?
+
+Yes: use one vault per layer, give each agent a role per vault, and set the org vault to `readOnly` so agents can only read it. See [layered memory](layered-memory.md) for an example config and a checklist. An MCP call reads one vault at a time, so there is no search that merges the layers.
 
 ## Does it have security certifications?
 

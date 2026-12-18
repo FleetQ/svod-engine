@@ -33,10 +33,26 @@ The engine serves it **same-origin** (so its WebSocket + fetch need no CORS). It
 unless `webViewerPath` is set. You can also point the endpoint box at any reachable engine.
 See [ADR-0008](../docs/adr/0008-reference-web-viewer.md).
 
+## Obsidian review plugin — `obsidian-review-plugin/`
+
+A dependency-free Obsidian plugin (`manifest.json`, `main.js`, `styles.css`) that lists the memory
+review queue in a side view, shows the last change and approves, declines or reopens a memory.
+
+1. Copy the three files to `<vault>/.obsidian/plugins/svod-memory-review/`.
+2. Turn on "Svod memory review" under Settings → Community plugins.
+3. Set the engine URL and, if needed, an API key with write access.
+
+See [docs/obsidian.md](../docs/obsidian.md#review-memory-in-obsidian).
+
 ## Monitoring — `monitoring/`
 
 Prometheus alert rules, a scrape config and a Grafana dashboard for the engine's `/metrics` endpoint.
 See [monitoring/README.md](monitoring/README.md).
+
+## Layered memory config — `layered-memory/`
+
+An org / team / personal vault layout with a read-only org vault, per-vault agent roles and `writePaths`.
+See [Layered memory](../docs/layered-memory.md).
 
 ## Agent frameworks
 
