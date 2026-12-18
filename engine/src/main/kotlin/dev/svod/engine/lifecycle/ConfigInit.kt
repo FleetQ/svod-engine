@@ -68,14 +68,9 @@ object ConfigInit {
         val token = newToken()
         val config = generate(dir, embedder, token)
         require(!Files.exists(dir) || Files.isDirectory(dir)) { "$dir exists and is not a directory" }
-        if (demo) {
-            // Check both before anything is written: a refused demo leaves no config and no vault behind.
-            require(!Files.exists(dir.resolve("config.json"))) { "config already exists at ${dir.resolve("config.json")}; not overwriting" }
-            val vault = Path.of(config.vaultPath)
-            require(!Files.exists(vault) || (Files.isDirectory(vault) && Files.list(vault).use { !it.findAny().isPresent })) {
-                "vault $vault already exists and is not empty; not seeding"
-            }
-        }
+        // Refuse a non-empty vault before the config is written; an existing config is refused by the atomic
+        // create below, which also runs before seeding. Either way a refused demo leaves nothing behind.
+        if (demo) DemoVault.requireSeedable(Path.of(config.vaultPath))
         Files.createDirectories(dir)
         val path = dir.resolve("config.json")
         try {

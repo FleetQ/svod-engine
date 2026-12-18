@@ -78,21 +78,47 @@ object DemoVault {
 
     /**
      * Writes [NOTES] into [vault] as one commit (the vault is created and git-initialised). [vault] must be
-     * absent or an empty directory; anything else is refused and left untouched.
+     * absent or an empty directory; anything else is refused and left untouched. A seed that fails part-way
+     * (or does not write every note) removes what it created again, so a retry is not refused as non-empty.
      */
     fun seed(vault: Path, secretScanning: Boolean): BatchResult {
+        requireSeedable(vault)
+        val existed = Files.exists(vault)
+        try {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val result = SvodEngine.open(vault, scope, SecretScanner(secretScanning)).use { engine ->
+                runBlocking {
+                    engine.writeBatch(
+                        NOTES.map { (path, text) -> BatchEntry.Text(path, text) },
+                        Author("svod-demo", "demo@svod.localhost"),
+                        message = "demo: seed sample notes",
+                    )
+                }
+            }
+            check(result.written.size == NOTES.size) {
+                "demo seed wrote ${result.written.size} of ${NOTES.size} notes (skipped ${result.skipped}, conflicts ${result.conflicts})"
+            }
+            return result
+        } catch (e: Exception) {
+            runCatching { removeSeeded(vault, existed) }
+            throw e
+        }
+    }
+
+    /** Refuses a [vault] that exists and is not an empty directory: seeding never touches existing content. */
+    fun requireSeedable(vault: Path) {
         require(!Files.exists(vault) || (Files.isDirectory(vault) && Files.list(vault).use { !it.findAny().isPresent })) {
             "vault $vault already exists and is not empty; not seeding"
         }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        return SvodEngine.open(vault, scope, SecretScanner(secretScanning)).use { engine ->
-            runBlocking {
-                engine.writeBatch(
-                    NOTES.map { (path, text) -> BatchEntry.Text(path, text) },
-                    Author("svod-demo", "demo@svod.localhost"),
-                    message = "demo: seed sample notes",
-                )
-            }
+    }
+
+    /** Depth-first removal of everything a failed [seed] created under [vault] (and [vault] itself unless it [existed]). */
+    private fun removeSeeded(vault: Path, existed: Boolean) {
+        if (!Files.exists(vault)) return
+        Files.walk(vault).use { stream ->
+            stream.sorted(Comparator.reverseOrder())
+                .filter { !existed || it != vault }
+                .forEach { Files.deleteIfExists(it) }
         }
     }
 }

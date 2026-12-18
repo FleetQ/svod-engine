@@ -338,13 +338,13 @@ private fun runInit(allArgs: List<String>) {
     val dir = args.firstOrNull()?.let { Paths.get(it) } ?: Paths.get(System.getProperty("user.home"), "svod")
     val result = ConfigInit.write(dir, embedder, demo)
     val configPath = result.configPath.toAbsolutePath().toString()
+    val quoted = if (configPath.any { it.isWhitespace() }) "\"$configPath\"" else configPath
     println("init: wrote $configPath")
     if (demo) {
-        val quoted = if (configPath.any { it.isWhitespace() }) "\"$configPath\"" else configPath
         println("init: seeded demo vault at ${result.config.vaultPath} (${DemoVault.NOTES.size} notes: one awaits review, one duplicate for lint)")
         println("  try: svod-engine lint $quoted, then open Memory review")
     }
-    println("  start: svod-engine ${if (configPath.any { it.isWhitespace() }) "\"$configPath\"" else configPath}")
+    println("  start: svod-engine $quoted")
     println("  the agent token below is a secret; it is kept in that file (owner-only where supported)")
     println()
     println(ConfigInit.clientSetup(result.config, result.token))
