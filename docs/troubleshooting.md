@@ -4,6 +4,7 @@ Problems in the first hour, looked up by what you see. Run `svod-engine doctor <
 its output when you ask for help. It only reads, and it never prints a secret. Each line is `ok`, `warn` or
 `FAIL`, with a one-line fix for a warn or fail. For problems in the notes themselves, such as
 broken links or expired notes, stop the engine and run `svod-engine lint <config.json>`.
+If the problem started right after an upgrade, see the [upgrade guide](upgrade.md) for the checks and how to roll back.
 
 ## MCP client does not connect
 

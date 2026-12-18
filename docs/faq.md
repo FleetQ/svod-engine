@@ -22,6 +22,10 @@ Apache-2.0. See the [LICENSE](../LICENSE) file and [ADR-0002](adr/0002-repo-spli
 
 Backup is off by default. To turn it on, configure a per-vault `backup` git remote, as described in the [runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014) and [ADR-0014](adr/0014-per-vault-backup-and-mcp-vault-selection.md). The remote receives the vault's full git history. To restore, follow [Restore a vault from its backup](restore-from-backup.md).
 
+## How do I upgrade without losing memory?
+
+The vault is plain Markdown in git, so an upgrade only replaces the program: stop the engine, back up, swap the release, check it with `doctor`, `lint` and `audit-verify`, then start it. Keep the old release and your `config.json` copy so you can roll back. See [the upgrade guide](upgrade.md).
+
 ## Is my data encrypted at rest?
 
 The engine does not encrypt data itself; it relies on host volume or full-disk encryption with a key you hold. See [Encryption at rest](security-overview.md#encryption-at-rest) and [ADR-0021](adr/0021-encryption-at-rest.md).
