@@ -38,6 +38,10 @@ No. People use personal API keys and agents use MCP bearer tokens. See the [At a
 
 Run `svod-engine doctor <config.json>` and read the `warn` and `FAIL` lines. Then look up your symptom in [troubleshooting](troubleshooting.md).
 
+## How do I evaluate it before buying?
+
+Follow the one-day plan in [the evaluation guide](evaluate-svod.md). It has timed steps, the commands for each and a pass/fail scorecard.
+
 ## Does it have security certifications?
 
 None: there is no SOC 2, ISO 27001 or HIPAA attestation. See the [At a glance](security-overview.md#at-a-glance) table.
