@@ -62,18 +62,25 @@ class CompareSmallGitMemoryDocsConsistencyTest {
 
         const val RESEARCH_DATE = "2026-12-15"
 
+        const val NEW_RESEARCH_DATE = "2026-12-17"
+
+        const val TITLE = "Svod vs saga, memgit, DiffMem, zircote/mnemonic, Krimto and OpenContext"
+
+        val NAMES = listOf("saga", "memgit", "DiffMem", "zircote/mnemonic", "Krimto", "OpenContext")
+
         val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
 
         val SECTIONS = listOf(
             "What they share",
             "Decision points side by side",
+            "Layered memory",
             "When to pick them",
             "When to pick Svod",
             "Where Svod has gaps",
             "Sources and date",
         )
 
-        val ROWS = listOf("Store of record", "Licence", "Last commit", "Stars", "History", "Human approval", "Verifiable audit log", "Access control")
+        val ROWS = listOf("Store of record", "Licence", "Last commit", "Stars", "History", "Human approval", "Verifiable audit log", "Access control", "Memory layers")
 
         val NAMED_TOOLS = listOf("history", "get_revision")
 
@@ -91,8 +98,8 @@ class CompareSmallGitMemoryDocsConsistencyTest {
     @Test
     fun `the page exists and has the expected sections`() {
         assertTrue(
-            page.lines().first().trim() == "# Svod vs saga, memgit, DiffMem and zircote/mnemonic",
-            "$PAGE must start with '# Svod vs saga, memgit, DiffMem and zircote/mnemonic'",
+            page.lines().first().trim() == "# $TITLE",
+            "$PAGE must start with '# $TITLE'",
         )
         SECTIONS.forEach { section(it) }
     }
@@ -100,9 +107,10 @@ class CompareSmallGitMemoryDocsConsistencyTest {
     @Test
     fun `the introduction is marked, dated and separates the two mnemonic projects`() {
         val intro = page.lines().drop(1).takeWhile { !it.startsWith("## ") }.joinToString(" ")
-        listOf("saga", "memgit", "DiffMem", "zircote/mnemonic").forEach {
+        NAMES.forEach {
             assertTrue(it in intro, "$PAGE introduction must name $it")
         }
+        assertTrue(NEW_RESEARCH_DATE in intro, "$PAGE introduction must name the research date $NEW_RESEARCH_DATE")
         assertTrue(
             "⚠️" in intro && DATE.findAll(intro).any { it.value >= RESEARCH_DATE },
             "$PAGE introduction's facts must be marked ⚠️ with a date of $RESEARCH_DATE or later",
@@ -116,21 +124,25 @@ class CompareSmallGitMemoryDocsConsistencyTest {
     @Test
     fun `the page is linked from README, the decision guide and llms txt`() {
         assertTrue(
-            "](docs/compare-small-git-memory.md)" in section("How it compares", read("README.md"), "README.md"),
-            "README '## How it compares' has no link to $PAGE",
+            "[$TITLE](docs/compare-small-git-memory.md)" in section("How it compares", read("README.md"), "README.md"),
+            "README '## How it compares' has no link to $PAGE with the text '$TITLE'",
         )
         val guide = read("docs/choose-memory-tool.md")
         assertTrue(
-            "](compare-small-git-memory.md)" in section("You self-host and need an audit trail", guide.replace("### ", "## "), "docs/choose-memory-tool.md"),
-            "docs/choose-memory-tool.md '### You self-host and need an audit trail' does not link $PAGE",
+            "[$TITLE](compare-small-git-memory.md)" in section("You self-host and need an audit trail", guide.replace("### ", "## "), "docs/choose-memory-tool.md"),
+            "docs/choose-memory-tool.md '### You self-host and need an audit trail' does not link $PAGE with the text '$TITLE'",
         )
         assertTrue(
-            "](compare-small-git-memory.md)" in section("All comparison pages", guide, "docs/choose-memory-tool.md"),
-            "docs/choose-memory-tool.md '## All comparison pages' does not link $PAGE",
+            "[$TITLE](compare-small-git-memory.md)" in section("All comparison pages", guide, "docs/choose-memory-tool.md"),
+            "docs/choose-memory-tool.md '## All comparison pages' does not link $PAGE with the text '$TITLE'",
         )
         assertTrue(
-            "](docs/compare-small-git-memory.md)" in section("Comparisons", read("llms.txt"), "llms.txt"),
-            "llms.txt '## Comparisons' has no link to $PAGE",
+            "[$TITLE](docs/compare-small-git-memory.md)" in section("Comparisons", read("llms.txt"), "llms.txt"),
+            "llms.txt '## Comparisons' has no link to $PAGE with the text '$TITLE'",
+        )
+        assertTrue(
+            "[$TITLE](compare-small-git-memory.md)" in read("docs/overview-for-buyers.md"),
+            "docs/overview-for-buyers.md has no link to $PAGE with the text '$TITLE'",
         )
     }
 
@@ -138,15 +150,15 @@ class CompareSmallGitMemoryDocsConsistencyTest {
     fun `every competitor cell in the decision table is marked or not verified`() {
         val lines = section("Decision points side by side").lines()
         assertTrue(
-            lines.any { it.trim() == "| | Svod | saga | memgit | DiffMem | zircote/mnemonic |" },
-            "$PAGE table header must be '| | Svod | saga | memgit | DiffMem | zircote/mnemonic |'",
+            lines.any { it.trim() == "| | Svod | saga | memgit | DiffMem | zircote/mnemonic | Krimto | OpenContext |" },
+            "$PAGE table header must be '| | Svod | saga | memgit | DiffMem | zircote/mnemonic | Krimto | OpenContext |'",
         )
         val rows = lines.filter { it.startsWith("| **") }
         val missing = ROWS.filter { label -> rows.none { it.startsWith("| **$label**") } }
         assertTrue(missing.isEmpty(), "$PAGE decision table is missing rows: $missing")
         val bad = rows.filter { row ->
             val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
-            cells.size != 6 || (2..5).any { !marked(cells[it]) }
+            cells.size != 8 || (2..7).any { !marked(cells[it]) }
         }
         assertTrue(bad.isEmpty(), "$PAGE competitor cells must be ⚠️ dated $RESEARCH_DATE or later, or 'not verified': $bad")
     }
@@ -168,8 +180,22 @@ class CompareSmallGitMemoryDocsConsistencyTest {
     fun `competitor mentions in What they share are marked`() {
         val items = bullets("What they share")
         assertTrue(items.isNotEmpty(), "$PAGE '## What they share' has no bullets")
-        val bad = items.filter { listOf("saga", "memgit", "DiffMem", "mnemonic").any { n -> n in it } && !marked(it) }
+        val bad = items.filter { listOf("saga", "memgit", "DiffMem", "mnemonic", "Krimto", "OpenContext").any { n -> n in it } && !marked(it) }
         assertTrue(bad.isEmpty(), "$PAGE competitor facts in 'What they share' must be marked: $bad")
+    }
+
+    @Test
+    fun `the layered memory section labels Krimto's claim and points to Svod's grants`() {
+        val items = bullets("Layered memory")
+        val krimto = items.filter { "Krimto" in it }
+        assertTrue(krimto.isNotEmpty(), "$PAGE '## Layered memory' needs a bullet about Krimto")
+        assertTrue(krimto.all { marked(it) }, "$PAGE Krimto bullets in 'Layered memory' must be marked: $krimto")
+        assertTrue(krimto.any { "not verified" in it.lowercase() }, "$PAGE Krimto's layering claim must say 'not verified'")
+        val text = section("Layered memory")
+        listOf("adr/0011-multi-vault.md", "adr/0020-team-sharing-users-and-roles.md", "../README.md#run-one-shared-engine-for-a-team", "svod-engine doctor").forEach {
+            assertTrue(it in text, "$PAGE '## Layered memory' must mention '$it'")
+        }
+        assertTrue(Regex("""(?i)^#+\s+run one shared engine for a team""", RegexOption.MULTILINE).containsMatchIn(read("README.md")), "README lost the team section")
     }
 
     @Test
@@ -225,6 +251,8 @@ class CompareSmallGitMemoryDocsConsistencyTest {
     fun `sources are linked and dated`() {
         val sources = section("Sources and date")
         assertTrue(RESEARCH_DATE in sources, "$PAGE '## Sources and date' must give the research date $RESEARCH_DATE")
+        assertTrue(NEW_RESEARCH_DATE in sources, "$PAGE '## Sources and date' must give the research date $NEW_RESEARCH_DATE")
+        assertTrue("adr/0011-" in sources, "$PAGE '## Sources and date' must link ADR-0011")
         assertTrue("adr/0018-" in sources, "$PAGE '## Sources and date' must link ADR-0018")
         assertTrue("adr/0020-" in sources, "$PAGE '## Sources and date' must link ADR-0020")
         assertTrue("LICENSE" in sources, "$PAGE '## Sources and date' must link the LICENSE")

@@ -29,7 +29,7 @@ If you want a fully hosted service with zero ops, Svod is not it: it is self-hos
 | Not sure which memory tool fits | [Which agent memory tool fits you?](choose-memory-tool.md) |
 | Choosing between Markdown + MCP memory tools | [Svod vs Basic Memory](compare-basic-memory.md) |
 | Comparing Markdown memory servers | [Svod vs mnemonic and memory-mcp](compare-git-first-servers.md) |
-| Looking at small git/Markdown memory projects | [Svod vs saga, memgit, DiffMem and zircote/mnemonic](compare-small-git-memory.md) |
+| Looking at small git/Markdown memory projects | [Svod vs saga, memgit, DiffMem, zircote/mnemonic, Krimto and OpenContext](compare-small-git-memory.md) |
 | Wanting git-audited shared memory, one commit per change | [Svod vs Medha](compare-medha.md) |
 | Wanting git-first memory where writes are reviewable commits | [Svod vs Hypermnesic](compare-hypermnesic.md) |
 | Wanting correctable, git-versioned Markdown memory | [Svod vs Palinode](compare-palinode.md) |

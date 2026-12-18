@@ -814,7 +814,7 @@ Want git-first memory where writes are reviewable commits? See [Svod vs Hypermne
 
 Comparing Markdown memory servers such as mnemonic and memory-mcp? See [Svod vs mnemonic and memory-mcp](docs/compare-git-first-servers.md).
 
-Looking at small git/Markdown memory projects (saga, memgit, DiffMem, zircote/mnemonic)? See [Svod vs saga, memgit, DiffMem and zircote/mnemonic](docs/compare-small-git-memory.md).
+Looking at small git/Markdown memory projects (saga, memgit, DiffMem, zircote/mnemonic, Krimto, OpenContext)? See [Svod vs saga, memgit, DiffMem, zircote/mnemonic, Krimto and OpenContext](docs/compare-small-git-memory.md).
 
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
 
