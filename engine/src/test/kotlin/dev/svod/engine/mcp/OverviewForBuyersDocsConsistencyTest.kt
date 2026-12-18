@@ -27,7 +27,9 @@ class OverviewForBuyersDocsConsistencyTest {
         val lines = text.lines()
         val start = lines.indexOfFirst { it.startsWith(level) && it.removePrefix(level).trim().startsWith(heading) }
         assertTrue(start >= 0, "$name has no '$level$heading' section")
-        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") || lines[it].startsWith("### ") } ?: lines.size
+        val end = (start + 1 until lines.size).firstOrNull {
+            lines[it].startsWith("## ") || (level == "### " && lines[it].startsWith("### "))
+        } ?: lines.size
         return lines.slice(start until end).joinToString("\n")
     }
 
@@ -79,8 +81,8 @@ class OverviewForBuyersDocsConsistencyTest {
 
     @Test
     fun `the decision table links every compare and migrate page`() {
-        val table = section(page, "Which page do I read", PAGE)
-        assertTrue(table.lines().any { it.trimStart().startsWith("|") }, "$PAGE 'Which page do I read' must contain a table")
+        val table = section(page, "Which page do I read", PAGE).lines().filter { it.trimStart().startsWith("|") }.joinToString("\n")
+        assertTrue(table.isNotEmpty(), "$PAGE 'Which page do I read' must contain a table")
         val pages = docsMatching("compare-") + docsMatching("migrate-from-")
         assertTrue(pages.isNotEmpty(), "no compare or migrate pages found in docs/")
         val missing = pages.filter { "]($it)" !in table }
@@ -119,7 +121,7 @@ class OverviewForBuyersDocsConsistencyTest {
     fun `the page makes no claim that goes stale`() {
         assertTrue("Apache-2.0" in page, "$PAGE must name the Apache-2.0 license")
         assertTrue("self-host" in page, "$PAGE must say Svod is self-host only")
-        val stated = Regex("""(?:\bversion:?\s+v?|\bv)(\d+\.\d+\.\d+)""", RegexOption.IGNORE_CASE).findAll(page).map { it.value }.toList()
+        val stated = Regex("""\b\d+\.\d+\.\d+\b""").findAll(page).map { it.value }.toList()
         assertTrue(stated.isEmpty(), "$PAGE must not state an engine version: $stated")
     }
 
@@ -127,9 +129,8 @@ class OverviewForBuyersDocsConsistencyTest {
     fun `the page is linked from README and llms txt`() {
         val readme = Files.readString(repoRoot.resolve("README.md"))
         assertTrue(LINK_FROM_ROOT in section(readme, "How it compares", "README"), "README '## How it compares' must link $LINK_FROM_ROOT")
-        val jump = readme.lines().firstOrNull { it.startsWith("**Jump to:**") }
         val jumpBlock = readme.lines().dropWhile { !it.startsWith("**Jump to:**") }.takeWhile { it.isNotBlank() }.joinToString("\n")
-        assertTrue(jump != null && LINK_FROM_ROOT in jumpBlock, "README 'Jump to' list must link $LINK_FROM_ROOT")
+        assertTrue(LINK_FROM_ROOT in jumpBlock, "README 'Jump to' list must link $LINK_FROM_ROOT")
         val llms = Files.readString(repoRoot.resolve("llms.txt"))
         assertTrue(LINK_FROM_ROOT in section(llms, "Docs", "llms.txt"), "llms.txt '## Docs' must link $LINK_FROM_ROOT")
     }

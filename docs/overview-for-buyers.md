@@ -7,7 +7,8 @@ A one-page overview for anyone evaluating Svod, with a map to the page that answ
 Svod is a local, headless knowledge base that gives one or many AI agents a shared, durable memory. The store
 of record is plain Markdown in a git repo, so there is no lock-in, and every write is an attributed git commit
 you can diff, blame and roll back. Agents connect over MCP, UIs use a local App API, and search is hybrid
-(keyword plus semantic). Svod is Apache-2.0 licensed and self-host only: there is no hosted product.
+(keyword plus semantic when an embedder is configured). Svod is Apache-2.0 licensed and self-host only: there
+is no hosted product yet.
 
 ## Who it is for
 
@@ -18,7 +19,7 @@ you can diff, blame and roll back. Agents connect over MCP, UIs use a local App 
 
 ## When Svod is not the right pick
 
-If you want a fully hosted service with zero ops, Svod is not it: it is self-host only. See
+If you want a fully hosted service with zero ops, Svod is not it: it is self-host only for now. See
 [When Svod is not the right pick](choose-memory-tool.md#when-svod-is-not-the-right-pick) for the full list.
 
 ## Which page do I read?
