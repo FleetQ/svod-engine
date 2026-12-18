@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps docs/upgrade.md honest: its sections exist, every `svod-engine` subcommand it names is real and in the
- * CLI help, its relative links resolve, and README, llms.txt, the FAQ and troubleshooting link to it.
+ * CLI help, its relative links resolve, and README, llms.txt, the FAQ, troubleshooting and cost of ownership link to it.
  */
 class UpgradeDocsConsistencyTest {
 
@@ -143,7 +143,7 @@ class UpgradeDocsConsistencyTest {
     }
 
     @Test
-    fun `the page is linked from README, llms txt Docs, the FAQ and troubleshooting`() {
+    fun `the page is linked from README, llms txt Docs, the FAQ, troubleshooting and cost of ownership`() {
         val readme = Files.readString(repoRoot.resolve("README.md"))
         assertTrue(LINK_FROM_ROOT in section(readme, "Download & install", "README"), "README '## Download & install' must link $LINK_FROM_ROOT")
         val llms = Files.readString(repoRoot.resolve("llms.txt"))

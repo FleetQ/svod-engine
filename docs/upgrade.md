@@ -30,7 +30,10 @@ newest. Look for:
 
 ## Back up
 
-Do this before you stop the engine, so you can always return to the state you started from:
+Stop the engine first, so nothing writes to the vault while you copy it and the backup holds everything the old
+release wrote: `sudo systemctl stop svod` for the [runbook](runbook-central-instance.md) setup, or stop your
+launchd job or the process you started by hand. Under the runbook setup the files belong to the `svod` user, so run
+the commands in this guide as that user (`sudo -u svod …`). Then:
 
 1. Keep the old app-image directory. Do not delete or overwrite it; unpack the new release next to it.
 2. Copy `config.json` and the `secrets` directory next to it (for example `cp -a`), keeping the file modes.
@@ -47,8 +50,7 @@ Do this before you stop the engine, so you can always return to the state you st
 
 ## Upgrade
 
-1. Stop the engine: `sudo systemctl stop svod` for the [runbook](runbook-central-instance.md) setup, or stop
-   your launchd job or the process you started by hand.
+1. Make sure the engine is still stopped (see [Back up](#back-up)).
 2. Download the new release into a new directory and check it against `SHA256SUMS`, as in section 1(a) of the
    [runbook](runbook-central-instance.md#1a-from-a-release-tarball-not-run):
 
@@ -56,24 +58,34 @@ Do this before you stop the engine, so you can always return to the state you st
    grep ' SvodEngine-linux-x64.tar.gz$' SHA256SUMS | sha256sum -c -
    ```
 
-3. Unpack it next to the old one and start it with the same `config.json` as before.
-   Under systemd, point `ExecStart` at the new launcher, then `sudo systemctl daemon-reload` and
-   `sudo systemctl start svod`.
+3. Unpack it next to the old one. Do not start it yet: run the first checks below with the new launcher first.
+4. Start it with the same `config.json` as before. Under systemd, point `ExecStart` at the new launcher, then
+   `sudo systemctl daemon-reload` and `sudo systemctl start svod`.
 
 ## Check after the upgrade
+
+With the engine still stopped, run the new release's launcher (not the old one that may still be on your `PATH`):
 
 ```bash
 svod-engine --version
 svod-engine doctor <config.json>
-curl -s http://127.0.0.1:7517/ready
 svod-engine lint <config.json>
 svod-engine audit-verify <config.json>
 ```
 
 - `--version` shows the version you meant to install.
-- `doctor` should print no `FAIL` lines. `lint` and `audit-verify` exit 1 when they find something. `lint` is
-  documented to run with the engine stopped, so stop it for that one and start it again afterwards.
-- `/ready` answers once the engine is serving. Use the https URL and your certificate if you enabled TLS.
+- `doctor` should print no `FAIL` lines. Run it while the engine is stopped: with the engine up, its ports
+  check reports them in use.
+- `lint` and `audit-verify` exit 1 when they find something. `lint` runs only with the engine stopped.
+
+Then start the engine (step 4 above) and check that it serves:
+
+```bash
+curl -fsS http://127.0.0.1:7517/ready
+```
+
+- `/ready` returns 200 once the engine is serving; `-f` makes curl fail on the 503 it returns before that. Use
+  the https URL and your certificate if you enabled TLS.
 - Run a search from your MCP client and open a note you know.
 
 If the release reindexes, the engine serves a fast text-only pass first and fills in the embeddings later. Set
@@ -82,12 +94,15 @@ If the release reindexes, the engine serves a fast text-only pass first and fill
 ## Roll back
 
 1. Stop the engine.
-2. Point it back at the old app-image directory and restore the `config.json` copy you made before the upgrade.
-   Keep that copy: this guide does not promise that an older engine accepts config keys a newer one added.
-3. Start it again and run the checks above.
+2. Point it back at the old app-image directory and restore the `config.json` and `secrets` copies you made
+   before the upgrade. Keep those copies: this guide does not promise that an older engine accepts config keys a
+   newer one added.
+3. Delete each vault's `.svod/index` directory. The new release may have written it in a format the old one
+   cannot open, and it is derived data, so the old engine rebuilds it from the notes (that costs the same
+   reindex again).
+4. Run the checks above with the old launcher, then start it.
 
-The vault needs no restore, because notes are plain git and the history is intact. An older engine that finds an
-index it cannot use treats it as incompatible and rebuilds it, which costs the same reindex again.
+The vault needs no restore, because notes are plain git and the history is intact.
 
 If agents wrote bad notes while you tried the new version, preview what one agent changed since a commit or
 date, then apply it:

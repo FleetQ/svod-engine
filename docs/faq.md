@@ -24,7 +24,7 @@ Backup is off by default. To turn it on, configure a per-vault `backup` git remo
 
 ## How do I upgrade without losing memory?
 
-The vault is plain Markdown in git, so an upgrade only replaces the program: back up, swap the release, restart, then check with `doctor`, `lint` and `audit-verify`. Keep the old release and your `config.json` copy so you can roll back. See [the upgrade guide](upgrade.md).
+The vault is plain Markdown in git, so an upgrade only replaces the program: stop the engine, back up, swap the release, check it with `doctor`, `lint` and `audit-verify`, then start it. Keep the old release and your `config.json` copy so you can roll back. See [the upgrade guide](upgrade.md).
 
 ## Is my data encrypted at rest?
 
