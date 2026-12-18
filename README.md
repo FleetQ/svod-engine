@@ -465,6 +465,8 @@ fastest is `init ~/svod` (e.g. `./SvodEngine/bin/SvodEngine init ~/svod`), which
 hand (see [Quickstart](#quickstart) for a minimal one, or copy
 [`dist/config.sample.json`](dist/config.sample.json)), **(3)** run the engine with that config as its
 only argument. It binds `127.0.0.1:7517` (App API) + `127.0.0.1:7518` (MCP) by default.
+To move a running engine to a newer release without losing memory, see the
+[upgrade guide](docs/upgrade.md).
 
 #### macOS (Apple Silicon)
 

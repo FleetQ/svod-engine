@@ -22,6 +22,7 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Docs
 
+- New [upgrade guide](docs/upgrade.md): what to read in the CHANGELOG, what to back up, how to swap the release, check it with `doctor`, `lint` and `audit-verify`, and roll back; `UpgradeDocsConsistencyTest` keeps it tied to the CLI and its links.
 - New [Svod vs Hypermnesic](docs/compare-hypermnesic.md) comparison page; every Hypermnesic fact is marked ⚠️ with
   its research date, and `CompareHypermnesicDocsConsistencyTest` keeps its Svod claims tied to `tools/list` and the CLI.
 

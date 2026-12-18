@@ -29,7 +29,7 @@ A per-vault backup remote (`backup.remote`) pushes the vault to any git host you
 
 ## Upgrades
 
-An upgrade swaps the binary or tarball (see [Download & install](../README.md#download--install)). If a new version changes the index schema, or you change the embedding model, the engine rebuilds the index and embeds every note again. With `remote-openai` that is a one-off token bill for the whole vault, so plan for it. The vault is plain Markdown in git, so there is no export fee and no lock-in migration when you move or stop using Svod.
+An upgrade swaps the binary or tarball (see [Download & install](../README.md#download--install)). If a new version changes the index schema, or you change the embedding model, the engine rebuilds the index and embeds every note again. With `remote-openai` that is a one-off token bill for the whole vault, so plan for it. [The upgrade guide](upgrade.md) lists what to back up, check and roll back. The vault is plain Markdown in git, so there is no export fee and no lock-in migration when you move or stop using Svod.
 
 ## Operator time
 
