@@ -9,8 +9,8 @@ reported (as of 2026-12-17) to be git/Markdown MCP memory projects listed on mcp
 about Svod come from this repository. The facts about the other six come from research notes dated
 2026-12-15 (saga, memgit, DiffMem, zircote/mnemonic) and 2026-12-17 (Krimto, OpenContext), and were
 not checked against their repositories when this page was written, so every one of them is marked ⚠️
-together with that date, or says "not verified". Where the research note says nothing about a control, this page says "not
-reported" rather than claiming the tool lacks it. zircote/mnemonic is a different project from the
+together with its note's date, or says "not verified". Where the research notes say nothing about a
+control, this page says "not reported" rather than claiming the tool lacks it. zircote/mnemonic is a different project from the
 mnemonic (danielmarbach) covered in [Svod vs mnemonic and memory-mcp](compare-git-first-servers.md).
 
 ## What they share
@@ -52,11 +52,13 @@ mnemonic (danielmarbach) covered in [Svod vs mnemonic and memory-mcp](compare-gi
 
 ## When to pick them
 
-- ⚠️ **A small git or Markdown project.** If you want a small git or Markdown memory project, any of
-  the six is reported to be that kind of project (as of 2026-12-15 for saga, memgit, DiffMem and
-  zircote/mnemonic; as of 2026-12-17 for Krimto and OpenContext). Whether each one runs a
-  server, is meant for one user or has a review step is not reported. Check on each project's own
-  page that it does what you need.
+- ⚠️ **A small git or Markdown project.** If you want a small git or Markdown memory project, saga,
+  memgit, DiffMem and zircote/mnemonic are each reported to be that kind of project (as of
+  2026-12-15). Whether each one runs a server, is meant for one user or has a review step is not
+  reported. Check on each project's own page that it does what you need.
+- ⚠️ **A git/Markdown MCP memory server.** Krimto and OpenContext are reported to be git/Markdown MCP
+  memory projects listed on mcpservers.org (as of 2026-12-17). Whether each one is meant for one
+  user or has a review step is not reported. Check on each project's own page too.
 
 ## When to pick Svod
 

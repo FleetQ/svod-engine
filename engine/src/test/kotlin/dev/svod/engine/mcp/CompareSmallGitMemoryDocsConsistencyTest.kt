@@ -9,9 +9,10 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * Keeps docs/compare-small-git-memory.md honest: it is linked from README, the decision guide and llms.txt; every
- * Svod tool and CLI subcommand it names exists; its tool count matches tools/list; it lists Svod's known gaps; and
- * every competitor fact is marked ⚠️ with a date on or after the research date, or says 'not verified'.
+ * Keeps docs/compare-small-git-memory.md honest: it is linked from README, the decision guide, llms.txt and the buyer
+ * overview; every Svod tool and CLI subcommand it names exists; its tool count matches tools/list; it lists Svod's
+ * known gaps; and every competitor fact is marked ⚠️ with a date on or after its research note's date, or says
+ * 'not verified'.
  */
 class CompareSmallGitMemoryDocsConsistencyTest {
 
@@ -50,12 +51,16 @@ class CompareSmallGitMemoryDocsConsistencyTest {
         return bullets.map { it.toString() }
     }
 
-    /** True when [text] is marked ⚠️ with a YYYY-MM-DD date of [RESEARCH_DATE] or later, or says 'not verified'. */
-    private fun marked(text: String): Boolean {
+    /** True when [text] is marked ⚠️ with a YYYY-MM-DD date of [since] or later, or says 'not verified'. */
+    private fun marked(text: String, since: String = RESEARCH_DATE): Boolean {
         if ("not verified" in text.lowercase()) return true
         if ("⚠️" !in text) return false
-        return DATE.findAll(text).any { it.value >= RESEARCH_DATE }
+        return DATE.findAll(text).any { it.value >= since }
     }
+
+    /** The newest research date of the competitors [text] names, so a bullet naming Krimto needs the Krimto note's date. */
+    private fun sinceFor(text: String): String =
+        RESEARCHED.filterKeys { it.substringAfter('/') in text }.values.maxOrNull() ?: RESEARCH_DATE
 
     private companion object {
         const val PAGE = "docs/compare-small-git-memory.md"
@@ -66,7 +71,13 @@ class CompareSmallGitMemoryDocsConsistencyTest {
 
         const val TITLE = "Svod vs saga, memgit, DiffMem, zircote/mnemonic, Krimto and OpenContext"
 
-        val NAMES = listOf("saga", "memgit", "DiffMem", "zircote/mnemonic", "Krimto", "OpenContext")
+        /** Each competitor, in table-column order, with the date of the research note its facts come from. */
+        val RESEARCHED = linkedMapOf(
+            "saga" to RESEARCH_DATE, "memgit" to RESEARCH_DATE, "DiffMem" to RESEARCH_DATE, "zircote/mnemonic" to RESEARCH_DATE,
+            "Krimto" to NEW_RESEARCH_DATE, "OpenContext" to NEW_RESEARCH_DATE,
+        )
+
+        val NAMES = RESEARCHED.keys.toList()
 
         val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
 
@@ -149,18 +160,17 @@ class CompareSmallGitMemoryDocsConsistencyTest {
     @Test
     fun `every competitor cell in the decision table is marked or not verified`() {
         val lines = section("Decision points side by side").lines()
-        assertTrue(
-            lines.any { it.trim() == "| | Svod | saga | memgit | DiffMem | zircote/mnemonic | Krimto | OpenContext |" },
-            "$PAGE table header must be '| | Svod | saga | memgit | DiffMem | zircote/mnemonic | Krimto | OpenContext |'",
-        )
+        val header = "| | Svod | ${NAMES.joinToString(" | ")} |"
+        assertTrue(lines.any { it.trim() == header }, "$PAGE table header must be '$header'")
         val rows = lines.filter { it.startsWith("| **") }
         val missing = ROWS.filter { label -> rows.none { it.startsWith("| **$label**") } }
         assertTrue(missing.isEmpty(), "$PAGE decision table is missing rows: $missing")
+        val dates = RESEARCHED.values.toList()
         val bad = rows.filter { row ->
             val cells = row.trim().removePrefix("|").removeSuffix("|").split('|')
-            cells.size != 8 || (2..7).any { !marked(cells[it]) }
+            cells.size != 2 + dates.size || dates.withIndex().any { (i, since) -> !marked(cells[2 + i], since) }
         }
-        assertTrue(bad.isEmpty(), "$PAGE competitor cells must be ⚠️ dated $RESEARCH_DATE or later, or 'not verified': $bad")
+        assertTrue(bad.isEmpty(), "$PAGE competitor cells must be ⚠️ dated on or after their research note's date, or 'not verified': $bad")
     }
 
     @Test
@@ -168,7 +178,7 @@ class CompareSmallGitMemoryDocsConsistencyTest {
         val them = bullets("When to pick them")
         assertTrue(them.isNotEmpty(), "$PAGE '## When to pick them' needs '- ' bullets")
         assertTrue(them.any { "⚠️" in it }, "$PAGE '## When to pick them' needs at least one ⚠️ dated bullet")
-        val bad = them.filter { !marked(it) }
+        val bad = them.filter { !marked(it, sinceFor(it)) }
         assertTrue(bad.isEmpty(), "$PAGE bullets in 'When to pick them' must be marked: $bad")
         val svod = section("When to pick Svod")
         listOf("review", "audit", "undo-agent", "several agents").forEach {
@@ -180,7 +190,7 @@ class CompareSmallGitMemoryDocsConsistencyTest {
     fun `competitor mentions in What they share are marked`() {
         val items = bullets("What they share")
         assertTrue(items.isNotEmpty(), "$PAGE '## What they share' has no bullets")
-        val bad = items.filter { listOf("saga", "memgit", "DiffMem", "mnemonic", "Krimto", "OpenContext").any { n -> n in it } && !marked(it) }
+        val bad = items.filter { NAMES.any { n -> n.substringAfter('/') in it } && !marked(it, sinceFor(it)) }
         assertTrue(bad.isEmpty(), "$PAGE competitor facts in 'What they share' must be marked: $bad")
     }
 
@@ -189,11 +199,11 @@ class CompareSmallGitMemoryDocsConsistencyTest {
         val items = bullets("Layered memory")
         val krimto = items.filter { "Krimto" in it }
         assertTrue(krimto.isNotEmpty(), "$PAGE '## Layered memory' needs a bullet about Krimto")
-        assertTrue(krimto.all { marked(it) }, "$PAGE Krimto bullets in 'Layered memory' must be marked: $krimto")
+        assertTrue(krimto.all { marked(it, sinceFor(it)) }, "$PAGE Krimto bullets in 'Layered memory' must be marked: $krimto")
         assertTrue(krimto.any { "not verified" in it.lowercase() }, "$PAGE Krimto's layering claim must say 'not verified'")
         val text = section("Layered memory")
         assertTrue(Files.exists(repoRoot.resolve("docs/layered-memory.md")), "docs/layered-memory.md does not exist")
-        listOf("](layered-memory.md)", "adr/0011-multi-vault.md","adr/0020-team-sharing-users-and-roles.md", "../README.md#run-one-shared-engine-for-a-team", "svod-engine doctor").forEach {
+        listOf("](layered-memory.md)", "adr/0011-multi-vault.md", "adr/0020-team-sharing-users-and-roles.md", "../README.md#run-one-shared-engine-for-a-team", "svod-engine doctor").forEach {
             assertTrue(it in text, "$PAGE '## Layered memory' must mention '$it'")
         }
         assertTrue(Regex("""(?i)^#+\s+run one shared engine for a team""", RegexOption.MULTILINE).containsMatchIn(read("README.md")), "README lost the team section")
