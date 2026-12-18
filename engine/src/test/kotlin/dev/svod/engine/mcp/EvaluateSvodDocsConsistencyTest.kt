@@ -228,6 +228,12 @@ class EvaluateSvodDocsConsistencyTest {
     }
 
     @Test
+    fun `the page shows init --demo`() {
+        val line = codeOf(page).flatMap { it.lines() }.firstOrNull { "svod-engine init" in it && "--demo" in it }
+        assertNotNull(line, "$PAGE must show a `svod-engine init ... --demo` line")
+    }
+
+    @Test
     fun `the page states no version`() {
         val versions = Regex("""\b\d+\.\d+\.\d+\b""").findAll(page).map { it.value }.toList()
         assertTrue(versions.isEmpty(), "$PAGE must state no version: $versions")

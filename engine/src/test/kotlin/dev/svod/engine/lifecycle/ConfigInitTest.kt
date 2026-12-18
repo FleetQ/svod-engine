@@ -41,6 +41,31 @@ class ConfigInitTest {
     }
 
     @Test
+    fun `init with demo writes the config and seeds the vault`() {
+        val dir = Files.createTempDirectory("svod-init")
+        val result = ConfigInit.write(dir, "none", demo = true)
+        val loaded = SvodConfig.loadOrThrowValidated(result.configPath)
+        val vault = java.nio.file.Path.of(loaded.vaultPath)
+        DemoVault.NOTES.keys.forEach { assertTrue(Files.isRegularFile(vault.resolve(it)), it) }
+    }
+
+    @Test
+    fun `init with demo never touches an existing vault or config`() {
+        val busy = Files.createTempDirectory("svod-init")
+        Files.createDirectories(busy.resolve("vault"))
+        Files.writeString(busy.resolve("vault").resolve("mine.md"), "keep me")
+        assertFailsWith<IllegalArgumentException> { ConfigInit.write(busy, "none", demo = true) }
+        assertFalse(Files.exists(busy.resolve("config.json")))
+        assertEquals("keep me", Files.readString(busy.resolve("vault").resolve("mine.md")))
+
+        val withConfig = Files.createTempDirectory("svod-init")
+        Files.writeString(withConfig.resolve("config.json"), "{}")
+        assertFailsWith<IllegalArgumentException> { ConfigInit.write(withConfig, "none", demo = true) }
+        assertFalse(Files.exists(withConfig.resolve("vault")))
+        assertEquals("{}", Files.readString(withConfig.resolve("config.json")))
+    }
+
+    @Test
     fun `onnx-local is accepted and an unknown embedder is rejected`() {
         val dir = Files.createTempDirectory("svod-init")
         val onnx = ConfigInit.write(dir, "onnx-local")

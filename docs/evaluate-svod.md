@@ -33,6 +33,15 @@ svod-engine doctor ~/svod-poc/config.json
 `init` writes `~/svod-poc/config.json` and never overwrites an existing one. `doctor` is a read-only setup check.
 Pass when `doctor` exits 0. For client setup see [Connecting clients](connect-clients.md).
 
+To try Svod on sample data first, add `--demo`:
+
+```sh
+svod-engine init ~/svod-demo --demo
+```
+
+This also seeds a few linked sample notes, one note waiting in Memory review and one duplicate that
+`svod-engine lint` reports. It never overwrites an existing config or a non-empty vault folder.
+
 ## 2. Connect two agents
 
 About 45 minutes. Replace the agent entry `init` wrote with two agents. Agent A sends its memories to review.
