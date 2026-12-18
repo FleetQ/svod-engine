@@ -175,6 +175,12 @@ class QuickstartReviewedMemoryDocsConsistencyTest {
     }
 
     @Test
+    fun `the page shows init --demo`() {
+        val line = codeOf(page).flatMap { it.lines() }.firstOrNull { "svod-engine init" in it && "--demo" in it }
+        assertNotNull(line, "$PAGE must show a `svod-engine init ... --demo` line")
+    }
+
+    @Test
     fun `every relative link on the page resolves`() {
         val targets = linkTargets(page).filter(::isRelative)
         assertTrue(targets.isNotEmpty(), "$PAGE has no relative links")

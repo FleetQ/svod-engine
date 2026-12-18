@@ -38,6 +38,14 @@ No. People use personal API keys and agents use MCP bearer tokens. See the [At a
 
 Run `svod-engine doctor <config.json>` and read the `warn` and `FAIL` lines. Then look up your symptom in [troubleshooting](troubleshooting.md).
 
+## How do I evaluate it before buying?
+
+Follow the one-day plan in [the evaluation guide](evaluate-svod.md). It has timed steps, the commands for each and a pass/fail scorecard.
+
+## Can I share memory across an organisation, a team and individuals?
+
+Yes: use one vault per layer, give each agent a role per vault, and set the org vault to `readOnly` so agents can only read it. See [layered memory](layered-memory.md) for an example config and a checklist. An MCP call reads one vault at a time, so there is no search that merges the layers.
+
 ## Does it have security certifications?
 
 None: there is no SOC 2, ISO 27001 or HIPAA attestation. See the [At a glance](security-overview.md#at-a-glance) table.

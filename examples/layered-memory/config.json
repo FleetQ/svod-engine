@@ -1,0 +1,32 @@
+{
+  "vaults": [
+    { "id": "org", "path": "/srv/svod/org", "name": "Org reference", "readOnly": true },
+    { "id": "team", "path": "/srv/svod/team", "name": "Team memory" },
+    { "id": "personal", "path": "/srv/svod/alice", "name": "Alice personal" }
+  ],
+  "defaultVault": "personal",
+  "agents": [
+    {
+      "token": "sva_placeholder-token-for-alice-claude",
+      "agentId": "alice-claude",
+      "role": "WRITE",
+      "name": "Alice's agent",
+      "vaults": [
+        { "vault": "personal", "role": "maintainer" },
+        { "vault": "team", "role": "writer" },
+        { "vault": "org", "role": "reader" }
+      ],
+      "writePaths": ["memory", "messy", "projects/alpha", "inbox"]
+    },
+    {
+      "token": "sva_placeholder-token-for-ci-bot",
+      "agentId": "ci-bot",
+      "role": "READ_ONLY",
+      "name": "CI bot",
+      "vaults": [
+        { "vault": "team", "role": "reader" },
+        { "vault": "org", "role": "reader" }
+      ]
+    }
+  ]
+}
