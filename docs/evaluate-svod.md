@@ -67,19 +67,24 @@ agents list their tools.
 ## 3. Write and review a memory
 
 About 30 minutes. Ask agent A to remember a fact. It calls the `remember` tool, and the memory waits in the
-Memory review queue. Approve it in the web viewer, or with the App API. List the queue, then post the path and
-revision back (see [Reviewed memory in 10 minutes](quickstart-reviewed-memory.md)):
+Memory review queue. While it waits, the `context_pack` tool must not return it. Approve it in the web viewer, or
+with the App API. List the queue, then post the path, the action and the revision back (see
+[Reviewed memory in 10 minutes](quickstart-reviewed-memory.md)):
 
 ```sh
 curl http://localhost:7517/api/v1/memory/review
+curl -X POST http://localhost:7517/api/v1/memory/review \
+  -H 'Content-Type: application/json' \
+  -d '{"path": "‹path from the list›", "action": "approve", "expectedRevision": "‹revision from the list›"}'
 ```
 
-Pass when the approved note is a git commit attributed to agent A (check with `git log` in the vault).
+Pass when `git log` on the note in the vault shows the write commit attributed to agent A, followed by the
+approval commit attributed to you.
 
 ## 4. Search
 
 About 20 minutes. From agent B, use the `search` and `context_pack` tools to find the note you approved.
-Pass when both tools return it. Before approval, `context_pack` must not return it.
+Pass when both tools return it.
 
 ## 5. Roll back
 
@@ -90,9 +95,10 @@ svod-engine undo-agent ~/svod-poc/config.json agent-a --since 2026-01-01
 svod-engine undo-agent ~/svod-poc/config.json agent-a --since 2026-01-01 --apply
 ```
 
-Without `--apply` nothing changes. `--apply` makes one new commit and does not rewrite history. Restart the
-engine and check the result with the `history` tool. Note that `restore` brings a deleted note back from
-`.trash/`. It is not a backup restore.
+Without `--apply` nothing changes. `--apply` makes one new commit and does not rewrite history. A note that
+someone else changed after the agent is skipped and listed, not reverted: the memory you approved in step 3 is
+such a note, so it stays. Restart the engine and check the result with the `history` tool. Note that the
+`restore` tool brings a deleted note back from `.trash/`. It is not a backup restore.
 
 ## 6. Check agent isolation
 
@@ -112,13 +118,17 @@ that directory as its vault:
 
 ```sh
 git init restored-vault
-git -C restored-vault fetch ‹backup remote URL› refs/svod/backup/‹vaultId›:refs/heads/main
-git -C restored-vault checkout main
+git -C restored-vault fetch ‹backup remote URL› refs/svod/backup/‹vaultId›:refs/heads/restored
+git -C restored-vault checkout restored
 ```
 
+The fetch goes into a new branch, because git refuses to fetch into the branch an empty repository already has
+checked out (often `main`).
+
 The vault backup holds notes and history only. The config and the tokens are not in it: back them up separately.
-There is no restore subcommand; restoring is a git fetch. Pass when a second engine started on the restored folder
-finds the approved note.
+There is no restore subcommand; restoring is a git fetch. Stop the first engine before you start the second one,
+or give the second config its own `appApiPort` and `mcpPort`. Pass when a second engine started on the restored
+folder finds the approved note.
 
 ## 8. Import existing memory
 
@@ -152,7 +162,7 @@ Fill in one line per step and forward the table to your team.
 | --- | --- | --- |
 | 1 Install and check | `doctor` exits 0 | `doctor` reports a FAIL line |
 | 2 Connect two agents | Both agents connect with their own token | An agent is rejected or sees the other's identity |
-| 3 Write and review | Agent A's memory waits, then is approved as a commit attributed to A | The memory is live without approval, or the commit is not attributed to A |
+| 3 Write and review | Agent A's memory waits, is hidden from `context_pack`, then is approved; the write commit is attributed to A | The memory is live without approval, or the write commit is not attributed to A |
 | 4 Search | `search` and `context_pack` from agent B find the approved note | The note is not found, or a provisional note is returned |
 | 5 Roll back | Preview lists the changes and `--apply` adds one commit | Nothing is listed, or history is rewritten |
 | 6 Isolation | Write outside `projects/poc` is refused; inside succeeds | Agent B writes outside its path |

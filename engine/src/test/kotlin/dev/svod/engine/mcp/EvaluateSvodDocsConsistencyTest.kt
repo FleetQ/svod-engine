@@ -171,6 +171,16 @@ class EvaluateSvodDocsConsistencyTest {
         assertEquals(2, doc.agents.map { it.token }.distinct().size, "$PAGE agents need different tokens")
         assertTrue(doc.agents.any { it.requireReview == true }, "$PAGE one agent must set \"requireReview\": true")
         assertTrue(doc.agents.any { !it.writePaths.isNullOrEmpty() }, "$PAGE one agent must set \"writePaths\"")
+        // The snippet omits the vault path init wrote; with one filled in, the engine must accept it as is.
+        val errors = doc.copy(vaultPath = "/tmp/svod-poc/vault").validate()
+        assertTrue(errors.isEmpty(), "$PAGE config snippet is rejected by the engine: $errors")
+    }
+
+    @Test
+    fun `the review step posts an approve action`() {
+        val review = section(page, "3. Write and review a memory", PAGE)
+        assertTrue("\"action\": \"approve\"" in review, "$PAGE step 3 must post \"action\": \"approve\" to the review queue")
+        assertTrue("expectedRevision" in review, "$PAGE step 3 must post the expectedRevision")
     }
 
     @Test
