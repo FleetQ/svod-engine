@@ -185,7 +185,7 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl daemon-reload && sudo systemctl enable --now svod
-sudo journalctl -u svod -f        # чакай "svod-engine ready"
+sudo journalctl -u svod -f        # чакай "svod-engine ‹версия› ready on java"
 curl -s 127.0.0.1:7517/ready       # {"ready":true,...} — от сървъра, локално
 ```
 
