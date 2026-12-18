@@ -10,12 +10,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.storage.file.FileRepositoryBuilder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -63,6 +65,10 @@ class BackupRestoreRoundTripTest {
             val settings = SvodConfig.BackupSettings(bare.toString(), true, syncBranch = syncBranch)
             val backup = BackupService(listOf(BackupService.Binding("team", srcDir, settings, null)))
             assertEquals("ok", backup.backupNow("team").status)
+            FileRepositoryBuilder().setGitDir(bare.toFile()).setBare().build().use { repo ->
+                assertEquals(src.head(), repo.resolve("refs/svod/backup/team")?.name)
+                if (syncBranch != null) assertNull(repo.resolve("refs/heads/main"), "syncBranch must skip the main mirror")
+            }
 
             // The restore, exactly as the page writes it (placeholders filled in).
             git(null, "init", "-b", "main", dest.toString())

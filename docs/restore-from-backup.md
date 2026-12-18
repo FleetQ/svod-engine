@@ -12,7 +12,9 @@ vault's id in `config.json`.
 ## What a backup holds
 
 `BackupService.backupNow` force-pushes the vault's current branch to `refs/svod/backup/‹vaultId›` on the
-remote. It also mirrors the branch to `main`, except when `syncBranch` is set.
+remote. It also mirrors the branch to `main`, except when `syncBranch` is set. A vault with two-way sync
+on (`syncEnabled`) gets no backup push and so no backup ref: its sync remote is its off-site copy, and
+`svod-engine clone` restores it (runbook section 10).
 
 Only committed files travel. The engine gitignores `.svod/`, so these are **not** in the backup:
 
@@ -86,7 +88,8 @@ svod-engine audit-verify ‹config.json›
 
 `ok (N chained, M pre-chain)` means the restored log's hash chain is intact. `no audit log` means no
 `audit.log` file is in place: either the vault never had one, or you skipped the copy step. Spot-check
-`GET /api/v1/tree?vault=‹vaultId›` and `GET /api/v1/history` for a few notes.
+`GET /api/v1/tree?vault=‹vaultId›`, and `GET /api/v1/file/history?vault=‹vaultId›&path=‹note›` for a few
+notes.
 
 ## Turn backup back on
 

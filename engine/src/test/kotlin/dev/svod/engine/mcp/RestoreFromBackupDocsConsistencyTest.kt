@@ -67,6 +67,15 @@ class RestoreFromBackupDocsConsistencyTest {
     }
 
     @Test
+    fun `every App API path the page names is in the contract`() {
+        val spec = read("contract/openapi.yaml")
+        val paths = Regex("""/api/v1/[a-z0-9/_-]*[a-z0-9_-]""").findAll(page).map { it.value }.toSet()
+        assertTrue("/api/v1/file/history" in paths, "$PAGE must name GET /api/v1/file/history")
+        val unknown = paths.filter { "\n  $it:" !in spec }
+        assertTrue(unknown.isEmpty(), "$PAGE names App API paths that contract/openapi.yaml lacks: $unknown")
+    }
+
+    @Test
     fun `every relative link on the page resolves`() {
         val broken = LINK.findAll(page).map { it.groupValues[1] }
             .filter { !it.startsWith("http") && !it.startsWith("#") && !it.startsWith("mailto:") }
