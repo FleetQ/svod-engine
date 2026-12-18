@@ -45,7 +45,9 @@ mnemonic (danielmarbach) covered in [Svod vs mnemonic and memory-mcp](compare-gi
   ([ADR-0020](adr/0020-team-sharing-users-and-roles.md)). For example, an agent writes its person's
   vault and reads the team and org vaults. There is no automatic user → team → org inheritance: the
   operator chooses the layout with grants. `svod-engine doctor` warns about risky multi-vault grant
-  layouts. For the team setup, see
+  layouts. There is no merged search: an MCP call reads one vault, chosen by its `vault` argument,
+  so no single call searches across layers. For an example config and a checklist, see
+  [Layered memory](layered-memory.md); for the team setup, see
   [Run one shared engine for a team](../README.md#run-one-shared-engine-for-a-team).
 
 ## When to pick them

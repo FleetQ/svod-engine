@@ -192,7 +192,8 @@ class CompareSmallGitMemoryDocsConsistencyTest {
         assertTrue(krimto.all { marked(it) }, "$PAGE Krimto bullets in 'Layered memory' must be marked: $krimto")
         assertTrue(krimto.any { "not verified" in it.lowercase() }, "$PAGE Krimto's layering claim must say 'not verified'")
         val text = section("Layered memory")
-        listOf("adr/0011-multi-vault.md", "adr/0020-team-sharing-users-and-roles.md", "../README.md#run-one-shared-engine-for-a-team", "svod-engine doctor").forEach {
+        assertTrue(Files.exists(repoRoot.resolve("docs/layered-memory.md")), "docs/layered-memory.md does not exist")
+        listOf("](layered-memory.md)", "adr/0011-multi-vault.md","adr/0020-team-sharing-users-and-roles.md", "../README.md#run-one-shared-engine-for-a-team", "svod-engine doctor").forEach {
             assertTrue(it in text, "$PAGE '## Layered memory' must mention '$it'")
         }
         assertTrue(Regex("""(?i)^#+\s+run one shared engine for a team""", RegexOption.MULTILINE).containsMatchIn(read("README.md")), "README lost the team section")
