@@ -56,6 +56,21 @@ class RestoreFromBackupDocsConsistencyTest {
     }
 
     @Test
+    fun `turning backup back on restores syncBranch so main is not force-mirrored`() {
+        val lines = page.lines()
+        val start = lines.indexOfFirst { it.startsWith("## Turn backup back on") }
+        assertTrue(start >= 0, "$PAGE has no '## Turn backup back on' section")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
+        val section = lines.slice(start until end).joinToString("\n")
+        val put = section.lines().filter { "-d '{" in it }
+        assertTrue(put.isNotEmpty(), "'Turn backup back on' must show the PUT body")
+        assertTrue(put.all { "\"syncBranch\"" in it }, "the PUT body must carry syncBranch: $put")
+        val before = lines.indexOfFirst { it.startsWith("## Before you need it") }
+        val beforeEnd = (before + 1 until lines.size).first { lines[it].startsWith("## ") }
+        assertTrue(lines.slice(before until beforeEnd).any { "syncBranch" in it }, "'Before you need it' must say to save syncBranch")
+    }
+
+    @Test
     fun `every svod-engine subcommand the page names exists`() {
         val words = SUBCOMMAND.findAll(page).map { it.groupValues[1] }.distinct().toList()
         assertTrue(words.isNotEmpty(), "$PAGE names no svod-engine subcommand")

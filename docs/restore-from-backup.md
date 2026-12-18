@@ -30,7 +30,9 @@ The config directory (`config.json`, `secrets/`, TLS) is outside the vault and i
 Keep a file-level copy, made on a schedule, of:
 
 - the config directory: `config.json`, `secrets/` (user keys, agent tokens, the backup-remote secret) and TLS files;
-- each vault's `.svod/audit/audit.log`.
+- each vault's `.svod/audit/audit.log`;
+- each vault's backup settings, because `.svod/backup.json` is not in the git backup. Save the output of
+  `GET /api/v1/sync/config?vault=‹vaultId›` (or a copy of `.svod/backup.json`). Note `syncBranch` above all.
 
 Store the copy somewhere other than the server and the backup remote. See the "Not covered by vault backup"
 note in runbook [section 11](runbook-central-instance.md#11-per-vault-backup-adr-0014). Rehearse the
@@ -93,12 +95,23 @@ notes.
 
 ## Turn backup back on
 
-`.svod/backup.json` was not restored, so configure the backup again with the same `file:` secret ref:
+`.svod/backup.json` was not restored, so configure the backup again. Send **every** setting you saved
+before the loss, with the same `file:` secret ref. Do this before the first backup push.
+
+**If the vault had `syncBranch` set, send it again.** Without `syncBranch`, the next backup force-pushes
+the vault onto the remote's `main`. That overwrites any commits people pushed to that branch since the
+backup was made. The example below assumes the saved settings had `"syncBranch":"main"`:
 
 ```bash
 curl -s -H "Authorization: Bearer $AK" -H 'Content-Type: application/json' \
   -X PUT "https://svod.example.com/api/v1/settings/backup?vault=‹vaultId›" \
-  -d '{"remote":"file:/srv/svod/config/secrets/backup-team.secret","enabled":true,"backupIntervalMinutes":60}'
+  -d '{"remote":"file:/srv/svod/config/secrets/backup-team.secret","enabled":true,"backupIntervalMinutes":60,"syncBranch":"main"}'
+```
+
+Leave `syncBranch` out only if the saved settings had it as `null`. Check that the response shows the
+settings you saved, then push:
+
+```bash
 curl -s -H "Authorization: Bearer $AK" -X POST "https://svod.example.com/api/v1/backup/now?vault=‹vaultId›"
 ```
 
