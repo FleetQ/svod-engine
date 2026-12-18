@@ -109,8 +109,8 @@ Agents cannot change `org`, so people do. Options:
 ## What Svod does not do
 
 - **No revision pin.** There is no setting that pins a vault to a git revision. A read-only org vault changes
-  when people with editor or admin keys, sync or source sync change it. Git history and the `history` tool give
-  you the audit trail, so you can see what changed and when.
+  whenever people with editor or admin keys, direct edits to its git repository, sync or source sync change it.
+  Git history and the `history` tool give you the audit trail, so you can see what changed and when.
 - **No merged search.** An MCP call reads one vault, chosen by its `vault` argument. There is no single call
   that searches or packs context across several layers.
 - **No filesystem lock.** `readOnly` is enforced on MCP calls, not on the files.

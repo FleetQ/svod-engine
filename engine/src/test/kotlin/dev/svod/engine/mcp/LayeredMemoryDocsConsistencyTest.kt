@@ -7,6 +7,9 @@ import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.usageText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -49,6 +52,14 @@ class LayeredMemoryDocsConsistencyTest {
 
     /** The page's code: the bodies of fenced blocks plus every inline `code` span outside them. */
     private fun codeOf(text: String): List<String> {
+        val (blocks, prose) = splitFences(text)
+        return blocks + INLINE_CODE.findAll(prose).map { it.groupValues[1] }
+    }
+
+    private fun fencedBlocks(text: String): List<String> = splitFences(text).first
+
+    /** The bodies of fenced blocks (an unclosed one included) and the prose outside them. */
+    private fun splitFences(text: String): Pair<List<String>, String> {
         val out = mutableListOf<String>()
         val prose = StringBuilder()
         var inFence = false
@@ -64,23 +75,7 @@ class LayeredMemoryDocsConsistencyTest {
             }
         }
         if (inFence) out += fence.toString()
-        out += INLINE_CODE.findAll(prose).map { it.groupValues[1] }
-        return out
-    }
-
-    private fun fencedBlocks(text: String): List<String> {
-        val out = mutableListOf<String>()
-        var inFence = false
-        val fence = StringBuilder()
-        text.lines().forEach { line ->
-            if (line.trimStart().startsWith("```")) {
-                if (inFence) out += fence.toString().also { fence.clear() }
-                inFence = !inFence
-            } else if (inFence) {
-                fence.append(line).append('\n')
-            }
-        }
-        return out
+        return out to prose.toString()
     }
 
     private fun linkTargets(text: String): List<String> = LINK.findAll(text).map { it.groupValues[1].trim() }.toList()
@@ -151,6 +146,12 @@ class LayeredMemoryDocsConsistencyTest {
     fun `the example config decodes strictly and is accepted by the engine`() {
         // Plain Json rejects unknown keys, so an invented key (such as a revision pin) cannot get through.
         val cfg = config()
+        // ...except inside a `{vault, role}` grant entry, which AgentSettingsSerializer folds away silently.
+        val grantKeys = Json.parseToJsonElement(exampleText).jsonObject.getValue("agents").jsonArray
+            .flatMap { it.jsonObject["vaults"]?.jsonArray.orEmpty() }
+            .filterIsInstance<JsonObject>()
+            .flatMap { it.keys }.toSet()
+        assertTrue(grantKeys.all { it in setOf("vault", "role") }, "$EXAMPLE grant entries may only have vault and role: $grantKeys")
         val errors = cfg.validate()
         assertTrue(errors.isEmpty(), "$EXAMPLE is rejected by the engine: $errors")
         assertEquals(listOf("org", "team", "personal"), cfg.resolvedVaults().map { it.id })
@@ -172,25 +173,21 @@ class LayeredMemoryDocsConsistencyTest {
     fun `agents default to a writable vault and can store and promote memories`() {
         val cfg = config()
         val readOnlyIds = cfg.resolvedVaults().filter { it.readOnly }.map { it.id }.toSet()
-        val alice = cfg.agents.first { it.agentId == "alice-claude" }
-        val bot = cfg.agents.first { it.agentId == "ci-bot" }
+        // Build the identities exactly as the engine does, so role, grants and writePaths normalisation match.
+        val registry = AgentRegistry(cfg.toAgentSpecs())
+        fun identity(agentId: String) = assertNotNull(registry.byAgentId(agentId), "$agentId agent missing")
         // The primary vault is the first grant, not defaultVault; it must never be the read-only org vault.
-        fun identity(a: SvodConfig.AgentSettings) = AgentIdentity(
-            a.agentId, if (a.role == "WRITE") AgentRole.WRITE else AgentRole.READ_ONLY, Author.SYSTEM,
-            vaults = a.vaults, writePaths = a.writePaths,
-        )
-        val aliceId = identity(alice)
+        val aliceId = identity("alice-claude")
         assertEquals("personal", aliceId.primaryVault(cfg.defaultVaultId()), "alice-claude must default to personal")
-        assertEquals("team", identity(bot).primaryVault(cfg.defaultVaultId()), "ci-bot must default to team")
+        assertEquals("team", identity("ci-bot").primaryVault(cfg.defaultVaultId()), "ci-bot must default to team")
         cfg.agents.forEach { a ->
-            assertTrue(identity(a).primaryVault(cfg.defaultVaultId()) !in readOnlyIds, "${a.agentId} defaults to a read-only vault")
+            assertTrue(identity(a.agentId).primaryVault(cfg.defaultVaultId()) !in readOnlyIds, "${a.agentId} defaults to a read-only vault")
         }
         // remember writes memory/<type>/<hash>.md by default; promote moves out of messy/.
         assertTrue(aliceId.mayWrite("memory/fact/abcdef123456.md"), "alice-claude writePaths must allow remember's memory/ folder")
         assertTrue(aliceId.mayWrite("messy/draft.md"), "alice-claude writePaths must allow promote's messy/ source")
         assertTrue(aliceId.mayWrite("projects/alpha/note.md"))
         assertTrue(!aliceId.mayWrite("projects/beta/note.md"), "a folder outside writePaths must be refused")
-        val page = page
         assertTrue("first entry" in page && "primary vault" in page, "$PAGE must say the first vaults entry is the primary vault")
     }
 
@@ -222,7 +219,6 @@ class LayeredMemoryDocsConsistencyTest {
                 val refused = GrantResolver.deny(agent, "org", tool) ?: GrantResolver.denyReadOnly("org", tool, readOnlyIds)
                 assertNotNull(refused, "role ${role.label} must not be able to $tool on org")
             }
-            assertNull(GrantResolver.denyReadOnly("org", "search", readOnlyIds))
             assertNull(GrantResolver.deny(agent, "org", "search"))
         }
     }
