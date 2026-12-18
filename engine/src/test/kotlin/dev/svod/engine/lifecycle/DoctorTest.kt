@@ -343,6 +343,9 @@ class DoctorTest {
         assertTrue("'org'" in w[0].message && "'bot'" in w[0].message, w[0].message)
         val ro = SvodConfig.AgentSettings("t", "bot", "WRITE", vaults = listOf("org", "me"), vaultRoles = mapOf("org" to "reader", "me" to "writer"))
         assertTrue(grantWarns(multi(users, listOf(ro))).isEmpty())
+        // A writer grant cannot call promote (maintainer), so a read+promote allowlist cannot write.
+        val promoteOnly = ro.copy(vaultRoles = mapOf("org" to "writer", "me" to "writer"), tools = listOf("read", "promote"))
+        assertTrue(grantWarns(multi(users, listOf(promoteOnly))).isEmpty())
         assertTrue(grantWarns(multi(users, listOf(agent(vaults = listOf("org", "me"))), readOnlyOrg = true)).isEmpty())
     }
 

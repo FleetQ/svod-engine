@@ -1,6 +1,9 @@
 package dev.svod.engine.lifecycle
 
+import dev.svod.engine.core.Author
 import dev.svod.engine.index.ModelManager
+import dev.svod.engine.mcp.AgentIdentity
+import dev.svod.engine.mcp.AgentRole
 import dev.svod.engine.mcp.GrantResolver
 import dev.svod.engine.mcp.GrantRole
 import dev.svod.engine.security.Secrets
@@ -148,27 +151,39 @@ object Doctor {
         val vaultList = config.resolvedVaults()
         val ids = vaultList.map { it.id }.toSet()
         val readOnly = vaultList.filter { it.readOnly }.map { it.id }.toSet()
-        fun reach(a: SvodConfig.AgentSettings) = a.vaults.ifEmpty { listOf(config.defaultVaultId()) }.filter { it in ids }
-        fun roles(a: SvodConfig.AgentSettings) = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap()
+        val reach = config.agents.associateWith { a -> a.vaults.ifEmpty { listOf(config.defaultVaultId()) }.filter { it in ids } }
+        // Ask GrantResolver (the same rules the MCP server enforces) instead of re-deriving them here.
+        val identities = config.agents.associateWith { a ->
+            AgentIdentity(
+                a.agentId,
+                if (a.role.equals("WRITE", ignoreCase = true)) AgentRole.WRITE else AgentRole.READ_ONLY,
+                Author.SYSTEM,
+                userId = a.user?.takeIf { uid -> config.users.any { it.userId == uid } },
+                grantRoles = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap(),
+                tools = a.tools?.toSet(),
+            )
+        }
+        val writerTools = GrantResolver.REQUIRED.filterValues { it.covers(GrantRole.WRITER) }.keys
         fun canWrite(a: SvodConfig.AgentSettings, v: String): Boolean {
-            if (v !in reach(a) || !a.role.equals("WRITE", ignoreCase = true) || v in readOnly) return false
-            val tools = a.tools
-            if (tools != null && tools.none { t -> GrantResolver.REQUIRED[t]?.covers(GrantRole.WRITER) == true }) return false
-            val r = roles(a)
-            return if (a.user != null || r.isNotEmpty()) (r[v] ?: GrantRole.WRITER).covers(GrantRole.WRITER) else true
+            if (v !in reach.getValue(a)) return false
+            val id = identities.getValue(a)
+            return writerTools.any { t ->
+                GrantResolver.advertised(id, t) && GrantResolver.deny(id, v, t) == null && GrantResolver.denyReadOnly(v, t, readOnly) == null
+            }
         }
         return buildList {
             for (a in config.agents) {
                 val u = a.user?.let { uid -> config.users.firstOrNull { it.userId == uid } }
                 if (u == null || u.admin) continue
-                for (v in reach(a)) {
+                for (v in reach.getValue(a)) {
                     val g = u.grants.firstOrNull { it.vault == v }
                     if (g == null) {
+                        val narrow = if (a.vaults.isEmpty()) "list the vaults it needs in agents[].vaults" else "remove '$v' from the agent's vaults"
                         add(
                             Check(
                                 Status.WARN, "grants",
                                 "agent '${a.agentId}' acts for user '${u.userId}' but reaches vault '$v', which '${u.userId}' has no grant on",
-                                "remove '$v' from the agent's vaults or grant '${u.userId}' the vault",
+                                "$narrow or grant '${u.userId}' the vault",
                             ),
                         )
                     } else if (g.role.equals("READER", ignoreCase = true) && canWrite(a, v)) {
@@ -182,10 +197,10 @@ object Doctor {
                     }
                 }
             }
-            for (v in vaultList.map { it.id }) {
+            for (v in ids) {
                 if (v in readOnly) continue
-                val people = config.users.filter { !it.admin && it.grants.any { g -> g.vault == v } }
-                if (people.isEmpty() || !people.all { p -> p.grants.filter { it.vault == v }.all { it.role.equals("READER", ignoreCase = true) } }) continue
+                val roles = config.users.filter { !it.admin }.mapNotNull { p -> p.grants.firstOrNull { it.vault == v }?.role }
+                if (roles.isEmpty() || !roles.all { it.equals("READER", ignoreCase = true) }) continue
                 for (a in config.agents.filter { it.user == null && canWrite(it, v) }) {
                     add(
                         Check(
@@ -197,7 +212,7 @@ object Doctor {
                 }
             }
             if (config.agents.isNotEmpty()) {
-                val reached = config.agents.flatMap { reach(it) }.toSet()
+                val reached = reach.values.flatten().toSet()
                 for (v in ids.filter { it !in reached }) {
                     add(
                         Check(
