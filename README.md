@@ -29,6 +29,7 @@ with a conflict, never silently overwritten.
 [Quickstart](#quickstart) ·
 [Example scenarios](#example-scenarios) ·
 [How it compares](#how-it-compares) ·
+[Svod in 5 minutes](docs/overview-for-buyers.md) ·
 [Status](#status)
 
 ---
@@ -712,6 +713,7 @@ no image. Work through this checklist; the details are in the
 - [ ] Run the runbook's section 9 gate and check that `git log` shows the person as author.
 
 Roles and binding are described in [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md).
+For org / team / personal layers, see [Layered memory](docs/layered-memory.md).
 
 ---
 
@@ -812,6 +814,8 @@ Comparing Markdown memory servers such as mnemonic and memory-mcp? See [Svod vs 
 Looking at small git/Markdown memory projects (saga, memgit, DiffMem, zircote/mnemonic)? See [Svod vs saga, memgit, DiffMem and zircote/mnemonic](docs/compare-small-git-memory.md).
 
 Not sure which fits? Start with [Which agent memory tool fits you?](docs/choose-memory-tool.md).
+
+Evaluating Svod for a team? Start with [Svod in 5 minutes](docs/overview-for-buyers.md).
 
 ---
 
