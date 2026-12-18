@@ -34,6 +34,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 ## Docs
 
 - [README](README.md): overview, feature tour, full MCP and App API reference, quickstart
+- [Svod in 5 minutes](docs/overview-for-buyers.md): one-page overview for evaluators, with which comparison, migration, security or cost page to read
 - [Security overview](docs/security-overview.md): threat model and controls for security reviews
 - [Security questionnaire](docs/security-questionnaire.md): pre-answered vendor security review questions
 - [Security policy](SECURITY.md): how to report a vulnerability
