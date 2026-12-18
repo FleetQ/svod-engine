@@ -77,5 +77,5 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Svod vs Hypermnesic](docs/compare-hypermnesic.md): comparison
 - [Svod vs Engram](docs/compare-engram.md): comparison
 - [Svod vs mnemonic and memory-mcp](docs/compare-git-first-servers.md): comparison
-- [Svod vs saga, memgit, DiffMem and zircote/mnemonic](docs/compare-small-git-memory.md): comparison
+- [Svod vs saga, memgit, DiffMem, zircote/mnemonic, Krimto and OpenContext](docs/compare-small-git-memory.md): comparison
 - [Moving from a Markdown memory server](docs/migrate-from-markdown-memory.md): migration guide
