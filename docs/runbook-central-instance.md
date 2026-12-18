@@ -253,7 +253,7 @@ sudo journalctl -u svod -n 50 --no-pager
 ```
 
 What to look for: `Responding at https://…:7517` and `…:7518` (or `http://` without engine TLS) and a
-line `svod-engine ready on java …`. The banner under it still prints `http://… (loopback)` even with TLS
+line `svod-engine ‹version› ready on java …`. The banner under it still prints `http://… (loopback)` even with TLS
 on a non-loopback host; ignore it and test with `/ready`:
 
 ```bash
