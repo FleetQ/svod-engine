@@ -164,7 +164,11 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
         fun verify(file: Path): AuditChainReport {
             val archiveDir = archiveDirFor(file)
             val archived: List<Path> = if (Files.isDirectory(archiveDir)) {
-                Files.list(archiveDir).use { s -> s.filter { SEGMENT_NAME.matches(it.fileName.toString()) }.toList() }
+                try {
+                    Files.list(archiveDir).use { s -> s.filter { SEGMENT_NAME.matches(it.fileName.toString()) }.toList() }
+                } catch (e: java.io.UncheckedIOException) {
+                    throw e.cause ?: e   // callers handle IOException as "cannot read"
+                }
             } else emptyList()
             if (!Files.isRegularFile(file)) {
                 if (archived.isNotEmpty()) {
@@ -215,7 +219,7 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
                         return broken("prevHash mismatch (a line before it was removed, reordered or inserted)")
                     }
                     // The first chained line may be a rotation anchor pointing at an archived segment.
-                    if (e.tool != ROTATE_TOOL) {
+                    if (e.tool != ROTATE_TOOL || e.agentId != ROTATE_AGENT) {
                         return broken("prevHash mismatch (a line before it was removed, reordered or inserted)")
                     }
                     val name = e.target?.takeIf { it.startsWith("archive/") }?.removePrefix("archive/")
@@ -274,13 +278,28 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
                 var name = "audit-$stamp.log"
                 var n = 2
                 while (Files.exists(dir.resolve(name))) name = "audit-$stamp-${n++}.log"
-                Files.move(file, dir.resolve(name), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                val target = dir.resolve(name)
                 val unhashed = AuditEntry(
                     ts, ROTATE_AGENT, ROTATE_TOOL, "ok", target = "archive/$name",
                     detail = "$archived chained entries archived", prevHash = last,
                 )
                 val anchor = unhashed.copy(hash = hashOf(unhashed))
-                dev.svod.engine.security.SecretFiles.append(file, json.encodeToString(AuditEntry.serializer(), anchor) + "\n")
+                // Write the new log beside the live one first, then swap with two renames, so a failure never
+                // leaves the vault without a live log (which would break the chain for good).
+                val fresh = file.resolveSibling(file.fileName.toString() + ".rotate-tmp")
+                dev.svod.engine.security.SecretFiles.write(fresh, json.encodeToString(AuditEntry.serializer(), anchor) + "\n")
+                try {
+                    Files.move(file, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                } catch (e: java.io.IOException) {
+                    Files.deleteIfExists(fresh)
+                    throw e
+                }
+                try {
+                    Files.move(fresh, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                } catch (e: java.io.IOException) {
+                    runCatching { Files.move(target, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE) }
+                    throw e
+                }
                 return AuditRotateResult(AuditRotateResult.Status.ROTATED, name, archived, null)
             }
         }
