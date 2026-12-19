@@ -192,7 +192,7 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
                 prev = e.hash
                 chained++
             }
-            return AuditChainReport(AuditChainReport.Status.OK, chained, preChain, null, null)
+            return AuditChainReport(AuditChainReport.Status.OK, chained, preChain, null, null, prev)
         }
 
         /**
@@ -255,8 +255,16 @@ data class AuditPage(val entries: List<AuditRecord>, val total: Int, val skipped
 
 /**
  * Result of [AuditLog.verify]: [chained] and [preChain] count the lines checked before any break;
- * [brokenLine] (1-based) and [reason] are set only when [status] is BROKEN.
+ * [brokenLine] (1-based) and [reason] are set only when [status] is BROKEN. [headHash] is the hash of the
+ * last chained line; set only when [status] is OK and at least one line is chained, else null.
  */
-data class AuditChainReport(val status: Status, val chained: Int, val preChain: Int, val brokenLine: Long?, val reason: String?) {
+data class AuditChainReport(
+    val status: Status,
+    val chained: Int,
+    val preChain: Int,
+    val brokenLine: Long?,
+    val reason: String?,
+    val headHash: String? = null,
+) {
     enum class Status { ABSENT, OK, BROKEN }
 }
