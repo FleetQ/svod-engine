@@ -143,6 +143,7 @@ class SecurityQuestionnaireDocsTest {
         }
         val audit = section("Audit trail").lowercase()
         assertTrue("rewrite" in audit && "end" in audit && "at the start" in audit, "$PAGE '## Audit trail' must state the hash chain's limits (full rewrite, lines cut off the end, hash-less lines at the start)")
+        assertTrue("audit-rotate" in audit && "nothing is deleted" in audit, "$PAGE '## Audit trail' must name audit-rotate and say nothing is deleted")
         val certs = section("Certifications")
         assertTrue("SOC 2" in certs && "ISO 27001" in certs && "HIPAA" in certs, "$PAGE '## Certifications' must name SOC 2, ISO 27001 and HIPAA as absent")
     }

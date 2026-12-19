@@ -613,6 +613,55 @@ class MainCliTest {
     }
 
     @Test
+    fun `audit-rotate is parsed and listed in the usage`() {
+        assertEquals(Command.AuditRotate(listOf("c.json")), parseCommand(arrayOf("audit-rotate", "c.json")))
+        val u = usageText()
+        assertTrue("svod-engine audit-rotate <config.json>" in u, u)
+    }
+
+    @Test
+    fun `auditRotateReport rotates, skips a vault without a log and verify follows the archive`() {
+        val tmp = Files.createTempDirectory("svod-audit-rotate-cli-")
+        try {
+            val has = tmp.resolve("has")
+            val none = tmp.resolve("none")
+            listOf(has, none).forEach { Files.createDirectories(it) }
+            AuditLog(AuditLog.fileFor(has)).apply { record("a", "write", "ok", "n.md"); record("a", "edit", "ok", "n.md") }
+            val config = SvodConfig(
+                vaults = listOf(SvodConfig.VaultSettings("h", has.toString()), SvodConfig.VaultSettings("n", none.toString())),
+            )
+            val (lines, code) = auditRotateReport(config)
+            assertEquals(0, code, lines.joinToString("\n"))
+            assertTrue(lines.any { it.startsWith("vault h: archived 2 entries to archive/audit-") }, lines.joinToString("\n"))
+            assertTrue(lines.any { it == "vault n: nothing to rotate" }, lines.joinToString("\n"))
+            assertFalse(Files.exists(AuditLog.fileFor(none)))
+
+            val (vLines, vCode) = auditVerifyReport(config)
+            assertEquals(0, vCode, vLines.joinToString("\n"))
+            assertTrue(vLines.any { it.startsWith("vault h: ok") && "3 chained" in it && "1 archived segments" in it }, vLines.joinToString("\n"))
+        } finally {
+            tmp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `auditRotateReport refuses a broken chain with exit 1`() {
+        val tmp = Files.createTempDirectory("svod-audit-rotate-bad-")
+        try {
+            val file = AuditLog.fileFor(tmp)
+            AuditLog(file).apply { record("a", "write", "ok", "x.md"); record("a", "edit", "ok", "x.md") }
+            Files.writeString(file, Files.readString(file).replace("x.md", "y.md"))
+            val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings("b", tmp.toString())))
+            val (lines, code) = auditRotateReport(config)
+            assertEquals(1, code, lines.joinToString("\n"))
+            assertTrue(lines.any { it.startsWith("vault b: refused:") }, lines.joinToString("\n"))
+            assertTrue(Files.exists(file))
+        } finally {
+            tmp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun `auditVerifyReport reports ok, missing and broken chains`() {
         val tmp = Files.createTempDirectory("svod-audit-verify-")
         try {

@@ -38,6 +38,11 @@ inside the chain. It has no outside anchor, so a full rewrite, lines cut off the
 at the start are not detected; copy the log or its last hash off the machine for stronger guarantees. See
 [Known gaps](security-overview.md#known-gaps).
 
+**Q: How long are audit logs kept?**
+**A:** There is no automatic expiry. `audit-rotate` archives the agent log into `.svod/audit/archive/`
+and nothing is deleted, and `audit-verify` checks the chain across the archived files. `audit-api.log` is
+not rotated. See [Audit trail](security-overview.md#audit-trail).
+
 ## Encryption (host disk and network)
 
 **Q: Is data on the host disk encrypted at rest?**
