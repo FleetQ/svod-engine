@@ -1,0 +1,81 @@
+# Example workflow for a VAULT repository (copy to .github/workflows/ there).
+# It is not used by the svod repository itself.
+# Runs `svod-engine lint --json` on a clean checkout and fails on secrets, broken links and dangling contradicts.
+name: svod vault lint
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    env:
+      # Pick a release tag of FleetQ/svod-engine, for example the version your engine runs.
+      SVOD_VERSION: "REPLACE-WITH-RELEASE-TAG"
+      # Checks that fail the job. Everything else is printed as a warning.
+      FAIL_CHECKS: "secret broken-link dangling-contradicts"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download the native binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$SVOD_VERSION" --repo FleetQ/svod-engine \
+            --pattern svod-engine-linux-x64 --dir "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/svod-engine-linux-x64"
+
+      - name: Lint the vault
+        run: |
+          # The config lives in the runner temp dir, never in the vault.
+          cat > "$RUNNER_TEMP/svod-config.json" <<EOF
+          {"vaultPath": "$GITHUB_WORKSPACE", "embedder": {"provider": "none"}}
+          EOF
+          set +e
+          "$RUNNER_TEMP/svod-engine-linux-x64" lint "$RUNNER_TEMP/svod-config.json" --json > "$RUNNER_TEMP/lint.json"
+          rc=$?
+          set -e
+          # 0 = no findings, 1 = findings. Anything else (usage or read error, crash, killed) fails the job.
+          case "$rc" in
+            0|1) ;;
+            *)
+              echo "::error::svod-engine lint failed with exit $rc"
+              cat "$RUNNER_TEMP/lint.json"
+              exit 1
+              ;;
+          esac
+          if ! jq -e '.command == "lint" and (.findings | type == "array")' "$RUNNER_TEMP/lint.json" > /dev/null; then
+            echo "::error::svod-engine lint printed no readable report"
+            cat "$RUNNER_TEMP/lint.json"
+            exit 1
+          fi
+          if [ "$rc" -eq 1 ] && [ "$(jq '.findings | length' "$RUNNER_TEMP/lint.json")" -eq 0 ]; then
+            echo "::error::svod-engine lint exited 1 but listed no findings"
+            exit 1
+          fi
+          # One annotation per finding: checks in FAIL_CHECKS as errors, the rest as warnings. Values are escaped
+          # for workflow commands, so a path with ',' or ':' or a message with '%' cannot break the annotation.
+          if ! jq -r --arg fail "$FAIL_CHECKS" '
+            def esc: tostring | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+            def prop: esc | gsub(":"; "%3A") | gsub(","; "%2C");
+            .findings[]
+            | (if (.check | IN($fail | splits(" +"))) then "error" else "warning" end) as $level
+            | "::\($level) file=\(.path | prop)::\(.check | esc): \(.message | esc) (\(.fix | esc))"
+          ' "$RUNNER_TEMP/lint.json"; then
+            echo "::error::cannot read the lint findings"
+            exit 1
+          fi
+          # jq -e exits 0 when a finding is in FAIL_CHECKS, 1 when none is; anything else fails closed.
+          blocked=0
+          jq -e --arg fail "$FAIL_CHECKS" 'any(.findings[]; .check | IN($fail | splits(" +")))' "$RUNNER_TEMP/lint.json" > /dev/null || blocked=$?
+          case "$blocked" in
+            0) exit 1 ;;
+            1) exit 0 ;;
+            *)
+              echo "::error::cannot read the lint findings"
+              exit 1
+              ;;
+          esac

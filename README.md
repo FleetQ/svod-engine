@@ -551,7 +551,7 @@ svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your 
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
-svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (engine stopped)
+svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths and, with --orphans, notes nothing links to (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only bundle of doctor, lint, audit-verify and agent-report JSON with manifest and SHA256SUMS (engine stopped)
@@ -605,6 +605,12 @@ or `` `src/app/Main.kt:42` ``), must still exist under `DIR`; a missing one is a
 fenced code blocks, URLs and other text with a `:` (beyond a `:42` line suffix), absolute, `~` and `..` paths and text in `<private>` spans are ignored, and only the note
 path and the named path are printed. No model is used and nothing is written. With `--json` the summary counts
 these as `missingCodeRefs` and adds `codeRoot`.
+
+`lint --orphans` (opt-in) also reports orphan notes: an active note with no incoming `[[wikilink]]` from any other
+note. Links from the generated folder-digest `index.md` count, so a note listed in a digest is not an orphan. Notes with
+`private: true`, `messy/` drafts, the digest files themselves and notes that are not active are never reported, and
+links from `messy/`, from `private: true` notes or from `<private>` text do not count. Only paths are printed. Orphan findings have level `warn`
+and alone do not change the exit code (0). With `--json` the summary adds `orphans`.
 
 From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.
 
@@ -684,7 +690,7 @@ For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-ver
 report they print one JSON object on one line (`agent-report` also accepts `--json`, but prints its own report shape, not a findings list):
 
 ```json
-{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"staleDays":180,"reviewDays":7},
+{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"orphans":0,"staleDays":180,"reviewDays":7},
  "findings":[{"check":"broken-link","level":"fail","path":"old.md","message":"[[missing-note]]","fix":"create the target note or fix the wikilink"}]}
 ```
 
@@ -698,6 +704,8 @@ The one exception is `audit-verify` when a vault's audit log cannot be read: it 
 ```bash
 svod-engine lint ~/svod/config.json --json | jq -r '.findings[] | "\(.check) \(.path): \(.fix)"'
 ```
+
+To run lint on every push of a vault kept in a git remote, and `audit-verify` on the engine host, see the [Vault CI recipe](docs/vault-ci.md).
 
 ---
 
