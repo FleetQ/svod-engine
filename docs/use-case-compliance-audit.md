@@ -26,5 +26,6 @@ Regulated teams must be able to show what an agent knew, who changed it and when
 - [Evaluate Svod in one day](evaluate-svod.md)
 - [Security questionnaire](security-questionnaire.md)
 - [Security overview](security-overview.md)
+- [Compliance control map](compliance-controls.md)
 - [Layered memory](layered-memory.md)
 - Comparing with another tool: [Svod vs Statewave](compare-statewave.md)
