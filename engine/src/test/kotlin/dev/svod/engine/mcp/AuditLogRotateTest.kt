@@ -79,7 +79,10 @@ class AuditLogRotateTest {
         // an extra archived file no anchor reaches
         val stray = AuditLog.archiveDirFor(file).resolve("audit-20200101T000000000Z.log")
         Files.write(stray, original)
-        assertEquals(AuditChainReport.Status.BROKEN, AuditLog.verify(file).status)
+        val strayReport = AuditLog.verify(file)
+        assertEquals(AuditChainReport.Status.BROKEN, strayReport.status)
+        assertEquals(null, strayReport.headHash, "a broken chain must not report a head hash")
+        assertEquals(null, strayReport.lastHash, "a broken chain must not report a last hash")
         Files.delete(stray)
 
         Files.delete(seg)

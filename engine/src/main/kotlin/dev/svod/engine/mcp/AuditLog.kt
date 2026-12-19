@@ -177,7 +177,7 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
             if (r.status != AuditChainReport.Status.OK) return r
             val stray = archived.map { it.fileName.toString() }.filter { it !in visited }.minOrNull()
             if (stray != null) {
-                return r.copy(status = AuditChainReport.Status.BROKEN, brokenLine = 1L, reason = "archived segment archive/$stray not linked from the live log")
+                return r.copy(status = AuditChainReport.Status.BROKEN, brokenLine = 1L, headHash = null, lastHash = null, reason = "archived segment archive/$stray not linked from the live log")
             }
             return r
         }

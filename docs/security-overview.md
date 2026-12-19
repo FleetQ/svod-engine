@@ -404,7 +404,7 @@ The engine makes no outbound connections except these:
 - **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself, not a hosted
   service.
 - **No automatic audit log rotation or retention period.** Rotation is manual (`audit-rotate`).
-  `audit-api.log` is not rotated and grows until the operator rotates it. Removing old archived
+  `audit-api.log` is not rotated by `audit-rotate` and grows until the operator moves it aside by hand. Removing old archived
   files makes `audit-verify` fail.
 - **The agent audit log's hash chain has no outside anchor.** Someone with write access to
   `.svod/audit/audit.log` can rewrite it in full, recomputing every later hash, or cut lines off
