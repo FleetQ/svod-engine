@@ -251,6 +251,17 @@ class SecurityOverviewDocsTest {
     }
 
     @Test
+    fun auditRotationIsDocumented() {
+        val audit = section("Audit trail")
+        assertTrue("`svod-engine audit-rotate" in audit, "$PAGE '## Audit trail' must name `svod-engine audit-rotate`")
+        assertBackticked(audit, ".svod/audit/archive/", "## Audit trail")
+        val gaps = section("Known gaps").lowercase()
+        assertTrue("until the operator rotates them" !in gaps, "$PAGE '## Known gaps' still says the logs grow until the operator rotates them")
+        assertTrue("rotation or retention" in gaps, "$PAGE '## Known gaps' must still say there is no automatic rotation or retention")
+        assertTrue("audit-api.log" in gaps && "not rotated" in gaps, "$PAGE '## Known gaps' must say `audit-api.log` is not rotated")
+    }
+
+    @Test
     fun auditChainIsDocumented() {
         val audit = section("Audit trail")
         assertTrue("`svod-engine audit-verify" in audit, "$PAGE '## Audit trail' must name `svod-engine audit-verify`")

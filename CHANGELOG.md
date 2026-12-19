@@ -7,6 +7,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine audit-rotate <config.json>` (engine stopped): moves each vault's agent audit log unchanged into
+  `.svod/audit/archive/` and starts a new log whose first entry is a chained anchor carrying the archived file's last
+  hash; nothing is deleted. `audit-verify` now follows the anchors and checks every archived segment, and prints the
+  archived segment count.
 - Optional `agents[].expiresAt` (ISO-8601 instant): MCP bearer auth refuses the agent's token from then on. It is
   shown in `GET /api/v1/agents`, set through `POST`/`PUT /api/v1/agents`, and cleared with `""` through `PUT`;
   `svod-engine doctor` has a warn-only `expiry` check. An additive App API field; the contract version is unchanged.
