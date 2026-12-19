@@ -321,6 +321,50 @@ class VaultLintTest {
         assertTrue(findings.none { it.kind == Kind.MISSING_CODE_REF }, findings.toString())
     }
 
+    private fun orphans(at: Long = now) =
+        runBlocking { VaultLint.run(engine, 180, at, orphans = true) }.filter { it.kind == Kind.ORPHAN }
+
+    @Test
+    fun `orphans are opt-in`() = runBlocking {
+        write("lonely.md", note("type: fact\n", "nobody links here"))
+        assertTrue(lint().none { it.kind == Kind.ORPHAN })
+        assertEquals(listOf(Finding(Kind.ORPHAN, "lonely.md", "no incoming links")), orphans())
+        assertEquals("warn", VaultLint.level(Kind.ORPHAN))
+        assertEquals("fail", VaultLint.level(Kind.BROKEN_LINK))
+    }
+
+    @Test
+    fun `a linked note is not an orphan, a self-link does not count`() = runBlocking {
+        write("hub.md", note("type: fact\n", "see [[target]] and [[dir/deep.md]]"))
+        write("target.md", note("type: fact\n", "target text"))
+        write("dir/deep.md", note("type: fact\n", "deep text"))
+        write("selfie.md", note("type: fact\n", "points at [[selfie]]"))
+        assertEquals(listOf("hub.md", "selfie.md"), orphans().map { it.path })
+    }
+
+    @Test
+    fun `notes listed in a folder digest are not orphans and digest files are not reported`() = runBlocking {
+        write("proj/index.md", "---\ngenerated: svod-folder-digest\n---\n\n- [[proj/a]]\n")
+        write("proj/a.md", note("type: fact\n", "a text"))
+        assertEquals(emptyList(), orphans())
+    }
+
+    @Test
+    fun `private, inactive and messy notes are never orphans, and links from messy or private text do not count`() = runBlocking {
+        write("priv.md", note("type: fact\nprivate: true\n", "p text"))
+        write("prov.md", note("type: fact\nstatus: provisional\n", "prov text"))
+        write("rev.md", note("type: fact\nstatus: revoked\n", "rev text"))
+        write("sup.md", note("type: fact\nsuperseded_by: live.md\n", "sup text"))
+        write("exp.md", note("type: fact\nexpires_at: ${now - 5}\n", "exp text"))
+        write("messy/m.md", note("type: fact\n", "m text [[viaMessy]]"))
+        write("viaMessy.md", note("type: fact\n", "only linked from messy"))
+        write("viaPrivate.md", note("type: fact\n", "only linked from private"))
+        write("viaSpan.md", note("type: fact\n", "only linked from a span"))
+        write("hider.md", note("type: fact\nprivate: true\n", "[[viaPrivate]]"))
+        write("live.md", note("type: fact\n", "live <private>[[viaSpan]]</private>"))
+        assertEquals(listOf("live.md", "viaMessy.md", "viaPrivate.md", "viaSpan.md"), orphans().map { it.path })
+    }
+
     @Test
     fun `findings are sorted by kind then path`() = runBlocking {
         write("z.md", note("expires_at: ${now - 5}\n", "[[nowhere]]"))

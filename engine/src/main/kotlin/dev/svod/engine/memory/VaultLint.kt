@@ -10,13 +10,13 @@ import java.time.Instant
  * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at`, `contradicts`
  * links whose target is missing or both active, approved notes with no commit for a number of days, notes awaiting
  * review longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes, with `scanSecrets` (CLI only) leaked
- * secrets, and with `codeRoot` (`--code-root`) active notes naming a repo-relative file missing under it.
- * Also served to admins by `GET /api/v1/lint`, without secrets. Nothing is written. Findings hold only paths, link
+ * secrets, with `codeRoot` (`--code-root`) active notes naming a missing repo-relative file, and with `orphans` notes
+ * nothing links to (warn). Also served to admins by `GET /api/v1/lint`, without secrets. Nothing is written. Findings hold only paths, link
  * targets, dates and rule ids, never note text, so no key or `<private>` span reaches it. Skips messy/, dot-folders.
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, SECRET }
+    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, SECRET, ORPHAN }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -28,7 +28,7 @@ object VaultLint {
         staleDays: Int,
         nowEpoch: Long = System.currentTimeMillis() / 1000,
         reviewDays: Int = DEFAULT_REVIEW_DAYS,
-        codeRoot: java.nio.file.Path? = null, scanSecrets: Boolean = false,
+        codeRoot: java.nio.file.Path? = null, scanSecrets: Boolean = false, orphans: Boolean = false,
     ): List<Finding> {
         val all = engine.readAllNotes()
         val notes = all.filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
@@ -130,6 +130,16 @@ object VaultLint {
             for (f in SCANNER.scan(raw)) out += Finding(Kind.SECRET, path, "${f.rule} on line ${f.line}")
         }
 
+        // Opt-in: active, non-private notes with no incoming link from another linted-or-vault note outside messy/.
+        if (orphans) {
+            val graph = LinkGraph.build(linkText)
+            for ((path, doc) in docs) {
+                if (doc.private || !active(doc, nowEpoch) || isDigest(doc)) continue
+                val incoming = graph.backlinks(path).filter { it != path && !it.startsWith("messy/") }
+                if (incoming.isEmpty()) out += Finding(Kind.ORPHAN, path, "no incoming links")
+            }
+        }
+
         return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))
     }
 
@@ -139,6 +149,9 @@ object VaultLint {
         is Collection<*> -> v.mapNotNull { it?.toString()?.trim() }
         else -> listOf(v.toString().trim())
     }.filter { it.isNotEmpty() }
+
+    private fun isDigest(doc: ParsedDoc): Boolean =
+        doc.frontmatter["generated"]?.toString()?.trim() == FolderDigest.MARKER.substringAfter(':').trim()
 
     /** Same rule as recall visibility: not provisional or revoked, not superseded, not expired. */
     private fun active(doc: ParsedDoc, now: Long): Boolean =
@@ -164,7 +177,11 @@ object VaultLint {
         Kind.DUPLICATE -> "duplicate"
         Kind.MISSING_CODE_REF -> "missing-code-ref"
         Kind.SECRET -> "secret"
+        Kind.ORPHAN -> "orphan"
     }
+
+    /** `warn` findings alone do not fail a lint run; every other kind is `fail`. */
+    fun level(kind: Kind): String = if (kind == Kind.ORPHAN) "warn" else "fail"
 
     /** One-line fix per kind; exhaustive, so a new kind cannot be left without one. */
     fun fix(kind: Kind): String = when (kind) {
@@ -177,6 +194,7 @@ object VaultLint {
         Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
         Kind.MISSING_CODE_REF -> "update or retire the note: the file it names is gone from the code root"
         Kind.SECRET -> "rotate the credential, then remove it from the note; it stays in git history"
+        Kind.ORPHAN -> "link the note from a related note or a folder index, or archive it"
     }
 
     /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */

@@ -29,7 +29,7 @@ from a memory to its source.
 **(b) Expiry.**
 
 - `remember` takes `expiresAt` and stores it as `expires_at` (SvodMcpServer.kt:467, SvodTools.kt:858).
-- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:143-146).
+- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:156-159).
 - `svod-engine lint` reports an `EXPIRED` finding for an expired note that is not already revoked or superseded
   (VaultLint.kt:39-40).
 
@@ -53,9 +53,9 @@ from a memory to its source.
   then read a note and its last commit at that point without filtering. An `asOf` search reports no `withheld`
   counts (IndexService.kt:574).
 
-**(e) Lint.** `VaultLint` is read-only and has nine finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
-`UNRESOLVED_CONTRADICTION`, `STALE`, `PENDING_REVIEW`, `BROKEN_LINK`, `DUPLICATE`, `MISSING_CODE_REF` and `SECRET`
-(VaultLint.kt:19). `STALE` flags an
+**(e) Lint.** `VaultLint` is read-only and has ten finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
+`UNRESOLVED_CONTRADICTION`, `STALE`, `PENDING_REVIEW`, `BROKEN_LINK`, `DUPLICATE`, `MISSING_CODE_REF`, `SECRET` and
+`ORPHAN` (VaultLint.kt:19). `STALE` flags an
 `active` note with no commit for a number of days (VaultLint.kt:63-70). `PENDING_REVIEW` was added after the audit
 date: it flags a note still awaiting review (provisional or needs-review) with no commit for `--review-days` days
 (VaultLint.kt:72-79). `DUPLICATE`, also added later, groups active, non-private notes whose body is the same after
@@ -65,7 +65,8 @@ note whose inline code names a repo-relative file that is missing under that dir
 path and the named path (VaultLint.kt:110-125). `SECRET`, also added after the audit date, runs `SecretScanner` over
 the raw text of every linted note whatever the `secretScanning` setting is, and reports only the rule id and line
 number, never the matched value (VaultLint.kt:127-131). It runs only from the CLI (`scanSecrets`); the
-`GET /api/v1/lint` route does not scan for secrets.
+`GET /api/v1/lint` route does not scan for secrets. `ORPHAN` was added after the audit date, is opt-in (`--orphans`,
+CLI only) and prints only paths (VaultLint.kt:133-141).
 
 **(f) Rules export.** `svod-engine export-rules` writes active `policy`, `preference` and `procedure` notes into a
 managed section of an instructions file outside the vault (RulesExport.kt:12-25). It skips `messy/`, dot-folders,
@@ -101,8 +102,8 @@ rows. The review queue total saturates at 10,000 notes (MemoryReview.kt:118-119)
 
 Repo-side counts measured on 2026-12-06:
 
-- VaultLint finding kinds: 9 (VaultLint.kt:19; 5 on the audit date, `PENDING_REVIEW`, `DUPLICATE`,
-  `MISSING_CODE_REF` and `SECRET` were added later).
+- VaultLint finding kinds: 10 (VaultLint.kt:19; 5 on the audit date, `PENDING_REVIEW`, `DUPLICATE`,
+  `MISSING_CODE_REF`, `SECRET` and `ORPHAN` were added later).
 - `grep -rlE "source_ref|sourceRef|derived_from|derivedFrom" engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE 'tool\("(verify|synthesize)' engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE '"(verify|synthesize)"' engine/src/main/kotlin | wc -l` → 0.
