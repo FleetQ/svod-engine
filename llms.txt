@@ -39,6 +39,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Security overview](docs/security-overview.md): threat model and controls for security reviews
 - [Security questionnaire](docs/security-questionnaire.md): pre-answered vendor security review questions
 - [Compliance control map](docs/compliance-controls.md): reviewer question → Svod control → CLI command that proves it
+- [Memory poisoning and prompt injection](docs/memory-poisoning-defense.md): attack scenarios → Svod control → CLI command that checks it
 - [Security policy](SECURITY.md): how to report a vulnerability
 - [FAQ](docs/faq.md): short answers on data location, telemetry, embeddings, licence, backups and leaving
 - [Cost of ownership](docs/cost-of-ownership.md): self-hosted cost drivers and how to compare with hosted memory pricing
