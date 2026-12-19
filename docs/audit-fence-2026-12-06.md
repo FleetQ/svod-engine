@@ -29,7 +29,7 @@ from a memory to its source.
 **(b) Expiry.**
 
 - `remember` takes `expiresAt` and stores it as `expires_at` (SvodMcpServer.kt:467, SvodTools.kt:858).
-- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:156-159).
+- Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:157-160).
 - `svod-engine lint` reports an `EXPIRED` finding for an expired note that is not already revoked or superseded
   (VaultLint.kt:39-40).
 
@@ -59,14 +59,14 @@ from a memory to its source.
 `active` note with no commit for a number of days (VaultLint.kt:63-70). `PENDING_REVIEW` was added after the audit
 date: it flags a note still awaiting review (provisional or needs-review) with no commit for `--review-days` days
 (VaultLint.kt:72-79). `DUPLICATE`, also added later, groups active, non-private notes whose body is the same after
-dropping private spans and normalizing case, punctuation and whitespace, and lists only paths (VaultLint.kt:95-108).
+dropping private spans and normalizing case, punctuation and whitespace, and lists only paths (VaultLint.kt:96-109).
 `MISSING_CODE_REF`, also added after the audit date, only runs with `--code-root`: it flags an active, non-private
 note whose inline code names a repo-relative file that is missing under that directory, and prints only the note
-path and the named path (VaultLint.kt:110-125). `SECRET`, also added after the audit date, runs `SecretScanner` over
+path and the named path (VaultLint.kt:111-126). `SECRET`, also added after the audit date, runs `SecretScanner` over
 the raw text of every linted note whatever the `secretScanning` setting is, and reports only the rule id and line
-number, never the matched value (VaultLint.kt:127-131). It runs only from the CLI (`scanSecrets`); the
+number, never the matched value (VaultLint.kt:128-132). It runs only from the CLI (`scanSecrets`); the
 `GET /api/v1/lint` route does not scan for secrets. `ORPHAN` was added after the audit date, is opt-in (`--orphans`,
-CLI only) and prints only paths (VaultLint.kt:133-141).
+CLI only) and prints only paths (VaultLint.kt:134-142).
 
 **(f) Rules export.** `svod-engine export-rules` writes active `policy`, `preference` and `procedure` notes into a
 managed section of an instructions file outside the vault (RulesExport.kt:12-25). It skips `messy/`, dot-folders,

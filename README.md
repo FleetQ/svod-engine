@@ -608,7 +608,7 @@ these as `missingCodeRefs` and adds `codeRoot`.
 `lint --orphans` (opt-in) also reports orphan notes: an active note with no incoming `[[wikilink]]` from any other
 note. Links from the generated folder-digest `index.md` count, so a note listed in a digest is not an orphan. Notes with
 `private: true`, `messy/` drafts, the digest files themselves and notes that are not active are never reported, and
-links from `messy/` or from `<private>` text do not count. Only paths are printed. Orphan findings have level `warn`
+links from `messy/`, from `private: true` notes or from `<private>` text do not count. Only paths are printed. Orphan findings have level `warn`
 and alone do not change the exit code (0). With `--json` the summary adds `orphans`.
 
 From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.

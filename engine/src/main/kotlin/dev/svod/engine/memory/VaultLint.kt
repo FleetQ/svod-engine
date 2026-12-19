@@ -85,7 +85,8 @@ object VaultLint {
             val hidden = docs[path]?.private ?: MarkdownChunker.isPrivateNote(raw)
             if (hidden) "" else MarkdownChunker.stripPrivateSpans(raw)
         }
-        for ((source, target) in LinkGraph.build(linkText).unresolvedEdges()) {
+        val graph = LinkGraph.build(linkText)
+        for ((source, target) in graph.unresolvedEdges()) {
             if (source !in notes) continue
             // `[[#Heading]]` points into the note itself; there is no other note to miss.
             if (target.substringBefore('#').substringBefore('|').isBlank()) continue
@@ -130,9 +131,9 @@ object VaultLint {
             for (f in SCANNER.scan(raw)) out += Finding(Kind.SECRET, path, "${f.rule} on line ${f.line}")
         }
 
-        // Opt-in: active, non-private notes with no incoming link from another linted-or-vault note outside messy/.
+        // Opt-in: active, non-private, non-digest notes with no incoming link from another note outside messy/
+        // (private notes and private spans link nothing, see linkText; a digest index.md does count).
         if (orphans) {
-            val graph = LinkGraph.build(linkText)
             for ((path, doc) in docs) {
                 if (doc.private || !active(doc, nowEpoch) || isDigest(doc)) continue
                 val incoming = graph.backlinks(path).filter { it != path && !it.startsWith("messy/") }
