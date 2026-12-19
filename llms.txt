@@ -41,6 +41,8 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [FAQ](docs/faq.md): short answers on data location, telemetry, embeddings, licence, backups and leaving
 - [Cost of ownership](docs/cost-of-ownership.md): self-hosted cost drivers and how to compare with hosted memory pricing
 - [Evaluate Svod in one day](docs/evaluate-svod.md): 1-day proof-of-concept plan with pass/fail checks (doctor, review queue, isolation, rollback, backup, import, lint)
+- [Shared memory for a coding-agent team](docs/use-case-coding-agent-team.md): use case, one git-backed vault several coding agents share over MCP, with roles and review
+- [Auditable agent memory for compliance](docs/use-case-compliance-audit.md): use case, per-change git audit trail, human review, self-hosted data
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks
 - [Connect MCP clients](docs/connect-clients.md): copy-paste setup for Cursor, Windsurf, VS Code, Claude Desktop, Gemini CLI, Claude Code and Codex CLI, plus a check-it-works step
 - [Moving from Claude Code memory](docs/migrate-from-claude-code-memory.md): import a Claude Code auto-memory folder, then connect Claude Code
