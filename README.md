@@ -698,6 +698,8 @@ The one exception is `audit-verify` when a vault's audit log cannot be read: it 
 svod-engine lint ~/svod/config.json --json | jq -r '.findings[] | "\(.check) \(.path): \(.fix)"'
 ```
 
+To run lint on every push of a vault kept in a git remote, and `audit-verify` on the engine host, see the [Vault CI recipe](docs/vault-ci.md).
+
 ---
 
 ## Run one shared engine for a team
