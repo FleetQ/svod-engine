@@ -120,8 +120,13 @@ class ComplianceControlsDocsConsistencyTest {
             assertTrue(it in map, "$PAGE 'Control map' must mention '$it'")
         }
         val gaps = section(page, "What these commands do not prove", PAGE).lowercase()
-        listOf("token expiry", "certification", "encryption").forEach {
+        listOf("token expiry", "certification", "encryption", "outside anchor", "session transcripts").forEach {
             assertTrue(it in gaps, "$PAGE gaps section must mention '$it'")
+        }
+        // lint and agent-report take the vault lock; on a running engine they exit 2 without a report.
+        val run = section(page, "Run the checks", PAGE).lowercase()
+        listOf("engine stopped", "default vault").forEach {
+            assertTrue(it in run, "$PAGE 'Run the checks' must mention '$it'")
         }
     }
 
