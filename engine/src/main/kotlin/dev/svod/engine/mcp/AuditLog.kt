@@ -235,7 +235,7 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
                 prev = e.hash
                 chained++
             }
-            return AuditChainReport(AuditChainReport.Status.OK, chained, preChain, null, null, lastHash = prev, segments = segments)
+            return AuditChainReport(AuditChainReport.Status.OK, chained, preChain, null, null, headHash = prev, segments = segments)
         }
 
         /** Where [rotate] moves the log: `archive` next to the audit file. */
@@ -345,9 +345,10 @@ data class AuditPage(val entries: List<AuditRecord>, val total: Int, val skipped
 
 /**
  * Result of [AuditLog.verify]: [chained] and [preChain] count the lines checked before any break;
- * [brokenLine] (1-based) and [reason] are set only when [status] is BROKEN. When OK, [lastHash] is the last
- * chained entry's hash (null when none) and [segments] counts the archived files followed through rotation
- * anchors; [chained] and [preChain] then include those files.
+ * [brokenLine] (1-based) and [reason] are set only when [status] is BROKEN. [headHash] is the hash of the
+ * last chained line; set only when [status] is OK and at least one line is chained, else null. [lastHash]
+ * is the same value; [segments] counts the archived files followed through rotation anchors, and
+ * [chained] and [preChain] include those files.
  */
 data class AuditChainReport(
     val status: Status,
@@ -355,7 +356,8 @@ data class AuditChainReport(
     val preChain: Int,
     val brokenLine: Long?,
     val reason: String?,
-    val lastHash: String? = null,
+    val headHash: String? = null,
+    val lastHash: String? = headHash,
     val segments: Int = 0,
 ) {
     enum class Status { ABSENT, OK, BROKEN }

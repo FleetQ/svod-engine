@@ -90,16 +90,20 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
- * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]` reports
+ * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--json]` reports
  * expired notes, dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes
  * awaiting review for more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the
  * default vault, and with `--code-root` active notes naming a repo-relative file missing under DIR, without writing
- * anything;
- * exits 1 when anything is found, with the engine stopped (see [VaultLint]).
+ * anything, and with `--orphans` notes nothing links to (warnings only);
+ * exits 1 when anything but an orphan is found, with the engine stopped (see [VaultLint]).
  *
  * Agent report: `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--json]` prints, per agent, its
  * commits, notes created, changed, deleted, moved and restored, notes it last changed that await review and its audit-log
  * outcomes, for the default vault, with the engine stopped; nothing is written (see [AgentReport]).
+ *
+ * Evidence pack: `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]` writes a new dated
+ * folder with the doctor, lint, audit-verify and agent-report JSON reports, a manifest.json and SHA256SUMS, with the
+ * engine stopped; nothing is written into a vault and no note text is included (see [evidencePackReport]).
  *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
@@ -162,6 +166,7 @@ fun main(args: Array<String>) {
         is Command.AuditRotate -> return runAuditRotate(cmd.args)
         is Command.UndoAgent -> return runUndoAgent(cmd.args)
         is Command.AgentReport -> return runAgentReport(cmd.args)
+        is Command.EvidencePack -> return runEvidencePack(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
         is Command.Run -> cmd.configPath
     }
@@ -205,6 +210,7 @@ internal sealed interface Command {
     data class AuditRotate(val args: List<String>) : Command
     data class UndoAgent(val args: List<String>) : Command
     data class AgentReport(val args: List<String>) : Command
+    data class EvidencePack(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
@@ -234,6 +240,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "audit-rotate" -> Command.AuditRotate(args.drop(1))
         first == "undo-agent" -> Command.UndoAgent(args.drop(1))
         first == "agent-report" -> Command.AgentReport(args.drop(1))
+        first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
@@ -255,9 +262,10 @@ internal fun usageText(): String = """
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
-    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]
+    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--json]
     |      report expired notes, open contradictions, approved notes unchanged for N days (default 180), notes awaiting review for more than --review-days days (default 7) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
     |      --code-root DIR also reports active notes naming a backticked repo-relative file path that is missing under DIR
+    |      --orphans also reports active notes no other note links to, as warnings (they alone keep exit code 0)
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine audit-verify <config.json> [--json]
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
@@ -269,6 +277,8 @@ internal fun usageText(): String = """
     |  svod-engine agent-report <config.json> [--since <date|instant>] [--json]
     |      per agent: commits, notes created, changed, deleted, moved and restored, notes waiting for review and audit-log outcomes; commits by people count as others; never writes (engine stopped)
     |      --json prints one JSON object (summary, agents) instead of text; exits 0 for a report, 2 for usage or vault errors
+    |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
+    |      write a new dated folder in dir with the doctor, lint, audit-verify and agent-report JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine stdio [--url <mcp-url>]
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
     |  svod-engine import <config.json> <obsidian-dir> [into]
@@ -507,9 +517,10 @@ private fun runExportRules(args: List<String>) {
 
 /**
  * Lints the config's default vault ([SvodConfig.vault]) and returns the report lines and the exit code: 1 when there
- * are findings, else 0. Writes nothing to the vault. With [json] the lines are one JSON object
+ * are failing findings, else 0. Writes nothing to the vault. With [json] the lines are one JSON object
  * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}`; the exit code is the same.
  * With [codeRoot] (`--code-root`), active notes naming a repo-relative file missing under it are reported too.
+ * With [orphans] (`--orphans`), notes nothing links to are reported as warnings: they alone leave the exit code 0.
  * Leaked secrets are always checked, whatever `secretScanning` is; the report holds the rule id and line, never the value.
  */
 internal fun lintReport(
@@ -519,6 +530,7 @@ internal fun lintReport(
     json: Boolean = false,
     reviewDays: Int = VaultLint.DEFAULT_REVIEW_DAYS,
     codeRoot: Path? = null,
+    orphans: Boolean = false,
 ): Pair<List<String>, Int> {
     val vault = config.vault()
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
@@ -528,7 +540,7 @@ internal fun lintReport(
     if (codeRoot != null) require(Files.isDirectory(codeRoot)) { "code root not found: $codeRoot" }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
-        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays, codeRoot, scanSecrets = true) }
+        runBlocking { VaultLint.run(engine, staleDays, nowEpoch, reviewDays, codeRoot, scanSecrets = true, orphans = orphans) }
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
     val expired = count(VaultLint.Kind.EXPIRED)
@@ -539,7 +551,8 @@ internal fun lintReport(
     val duplicates = count(VaultLint.Kind.DUPLICATE)
     val missingCodeRefs = count(VaultLint.Kind.MISSING_CODE_REF)
     val secrets = count(VaultLint.Kind.SECRET)
-    val code = if (findings.isEmpty()) 0 else 1
+    val orphanCount = count(VaultLint.Kind.ORPHAN)
+    val code = if (findings.any { VaultLint.level(it.kind) == "fail" }) 1 else 0
     if (json) {
         val obj = buildJsonObject {
             put("command", "lint")
@@ -554,6 +567,7 @@ internal fun lintReport(
                 put("duplicates", duplicates)
                 put("secrets", secrets)
                 put("missingCodeRefs", missingCodeRefs)
+                put("orphans", orphanCount)
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
                 if (codeRoot != null) put("codeRoot", codeRoot.toAbsolutePath().toString())
@@ -562,7 +576,7 @@ internal fun lintReport(
                 findings.forEach { f ->
                     addJsonObject {
                         put("check", VaultLint.label(f.kind))
-                        put("level", "fail")
+                        put("level", VaultLint.level(f.kind))
                         put("path", f.path)
                         put("message", f.detail)
                         put("fix", VaultLint.fix(f.kind))
@@ -576,18 +590,22 @@ internal fun lintReport(
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
         "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates, " +
         "$secrets secrets" +
-        (if (codeRoot != null) ", $missingCodeRefs missing code refs)" else ")")
+        (if (codeRoot != null) ", $missingCodeRefs missing code refs" else "") +
+        (if (orphans) ", $orphanCount orphans)" else ")")
     findings.forEach { lines += "  ${VaultLint.label(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
 }
 
 /**
- * `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]`: read-only vault
- * health report; engine stopped. `--code-root` also checks repo-relative file paths named in active notes.
+ * `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--json]`: read-only
+ * vault health report; engine stopped. `--code-root` also checks repo-relative file paths named in active notes;
+ * `--orphans` also reports notes nothing links to (warnings).
  */
 private fun runLint(rawArgs: List<String>) {
-    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]"
-    val (json, argv) = splitJsonFlag(rawArgs)
+    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--json]"
+    val (json, jsonArgv) = splitJsonFlag(rawArgs)
+    val orphans = "--orphans" in jsonArgv
+    val argv = jsonArgv.filter { it != "--orphans" }
     val flag = argv.indexOf("--stale-days")
     val staleDays = if (flag < 0) 180 else argv.getOrNull(flag + 1)?.toIntOrNull()?.takeIf { it > 0 }
     val reviewFlag = argv.indexOf("--review-days")
@@ -607,7 +625,7 @@ private fun runLint(rawArgs: List<String>) {
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        lintReport(config, staleDays, json = json, reviewDays = reviewDays, codeRoot = codeRootArg?.let { Paths.get(it) })
+        lintReport(config, staleDays, json = json, reviewDays = reviewDays, codeRoot = codeRootArg?.let { Paths.get(it) }, orphans = orphans)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine lint: ${e.message} — stop the engine first (lint runs with the engine stopped)")
         exitProcess(2)
@@ -747,6 +765,43 @@ private fun runAgentReport(rawArgs: List<String>) {
         exitProcess(2)
     } catch (e: Exception) {
         System.err.println("svod-engine agent-report: failed: $e")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/** `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]`: read-only, engine stopped. */
+private fun runEvidencePack(argv: List<String>) {
+    val usage = "usage: svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]"
+    val outFlag = argv.indexOf("--out")
+    val out = if (outFlag >= 0) argv.getOrNull(outFlag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
+    val sinceFlag = argv.indexOf("--since")
+    val since = if (sinceFlag >= 0) argv.getOrNull(sinceFlag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
+    val dropped = listOf(outFlag, sinceFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
+    val args = argv.filterIndexed { i, _ -> i !in dropped }
+    if (out == null || (sinceFlag >= 0 && since == null) || args.size != 1 || args.any { it.startsWith("-") }) {
+        if (outFlag < 0 || out == null) System.err.println("svod-engine evidence-pack: --out needs a directory")
+        if (sinceFlag >= 0 && since == null) System.err.println("svod-engine evidence-pack: --since needs an ISO date or instant")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        evidencePackReport(Paths.get(args[0]), Paths.get(out), since)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine evidence-pack: ${e.message} — stop the engine first (evidence-pack runs with the engine stopped)")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine evidence-pack: ${e.message}")
+        exitProcess(2)
+    } catch (e: IllegalStateException) {
+        System.err.println("svod-engine evidence-pack: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine evidence-pack: cannot read or write ${e.message}")
+        exitProcess(2)
+    } catch (e: Exception) {
+        System.err.println("svod-engine evidence-pack: failed: $e")
         exitProcess(2)
     }
     lines.forEach(::println)

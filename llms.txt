@@ -33,10 +33,12 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 
 ## Docs
 
+- [Vault CI recipe](docs/vault-ci.md): GitHub Actions workflow and pre-push hook that run lint --json on the vault repo, plus audit-verify on the engine host
 - [README](README.md): overview, feature tour, full MCP and App API reference, quickstart
 - [Svod in 5 minutes](docs/overview-for-buyers.md): one-page overview for evaluators, with which comparison, migration, security or cost page to read
 - [Security overview](docs/security-overview.md): threat model and controls for security reviews
 - [Security questionnaire](docs/security-questionnaire.md): pre-answered vendor security review questions
+- [Compliance control map](docs/compliance-controls.md): reviewer question → Svod control → CLI command that proves it
 - [Security policy](SECURITY.md): how to report a vulnerability
 - [FAQ](docs/faq.md): short answers on data location, telemetry, embeddings, licence, backups and leaving
 - [Cost of ownership](docs/cost-of-ownership.md): self-hosted cost drivers and how to compare with hosted memory pricing

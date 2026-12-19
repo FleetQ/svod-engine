@@ -1,0 +1,106 @@
+#!/bin/sh
+# Example pre-push hook for a human working clone of a vault (copy to .git/hooks/pre-push, chmod +x).
+# For every ref being pushed, it lints the commit being pushed in a throwaway clone and blocks the push
+# on the checks in FAIL_CHECKS. Other findings are printed as warnings. Bypass once with: git push --no-verify
+#
+# Never install it in a folder an engine has open: lint commits uncommitted changes as a recovery
+# commit, and the engine's own commits and pushes run this hook.
+
+# Checks that block the push (the `check` values of `svod-engine lint --json`), separated by spaces.
+FAIL_CHECKS="secret broken-link dangling-contradicts"
+
+# An engine has opened this folder (.svod/lock stays after it stops): do nothing. Git and JGit both run
+# pre-push from the root of the working tree, so this is checked before any git call: an engine host
+# may have no git CLI, and failing there would block the engine's own pushes.
+if [ -e .svod/lock ]; then
+  echo "pre-push: $(pwd) has been opened by a svod engine (.svod/lock exists), skipping vault lint"
+  exit 0
+fi
+
+top=$(git rev-parse --show-toplevel) || exit 1
+
+engine=${SVOD_ENGINE:-svod-engine}
+if ! command -v "$engine" >/dev/null 2>&1; then
+  echo "pre-push: '$engine' not found. Install the native binary from the releases page and put it on PATH," >&2
+  echo "          or set SVOD_ENGINE to its path." >&2
+  exit 1
+fi
+
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
+
+# lint_commit SHA REF: lint one pushed commit in a fresh clone (never the working tree).
+# Returns 0 only when lint ran, produced a report, and no finding is in FAIL_CHECKS.
+lint_commit() {
+  sha=$1
+  ref=$2
+  rm -rf "$tmp/vault"
+  git clone --quiet --no-hardlinks --no-checkout "$top" "$tmp/vault" </dev/null || return 1
+  if ! git -C "$tmp/vault" checkout --quiet -B svod-pre-push "$sha" </dev/null; then
+    echo "pre-push: cannot check out $sha ($ref) in a temporary clone" >&2
+    return 1
+  fi
+  cat > "$tmp/config.json" <<EOF
+{"vaultPath": "$tmp/vault", "embedder": {"provider": "none"}}
+EOF
+
+  "$engine" lint "$tmp/config.json" --json >"$tmp/report" 2>"$tmp/stderr" </dev/null
+  rc=$?
+  # 0 = no findings, 1 = findings. Anything else (usage or read error, crash, killed) fails closed.
+  case "$rc" in
+    0|1) ;;
+    *)
+      echo "pre-push: svod-engine lint failed with exit $rc on $ref:" >&2
+      cat "$tmp/stderr" >&2
+      return 1
+      ;;
+  esac
+  if ! grep -q '"command":"lint"' "$tmp/report"; then
+    echo "pre-push: svod-engine lint printed no report for $ref" >&2
+    cat "$tmp/stderr" >&2
+    return 1
+  fi
+  findings=$(grep -o '{"check":"[^"]*"[^}]*}' "$tmp/report")
+  if [ "$rc" -eq 1 ] && [ -z "$findings" ]; then
+    echo "pre-push: svod-engine lint reported findings for $ref that this hook cannot read" >&2
+    return 1
+  fi
+
+  blocked=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    c=${f#*\"check\":\"}
+    c=${c%%\"*}
+    case " $FAIL_CHECKS " in
+      *" $c "*) echo "pre-push: error ($ref): $f" >&2; blocked=1 ;;
+      *) echo "pre-push: warning ($ref): $f" >&2 ;;
+    esac
+  done <<EOF
+$findings
+EOF
+  return "$blocked"
+}
+
+# git passes one line per pushed ref: <local ref> <local sha> <remote ref> <remote sha>
+status=0
+linted=" "
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "$local_sha" ] || continue
+  case "$local_sha" in
+    *[!0]*) ;;
+    *) continue ;; # deleting a remote ref: nothing to lint
+  esac
+  case "$linted" in
+    *" $local_sha "*) continue ;; # same commit pushed under another ref: already linted
+  esac
+  linted="$linted$local_sha "
+  lint_commit "$local_sha" "$local_ref" || status=1
+done
+
+if [ "$status" -ne 0 ]; then
+  echo "pre-push: vault lint blocked the push (push with --no-verify to skip)" >&2
+  exit 1
+fi
+echo "pre-push: vault lint ok"
+exit 0

@@ -11,6 +11,11 @@ independently of the engine; each entry notes the contract version it ships.
   `.svod/audit/archive/` and starts a new log whose first entry is a chained anchor carrying the archived file's last
   hash; nothing is deleted. `audit-verify` now follows the anchors and checks every archived segment, and prints the
   archived segment count.
+- `svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]` (engine stopped, read-only) writes a
+  new dated folder with the `--json` output of `doctor`, `lint`, `audit-verify` and `agent-report`, a `manifest.json`
+  (versions, vault ids, audit chain status and head hash, each report's exit code and SHA-256) and `SHA256SUMS`. It
+  never writes into a vault or overwrites, and holds no note text. Exits 1 when any included report finds something.
+  No App API or contract change.
 - Optional `agents[].expiresAt` (ISO-8601 instant): MCP bearer auth refuses the agent's token from then on. It is
   shown in `GET /api/v1/agents`, set through `POST`/`PUT /api/v1/agents`, and cleared with `""` through `PUT`;
   `svod-engine doctor` has a warn-only `expiry` check. An additive App API field; the contract version is unchanged.
