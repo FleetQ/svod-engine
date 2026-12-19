@@ -7,6 +7,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine audit-rotate <config.json>` (engine stopped): moves each vault's agent audit log unchanged into
+  `.svod/audit/archive/` and starts a new log whose first entry is a chained anchor carrying the archived file's last
+  hash; nothing is deleted. `audit-verify` now follows the anchors and checks every archived segment, and prints the
+  archived segment count.
 - `svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]` (engine stopped, read-only) writes a
   new dated folder with the `--json` output of `doctor`, `lint`, `audit-verify` and `agent-report`, a `manifest.json`
   (versions, vault ids, audit chain status and head hash, each report's exit code and SHA-256) and `SHA256SUMS`. It

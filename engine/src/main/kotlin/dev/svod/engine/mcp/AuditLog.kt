@@ -35,7 +35,9 @@ data class AuditEntry(
  * [verify] finds the first edited, removed or reordered line, or a line inserted after the chain
  * starts. Lines written before the chain existed have no hash and count as pre-chain. The chain has
  * no anchor outside the file, so a full rewrite, lines cut off the end and hash-less lines added
- * before the first chained line are not detected.
+ * before the first chained line are not detected. [rotate] moves the log unchanged into `archive/` and starts
+ * a new one whose first entry is a chained rotation anchor carrying the archived file's last hash; [verify]
+ * follows the anchors back through every archived file.
  */
 class AuditLog(private val file: Path, private val clock: () -> Long = System::currentTimeMillis) {
 
@@ -160,13 +162,39 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
          * reported as incomplete: it may still be being written, or was torn by a crash.
          */
         fun verify(file: Path): AuditChainReport {
-            if (!Files.isRegularFile(file)) return AuditChainReport(AuditChainReport.Status.ABSENT, 0, 0, null, null)
+            val archiveDir = archiveDirFor(file)
+            val archived: List<Path> = if (Files.isDirectory(archiveDir)) {
+                try {
+                    Files.list(archiveDir).use { s -> s.filter { SEGMENT_NAME.matches(it.fileName.toString()) }.toList() }
+                } catch (e: java.io.UncheckedIOException) {
+                    throw e.cause ?: e   // callers handle IOException as "cannot read"
+                }
+            } else emptyList()
+            if (!Files.isRegularFile(file)) {
+                if (archived.isNotEmpty()) {
+                    return AuditChainReport(AuditChainReport.Status.BROKEN, 0, 0, 1L, "archived segment not linked from the live log (live log missing)")
+                }
+                return AuditChainReport(AuditChainReport.Status.ABSENT, 0, 0, null, null)
+            }
+            val visited = HashSet<String>()
+            val r = walk(file, archiveDir, visited)
+            if (r.status != AuditChainReport.Status.OK) return r
+            val stray = archived.map { it.fileName.toString() }.filter { it !in visited }.minOrNull()
+            if (stray != null) {
+                return r.copy(status = AuditChainReport.Status.BROKEN, brokenLine = 1L, headHash = null, lastHash = null, reason = "archived segment archive/$stray not linked from the live log")
+            }
+            return r
+        }
+
+        /** Verifies one file of the chain; [visited] collects the archived segment names reached through anchors. */
+        private fun walk(file: Path, archiveDir: Path, visited: MutableSet<String>): AuditChainReport {
             val bytes = Files.readAllBytes(file)
             val lines = splitLines(bytes)
             val lastUnterminated = bytes.isNotEmpty() && bytes.last() != '\n'.code.toByte()
             var chained = 0
             var preChain = 0
             var prev: String? = null
+            var segments = 0
             lines.forEachIndexed { i, line ->
                 fun broken(reason: String): AuditChainReport {
                     val r = if (lastUnterminated && i == lines.lastIndex) {
@@ -187,12 +215,93 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
                 }
                 if (e.hash != hashOf(e)) return broken("hash mismatch (line edited)")
                 if (e.prevHash != (prev ?: GENESIS)) {
-                    return broken("prevHash mismatch (a line before it was removed, reordered or inserted)")
+                    if (prev != null || e.prevHash == null) {
+                        return broken("prevHash mismatch (a line before it was removed, reordered or inserted)")
+                    }
+                    // The first chained line may be a rotation anchor pointing at an archived segment.
+                    if (e.tool != ROTATE_TOOL || e.agentId != ROTATE_AGENT) {
+                        return broken("prevHash mismatch (a line before it was removed, reordered or inserted)")
+                    }
+                    val name = e.target?.takeIf { it.startsWith("archive/") }?.removePrefix("archive/")
+                    if (name == null || !SEGMENT_NAME.matches(name)) return broken("rotation anchor names no valid archived segment")
+                    val seg = archiveDir.resolve(name)
+                    if (!Files.isRegularFile(seg)) return broken("archived segment archive/$name missing")
+                    if (!visited.add(name)) return broken("archived segment archive/$name linked twice")
+                    val sub = walk(seg, archiveDir, visited)
+                    if (sub.status != AuditChainReport.Status.OK) {
+                        return broken("archive/$name line ${sub.brokenLine}: ${sub.reason}")
+                    }
+                    if (sub.lastHash != e.prevHash) return broken("archive/$name last hash does not match the rotation anchor")
+                    chained += sub.chained
+                    preChain += sub.preChain
+                    segments += sub.segments + 1
                 }
                 prev = e.hash
                 chained++
             }
-            return AuditChainReport(AuditChainReport.Status.OK, chained, preChain, null, null, prev)
+            return AuditChainReport(AuditChainReport.Status.OK, chained, preChain, null, null, headHash = prev, segments = segments)
+        }
+
+        /** Where [rotate] moves the log: `archive` next to the audit file. */
+        fun archiveDirFor(file: Path): Path = file.parent.resolve("archive")
+
+        /** Entry fields of the anchor that starts a new log after [rotate]. */
+        const val ROTATE_AGENT = "svod-audit-rotate"
+        const val ROTATE_TOOL = "audit-rotate"
+        private val SEGMENT_NAME = Regex("""^audit-[0-9]{8}T[0-9]{9}Z(-[0-9]+)?\.log$""")
+        private val SEGMENT_STAMP = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'").withZone(java.time.ZoneOffset.UTC)
+
+        /**
+         * Archives [file] unchanged as `archive/audit-<UTC timestamp>.log` next to it and starts a new log whose first
+         * entry is a chained anchor carrying the archived file's last hash. Refuses (moves nothing) when the chain is
+         * broken or has no chained entry. Nothing is deleted or rewritten. Run with the engine stopped.
+         */
+        fun rotate(file: Path, clock: () -> Long = System::currentTimeMillis): AuditRotateResult {
+            synchronized(locks.computeIfAbsent(file.toAbsolutePath().normalize()) { Any() }) {
+                val rep = verify(file)
+                when (rep.status) {
+                    AuditChainReport.Status.ABSENT -> return AuditRotateResult(AuditRotateResult.Status.NOTHING, null, 0, null)
+                    AuditChainReport.Status.BROKEN -> return AuditRotateResult(
+                        AuditRotateResult.Status.REFUSED, null, 0, "chain is BROKEN at line ${rep.brokenLine}: ${rep.reason}",
+                    )
+                    AuditChainReport.Status.OK -> {}
+                }
+                val last = rep.lastHash
+                    ?: return AuditRotateResult(AuditRotateResult.Status.REFUSED, null, 0, "no chained entry to anchor to")
+                val archived = Files.readAllLines(file).count { l ->
+                    l.isNotBlank() && runCatching { lenient.decodeFromString(AuditEntry.serializer(), l) }.getOrNull()?.hash != null
+                }
+                val ts = clock()
+                val dir = archiveDirFor(file)
+                Files.createDirectories(dir)
+                val stamp = SEGMENT_STAMP.format(java.time.Instant.ofEpochMilli(ts))
+                var name = "audit-$stamp.log"
+                var n = 2
+                while (Files.exists(dir.resolve(name))) name = "audit-$stamp-${n++}.log"
+                val target = dir.resolve(name)
+                val unhashed = AuditEntry(
+                    ts, ROTATE_AGENT, ROTATE_TOOL, "ok", target = "archive/$name",
+                    detail = "$archived chained entries archived", prevHash = last,
+                )
+                val anchor = unhashed.copy(hash = hashOf(unhashed))
+                // Write the new log beside the live one first, then swap with two renames, so a failure never
+                // leaves the vault without a live log (which would break the chain for good).
+                val fresh = file.resolveSibling(file.fileName.toString() + ".rotate-tmp")
+                dev.svod.engine.security.SecretFiles.write(fresh, json.encodeToString(AuditEntry.serializer(), anchor) + "\n")
+                try {
+                    Files.move(file, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                } catch (e: java.io.IOException) {
+                    Files.deleteIfExists(fresh)
+                    throw e
+                }
+                try {
+                    Files.move(fresh, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                } catch (e: java.io.IOException) {
+                    runCatching { Files.move(target, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE) }
+                    throw e
+                }
+                return AuditRotateResult(AuditRotateResult.Status.ROTATED, name, archived, null)
+            }
         }
 
         /**
@@ -256,7 +365,9 @@ data class AuditPage(val entries: List<AuditRecord>, val total: Int, val skipped
 /**
  * Result of [AuditLog.verify]: [chained] and [preChain] count the lines checked before any break;
  * [brokenLine] (1-based) and [reason] are set only when [status] is BROKEN. [headHash] is the hash of the
- * last chained line; set only when [status] is OK and at least one line is chained, else null.
+ * last chained line; set only when [status] is OK and at least one line is chained, else null. [lastHash]
+ * is the same value; [segments] counts the archived files followed through rotation anchors, and
+ * [chained] and [preChain] include those files.
  */
 data class AuditChainReport(
     val status: Status,
@@ -265,6 +376,13 @@ data class AuditChainReport(
     val brokenLine: Long?,
     val reason: String?,
     val headHash: String? = null,
+    val lastHash: String? = headHash,
+    val segments: Int = 0,
 ) {
     enum class Status { ABSENT, OK, BROKEN }
+}
+
+/** Result of [AuditLog.rotate]: [segment] is the archived file's name, [reason] is set when REFUSED. */
+data class AuditRotateResult(val status: Status, val segment: String?, val archivedChained: Int, val reason: String?) {
+    enum class Status { ROTATED, NOTHING, REFUSED }
 }

@@ -298,7 +298,13 @@ not a running, unlocked host.
   first chained line. A chained line counts as edited unless it is byte-for-byte the engine's own
   encoding, so extra keys, reordered keys or changed whitespace are caught too. Lines written
   before this version have no hash and count as pre-chain; they are never rewritten. The App API
-  log `audit-api.log` is not chained.
+  log `audit-api.log` is not chained. The check also follows archived segments (see Rotation).
+- **Rotation.** `svod-engine audit-rotate <config.json>` (engine stopped) moves `.svod/audit/audit.log`
+  unchanged into `.svod/audit/archive/` and starts a new log whose first entry is a chained anchor
+  (agent `svod-audit-rotate`) carrying the archived file's last hash. It never deletes or rewrites
+  anything, and it refuses when the chain is already broken. `audit-verify` checks every archived
+  file and fails on a missing, edited or unlinked one. The App API audit route and `agent-report`
+  read only the live file.
 - **People.** Every keyed App API request, and every refusal, is one JSON line in
   `audit-api.log` in the config directory. The file is created 0600 and never contains request
   bodies, query strings (except the `vault` parameter) or `Authorization` values
@@ -318,7 +324,8 @@ not a running, unlocked host.
 - **Purged content stays in git history** and in any sync or backup remotes. Erasing it fully
   (for example for a GDPR erasure request) means rewriting git history outside Svod and in every
   remote.
-- There is no automatic retention period or expiry for notes or logs.
+- There is no automatic retention period or expiry for notes or logs. Audit log retention is
+  operator-managed: archived logs are kept until the operator removes them, and then `audit-verify` fails.
 - **Incident recovery:** `svod-engine undo-agent` reverts what one agent changed since a commit or date
   ([`core/AgentUndo.kt`](../engine/src/main/kotlin/dev/svod/engine/core/AgentUndo.kt)). It is CLI-only (not an MCP
   tool or App API route, so agents cannot call it), needs shell access and a stopped engine, previews by default,
@@ -396,7 +403,9 @@ The engine makes no outbound connections except these:
 - **No SAML SSO** and no SCIM provisioning; OIDC sign-in covers people on the App API only, not MCP agents.
 - **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself, not a hosted
   service.
-- **No audit log rotation or retention.** The audit log files grow until the operator rotates them.
+- **No automatic audit log rotation or retention period.** Rotation is manual (`audit-rotate`).
+  `audit-api.log` is not rotated by `audit-rotate` and grows until the operator moves it aside by hand. Removing old archived
+  files makes `audit-verify` fail.
 - **The agent audit log's hash chain has no outside anchor.** Someone with write access to
   `.svod/audit/audit.log` can rewrite it in full, recomputing every later hash, or cut lines off
   the end, and `audit-verify` will not notice. Hash-less lines are accepted as pre-chain only

@@ -5,6 +5,7 @@ import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.UndoAction
 import dev.svod.engine.core.UndoKind
 import dev.svod.engine.core.UndoOutcome
+import dev.svod.engine.core.VaultLock
 import dev.svod.engine.core.VaultLockedException
 import dev.svod.engine.index.VaultEval
 import dev.svod.engine.lifecycle.ApiCompatibility
@@ -16,6 +17,7 @@ import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditChainReport
 import dev.svod.engine.mcp.AuditLog
+import dev.svod.engine.mcp.AuditRotateResult
 import dev.svod.engine.memory.AgentReport
 import dev.svod.engine.memory.FolderDigest
 import dev.svod.engine.memory.RulesExport
@@ -106,6 +108,10 @@ import kotlin.system.exitProcess
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
  *
+ * Audit rotation: `svod-engine audit-rotate <config.json>` moves each vault's agent audit log unchanged into
+ * `archive/` beside it and starts a new log anchored to the archived file's last hash; nothing is deleted, and the
+ * engine must be stopped (see [AuditLog.rotate]).
+ *
  * Stdio bridge: `svod-engine stdio [--url <mcp-url>]` connects an MCP client that only starts local commands
  * (Claude Desktop) to a running engine: JSON-RPC lines on stdin/stdout go to the `/mcp` endpoint (`--url`, else
  * `$SVOD_MCP_URL`, else the default loopback port) with the bearer token from `$SVOD_TOKEN` (see [StdioBridge]).
@@ -157,6 +163,7 @@ fun main(args: Array<String>) {
         is Command.ExportRules -> return runExportRules(cmd.args)
         is Command.Lint -> return runLint(cmd.args)
         is Command.AuditVerify -> return runAuditVerify(cmd.args)
+        is Command.AuditRotate -> return runAuditRotate(cmd.args)
         is Command.UndoAgent -> return runUndoAgent(cmd.args)
         is Command.AgentReport -> return runAgentReport(cmd.args)
         is Command.EvidencePack -> return runEvidencePack(cmd.args)
@@ -200,6 +207,7 @@ internal sealed interface Command {
     data class ExportRules(val args: List<String>) : Command
     data class Lint(val args: List<String>) : Command
     data class AuditVerify(val args: List<String>) : Command
+    data class AuditRotate(val args: List<String>) : Command
     data class UndoAgent(val args: List<String>) : Command
     data class AgentReport(val args: List<String>) : Command
     data class EvidencePack(val args: List<String>) : Command
@@ -229,6 +237,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "export-rules" -> Command.ExportRules(args.drop(1))
         first == "lint" -> Command.Lint(args.drop(1))
         first == "audit-verify" -> Command.AuditVerify(args.drop(1))
+        first == "audit-rotate" -> Command.AuditRotate(args.drop(1))
         first == "undo-agent" -> Command.UndoAgent(args.drop(1))
         first == "agent-report" -> Command.AgentReport(args.drop(1))
         first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
@@ -261,6 +270,8 @@ internal fun usageText(): String = """
     |  svod-engine audit-verify <config.json> [--json]
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
+    |  svod-engine audit-rotate <config.json>
+    |      archive each vault's agent audit log under .svod/audit/archive/ and start a new one anchored to it; nothing is deleted (engine stopped)
     |  svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]
     |      preview, or with --apply revert, everything one agent changed since a commit or date as one new commit authored svod-undo; later edits by others are skipped (engine stopped)
     |  svod-engine agent-report <config.json> [--since <date|instant>] [--json]
@@ -932,7 +943,7 @@ internal fun auditVerifyReport(config: SvodConfig, json: Boolean = false): Pair<
             val r = AuditLog.verify(file)
             when (r.status) {
                 AuditChainReport.Status.ABSENT -> Triple("ok", "no audit log", null)
-                AuditChainReport.Status.OK -> Triple("ok", "ok (${r.chained} chained, ${r.preChain} pre-chain)", null)
+                AuditChainReport.Status.OK -> Triple("ok", "ok (${r.chained} chained, ${r.preChain} pre-chain, ${r.segments} archived segments)", null)
                 AuditChainReport.Status.BROKEN -> {
                     broken++
                     Triple(
@@ -971,6 +982,60 @@ internal fun auditVerifyReport(config: SvodConfig, json: Boolean = false): Pair<
         put("findings", JsonArray(findings))
     }
     return listOf(obj.toString()) to code
+}
+
+/** `svod-engine audit-rotate <config.json>`: archives each vault's agent audit log (engine stopped). */
+private fun runAuditRotate(args: List<String>) {
+    if (args.size != 1 || args.any { it.startsWith("-") }) {
+        System.err.println("usage: svod-engine audit-rotate <config.json>")
+        exitProcess(2)
+    }
+    val config = try {
+        SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine audit-rotate: ${e.message}")
+        exitProcess(2)
+    } catch (e: IllegalStateException) {
+        System.err.println("svod-engine audit-rotate: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine audit-rotate: cannot read ${e.message}")
+        exitProcess(2)
+    }
+    val (lines, code) = auditRotateReport(config)
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/**
+ * Rotates each vault's agent audit log under the vault lock and returns one line per vault with the exit code:
+ * 1 when a vault's log was refused (broken chain or nothing chained), else 2 when a vault is locked by a running
+ * engine or its files cannot be read or moved, else 0. One failing vault does not stop the others.
+ */
+internal fun auditRotateReport(config: SvodConfig, clock: () -> Long = System::currentTimeMillis): Pair<List<String>, Int> {
+    var refused = 0
+    var failed = 0
+    val lines = config.resolvedVaults().map { v ->
+        val root = Paths.get(v.path)
+        val message = if (!Files.isDirectory(root)) {
+            "no vault"
+        } else try {
+            val r = VaultLock.acquire(root).use { AuditLog.rotate(AuditLog.fileFor(root), clock) }
+            when (r.status) {
+                AuditRotateResult.Status.ROTATED -> "archived ${r.archivedChained} entries to archive/${r.segment}"
+                AuditRotateResult.Status.NOTHING -> "nothing to rotate"
+                AuditRotateResult.Status.REFUSED -> { refused++; "refused: ${r.reason}" }
+            }
+        } catch (_: VaultLockedException) {
+            failed++
+            "engine is running; stop it first"
+        } catch (e: java.io.IOException) {
+            failed++
+            "cannot rotate the audit log: ${e.message}"
+        }
+        "vault ${v.id}: $message"
+    }
+    return lines to (if (refused > 0) 1 else if (failed > 0) 2 else 0)
 }
 
 private fun runImport(args: List<String>) {
