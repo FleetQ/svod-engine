@@ -6,6 +6,7 @@ import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.parseCommand
 import dev.svod.engine.lintReport
 import dev.svod.engine.usageText
+import kotlinx.coroutines.cancel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -142,13 +143,15 @@ class VaultCiDocsConsistencyTest {
         Files.createDirectories(vault)
         Files.writeString(vault.resolve("a.md"), "# A\n\nsee [[missing-note]]\n")
         val cfgFile = tmp.resolve("config.json")
-        Files.writeString(cfgFile, block!!.replace("‹path›", vault.toString()))
+        Files.writeString(cfgFile, block.replace("‹path›", vault.toString()))
         val config = SvodConfig.loadOrThrowValidated(cfgFile)
         // the engine creates the git repo on first open; lint itself needs one
-        dev.svod.engine.core.SvodEngine.open(
-            vault, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()),
-            dev.svod.engine.security.SecretScanner(config.secretScanning),
-        ).close()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob())
+        try {
+            dev.svod.engine.core.SvodEngine.open(vault, scope, dev.svod.engine.security.SecretScanner(config.secretScanning)).close()
+        } finally {
+            scope.cancel()
+        }
         val (lines, code) = lintReport(config, 180, json = true)
         assertEquals(1, code, lines.toString())
         assertTrue("\"check\":\"broken-link\"" in lines.single(), lines.toString())
@@ -187,6 +190,8 @@ class VaultCiDocsConsistencyTest {
     private val GIT_ENV = mapOf(
         "GIT_AUTHOR_NAME" to "t", "GIT_AUTHOR_EMAIL" to "t@example.com",
         "GIT_COMMITTER_NAME" to "t", "GIT_COMMITTER_EMAIL" to "t@example.com",
+        // a developer's commit.gpgsign, hooks or templates must not change what the test runs
+        "GIT_CONFIG_GLOBAL" to "/dev/null", "GIT_CONFIG_SYSTEM" to "/dev/null",
     )
 
     // Stands in for svod-engine: reports by what the cloned vault holds, or prints FAKE_OUT and exits FAKE_RC.

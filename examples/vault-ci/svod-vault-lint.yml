@@ -56,16 +56,26 @@ jobs:
             echo "::error::svod-engine lint exited 1 but listed no findings"
             exit 1
           fi
-          if ! jq -r '.findings[] | [.check, .path, .message, .fix] | @tsv' "$RUNNER_TEMP/lint.json" > "$RUNNER_TEMP/findings.tsv"; then
+          # One annotation per finding: checks in FAIL_CHECKS as errors, the rest as warnings. Values are escaped
+          # for workflow commands, so a path with ',' or ':' or a message with '%' cannot break the annotation.
+          if ! jq -r --arg fail "$FAIL_CHECKS" '
+            def esc: tostring | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+            def prop: esc | gsub(":"; "%3A") | gsub(","; "%2C");
+            .findings[]
+            | (if (.check | IN($fail | splits(" +"))) then "error" else "warning" end) as $level
+            | "::\($level) file=\(.path | prop)::\(.check | esc): \(.message | esc) (\(.fix | esc))"
+          ' "$RUNNER_TEMP/lint.json"; then
             echo "::error::cannot read the lint findings"
             exit 1
           fi
-          failed=0
-          while IFS=$'\t' read -r check path message fix; do
-            [ -n "$check" ] || continue
-            case " $FAIL_CHECKS " in
-              *" $check "*) echo "::error file=$path::$check: $message ($fix)"; failed=1 ;;
-              *) echo "::warning file=$path::$check: $message ($fix)" ;;
-            esac
-          done < "$RUNNER_TEMP/findings.tsv"
-          exit "$failed"
+          # jq -e exits 0 when a finding is in FAIL_CHECKS, 1 when none is; anything else fails closed.
+          blocked=0
+          jq -e --arg fail "$FAIL_CHECKS" 'any(.findings[]; .check | IN($fail | splits(" +")))' "$RUNNER_TEMP/lint.json" > /dev/null || blocked=$?
+          case "$blocked" in
+            0) exit 1 ;;
+            1) exit 0 ;;
+            *)
+              echo "::error::cannot read the lint findings"
+              exit 1
+              ;;
+          esac

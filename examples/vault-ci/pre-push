@@ -9,13 +9,15 @@
 # Checks that block the push (the `check` values of `svod-engine lint --json`), separated by spaces.
 FAIL_CHECKS="secret broken-link dangling-contradicts"
 
-top=$(git rev-parse --show-toplevel) || exit 1
-
-# An engine has opened this folder: do nothing.
-if [ -e "$top/.svod/lock" ]; then
-  echo "pre-push: $top is opened by a svod engine, skipping vault lint"
+# An engine has opened this folder (.svod/lock stays after it stops): do nothing. Git and JGit both run
+# pre-push from the root of the working tree, so this is checked before any git call: an engine host
+# may have no git CLI, and failing there would block the engine's own pushes.
+if [ -e .svod/lock ]; then
+  echo "pre-push: $(pwd) has been opened by a svod engine (.svod/lock exists), skipping vault lint"
   exit 0
 fi
+
+top=$(git rev-parse --show-toplevel) || exit 1
 
 engine=${SVOD_ENGINE:-svod-engine}
 if ! command -v "$engine" >/dev/null 2>&1; then
@@ -82,12 +84,17 @@ EOF
 
 # git passes one line per pushed ref: <local ref> <local sha> <remote ref> <remote sha>
 status=0
+linted=" "
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ -n "$local_sha" ] || continue
   case "$local_sha" in
     *[!0]*) ;;
     *) continue ;; # deleting a remote ref: nothing to lint
   esac
+  case "$linted" in
+    *" $local_sha "*) continue ;; # same commit pushed under another ref: already linted
+  esac
+  linted="$linted$local_sha "
   lint_commit "$local_sha" "$local_ref" || status=1
 done
 
