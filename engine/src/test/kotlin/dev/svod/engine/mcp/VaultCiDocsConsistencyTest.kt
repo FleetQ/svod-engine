@@ -164,7 +164,99 @@ class VaultCiDocsConsistencyTest {
         assertTrue("git clone" in hook && "--no-hardlinks" in hook, "the hook must lint a temporary git clone")
         assertTrue("mktemp -d" in hook && "trap" in hook, "the hook must clean its temporary clone up")
         assertTrue("--no-verify" in hook, "the hook must document the --no-verify bypass")
-        assertTrue("exit 2" in hook || "-eq 2" in hook || "= 2" in hook, "the hook must treat exit 2 as failure")
+        assertTrue(Regex("""(?m)^FAIL_CHECKS=""").containsMatchIn(hook), "the hook must keep its fail list in FAIL_CHECKS")
+        assertTrue(Regex("""(?m)^\s*FAIL_CHECKS:""").containsMatchIn(workflow), "the workflow must keep its fail list in FAIL_CHECKS")
+    }
+
+    private fun run(dir: Path, env: Map<String, String>, stdin: String, vararg cmd: String): Pair<Int, String> {
+        val pb = ProcessBuilder(*cmd).directory(dir.toFile()).redirectErrorStream(true)
+        pb.environment().putAll(GIT_ENV + env)
+        val p = pb.start()
+        p.outputStream.use { it.write(stdin.toByteArray()) }
+        val out = p.inputStream.bufferedReader().readText()
+        assertTrue(p.waitFor(120, java.util.concurrent.TimeUnit.SECONDS), "${cmd.toList()} timed out")
+        return p.exitValue() to out
+    }
+
+    private fun git(repo: Path, vararg args: String): String {
+        val (code, out) = run(repo, emptyMap(), "", "git", *args)
+        assertEquals(0, code, "git ${args.toList()}: $out")
+        return out.trim()
+    }
+
+    private val GIT_ENV = mapOf(
+        "GIT_AUTHOR_NAME" to "t", "GIT_AUTHOR_EMAIL" to "t@example.com",
+        "GIT_COMMITTER_NAME" to "t", "GIT_COMMITTER_EMAIL" to "t@example.com",
+    )
+
+    // Stands in for svod-engine: reports by what the cloned vault holds, or prints FAKE_OUT and exits FAKE_RC.
+    private val FAKE_ENGINE = """
+        #!/bin/sh
+        vault="${'$'}(dirname "${'$'}2")/vault"
+        if [ -n "${'$'}FAKE_RC" ]; then printf '%s' "${'$'}FAKE_OUT"; exit "${'$'}FAKE_RC"; fi
+        if [ -e "${'$'}vault/bad.md" ]; then
+          echo '{"command":"lint","exitCode":1,"summary":{"total":1},"findings":[{"check":"secret","level":"fail","path":"bad.md","message":"aws-key (line 1)","fix":"rotate"}]}'
+          exit 1
+        fi
+        if [ -e "${'$'}vault/old.md" ]; then
+          echo '{"command":"lint","exitCode":1,"summary":{"total":1},"findings":[{"check":"stale","level":"fail","path":"old.md","message":"old","fix":"review"}]}'
+          exit 1
+        fi
+        echo '{"command":"lint","exitCode":0,"summary":{"total":0},"findings":[]}'
+        exit 0
+    """.trimIndent() + "\n"
+
+    @Test
+    fun `the hook lints each pushed commit and fails closed`() {
+        val hasTools = try {
+            ProcessBuilder("git", "--version").start().waitFor() == 0 && ProcessBuilder("sh", "-c", "true").start().waitFor() == 0
+        } catch (e: java.io.IOException) { false }
+        org.junit.jupiter.api.Assumptions.assumeTrue(hasTools, "git and sh are needed to run the hook")
+
+        val tmp = Files.createTempDirectory("vault-ci-hook")
+        val fake = tmp.resolve("fake-engine")
+        Files.writeString(fake, FAKE_ENGINE)
+        fake.toFile().setExecutable(true)
+        val repo = tmp.resolve("repo")
+        Files.createDirectories(repo)
+        git(repo, "init", "-q")
+        Files.writeString(repo.resolve("good.md"), "# Good\n")
+        git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "base")
+        git(repo, "checkout", "-q", "-b", "feature")
+        Files.writeString(repo.resolve("bad.md"), "# Bad\n")
+        git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "bad")
+        git(repo, "checkout", "-q", "@{-1}")
+        git(repo, "checkout", "-q", "-b", "stale")
+        Files.writeString(repo.resolve("old.md"), "# Old\n")
+        git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "old")
+        git(repo, "checkout", "-q", "@{-1}")
+        val head = git(repo, "rev-parse", "HEAD")
+        val feature = git(repo, "rev-parse", "feature")
+        val stale = git(repo, "rev-parse", "stale")
+        val zero = "0".repeat(40)
+        val hookPath = repoRoot.resolve("examples/vault-ci/pre-push").toString()
+        fun line(ref: String, sha: String) = "refs/heads/$ref $sha refs/heads/$ref $zero\n"
+        fun push(stdin: String, env: Map<String, String> = emptyMap()) =
+            run(repo, mapOf("SVOD_ENGINE" to fake.toString()) + env, stdin, "sh", hookPath)
+
+        assertEquals(0, push(line("main", head)).first, "a clean commit passes")
+        val (badCode, badOut) = push(line("feature", feature))
+        assertEquals(1, badCode, "pushing another branch with a secret must fail, even when it is not checked out: $badOut")
+        assertTrue("secret" in badOut, badOut)
+        assertEquals(1, push(line("main", head) + line("feature", feature)).first, "one bad ref blocks the push")
+        val (staleCode, staleOut) = push(line("stale", stale))
+        assertEquals(0, staleCode, staleOut)
+        assertTrue("warning" in staleOut && "stale" in staleOut, "other findings are printed as warnings: $staleOut")
+        assertEquals(0, push("(delete) $zero refs/heads/x $head\n").first, "deleting a remote ref is not linted")
+
+        listOf("2" to "", "3" to "", "137" to "", "1" to "", "0" to "garbage", "1" to "garbage").forEach { (rc, out) ->
+            val (code, text) = push(line("main", head), mapOf("FAKE_RC" to rc, "FAKE_OUT" to out))
+            assertEquals(1, code, "lint exit $rc with output '$out' must fail the push: $text")
+        }
+
+        Files.createDirectories(repo.resolve(".svod"))
+        Files.writeString(repo.resolve(".svod/lock"), "")
+        assertEquals(0, push(line("feature", feature)).first, "a folder an engine has opened is skipped")
     }
 
     @Test

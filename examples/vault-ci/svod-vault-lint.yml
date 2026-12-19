@@ -38,10 +38,27 @@ jobs:
           "$RUNNER_TEMP/svod-engine-linux-x64" lint "$RUNNER_TEMP/svod-config.json" --json > "$RUNNER_TEMP/lint.json"
           rc=$?
           set -e
-          if [ "$rc" -eq 2 ]; then
-            echo "::error::svod-engine lint could not run (usage or read error)"
+          # 0 = no findings, 1 = findings. Anything else (usage or read error, crash, killed) fails the job.
+          case "$rc" in
+            0|1) ;;
+            *)
+              echo "::error::svod-engine lint failed with exit $rc"
+              cat "$RUNNER_TEMP/lint.json"
+              exit 1
+              ;;
+          esac
+          if ! jq -e '.command == "lint" and (.findings | type == "array")' "$RUNNER_TEMP/lint.json" > /dev/null; then
+            echo "::error::svod-engine lint printed no readable report"
             cat "$RUNNER_TEMP/lint.json"
-            exit 2
+            exit 1
+          fi
+          if [ "$rc" -eq 1 ] && [ "$(jq '.findings | length' "$RUNNER_TEMP/lint.json")" -eq 0 ]; then
+            echo "::error::svod-engine lint exited 1 but listed no findings"
+            exit 1
+          fi
+          if ! jq -r '.findings[] | [.check, .path, .message, .fix] | @tsv' "$RUNNER_TEMP/lint.json" > "$RUNNER_TEMP/findings.tsv"; then
+            echo "::error::cannot read the lint findings"
+            exit 1
           fi
           failed=0
           while IFS=$'\t' read -r check path message fix; do
@@ -50,5 +67,5 @@ jobs:
               *" $check "*) echo "::error file=$path::$check: $message ($fix)"; failed=1 ;;
               *) echo "::warning file=$path::$check: $message ($fix)" ;;
             esac
-          done < <(jq -r '.findings[] | [.check, .path, .message, .fix] | @tsv' "$RUNNER_TEMP/lint.json")
+          done < "$RUNNER_TEMP/findings.tsv"
           exit "$failed"

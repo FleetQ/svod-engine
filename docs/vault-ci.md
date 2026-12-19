@@ -20,7 +20,7 @@ On every push and pull request it checks out the full history, downloads the `sv
 
 Copy `examples/vault-ci/pre-push` to `.git/hooks/pre-push` in a human working clone of the vault and `chmod +x` it. **Never install it in the folder an engine has open.**
 
-- `lint` opens the vault the way the engine does, and on open the engine commits any uncommitted change as a `recovery: complete interrupted write` commit. Linting your working tree would therefore commit your half-finished edits. The hook lints a temporary `git clone` of the committed HEAD instead, and removes it afterwards.
+- `lint` opens the vault the way the engine does, and on open the engine commits any uncommitted change as a `recovery: complete interrupted write` commit. Linting your working tree would therefore commit your half-finished edits. Instead, for every ref you push (git passes them to the hook), the hook makes a temporary `git clone`, checks out the commit being pushed and lints that. So `git push origin feature` checks `feature` even when you are on another branch. It removes the clone afterwards. Deleting a remote ref is not checked.
 - The engine commits and pushes through JGit, which runs the vault's hooks. So the hook exits 0 at once when `.svod/lock` exists, which means an engine has opened that folder.
 
 Skip it once with `git push --no-verify`.
@@ -35,7 +35,7 @@ A pre-commit hook is deliberately not offered, for the same two reasons.
 - `broken-link`
 - `dangling-contradicts`
 
-It prints the others (`stale`, `pending-review`, `expired`, `contradiction`, `duplicate`) as warnings. Exit 2 always fails. To change the list, edit the fail list at the top of the workflow or of the hook. The check names are the `check` values in the JSON report; see [Troubleshooting](../README.md#troubleshooting) for the report shape.
+Both print the others (`stale`, `pending-review`, `expired`, `contradiction`, `duplicate`) as warnings: the workflow as `::warning::` annotations, the hook as `warning` lines. Both fail closed: any other exit code (2, or a crash), or a report they cannot read, fails the check. To change the list, edit `FAIL_CHECKS` at the top of the workflow or of the hook. The check names are the `check` values in the JSON report; see [Troubleshooting](../README.md#troubleshooting) for the report shape.
 
 ## Audit chain on the engine host
 
