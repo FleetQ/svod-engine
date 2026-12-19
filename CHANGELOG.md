@@ -7,6 +7,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine lint --only CHECK,...`, `--skip CHECK,...` and `--fail-on warn|fail` (CLI only): the report, the
+  `--json` summary counts and the exit code cover only the chosen checks, and `--fail-on fail` exits 0 when only
+  `warn` findings remain. In the CLI JSON, `stale` and `pending-review` findings now have level `warn`; the summary
+  gains `failOn`, `only` and `skip`. Without the new flags the text output and exit codes are unchanged.
 - Optional `agents[].expiresAt` (ISO-8601 instant): MCP bearer auth refuses the agent's token from then on. It is
   shown in `GET /api/v1/agents`, set through `POST`/`PUT /api/v1/agents`, and cleared with `""` through `PUT`;
   `svod-engine doctor` has a warn-only `expiry` check. An additive App API field; the contract version is unchanged.

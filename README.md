@@ -598,6 +598,19 @@ findings and 2 on a usage or config error. On a running engine an admin can call
 `GET /api/v1/lint?vault=<id>` instead, which returns the same findings as `lint --json` for any vault, except
 that it does not run the secret scan: it returns no `secret` findings and no `secrets` count, so use the CLI for that.
 
+`lint --only CHECK,...` reports only the named checks, and `lint --skip CHECK,...` leaves them out (not both). The
+names are the `check` labels: `expired`, `dangling-contradicts`, `contradiction`, `stale`, `pending-review`,
+`broken-link`, `duplicate`, `missing-code-ref` and `secret`. `--only contradiction` does not include
+`dangling-contradicts`, and `--skip secret` skips the secret scan. The findings, the counts and the exit code then
+cover only the chosen checks; an unknown name is a usage error (exit 2). In `--json` output `stale` and
+`pending-review` findings have level `warn`, all others `fail`. `--fail-on warn` (the default) exits 1 on any
+finding, as before; `--fail-on fail` exits 0 when only `warn` findings remain. For example, to gate CI on the
+checks that matter:
+
+```bash
+svod-engine lint config.json --only secret,broken-link,contradiction
+```
+
 `lint --code-root DIR` (opt-in) also checks for code drift: for each active note that is not `private: true`, every
 repo-relative file path written in inline backticks, with a `/` and a file extension (such as `` `src/app/Main.kt` ``
 or `` `src/app/Main.kt:42` ``), must still exist under `DIR`; a missing one is a `missing-code-ref` finding. Paths in
@@ -683,7 +696,7 @@ For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-ver
 report they print one JSON object on one line (`agent-report` also accepts `--json`, but prints its own report shape, not a findings list):
 
 ```json
-{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"staleDays":180,"reviewDays":7},
+{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"staleDays":180,"reviewDays":7,"failOn":"warn"},
  "findings":[{"check":"broken-link","level":"fail","path":"old.md","message":"[[missing-note]]","fix":"create the target note or fix the wikilink"}]}
 ```
 
@@ -697,6 +710,9 @@ The one exception is `audit-verify` when a vault's audit log cannot be read: it 
 ```bash
 svod-engine lint ~/svod/config.json --json | jq -r '.findings[] | "\(.check) \(.path): \(.fix)"'
 ```
+
+The `lint` summary also has `failOn` (`warn` or `fail`) and, when given, `only` or `skip` as arrays of check names;
+see `--only`, `--skip` and `--fail-on` above. `GET /api/v1/lint` still reports every finding as `fail` and takes none of these flags.
 
 To run lint on every push of a vault kept in a git remote, and `audit-verify` on the engine host, see the [Vault CI recipe](docs/vault-ci.md).
 

@@ -7,6 +7,7 @@ import dev.svod.engine.lifecycle.ApiCompatibility
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditLog
+import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.migrate.ChatMemoryImport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -228,7 +229,99 @@ class MainCliTest {
             parseCommand(arrayOf("lint", "c.json", "--stale-days", "30")),
         )
         val u = usageText()
-        assertTrue("svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--json]" in u, u)
+        assertTrue(
+            "svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--only CHECK,...|--skip CHECK,...] [--fail-on warn|fail] [--json]" in u,
+            u,
+        )
+    }
+
+    @Test
+    fun `parseLintFilter accepts check labels and rejects unknown names, only with skip, and a bad fail-on`() {
+        val a = parseLintFilter("secret,broken-link", null, null)
+        assertEquals(setOf(VaultLint.Kind.SECRET, VaultLint.Kind.BROKEN_LINK), a.only)
+        assertTrue(a.skip.isEmpty())
+        assertEquals(LintFailOn.WARN, a.failOn)
+        val b = parseLintFilter(null, "stale, pending-review", "FAIL")
+        assertEquals(null, b.only)
+        assertEquals(setOf(VaultLint.Kind.STALE, VaultLint.Kind.PENDING_REVIEW), b.skip)
+        assertEquals(LintFailOn.FAIL, b.failOn)
+        assertEquals(LintFailOn.WARN, parseLintFilter(null, null, "warn").failOn)
+        assertFailsWith<IllegalArgumentException> { parseLintFilter("nope", null, null) }
+        assertFailsWith<IllegalArgumentException> { parseLintFilter("secret,", null, null) }
+        assertFailsWith<IllegalArgumentException> { parseLintFilter("secret", "stale", null) }
+        assertFailsWith<IllegalArgumentException> { parseLintFilter(null, null, "error") }
+    }
+
+    @Test
+    fun `lintReport --only and --skip filter findings, summary counts and exit code`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val dirty = Files.createTempDirectory("svod-cli-lint-filter-")
+        SvodEngine.open(dirty, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val a = Author("a", "a@example.com")
+                assertTrue(engine.write("old.md", "---\nexpires_at: ${now - 60}\n---\nsee [[missing-note]]\n", null, a) is WriteOutcome.Success)
+                assertTrue(engine.write("dup-a.md", "---\ntype: fact\n---\nShip on Mondays.\n", null, a) is WriteOutcome.Success)
+                assertTrue(engine.write("dup-b.md", "---\ntype: fact\n---\nship on mondays\n", null, a) is WriteOutcome.Success)
+                assertTrue(engine.write("keys.md", "---\ntype: fact\n---\ntoken: $plantedToken\n", null, a) is WriteOutcome.Success)
+            }
+        }
+        val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = dirty.toString())))
+
+        val (onlyLines, onlyCode) = lintReport(config, 180, now, json = true, filter = parseLintFilter("secret", null, null))
+        assertEquals(1, onlyCode)
+        val only = Json.parseToJsonElement(onlyLines.single()).jsonObject
+        val onlySummary = only["summary"]!!.jsonObject
+        assertEquals(1, onlySummary["total"]!!.jsonPrimitive.int)
+        assertEquals(1, onlySummary["secrets"]!!.jsonPrimitive.int)
+        assertEquals(0, onlySummary["expired"]!!.jsonPrimitive.int)
+        assertEquals(0, onlySummary["brokenLinks"]!!.jsonPrimitive.int)
+        assertEquals(listOf("secret"), onlySummary["only"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals("warn", onlySummary["failOn"]!!.jsonPrimitive.content)
+        assertEquals(listOf("secret"), only["findings"]!!.jsonArray.map { it.jsonObject["check"]!!.jsonPrimitive.content })
+
+        val (skipLines, skipCode) = lintReport(config, 180, now, json = true, filter = parseLintFilter(null, "secret,expired", null))
+        assertEquals(1, skipCode)
+        val skip = Json.parseToJsonElement(skipLines.single()).jsonObject
+        assertEquals(2, skip["summary"]!!.jsonObject["total"]!!.jsonPrimitive.int)
+        assertEquals(0, skip["summary"]!!.jsonObject["secrets"]!!.jsonPrimitive.int)
+        assertEquals(listOf("secret", "expired"), skip["summary"]!!.jsonObject["skip"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertFalse(skip["findings"]!!.jsonArray.any { it.jsonObject["check"]!!.jsonPrimitive.content in setOf("secret", "expired") })
+
+        // A selected check with nothing to report exits 0.
+        val (noneLines, noneCode) = lintReport(config, 180, now, filter = parseLintFilter("contradiction", null, null))
+        assertEquals(0, noneCode, noneLines.joinToString("\n"))
+        assertTrue(noneLines.single().startsWith("lint: 0 findings ("), noneLines.single())
+        assertTrue("only: contradiction" in noneLines.single(), noneLines.single())
+        assertFalse(plantedToken in noneLines.joinToString("\n"))
+
+        // Skipping secret skips the scan.
+        val (textLines, _) = lintReport(config, 180, now, filter = parseLintFilter(null, "secret", null))
+        assertFalse(textLines.any { it.startsWith("  secret  ") }, textLines.joinToString("\n"))
+    }
+
+    @Test
+    fun `lintReport fail-on fail ignores stale and pending-review warnings`() {
+        val dir = Files.createTempDirectory("svod-cli-lint-failon-")
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val a = Author("a", "a@example.com")
+                assertTrue(engine.write("wait.md", "---\nstatus: provisional\n---\nbody\n", null, a) is WriteOutcome.Success)
+            }
+        }
+        val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = dir.toString())))
+        val later = System.currentTimeMillis() / 1000 + 8 * 86_400L + 10
+
+        val (defLines, defCode) = lintReport(config, 180, later, json = true)
+        assertEquals(1, defCode)
+        val def = Json.parseToJsonElement(defLines.single()).jsonObject
+        assertEquals("warn", def["findings"]!!.jsonArray.single().jsonObject["level"]!!.jsonPrimitive.content)
+
+        val (failLines, failCode) = lintReport(config, 180, later, json = true, filter = parseLintFilter(null, null, "fail"))
+        assertEquals(0, failCode, failLines.joinToString("\n"))
+        val fail = Json.parseToJsonElement(failLines.single()).jsonObject
+        assertEquals(0, fail["exitCode"]!!.jsonPrimitive.int)
+        assertEquals(1, fail["summary"]!!.jsonObject["total"]!!.jsonPrimitive.int)
+        assertEquals("fail", fail["summary"]!!.jsonObject["failOn"]!!.jsonPrimitive.content)
     }
 
     @Test
