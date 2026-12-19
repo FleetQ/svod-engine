@@ -914,7 +914,7 @@ fields (no token or endpoint), and that this README and `llms.txt` link it.
 | `examples/` | Reference integrations — start with `examples/web-viewer/`. |
 | `docs/` | Architecture + ADRs. Start at [`docs/architecture.md`](docs/architecture.md) and [`docs/build-order.md`](docs/build-order.md). |
 
-For security reviews and questionnaires, see [`docs/security-overview.md`](docs/security-overview.md) and [`docs/security-questionnaire.md`](docs/security-questionnaire.md). Short answers to common buyer questions: [`docs/faq.md`](docs/faq.md). For procurement and cost questions, see [`docs/cost-of-ownership.md`](docs/cost-of-ownership.md). To run a time-boxed proof of concept, follow [Evaluate Svod in one day](docs/evaluate-svod.md).
+For security reviews and questionnaires, see [`docs/security-overview.md`](docs/security-overview.md) and [`docs/security-questionnaire.md`](docs/security-questionnaire.md). For a reviewer question to command map, see [`docs/compliance-controls.md`](docs/compliance-controls.md). Short answers to common buyer questions: [`docs/faq.md`](docs/faq.md). For procurement and cost questions, see [`docs/cost-of-ownership.md`](docs/cost-of-ownership.md). To run a time-boxed proof of concept, follow [Evaluate Svod in one day](docs/evaluate-svod.md).
 
 ## Status
 
