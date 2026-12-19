@@ -113,8 +113,8 @@ class AgentController(
     }
 
     private fun validateExpiresAt(s: String) {
-        if (runCatching { java.time.Instant.parse(s) }.isFailure) {
-            throw AgentAdmin.InvalidRequest("expiresAt must be an ISO-8601 instant such as 2027-03-31T00:00:00Z, was '$s'")
+        if (SvodConfig.parseExpiresAt(s) == null) {
+            throw AgentAdmin.InvalidRequest("expiresAt must be ${SvodConfig.EXPIRES_AT_HINT}, was '$s'")
         }
     }
 

@@ -8,8 +8,8 @@ independently of the engine; each entry notes the contract version it ships.
 ### Added
 
 - Optional `agents[].expiresAt` (ISO-8601 instant): MCP bearer auth refuses the agent's token from then on. It is
-  shown in `GET /api/v1/agents` and set or cleared (`""`) through `POST`/`PUT /api/v1/agents`; `svod-engine doctor`
-  has a warn-only `expiry` check. An additive App API field; the contract version is unchanged.
+  shown in `GET /api/v1/agents`, set through `POST`/`PUT /api/v1/agents`, and cleared with `""` through `PUT`;
+  `svod-engine doctor` has a warn-only `expiry` check. An additive App API field; the contract version is unchanged.
 - `svod-engine doctor` has a warn-only `grants` check: it flags agents bound to a user that can write a vault the
   user only reads or has no grant on, unbound agents that can write a vault people only read, vaults no agent
   reaches, and agents with no vaults in a multi-vault config. It never changes the exit code.

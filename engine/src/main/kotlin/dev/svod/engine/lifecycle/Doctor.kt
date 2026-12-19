@@ -158,7 +158,7 @@ object Doctor {
                 )
             } else null
         } else {
-            val at = runCatching { java.time.Instant.parse(raw) }.getOrNull()
+            val at = SvodConfig.parseExpiresAt(raw)
             if (at == null) null
             else if (!at.isAfter(now)) {
                 Check(
@@ -167,8 +167,9 @@ object Doctor {
                 )
             } else if (at.isBefore(now.plus(java.time.Duration.ofDays(7)))) {
                 val days = java.time.Duration.between(now, at).toDays()
+                val left = if (days == 0L) "in under a day" else "in $days days"
                 Check(
-                    Status.WARN, "expiry", "agent '${a.agentId}' token expires at $at (in $days days)",
+                    Status.WARN, "expiry", "agent '${a.agentId}' token expires at $at ($left)",
                     "rotate it and move expiresAt",
                 )
             } else {

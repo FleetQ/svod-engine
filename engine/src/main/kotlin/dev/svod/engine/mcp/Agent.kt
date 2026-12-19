@@ -110,8 +110,10 @@ class AgentRegistry(
         val expiresAt: java.time.Instant? = null,
     )
 
-    @Volatile private var byToken: Map<String, AgentIdentity> = buildByToken(agents)
-    @Volatile private var expiries: Map<String, java.time.Instant?> = buildExpiries(agents)
+    /** A token's identity and expiry, kept in one map so a reload can never pair a token with a stale expiry. */
+    private class TokenEntry(val identity: AgentIdentity, val expiresAt: java.time.Instant?)
+
+    @Volatile private var byToken: Map<String, TokenEntry> = buildByToken(agents)
     @Volatile private var agentIds: Map<String, AgentIdentity> = buildByAgentId(agents)
 
     /**
@@ -121,9 +123,7 @@ class AgentRegistry(
     fun reload(agents: List<AgentSpec>) {
         val newByToken = buildByToken(agents)
         val newByAgentId = buildByAgentId(agents)
-        val newExpiries = buildExpiries(agents)
         byToken = newByToken
-        expiries = newExpiries
         agentIds = newByAgentId
     }
 
@@ -135,21 +135,19 @@ class AgentRegistry(
     fun authenticate(token: String?): AgentIdentity? {
         if (token.isNullOrEmpty()) return null
         val map = byToken // read volatile field once
-        val expiry = expiries
-        var match: AgentIdentity? = null
-        var matchedToken: String? = null
-        for ((known, identity) in map) {
-            if (constantTimeEquals(known, token)) { match = identity; matchedToken = known }
+        var match: TokenEntry? = null
+        for ((known, entry) in map) {
+            if (constantTimeEquals(known, token)) match = entry
         }
         if (match == null) return null
-        val expiresAt = matchedToken?.let { expiry[it] }
+        val expiresAt = match.expiresAt
         val now = clock()
         if (expiresAt != null && now >= expiresAt) {
-            log.info("agent '{}' token refused: expired at {}", match.agentId, expiresAt)
+            log.info("agent '{}' token refused: expired at {}", match.identity.agentId, expiresAt)
             return null
         }
         lastAuthenticatedAt = now
-        return match
+        return match.identity
     }
 
     fun byAgentId(agentId: String): AgentIdentity? = agentIds[agentId]
@@ -162,11 +160,8 @@ class AgentRegistry(
     }
 
     private companion object {
-        fun buildByToken(agents: List<AgentSpec>): Map<String, AgentIdentity> =
-            agents.associate { it.token to it.identity() }
-
-        fun buildExpiries(agents: List<AgentSpec>): Map<String, java.time.Instant?> =
-            agents.associate { it.token to it.expiresAt }
+        fun buildByToken(agents: List<AgentSpec>): Map<String, TokenEntry> =
+            agents.associate { it.token to TokenEntry(it.identity(), it.expiresAt) }
 
         fun buildByAgentId(agents: List<AgentSpec>): Map<String, AgentIdentity> =
             agents.associate { it.agentId to it.identity() }
