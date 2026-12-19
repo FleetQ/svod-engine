@@ -1,0 +1,49 @@
+#!/bin/sh
+# Example pre-push hook for a human working clone of a vault (copy to .git/hooks/pre-push, chmod +x).
+# Lints the committed HEAD in a throwaway clone and blocks the push on secrets, broken links and
+# dangling contradicts. Bypass once with: git push --no-verify
+#
+# Never install it in a folder an engine has open: lint commits uncommitted changes as a recovery
+# commit, and the engine's own commits and pushes run this hook.
+
+top=$(git rev-parse --show-toplevel) || exit 1
+
+# An engine has opened this folder: do nothing.
+if [ -e "$top/.svod/lock" ]; then
+  echo "pre-push: $top is opened by a svod engine, skipping vault lint"
+  exit 0
+fi
+
+engine=${SVOD_ENGINE:-svod-engine}
+if ! command -v "$engine" >/dev/null 2>&1; then
+  echo "pre-push: '$engine' not found. Install the native binary from the releases page and put it on PATH," >&2
+  echo "          or set SVOD_ENGINE to its path." >&2
+  exit 1
+fi
+
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+# Lint the committed HEAD, never the working tree.
+git clone --quiet --no-hardlinks "$top" "$tmp/vault" || exit 1
+cat > "$tmp/config.json" <<EOF
+{"vaultPath": "$tmp/vault", "embedder": {"provider": "none"}}
+EOF
+
+report=$("$engine" lint "$tmp/config.json" --json 2>"$tmp/stderr")
+rc=$?
+if [ "$rc" -eq 2 ]; then
+  echo "pre-push: svod-engine lint could not run:" >&2
+  cat "$tmp/stderr" >&2
+  exit 1
+fi
+
+blocking=$(printf '%s\n' "$report" | grep -o '{"check":"\(secret\|broken-link\|dangling-contradicts\)"[^}]*}')
+if [ -n "$blocking" ]; then
+  echo "pre-push: vault lint found problems (push with --no-verify to skip):" >&2
+  printf '%s\n' "$blocking" >&2
+  exit 1
+fi
+
+echo "pre-push: vault lint ok (other findings, if any, are warnings; run svod-engine lint to see them)"
+exit 0

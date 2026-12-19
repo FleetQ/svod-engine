@@ -1,0 +1,54 @@
+# Example workflow for a VAULT repository (copy to .github/workflows/ there).
+# It is not used by the svod repository itself.
+# Runs `svod-engine lint --json` on a clean checkout and fails on secrets, broken links and dangling contradicts.
+name: svod vault lint
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    env:
+      # Pick a release tag of FleetQ/svod-engine, for example the version your engine runs.
+      SVOD_VERSION: "REPLACE-WITH-RELEASE-TAG"
+      # Checks that fail the job. Everything else is printed as a warning.
+      FAIL_CHECKS: "secret broken-link dangling-contradicts"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download the native binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$SVOD_VERSION" --repo FleetQ/svod-engine \
+            --pattern svod-engine-linux-x64 --dir "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/svod-engine-linux-x64"
+
+      - name: Lint the vault
+        run: |
+          # The config lives in the runner temp dir, never in the vault.
+          cat > "$RUNNER_TEMP/svod-config.json" <<EOF
+          {"vaultPath": "$GITHUB_WORKSPACE", "embedder": {"provider": "none"}}
+          EOF
+          set +e
+          "$RUNNER_TEMP/svod-engine-linux-x64" lint "$RUNNER_TEMP/svod-config.json" --json > "$RUNNER_TEMP/lint.json"
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "::error::svod-engine lint could not run (usage or read error)"
+            cat "$RUNNER_TEMP/lint.json"
+            exit 2
+          fi
+          failed=0
+          while IFS=$'\t' read -r check path message fix; do
+            [ -n "$check" ] || continue
+            case " $FAIL_CHECKS " in
+              *" $check "*) echo "::error file=$path::$check: $message ($fix)"; failed=1 ;;
+              *) echo "::warning file=$path::$check: $message ($fix)" ;;
+            esac
+          done < <(jq -r '.findings[] | [.check, .path, .message, .fix] | @tsv' "$RUNNER_TEMP/lint.json")
+          exit "$failed"
