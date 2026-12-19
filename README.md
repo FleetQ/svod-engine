@@ -755,6 +755,8 @@ every agent action, jump-to-diff, search, graph, and one-click restore — witho
 line of engine code, because the contract is versioned and stable. (`examples/web-viewer/` is
 a working, dependency-free reference you can crib from.)
 
+Starting from a problem? See [Shared memory for a coding-agent team](docs/use-case-coding-agent-team.md) and [Auditable agent memory for compliance](docs/use-case-compliance-audit.md).
+
 ---
 
 ## How it compares
