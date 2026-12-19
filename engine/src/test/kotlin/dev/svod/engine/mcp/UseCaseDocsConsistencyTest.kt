@@ -67,7 +67,7 @@ class UseCaseDocsConsistencyTest {
             val page = read(p)
             assertTrue(page.lines().first().startsWith("# "), "$p must start with an H1")
             val headings = page.lines().filter { it.startsWith("## ") }.map { it.removePrefix("## ").trim() }
-            val missing = SECTIONS.filter { s -> headings.none { it.contains(s, ignoreCase = true) } }
+            val missing = SECTIONS.filter { s -> headings.none { it.startsWith(s) } }
             assertTrue(missing.isEmpty(), "$p is missing '## ' sections: $missing")
         }
     }
@@ -88,7 +88,13 @@ class UseCaseDocsConsistencyTest {
         val broken = mutableListOf<String>()
         val anchorCache = mutableMapOf<Path, Set<String>>()
         PAGES.forEach { p ->
-            LINK.findAll(read(p)).map { it.groupValues[1].trim() }.filter(::isRelative).forEach { target ->
+            val page = read(p)
+            val targets = LINK.findAll(page).map { it.groupValues[1].trim() }.filter(::isRelative).toList()
+            assertTrue(targets.isNotEmpty(), "$p has no relative links")
+            val own = anchorsOf(repoRoot.resolve(p))
+            Regex("""\]\(#([^)\s]+)\)""").findAll(page).map { it.groupValues[1] }.filter { it !in own }
+                .forEach { broken += "$p: #$it (no heading in page)" }
+            targets.forEach { target ->
                 val file = target.substringBefore('#')
                 val anchor = target.substringAfter('#', "")
                 val resolved = docsDir.resolve(file).normalize()
@@ -108,7 +114,8 @@ class UseCaseDocsConsistencyTest {
             val page = read(p)
             val versions = Regex("""\b\d+\.\d+\.\d+\b""").findAll(page).map { it.value }.toList()
             assertTrue(versions.isEmpty(), "$p must not state a version: $versions")
-            assertTrue(!Regex("""\d+ MCP tools""").containsMatchIn(page), "$p must not state an MCP tool count")
+            val counts = Regex("""(\d+)(?:[\s-]+MCP)?[\s-]+tools?\b""", RegexOption.IGNORE_CASE).findAll(page).map { it.value }.toList()
+            assertTrue(counts.isEmpty(), "$p must not state an MCP tool count: $counts")
         }
         val compliance = read(PAGES[1])
         assertTrue("self-host" in compliance, "compliance page must say self-host")

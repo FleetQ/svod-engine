@@ -8,7 +8,7 @@ Claude Code, Codex and Cursor each keep their own private memory. Nobody can rev
 
 ## How Svod solves it
 
-- **One vault, every agent.** The memory is a Markdown vault in git. Every agent reaches it over MCP, and a single writer serializes concurrent writes so nothing is lost.
+- **One vault, every agent.** The memory is a Markdown vault in git. Every agent reaches it over MCP, and a single writer serializes concurrent writes. A write against a stale `expectedRevision` comes back as a conflict, and an overwritten version stays in git history.
 - **Attributable changes.** Each change is a git commit with its author. An agent bound to a person carries a `Svod-Agent` trailer.
 - **Layers and roles.** Per-vault roles and the org, team and personal layers are described in [Layered memory](layered-memory.md).
 - **Optional review.** Facts, policies and procedures can wait for a person to approve them; see [Reviewed memory quickstart](quickstart-reviewed-memory.md).
@@ -17,7 +17,7 @@ Claude Code, Codex and Cursor each keep their own private memory. Nobody can rev
 ## What Svod does not do
 
 - It is self-host only. There is no hosted service.
-- It has no built-in encryption. Use encryption of the host volume.
+- It has no built-in encryption at rest. Encrypt the host volume; see [Encryption at rest](security-overview.md#encryption-at-rest).
 
 ## Try it
 

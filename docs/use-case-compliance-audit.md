@@ -8,16 +8,16 @@ Regulated teams must be able to show what an agent knew, who changed it and when
 
 ## How Svod solves it
 
-- **A per-change audit trail.** Every change is a git commit with an author, an agent or a person, and a `Svod-Agent` trailer. See [Audit trail](security-questionnaire.md#audit-trail).
+- **A per-change audit trail.** Every change is a git commit authored by the agent or person who made it. An agent acting for a person adds a `Svod-Agent` trailer. Agent writes and refused calls also go to a hash-chained audit log. See [Audit trail](security-questionnaire.md#audit-trail).
 - **History and rollback.** Point-in-time history and rollback come from git.
-- **Human review.** Agents can be required to have a person review their memories first; see [Reviewed memory quickstart](quickstart-reviewed-memory.md).
+- **Human review.** An agent can be required to have a person approve its fact, policy and procedure memories first; see [Reviewed memory quickstart](quickstart-reviewed-memory.md).
 - **Access.** Per-vault grants and a read-only org vault are described in [Layered memory](layered-memory.md).
 - **Opt-in checks.** Secret scanning and personal-data review are covered in [Security overview](security-overview.md).
 - **Your data, your host.** Svod is self-hosted, so the data stays where you run it. See [Data location](security-questionnaire.md#data-location).
 
 ## What Svod does not do
 
-- Svod is not certified: it holds no certification. See [Certifications](security-questionnaire.md#certifications).
+- Svod holds no certification: no SOC 2, ISO 27001 or HIPAA attestation. See [Certifications](security-questionnaire.md#certifications).
 - It has no built-in encryption at rest. Encrypt the host volume; see [Encryption at rest](security-overview.md#encryption-at-rest).
 
 ## Try it
