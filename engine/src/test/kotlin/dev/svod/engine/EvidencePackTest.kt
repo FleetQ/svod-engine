@@ -154,6 +154,6 @@ class EvidencePackTest {
             Command.EvidencePack(listOf("c.json", "--out", "d")),
             parseCommand(arrayOf("evidence-pack", "c.json", "--out", "d")),
         )
-        assertTrue("svod-engine evidence-pack ‹config.json› --out ‹dir›" in usageText(), usageText())
+        assertTrue("svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]" in usageText(), usageText())
     }
 }
