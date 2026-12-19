@@ -2559,6 +2559,12 @@ components:
           description: >
             Since 0.39.0 (ADR-0020). Explicit role per granted vault. A granted vault absent here is a bare
             grant. In config.json the same thing is written as a `{vault, role}` entry in `vaults`.
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >
+            ISO-8601 instant. MCP refuses this agent's token from then on. Null or absent = never expires.
 
     Agents:
       type: object
@@ -2609,6 +2615,13 @@ components:
           description: >
             Since 0.39.0 (ADR-0020). Explicit role per granted vault. A granted vault absent here is a bare
             grant. In config.json the same thing is written as a `{vault, role}` entry in `vaults`.
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >
+            ISO-8601 instant (such as 2027-03-31T00:00:00Z). MCP refuses the token from then on. Null or
+            absent = never expires. A malformed value is 400.
 
     UpdateAgentRequest:
       type: object
@@ -2640,6 +2653,13 @@ components:
           nullable: true
           additionalProperties: { type: string, enum: [reader, writer, maintainer] }
           description: Since 0.39.0. Omitted or null leaves it unchanged; otherwise replaces the whole map.
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >
+            ISO-8601 instant. Omitted or null leaves it unchanged; an empty string clears it (the token
+            never expires). A malformed value is 400.
 
     ImportRequest:
       type: object

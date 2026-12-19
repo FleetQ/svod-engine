@@ -33,6 +33,30 @@ class AgentAdminTest {
     }
 
     @Test
+    fun `expiresAt is stored on create and validated`(): Unit = runBlocking {
+        val (ctrl, _, store) = controller()
+        val view = ctrl.create(CreateAgentRequest(agentId = "temp", role = "WRITE", tokenRef = tokenRef("t-temp"), expiresAt = "2027-03-31T00:00:00Z"))
+        assertEquals("2027-03-31T00:00:00Z", view.expiresAt)
+        assertEquals("2027-03-31T00:00:00Z", store.config.agents.single().expiresAt)
+        assertFailsWith<AgentAdmin.InvalidRequest> {
+            ctrl.create(CreateAgentRequest(agentId = "bad", role = "WRITE", tokenRef = tokenRef("t-bad"), expiresAt = "tomorrow"))
+        }
+    }
+
+    @Test
+    fun `update keeps expiresAt when omitted, clears it with an empty string, and a past instant disables the token`(): Unit = runBlocking {
+        val (ctrl, registry, store) = controller()
+        ctrl.create(CreateAgentRequest(agentId = "temp", role = "WRITE", tokenRef = tokenRef("t-temp2"), expiresAt = "2027-03-31T00:00:00Z"))
+        assertEquals("2027-03-31T00:00:00Z", ctrl.update("temp", UpdateAgentRequest(name = "Temp")).expiresAt)
+        assertNull(ctrl.update("temp", UpdateAgentRequest(expiresAt = "")).expiresAt)
+        assertNull(store.config.agents.single().expiresAt)
+        assertFailsWith<AgentAdmin.InvalidRequest> { ctrl.update("temp", UpdateAgentRequest(expiresAt = "soon")) }
+        assertNotNull(registry.authenticate("t-temp2"))
+        ctrl.update("temp", UpdateAgentRequest(expiresAt = "2000-01-01T00:00:00Z"))
+        assertNull(registry.authenticate("t-temp2"))
+    }
+
+    @Test
     fun `create valid agent — registry hot-reloads without rebuilding the node`() = runBlocking {
         val (ctrl, registry, _) = controller()
         val tokenValue = "secret-token-abc"

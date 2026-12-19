@@ -490,4 +490,12 @@ class SecurityOverviewDocsTest {
         }
         assertTrue(Regex("""(?i)opt-in pre-commit secret scanning""").containsMatchIn(readme), "README.md must call secret scanning opt-in")
     }
+
+    @Test
+    fun `agent token expiry is documented and the old no-expiry gap is gone`() {
+        assertTrue("`agents[].expiresAt`" in section("Authentication and access control"), "$PAGE '## Authentication and access control' must mention `agents[].expiresAt`")
+        val gaps = section("Known gaps").lowercase()
+        assertTrue("expiry" in gaps, "$PAGE '## Known gaps' must still say what has no expiry")
+        assertTrue("no key or token expiry" !in gaps, "$PAGE '## Known gaps' still says there is no key or token expiry")
+    }
 }

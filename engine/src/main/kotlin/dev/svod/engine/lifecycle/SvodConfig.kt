@@ -404,6 +404,11 @@ data class SvodConfig(
          * a path outside them. Null ⇒ anywhere. Reads are not limited, and it never widens the role.
          */
         val writePaths: List<String>? = null,
+        /**
+         * Optional ISO-8601 instant (such as `2027-03-31T00:00:00Z`) from which MCP refuses this agent's
+         * token. Null ⇒ never expires. Kept as a string so the config round-trips unchanged.
+         */
+        val expiresAt: String? = null,
     ) {
         /**
          * This agent with its grants narrowed to [keep]. Roles of dropped vaults go with them; if that
@@ -597,6 +602,11 @@ data class SvodConfig(
                 val known = GrantResolver.REQUIRED.keys
                 for (t in listed) if (t !in known) errors += "agent '${a.agentId}' lists unknown tool '$t'; known: ${known.sorted()}"
             }
+            a.expiresAt?.let { e ->
+                if (runCatching { java.time.Instant.parse(e) }.isFailure) {
+                    errors += "agent '${a.agentId}' expiresAt must be an ISO-8601 instant such as 2027-03-31T00:00:00Z, was '$e'"
+                }
+            }
             a.writePaths?.let { p ->
                 val label = "agent '${a.agentId}' writePaths"
                 if (p.isEmpty()) errors += "$label must list at least one folder (omit it for anywhere)"
@@ -771,6 +781,8 @@ data class SvodConfig(
             grantRoles = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap(),
             tools = a.tools,
             writePaths = a.writePaths,
+            // Fails closed: an unparseable value counts as expired, never as "never expires".
+            expiresAt = a.expiresAt?.let { runCatching { java.time.Instant.parse(it) }.getOrElse { java.time.Instant.EPOCH } },
         )
     }
 

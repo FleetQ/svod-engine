@@ -1414,7 +1414,7 @@ class AppApiServer(
         )
     }
 
-    private fun AgentSpecView.toDto() = AgentDto(agentId, name, role, vaults, tokenRef, prompt, requireReview, user, vaultRoles)
+    private fun AgentSpecView.toDto() = AgentDto(agentId = agentId, name = name, role = role, vaults = vaults, tokenRef = tokenRef, prompt = prompt, requireReview = requireReview, user = user, vaultRoles = vaultRoles, expiresAt = expiresAt)
     private fun UserSpecView.toDto() = UserDto(userId, name, email, admin, grants, keyRef, lastUsedAt = activity?.lastUsedIso(userId))
 
     /** All captured session notes' frontmatter for [vc] (bypasses the index — reads notes directly). */

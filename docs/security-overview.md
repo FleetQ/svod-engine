@@ -119,7 +119,9 @@ not a running, unlocked host.
   revoked without affecting others, at runtime through `/api/v1/agents`
   ([`lifecycle/AgentController.kt`](../engine/src/main/kotlin/dev/svod/engine/lifecycle/AgentController.kt)).
   Tokens may be given as secret references, and token comparison is constant-time
-  ([`mcp/Agent.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/Agent.kt)). Each agent is
+  ([`mcp/Agent.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/Agent.kt)). An optional
+  `agents[].expiresAt` (ISO-8601 instant) makes MCP refuse the token from that instant; `doctor`'s
+  `expiry` check warns before and after. Each agent is
   granted specific vaults with a role per vault (ADR-0020). A `READ_ONLY` agent is never offered
   write tools: its `tools/list` lists only the reading tools, and a write tool called by name is
   answered like a tool that does not exist. For least privilege, `agents[].tools` narrows an agent
@@ -408,7 +410,8 @@ The engine makes no outbound connections except these:
   until an operator looks at it. The engine's next entry starts on a new line and chains from the
   last whole entry, so deleting the torn line restores a valid chain.
 - **Purge does not rewrite git history** (see [Deletion and retention](#deletion-and-retention)).
-- **No key or token expiry.** Keys stay valid until revoked or rotated.
+- **Limited expiry.** Person App API keys have no expiry and stay valid until revoked or rotated. Agent token
+  expiry is opt-in per agent (`expiresAt`), with no automatic rotation.
 - **The secret scan has exceptions.** Session transcripts stored through
   `POST /api/v1/memory/capture`, and binary files, are committed without scanning, so
   credentials in them reach git history even with `secretScanning` on (see

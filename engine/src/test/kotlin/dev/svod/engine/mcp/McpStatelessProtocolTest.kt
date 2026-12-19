@@ -78,6 +78,25 @@ class McpStatelessProtocolTest {
     }
 
     @Test
+    fun `an expired agent token is rejected with 401`() = runBlocking {
+        val now = java.time.Instant.now()
+        val agents = listOf(
+            WRITE_AGENT.copy(expiresAt = now.minus(java.time.Duration.ofDays(1))),
+            READ_AGENT.copy(expiresAt = now.plus(java.time.Duration.ofDays(1))),
+        )
+        McpFixture(agents = agents).use { fx ->
+            val server = SvodMcpServer(fx.tools, fx.registry).start(0)
+            try {
+                client().use { http ->
+                    val body = """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{${meta()}}}"""
+                    assertEquals(HttpStatusCode.Unauthorized, http.rpc(server.port, body, token = "write-token").status)
+                    assertEquals(HttpStatusCode.OK, http.rpc(server.port, body, token = "read-token").status)
+                }
+            } finally { server.stop() }
+        }
+    }
+
+    @Test
     fun `tools list is served without a session and carries SEP-2549 cache hints`() = runBlocking {
         McpFixture().use { fx ->
             val server = SvodMcpServer(fx.tools, fx.registry).start(0)

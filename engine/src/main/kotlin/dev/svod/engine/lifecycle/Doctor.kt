@@ -59,6 +59,7 @@ object Doctor {
         val modelCacheDir: Path = ModelManager.sharedCacheDir(),
         val pidAlive: (Long) -> Boolean = { pid -> ProcessHandle.of(pid).isPresent },
         val osName: String = System.getProperty("os.name") ?: "",
+        val now: java.time.Instant = java.time.Instant.now(),
     ) {
         // The generated toString would dump [env] — the whole process environment, secrets included.
         override fun toString() = "Doctor.Env(discoveryFile=$discoveryFile, modelCacheDir=$modelCacheDir, osName=$osName)"
@@ -85,7 +86,7 @@ object Doctor {
 
     fun run(config: SvodConfig, env: Env = Env()): List<Check> {
         val engine = runningEngine(env)
-        return validation(config) + agents(config) + grants(config) + secrets(config, env) + vaults(config) + obsidian(config) +
+        return validation(config) + agents(config) + grants(config) + expiry(config, env.now) + secrets(config, env) + vaults(config) + obsidian(config) +
             listOfNotNull(engine?.let { engineCheck(it) }) + ports(config, env, engine) + embedder(config, env)
     }
 
@@ -145,6 +146,36 @@ object Doctor {
                 "add one to agents[] in the config or from the app (POST /api/v1/agents)",
             ),
         )
+
+    // (b3) agent token expiry: warnings only, never a FAIL. An unparseable value is left to validation().
+    internal fun expiry(config: SvodConfig, now: java.time.Instant): List<Check> = config.agents.mapNotNull { a ->
+        val raw = a.expiresAt
+        if (raw == null) {
+            if (config.host !in SvodConfig.LOOPBACK) {
+                Check(
+                    Status.WARN, "expiry", "agent '${a.agentId}' token never expires",
+                    "set agents[].expiresAt for contractor and CI agents, or ignore this for long-lived agents",
+                )
+            } else null
+        } else {
+            val at = runCatching { java.time.Instant.parse(raw) }.getOrNull()
+            if (at == null) null
+            else if (!at.isAfter(now)) {
+                Check(
+                    Status.WARN, "expiry", "agent '${a.agentId}' token expired at $at; MCP refuses it",
+                    "rotate the token and set a new expiresAt with PUT /api/v1/agents/${a.agentId}, or delete the agent",
+                )
+            } else if (at.isBefore(now.plus(java.time.Duration.ofDays(7)))) {
+                val days = java.time.Duration.between(now, at).toDays()
+                Check(
+                    Status.WARN, "expiry", "agent '${a.agentId}' token expires at $at (in $days days)",
+                    "rotate it and move expiresAt",
+                )
+            } else {
+                Check(Status.OK, "expiry", "agent '${a.agentId}' token expires at $at")
+            }
+        }
+    }
 
     // (b2) grant layout across vaults: warnings only, never a FAIL.
     internal fun grants(config: SvodConfig): List<Check> {
