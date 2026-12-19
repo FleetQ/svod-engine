@@ -20,7 +20,10 @@ svod-engine doctor config.json
 svod-engine audit-verify config.json
 svod-engine agent-report config.json --since 2026-01-01
 svod-engine lint config.json
+svod-engine evidence-pack config.json --out evidence/
 ```
+
+`evidence-pack` writes one dated folder with the four JSON reports above, `manifest.json` (versions, vault ids, audit chain head hash) and `SHA256SUMS`. It needs the engine stopped, never writes into the vault and holds no note text. Copying `manifest.json` off the machine gives the outside anchor for the last hash that the gaps section below talks about; Svod itself still does not anchor the chain.
 
 None of these change the vault. `doctor` and `audit-verify` can run while the engine is up. `agent-report` and `lint` need the engine stopped; on a running engine they exit 2 without a report. `agent-report`, `lint` and `undo-agent` cover only the default vault, while `audit-verify` checks every configured vault.
 

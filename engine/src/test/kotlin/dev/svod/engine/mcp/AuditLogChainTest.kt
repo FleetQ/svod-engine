@@ -38,6 +38,21 @@ class AuditLogChainTest {
     }
 
     @Test
+    fun `verify reports the head hash for an ok log and null otherwise`() {
+        assertNull(AuditLog.verify(file).headHash)
+        val log = AuditLog(file)
+        log.record("a", "write", "ok", "n.md")
+        log.record("a", "edit", "ok", "n.md")
+        assertEquals(entry(lines().last()).hash, AuditLog.verify(file).headHash)
+        val ls = lines().toMutableList()
+        ls[0] = ls[0].replace("n.md", "x.md")
+        writeLines(ls)
+        val r = AuditLog.verify(file)
+        assertEquals(AuditChainReport.Status.BROKEN, r.status)
+        assertNull(r.headHash)
+    }
+
+    @Test
     fun `two instances on the same file keep one chain`() {
         val a = AuditLog(file)
         val b = AuditLog(file)

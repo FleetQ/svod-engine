@@ -99,6 +99,10 @@ import kotlin.system.exitProcess
  * commits, notes created, changed, deleted, moved and restored, notes it last changed that await review and its audit-log
  * outcomes, for the default vault, with the engine stopped; nothing is written (see [AgentReport]).
  *
+ * Evidence pack: `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]` writes a new dated
+ * folder with the doctor, lint, audit-verify and agent-report JSON reports, a manifest.json and SHA256SUMS, with the
+ * engine stopped; nothing is written into a vault and no note text is included (see [evidencePackReport]).
+ *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
  *
@@ -155,6 +159,7 @@ fun main(args: Array<String>) {
         is Command.AuditVerify -> return runAuditVerify(cmd.args)
         is Command.UndoAgent -> return runUndoAgent(cmd.args)
         is Command.AgentReport -> return runAgentReport(cmd.args)
+        is Command.EvidencePack -> return runEvidencePack(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
         is Command.Run -> cmd.configPath
     }
@@ -197,6 +202,7 @@ internal sealed interface Command {
     data class AuditVerify(val args: List<String>) : Command
     data class UndoAgent(val args: List<String>) : Command
     data class AgentReport(val args: List<String>) : Command
+    data class EvidencePack(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
@@ -225,6 +231,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "audit-verify" -> Command.AuditVerify(args.drop(1))
         first == "undo-agent" -> Command.UndoAgent(args.drop(1))
         first == "agent-report" -> Command.AgentReport(args.drop(1))
+        first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
@@ -259,6 +266,8 @@ internal fun usageText(): String = """
     |  svod-engine agent-report <config.json> [--since <date|instant>] [--json]
     |      per agent: commits, notes created, changed, deleted, moved and restored, notes waiting for review and audit-log outcomes; commits by people count as others; never writes (engine stopped)
     |      --json prints one JSON object (summary, agents) instead of text; exits 0 for a report, 2 for usage or vault errors
+    |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
+    |      write a new dated folder in dir with the doctor, lint, audit-verify and agent-report JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine stdio [--url <mcp-url>]
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
     |  svod-engine import <config.json> <obsidian-dir> [into]
@@ -745,6 +754,43 @@ private fun runAgentReport(rawArgs: List<String>) {
         exitProcess(2)
     } catch (e: Exception) {
         System.err.println("svod-engine agent-report: failed: $e")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/** `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]`: read-only, engine stopped. */
+private fun runEvidencePack(argv: List<String>) {
+    val usage = "usage: svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]"
+    val outFlag = argv.indexOf("--out")
+    val out = if (outFlag >= 0) argv.getOrNull(outFlag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
+    val sinceFlag = argv.indexOf("--since")
+    val since = if (sinceFlag >= 0) argv.getOrNull(sinceFlag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
+    val dropped = listOf(outFlag, sinceFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
+    val args = argv.filterIndexed { i, _ -> i !in dropped }
+    if (out == null || (sinceFlag >= 0 && since == null) || args.size != 1 || args.any { it.startsWith("-") }) {
+        if (outFlag < 0 || out == null) System.err.println("svod-engine evidence-pack: --out needs a directory")
+        if (sinceFlag >= 0 && since == null) System.err.println("svod-engine evidence-pack: --since needs an ISO date or instant")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        evidencePackReport(Paths.get(args[0]), Paths.get(out), since)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine evidence-pack: ${e.message} — stop the engine first (evidence-pack runs with the engine stopped)")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine evidence-pack: ${e.message}")
+        exitProcess(2)
+    } catch (e: IllegalStateException) {
+        System.err.println("svod-engine evidence-pack: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine evidence-pack: cannot read or write ${e.message}")
+        exitProcess(2)
+    } catch (e: Exception) {
+        System.err.println("svod-engine evidence-pack: failed: $e")
         exitProcess(2)
     }
     lines.forEach(::println)

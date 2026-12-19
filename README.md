@@ -554,6 +554,7 @@ svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash c
 svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths and, with --orphans, notes nothing links to (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
+svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only bundle of doctor, lint, audit-verify and agent-report JSON with manifest and SHA256SUMS (engine stopped)
 ```
 
 `undo-agent <config.json> <agent> --since <commit|date>` finds every commit since that commit (or the start of
