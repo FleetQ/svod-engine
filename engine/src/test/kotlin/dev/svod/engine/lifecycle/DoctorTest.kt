@@ -54,6 +54,37 @@ class DoctorTest {
     private fun List<Doctor.Check>.warns() = filter { it.status == Status.WARN }
     private fun List<Doctor.Check>.text() = Doctor.format(this).joinToString("\n")
 
+    private val expiryNow = java.time.Instant.parse("2027-01-01T00:00:00Z")
+    private fun expiryChecks(expiresAt: String?, host: String = "127.0.0.1") =
+        Doctor.run(
+            validConfig().let { c -> c.copy(host = host, agents = listOf(c.agents.single().copy(expiresAt = expiresAt))) },
+            Doctor.Env(
+                env = emptyMap(),
+                discoveryFile = tmp.resolve("discovery").resolve("engine.json"),
+                modelCacheDir = tmp.resolve("model-cache"),
+                now = expiryNow,
+            ),
+        ).filter { it.name == "expiry" }
+
+    @Test
+    fun `expiry warns for an expired agent and names the instant`() {
+        val c = expiryChecks("2026-12-01T00:00:00Z").single()
+        assertEquals(Status.WARN, c.status)
+        assertTrue("friday" in c.message && "2026-12-01T00:00:00Z" in c.message, c.message)
+    }
+
+    @Test
+    fun `expiry warns within 7 days and is ok later`() {
+        assertEquals(Status.WARN, expiryChecks("2027-01-05T00:00:00Z").single().status)
+        assertEquals(Status.OK, expiryChecks("2027-06-01T00:00:00Z").single().status)
+    }
+
+    @Test
+    fun `no expiresAt warns on a shared host only`() {
+        assertTrue(expiryChecks(null).isEmpty())
+        assertEquals(Status.WARN, expiryChecks(null, host = "0.0.0.0").single().status)
+    }
+
     @Test
     fun `an Obsidian vault warns that its settings changes are committed as external`() {
         val config = validConfig()

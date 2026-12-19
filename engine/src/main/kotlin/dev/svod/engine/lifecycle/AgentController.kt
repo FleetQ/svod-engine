@@ -35,6 +35,7 @@ class AgentController(
         }
         req.user?.let { validateUser(it) }
         validateVaultRoles(req.vaultRoles, req.vaults)
+        req.expiresAt?.let { validateExpiresAt(it) }
         val new = SvodConfig.AgentSettings(
             token = req.tokenRef,
             agentId = id,
@@ -45,6 +46,7 @@ class AgentController(
             requireReview = req.requireReview,
             user = req.user,
             vaultRoles = req.vaultRoles,
+            expiresAt = req.expiresAt,
         )
         configStore.update { it.copy(agents = it.agents + new) }
         registry.reload(configStore.config.toAgentSpecs())
@@ -57,6 +59,7 @@ class AgentController(
         req.role?.let { validateRole(it) }
         req.tokenRef?.let { validateRef(it) }
         req.user?.takeIf { it.isNotEmpty() }?.let { validateUser(it) }
+        req.expiresAt?.takeIf { it.isNotEmpty() }?.let { validateExpiresAt(it) }
         val vaults = req.vaults ?: existing.vaults
         // Roles follow their vaults: a vault dropped from the grant takes its role with it. An explicit
         // vaultRoles in the request is taken as given (even {} — an explicit opt-out).
@@ -71,6 +74,7 @@ class AgentController(
             requireReview = req.requireReview ?: existing.requireReview,
             user = when (req.user) { null -> existing.user; "" -> null; else -> req.user },
             vaultRoles = vaultRoles,
+            expiresAt = when (req.expiresAt) { null -> existing.expiresAt; "" -> null; else -> req.expiresAt },
         )
         configStore.update { cfg ->
             cfg.copy(agents = cfg.agents.map { if (it.agentId == id) updated else it })
@@ -108,6 +112,12 @@ class AgentController(
         }
     }
 
+    private fun validateExpiresAt(s: String) {
+        if (SvodConfig.parseExpiresAt(s) == null) {
+            throw AgentAdmin.InvalidRequest("expiresAt must be ${SvodConfig.EXPIRES_AT_HINT}, was '$s'")
+        }
+    }
+
     private fun validateRef(ref: String) {
         if (!ref.startsWith("env:") && !ref.startsWith("file:") && !ref.startsWith("keychain:")) {
             throw AgentAdmin.NotARef("tokenRef must be a Secrets ref (env:/file:/keychain:), got '$ref'")
@@ -124,6 +134,7 @@ class AgentController(
         requireReview = requireReview,
         user = user,
         vaultRoles = vaultRoles,
+        expiresAt = expiresAt,
     )
 
     companion object {

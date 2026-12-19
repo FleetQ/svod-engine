@@ -404,6 +404,11 @@ data class SvodConfig(
          * a path outside them. Null ⇒ anywhere. Reads are not limited, and it never widens the role.
          */
         val writePaths: List<String>? = null,
+        /**
+         * Optional ISO-8601 instant (such as `2027-03-31T00:00:00Z`) from which MCP refuses this agent's
+         * token. Null ⇒ never expires. Kept as a string so the config round-trips unchanged.
+         */
+        val expiresAt: String? = null,
     ) {
         /**
          * This agent with its grants narrowed to [keep]. Roles of dropped vaults go with them; if that
@@ -597,6 +602,9 @@ data class SvodConfig(
                 val known = GrantResolver.REQUIRED.keys
                 for (t in listed) if (t !in known) errors += "agent '${a.agentId}' lists unknown tool '$t'; known: ${known.sorted()}"
             }
+            a.expiresAt?.let { e ->
+                if (parseExpiresAt(e) == null) errors += "agent '${a.agentId}' expiresAt must be $EXPIRES_AT_HINT, was '$e'"
+            }
             a.writePaths?.let { p ->
                 val label = "agent '${a.agentId}' writePaths"
                 if (p.isEmpty()) errors += "$label must list at least one folder (omit it for anywhere)"
@@ -771,6 +779,8 @@ data class SvodConfig(
             grantRoles = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap(),
             tools = a.tools,
             writePaths = a.writePaths,
+            // Fails closed: an unparseable value counts as expired, never as "never expires".
+            expiresAt = a.expiresAt?.let { parseExpiresAt(it) ?: java.time.Instant.EPOCH },
         )
     }
 
@@ -811,6 +821,10 @@ data class SvodConfig(
         val USER_ID = Regex("^[a-z0-9][a-z0-9_-]*$")
         val CONTENT_RULE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
         val CONTENT_RULE_ACTIONS = listOf("reject", "review")
+
+        /** `agents[].expiresAt` as an instant, or null when it is not an ISO-8601 instant. */
+        fun parseExpiresAt(s: String): java.time.Instant? = runCatching { java.time.Instant.parse(s) }.getOrNull()
+        const val EXPIRES_AT_HINT = "an ISO-8601 instant such as 2027-03-31T00:00:00Z"
 
         // `user:password@host` userinfo in a URL-style remote (https://, ssh://, git://). The scp
         // form `git@host:path` carries a username but no password and is the normal ssh form, so it

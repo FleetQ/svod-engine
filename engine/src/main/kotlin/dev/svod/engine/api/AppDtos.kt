@@ -618,6 +618,8 @@ data class AgentDto(
     val user: String? = null,
     /** Since 0.39.0. Explicit role per granted vault: `reader` | `writer` | `maintainer`. A vault absent here is a bare grant. */
     val vaultRoles: Map<String, String> = emptyMap(),
+    /** ISO-8601 instant; MCP refuses this agent's token from then on. Null ⇒ never expires. */
+    val expiresAt: String? = null,
 )
 
 @Serializable
@@ -660,6 +662,8 @@ data class CreateAgentRequest(
     val user: String? = null,
     /** Since 0.39.0. Role per granted vault (`reader` | `writer` | `maintainer`); each key must be in `vaults`. */
     val vaultRoles: Map<String, String> = emptyMap(),
+    /** ISO-8601 instant (such as 2027-03-31T00:00:00Z); MCP refuses the token from then on. Null ⇒ never expires. */
+    val expiresAt: String? = null,
 )
 
 @Serializable
@@ -676,6 +680,8 @@ data class UpdateAgentRequest(
     val user: String? = null,
     /** Since 0.39.0. Omitted or null leaves it unchanged; replaces the whole map otherwise. */
     val vaultRoles: Map<String, String>? = null,
+    /** ISO-8601 instant. Omitted or null leaves it unchanged; "" clears it (the token never expires). */
+    val expiresAt: String? = null,
 )
 
 // ---- People: App API principals (GET/POST/PUT/DELETE /api/v1/users, /me, /secrets — 0.30.0, ADR-0019) ----

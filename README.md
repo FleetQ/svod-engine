@@ -256,6 +256,7 @@ page, with a check-it-works step, see [Connect your MCP client](docs/connect-cli
   An optional `"writePaths": ["projects/x"]` limits where the agent may write: a mutating tool aimed
   at a path outside those folders is denied. Reads are not limited, the list never widens the role,
   and a bad entry stops the engine from starting.
+  An optional `"expiresAt": "2027-03-31T00:00:00Z"` makes MCP refuse the agent's token from that instant.
 
 `svod-engine init` (see [Quickstart](#quickstart)) prints every one of the blocks below, filled in with your
 own endpoint and the new agent's token (shown here as `friday-write-token`).

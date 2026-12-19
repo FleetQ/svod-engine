@@ -456,6 +456,9 @@ will; **[not verified]**), so do not rely on it. Other people's keys keep workin
   `PUT /api/v1/agents/{id} {"tokenRef":"file:…"}` with that ref. Overwriting the file alone changes
   nothing until the registry reloads: observed old token still 200 and new one 401 until the PUT,
   then old 401 and new 200. The `PUT` is the reload.
+- Short-lived contractor or CI token: `PUT /api/v1/agents/{id} {"tokenRef":"file:…","expiresAt":"2027-03-31T00:00:00Z"}`.
+  MCP refuses the token from that instant. Clear it with `"expiresAt":""`. `svod-engine doctor` warns
+  (check `expiry`) about expired tokens and those expiring within 7 days.
 
 ### What the engine shows about use
 

@@ -13,6 +13,32 @@ class SvodConfigTest {
         agents = listOf(SvodConfig.AgentSettings("tok", "a1", "WRITE")),
     )
 
+    private fun withExpiry(v: String?) = base().copy(agents = listOf(SvodConfig.AgentSettings("tok", "a1", "WRITE", expiresAt = v)))
+
+    @Test
+    fun `agent expiresAt must be an ISO-8601 instant`() {
+        for (bad in listOf("2027-13-01", "2027-03-31")) {
+            assertTrue(
+                withExpiry(bad).validate().any { it.startsWith("agent 'a1' expiresAt must be an ISO-8601 instant") },
+                "expected an error for '$bad'",
+            )
+        }
+        assertEquals(emptyList(), withExpiry("2027-03-31T00:00:00Z").validate())
+    }
+
+    @Test
+    fun `a past expiresAt is not a validation error and reaches the agent spec`() {
+        val cfg = withExpiry("2000-01-01T00:00:00Z")
+        assertEquals(emptyList(), cfg.validate())
+        assertEquals(java.time.Instant.parse("2000-01-01T00:00:00Z"), cfg.toAgentSpecs().single().expiresAt)
+        assertEquals(null, base().toAgentSpecs().single().expiresAt)
+    }
+
+    @Test
+    fun `an unparseable expiresAt fails closed as already expired`() {
+        assertEquals(java.time.Instant.EPOCH, withExpiry("garbage").toAgentSpecs().single().expiresAt)
+    }
+
     @Test
     fun `vault readOnly parses and defaults to false`() {
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }

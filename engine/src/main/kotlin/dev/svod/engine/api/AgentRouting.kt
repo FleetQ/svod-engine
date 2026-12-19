@@ -35,4 +35,5 @@ data class AgentSpecView(
     val requireReview: Boolean? = null,
     val user: String? = null,
     val vaultRoles: Map<String, String> = emptyMap(),
+    val expiresAt: String? = null,
 )
