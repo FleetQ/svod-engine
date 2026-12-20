@@ -26,23 +26,24 @@ None of these four commands change the vault; `undo-agent --apply` (below) does.
 
 ## If you suspect poisoning
 
-1. See what an agent wrote: `svod-engine agent-report ‹config.json› --since ‹date›`.
-2. Preview what would be reverted: `svod-engine undo-agent ‹config.json› ‹agent› --since ‹commit|date›`. Add `--apply` to revert. It needs the engine stopped.
-3. Notes that were soft-deleted can be restored through the MCP `restore` tool or the App API.
-4. Revoke or rotate the agent's token, then run `svod-engine audit-verify ‹config.json›`.
+1. Contain it first: revoke or rotate the agent's token (or set its `expiresAt` to now), so it cannot write again when the engine restarts. Then run `svod-engine audit-verify ‹config.json›`.
+2. See what an agent wrote: `svod-engine agent-report ‹config.json› --since ‹date›`.
+3. Preview what would be reverted: `svod-engine undo-agent ‹config.json› ‹agent› --since ‹commit|date›`. Add `--apply` to revert. It needs the engine stopped.
+4. Notes that were soft-deleted can be restored through the MCP `restore` tool or the App API.
 
 Reverted and provisional content stays in git history; see [Deletion and retention](security-overview.md#deletion-and-retention) and [compliance controls](compliance-controls.md).
 
 ## What Svod does not defend against
 
 - Svod does not detect prompt injection or instructions hidden in note text. Content read through `search` or `context_pack` goes to the agent as-is.
-- `requireReview` is per agent and off by default, and it covers only fact, policy and procedure memories. Plain note writes are stored at once.
+- `requireReview` is off by default: `memory.requireReview` is false, and an agent without its own `agents[].requireReview` follows it. It covers only fact, policy and procedure memories. Plain note writes are stored at once.
+- `requireReview` only sets the default status. An agent that passes an explicit `status` (for example `active`) to `remember` skips the review; the MCP instructions tell it not to, but nothing enforces that. Only a content rule review match or a personal data finding forces `provisional`.
 - The scanners are off by default: `secretScanning` (block), `personalDataScanning` (review) and `contentRules` (reject or review) do nothing until an operator turns them on in the config. A config written by `svod-engine init` turns on only `secretScanning`.
 - The review queue and the scanners are not a security boundary: an agent can rephrase text, and an agent with write access can delete or edit notes.
 - `writePaths` does not limit reads.
 - Provisional and reverted content stays in git history.
 - `undo-agent` restores bytes without re-scanning them.
-- App API, sync and import writes are not checked by the content and personal data rules.
+- App API, sync, import and session capture writes are not checked by the content and personal data rules.
 - The audit chain has no outside anchor: someone with write access to the log can rewrite it in full.
 
 See [Known gaps](security-overview.md#known-gaps).

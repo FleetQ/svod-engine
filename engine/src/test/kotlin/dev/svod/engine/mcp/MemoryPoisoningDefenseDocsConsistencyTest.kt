@@ -122,7 +122,7 @@ class MemoryPoisoningDefenseDocsConsistencyTest {
             assertTrue(it in map, "$PAGE 'Threat map' must mention '$it'")
         }
         val gaps = section(page, "What Svod does not defend against", PAGE).lowercase()
-        listOf("prompt injection", "not a security boundary", "outside anchor", "git history", "does not limit reads").forEach {
+        listOf("prompt injection", "not a security boundary", "outside anchor", "git history", "does not limit reads", "explicit `status`").forEach {
             assertTrue(it in gaps, "$PAGE gaps section must mention '$it'")
         }
         val run = section(page, "Run the checks", PAGE).lowercase()
@@ -130,9 +130,13 @@ class MemoryPoisoningDefenseDocsConsistencyTest {
             assertTrue(it in run, "$PAGE 'Run the checks' must mention '$it'")
         }
         val suspect = section(page, "If you suspect poisoning", PAGE)
-        listOf("--apply", "restore", "audit-verify").forEach {
-            assertTrue(it in suspect, "$PAGE 'If you suspect poisoning' must mention '$it'")
+        listOf("--apply", "restore", "audit-verify", "revoke").forEach {
+            assertTrue(it in suspect.lowercase(), "$PAGE 'If you suspect poisoning' must mention '$it'")
         }
+        assertTrue(
+            suspect.lowercase().indexOf("revoke") < suspect.indexOf("undo-agent"),
+            "$PAGE 'If you suspect poisoning' must revoke the agent's token before reverting its changes",
+        )
     }
 
     @Test
@@ -147,6 +151,12 @@ class MemoryPoisoningDefenseDocsConsistencyTest {
             "$PAGE lines naming contentRules must mention both reject and review",
         )
         // secretScanning, personalDataScanning and contentRules are off by default (security-overview.md).
+        val overview = Files.readString(docsDir.resolve("security-overview.md"))
+        listOf("Pre-commit secret scan" to "secretScanning", "Personal data review" to "personalDataScanning", "Content rules" to "contentRules")
+            .forEach { (heading, control) ->
+                val s = section(overview, heading, "docs/security-overview.md")
+                assertTrue("`$control`" in s && "off by default" in s, "security-overview.md '$heading' no longer calls $control off by default; update $PAGE")
+            }
         val map = section(page, "Threat map", PAGE).lines()
         listOf("secretScanning", "personalDataScanning", "contentRules").forEach { control ->
             assertTrue(
