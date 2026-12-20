@@ -38,7 +38,9 @@ class WebViewerLandmarksTest {
     @Test
     fun `a skip link is the first thing in body and targets main`() {
         val html = html()
-        val body = html.substring(html.indexOf("<body>") + "<body>".length).trimStart()
+        val bodyStart = html.indexOf("<body>")
+        assertTrue(bodyStart >= 0, "the page has a plain <body> tag")
+        val body = html.substring(bodyStart + "<body>".length).trimStart()
         assertTrue(
             body.startsWith("<a class=\"skip-link\" href=\"#main\">Skip to main content</a>"),
             "the skip link comes before the header",
