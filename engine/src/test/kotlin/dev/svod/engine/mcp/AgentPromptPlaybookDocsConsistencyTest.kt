@@ -43,7 +43,14 @@ class AgentPromptPlaybookDocsConsistencyTest {
         val lines = text.lines()
         val start = lines.indexOfFirst { it.startsWith(level) && it.removePrefix(level).trim().startsWith(heading) }
         assertTrue(start >= 0, "$name has no '$level$heading' section")
-        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") || lines[it].startsWith("### ") } ?: lines.size
+        // The section runs to the next heading of the same or a higher level; '#' lines inside fences are not headings.
+        val depth = level.trim().length
+        var inFence = false
+        val end = (start + 1 until lines.size).firstOrNull { i ->
+            val line = lines[i]
+            if (line.trimStart().startsWith("```")) inFence = !inFence
+            !inFence && HEADING.matchEntire(line) != null && line.takeWhile { it == '#' }.length <= depth
+        } ?: lines.size
         return lines.slice(start until end).joinToString("\n")
     }
 
@@ -54,30 +61,10 @@ class AgentPromptPlaybookDocsConsistencyTest {
         return m.groupValues[1]
     }
 
-    private fun codeOf(text: String): List<String> {
-        val out = mutableListOf<String>()
-        val prose = StringBuilder()
-        var inFence = false
-        val fence = StringBuilder()
-        text.lines().forEach { line ->
-            if (line.trimStart().startsWith("```")) {
-                if (inFence) out += fence.toString().also { fence.clear() }
-                inFence = !inFence
-            } else if (inFence) {
-                fence.append(line).append('\n')
-            } else {
-                prose.append(line).append('\n')
-            }
-        }
-        if (inFence) out += fence.toString()
-        out += INLINE_CODE.findAll(prose).map { it.groupValues[1] }
-        return out
-    }
-
     private fun backticked(text: String): List<String> = INLINE_CODE.findAll(text).map { it.groupValues[1] }.toList()
 
     private fun isRelative(target: String) = !target.startsWith("http://") && !target.startsWith("https://") &&
-        !target.startsWith("mailto:") && !target.startsWith("#")
+        !target.startsWith("mailto:")
 
     private fun anchorsOf(file: Path): Set<String> {
         var inFence = false
@@ -118,8 +105,11 @@ class AgentPromptPlaybookDocsConsistencyTest {
         /** Any lowercase-led identifier: single words (`search`), snake_case (`context_pack`) and camelCase (`expectedRevision`). */
         val IDENT = Regex("""^[a-z][a-zA-Z0-9_]*$""")
 
-        /** Tool name -> inputSchema.properties keys, as a stateless tools/list shows them to the agent with [token]. */
-        fun fetch(token: String): Map<String, Set<String>> = runBlocking {
+        /**
+         * Token -> (tool name -> inputSchema.properties keys), as a stateless tools/list shows them to the agent with
+         * each of [tokens]. One fixture and server serve every token.
+         */
+        fun fetch(vararg tokens: String): Map<String, Map<String, Set<String>>> = runBlocking {
             McpFixture().use { fx ->
                 val server = SvodMcpServer(fx.tools, fx.registry).start(0)
                 try {
@@ -127,26 +117,29 @@ class AgentPromptPlaybookDocsConsistencyTest {
                         val meta = """"_meta":{"${McpProtocol.META_PROTOCOL_VERSION}":"${McpProtocol.V2026_07_28}",""" +
                             """"${McpProtocol.META_CLIENT_INFO}":{"name":"docs-test","version":"1.0.0"},""" +
                             """"${McpProtocol.META_CLIENT_CAPABILITIES}":{}}"""
-                        val res = http.post("http://127.0.0.1:${server.port}/mcp") {
-                            header(HttpHeaders.Authorization, "Bearer $token")
-                            header(McpProtocol.HEADER_PROTOCOL_VERSION, McpProtocol.V2026_07_28)
-                            header(McpProtocol.HEADER_METHOD, "tools/list")
-                            contentType(ContentType.Application.Json)
-                            setBody("""{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{$meta}}""")
-                        }
-                        Json.parseToJsonElement(res.bodyAsText()).jsonObject["result"]!!.jsonObject["tools"]!!.jsonArray
-                            .associate { t ->
-                                val o = t.jsonObject
-                                o["name"]!!.jsonPrimitive.content to
-                                    (o["inputSchema"]?.jsonObject?.get("properties")?.jsonObject?.keys.orEmpty())
+                        tokens.associateWith { token ->
+                            val res = http.post("http://127.0.0.1:${server.port}/mcp") {
+                                header(HttpHeaders.Authorization, "Bearer $token")
+                                header(McpProtocol.HEADER_PROTOCOL_VERSION, McpProtocol.V2026_07_28)
+                                header(McpProtocol.HEADER_METHOD, "tools/list")
+                                contentType(ContentType.Application.Json)
+                                setBody("""{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{$meta}}""")
                             }
+                            Json.parseToJsonElement(res.bodyAsText()).jsonObject["result"]!!.jsonObject["tools"]!!.jsonArray
+                                .associate { t ->
+                                    val o = t.jsonObject
+                                    o["name"]!!.jsonPrimitive.content to
+                                        (o["inputSchema"]?.jsonObject?.get("properties")?.jsonObject?.keys.orEmpty())
+                                }
+                        }
                     }
                 } finally { server.stop() }
             }
         }
 
-        val WRITE_TOOL_LIST: Map<String, Set<String>> by lazy { fetch(WRITE_AGENT.token) }
-        val READ_TOOL_LIST: Map<String, Set<String>> by lazy { fetch(READ_AGENT.token) }
+        private val TOOL_LISTS: Map<String, Map<String, Set<String>>> by lazy { fetch(WRITE_AGENT.token, READ_AGENT.token) }
+        val WRITE_TOOL_LIST: Map<String, Set<String>> get() = TOOL_LISTS.getValue(WRITE_AGENT.token)
+        val READ_TOOL_LIST: Map<String, Set<String>> get() = TOOL_LISTS.getValue(READ_AGENT.token)
     }
 
     @Test
@@ -221,7 +214,9 @@ class AgentPromptPlaybookDocsConsistencyTest {
         listOf("AGENTS.md", "CLAUDE.md", "svod-engine export-rules", "<!-- svod:rules:begin -->").forEach {
             assertTrue(it in s, "$PAGE 'Where to put the snippet' must mention '$it'")
         }
-        val words = codeOf(page).flatMap { code -> SUBCOMMAND.findAll(code).map { it.groupValues[1] } }.distinct()
+        // Prose and code alike: a made-up subcommand misleads wherever it is written.
+        val words = SUBCOMMAND.findAll(page).map { it.groupValues[1] }.distinct().toList()
+        assertTrue("export-rules" in words, "$PAGE names no svod-engine subcommand")
         val bad = words.filter {
             val cmd = parseCommand(arrayOf(it))
             cmd is Command.Unknown || cmd is Command.Run
@@ -254,10 +249,11 @@ class AgentPromptPlaybookDocsConsistencyTest {
         targets.forEach { target ->
             val file = target.substringBefore('#')
             val anchor = target.substringAfter('#', "")
-            val resolved = docsDir.resolve(file).normalize()
+            // A bare '#anchor' points into this page.
+            val resolved = if (file.isEmpty()) pagePath else docsDir.resolve(file).normalize()
             if (!Files.exists(resolved)) {
                 broken += "$target (no file)"
-            } else if (anchor.isNotEmpty() && file.endsWith(".md") && anchor !in anchorCache.getOrPut(resolved) { anchorsOf(resolved) }) {
+            } else if (anchor.isNotEmpty() && resolved.toString().endsWith(".md") && anchor !in anchorCache.getOrPut(resolved) { anchorsOf(resolved) }) {
                 broken += "$target (no heading '#$anchor')"
             }
         }
