@@ -139,6 +139,10 @@ class OffboardingAgentsDocsConsistencyTest {
         assertTrue("@agents.svod.local" in page, "$PAGE must name the unbound agent email `‹agentId›@agents.svod.local`")
         assertTrue("\"svod-undo\"" in Files.readString(repoRoot.resolve("$main/core/Model.kt")), "undo author is no longer svod-undo; update $PAGE")
         assertTrue("`svod-undo`" in page, "$PAGE must name the `svod-undo` author")
+        // The config field is `token`; `tokenRef` is only the App API name.
+        assertTrue("val token: String" in Files.readString(repoRoot.resolve("$main/lifecycle/SvodConfig.kt")), "SvodConfig agent token field renamed; update $PAGE")
+        val configLines = page.lines().filter { "agents[]" in it && "config" in it }
+        assertTrue(configLines.isNotEmpty() && configLines.all { "`token`" in it && "tokenRef" !in it }, "$PAGE must name the config field `token`, not tokenRef")
     }
 
     @Test

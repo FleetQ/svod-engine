@@ -8,7 +8,7 @@ A checklist for when a person or an agent leaves a Svod instance: cut access, se
 - `svod-engine agent-report`, `svod-engine undo-agent` and `svod-engine evidence-pack` open the vault lock, so run them with the engine stopped.
 - `agent-report` and `undo-agent` act on the config's default vault only.
 - The App API calls need an admin person's key. Read it from a file, do not type it.
-- Before you delete anything, write down each agent's `agentId`, `user`, `email` and `tokenRef` from `agents[]` in the config. Deleting an agent removes it from the config, and steps 2 and 3 need the email of an unbound agent.
+- Before you delete anything, write down each agent's `agentId`, `user`, `email` and `token` (the token file reference) from `agents[]` in the config. Deleting an agent removes it from the config, and steps 2 and 3 need the email of an unbound agent.
 
 ## Checklist
 
