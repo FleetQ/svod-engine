@@ -7,6 +7,8 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The reference web viewer shows the number of memory items waiting for review in the browser tab title as `(N) `,
+  so a reviewer can notice them from a background tab or a phone. No App API or contract change.
 - `svod-engine audit-rotate <config.json>` (engine stopped): moves each vault's agent audit log unchanged into
   `.svod/audit/archive/` and starts a new log whose first entry is a chained anchor carrying the archived file's last
   hash; nothing is deleted. `audit-verify` now follows the anchors and checks every archived segment, and prints the

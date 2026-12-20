@@ -450,6 +450,10 @@
   let reviewSeq = 0;
   let reviewTimer = null;
 
+  // The pending count in the tab title lets a reviewer notice waiting items from a background tab.
+  const baseTitle = document.title;
+  function reviewTitle(n) { return typeof n === "number" && n > 0 ? `(${n}) ${baseTitle}` : baseTitle; }
+
   function scheduleReview() {
     clearTimeout(reviewTimer);
     reviewTimer = setTimeout(loadReview, 500);
@@ -466,13 +470,13 @@
       }
       if (!r.ok) {
         const msg = await errorText(r, "review list failed");
-        if (seq === reviewSeq) { reviewMsg.textContent = msg; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; }
+        if (seq === reviewSeq) { reviewMsg.textContent = msg; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; document.title = reviewTitle(0); }
         return;
       }
       const j = await r.json();
       if (seq === reviewSeq) renderReview(j);
     } catch (err) {
-      if (seq === reviewSeq) { reviewMsg.textContent = "review list failed: " + err; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; }
+      if (seq === reviewSeq) { reviewMsg.textContent = "review list failed: " + err; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; document.title = reviewTitle(0); }
     }
   }
 
@@ -491,6 +495,7 @@
 
     $("reviewCount").textContent =
       `${total} waiting` + (total > items.length ? ` · showing ${items.length}` : "");
+    document.title = reviewTitle(total);
     $("jumpReviewCount").textContent = total ? String(total) : "";
     reviewList.removeAttribute("aria-busy");
     reviewList.innerHTML = "";
@@ -1174,6 +1179,7 @@
     reviewItems.clear();
     conflictItems.clear();
     $("reviewCount").textContent = "";
+    document.title = reviewTitle(0);
     $("jumpReviewCount").textContent = "";
     $("conflictCount").textContent = "";
     $("trashCount").textContent = "";
