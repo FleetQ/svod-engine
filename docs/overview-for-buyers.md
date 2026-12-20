@@ -49,6 +49,7 @@ If you want a fully hosted service with zero ops, Svod is not it: it is self-hos
 | Moving from Claude Code memory | [Moving from Claude Code memory](migrate-from-claude-code-memory.md) |
 | Moving off Letta | [Moving from Letta](migrate-from-letta.md) |
 | Moving off Zep | [Moving from Zep](migrate-from-zep.md) |
+| Moving from Hindsight, agentmemory, Statewave or a custom store | [Moving from Hindsight, agentmemory, Statewave or a custom store (JSONL import)](migrate-from-jsonl.md) |
 
 ## Evaluate it
 
