@@ -34,6 +34,10 @@ The engine does not encrypt data itself; it relies on host volume or full-disk e
 
 A vault is a plain git repository of Markdown files with YAML frontmatter, so leaving is a `git clone` or a copy of the folder. A clone leaves out the uncommitted `.svod/` directory: the search index there can be rebuilt, but the agent audit log cannot, so copy the folder if you need it. The same folder opens in Obsidian, see [obsidian.md](obsidian.md). Notes you purged stay in git history, see [Deletion and retention](security-overview.md#deletion-and-retention).
 
+## How do I erase a person's data?
+
+Soft-delete the notes and have an admin purge them, then rewrite git history in the vault and in every sync and backup remote with a tool such as `git filter-repo`, outside Svod. A purge alone leaves the content in history. See the [erasure guide](erasure-guide.md).
+
 ## Does it support SSO?
 
 No. People use personal API keys and agents use MCP bearer tokens. See the [At a glance](security-overview.md#at-a-glance) table.

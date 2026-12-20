@@ -119,7 +119,10 @@ class ComplianceControlsDocsConsistencyTest {
         listOf("audit log", "review", "secretScanning", "writePaths", "role").forEach {
             assertTrue(it in map, "$PAGE 'Control map' must mention '$it'")
         }
+        assertTrue("erasure-guide.md" in map, "$PAGE 'Control map' must link erasure-guide.md")
+        assertTrue("erase" in map.lowercase(), "$PAGE 'Control map' must mention erase")
         val gaps = section(page, "What these commands do not prove", PAGE).lowercase()
+        assertTrue("git history" in gaps, "$PAGE gaps section must mention 'git history'")
         listOf("token expiry", "certification", "encryption", "outside anchor", "session transcripts").forEach {
             assertTrue(it in gaps, "$PAGE gaps section must mention '$it'")
         }
