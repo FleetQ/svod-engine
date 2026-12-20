@@ -1,0 +1,63 @@
+# Memory hygiene: a weekly routine for a shared vault
+
+A shared vault stays trustworthy only if someone looks at it. This page is a weekly routine of about fifteen minutes: run lint, work the review queue, resolve what lint found, and verify the audit chain. Lint never writes; every fix below is a deliberate change you make.
+
+## Note lifecycle
+
+These front-matter fields decide whether a note is recalled and what lint reports:
+
+- `status`: `active` (approved, recalled), `provisional` (written by a reviewed agent, waiting for approval) or `revoked` (withdrawn, never recalled).
+- `needs-review`: marks a note that a human should look at again; it waits in the Memory review queue.
+- `expires_at`: after this date the note is expired and recall hides it.
+- `supersedes` / `superseded_by`: a newer note replaces an older one; the replaced note is hidden from recall. Write the new note with `supersedes` through `remember`, or approve a provisional procedure version (approving it revokes the version it supersedes; approving any other provisional note does not).
+- `contradicts`: a link to a note that says something incompatible. While both notes are active, lint reports a contradiction.
+
+See the "Typed memory + two retrieval paths" item in the [README](../README.md) for what recall hides.
+
+## Lint findings
+
+Lint has 10 checks. A `fail` finding makes the run exit 1; a `warn` finding does not. There is no archive command: to archive a note, set `status: revoked` or delete it.
+
+| Check | Level | Meaning | Fix |
+| --- | --- | --- | --- |
+| `expired` | fail | `expires_at` is in the past and the note is not revoked or superseded | renew expires_at or delete the note |
+| `dangling-contradicts` | fail | a `contradicts` link points at a note that does not exist | fix or remove the contradicts link |
+| `contradiction` | fail | two active notes contradict each other | resolve the contradiction and supersede one note |
+| `stale` | fail | an approved note has had no commit for `--stale-days` days | review the note and re-approve it or archive it |
+| `pending-review` | fail | a provisional or needs-review note has waited longer than `--review-days` days | approve or decline it in Memory review |
+| `broken-link` | fail | a `[[wikilink]]` points at a note that does not exist | create the target note or fix the wikilink |
+| `duplicate` | fail | two or more active notes have the same text | keep one note and supersede or delete the other copies |
+| `missing-code-ref` | fail | a note names a file that is gone from the code root (needs `--code-root`) | update or retire the note: the file it names is gone from the code root |
+| `secret` | fail | a note holds something that looks like a credential | rotate the credential, then remove it from the note; it stays in git history |
+| `orphan` | warn | an active note has no incoming wikilink (needs `--orphans`) | link the note from a related note or a folder index, or archive it |
+
+## Weekly routine
+
+1. Run lint. On a running engine, an admin calls `GET /api/v1/lint`, optionally with `staleDays` and `reviewDays`; that report never has `secret`, `missing-code-ref` or `orphan` findings. For those, run it from the CLI with the engine stopped (or on a clone, as in [Vault CI](vault-ci.md)):
+
+   ```
+   svod-engine lint ~/svod/config.json --orphans --json | jq -r '.findings[] | "\(.check) \(.path): \(.fix)"'
+   ```
+
+2. Work the Memory review queue: `GET /api/v1/memory/review` lists pending items, `POST /api/v1/memory/review` approves or declines one, and the viewer's Memory review pane does the same. See [reviewed memory in 10 minutes](quickstart-reviewed-memory.md).
+3. For each `contradiction` or `duplicate`, keep one note: supersede the other through `remember` with `supersedes`, approve a provisional procedure version, or revoke it (decline it with `POST /api/v1/memory/review`).
+4. Renew or delete each `expired` note. Re-approve (approve it with `POST /api/v1/memory/review`) or revoke each `stale` note.
+5. Link each `orphan` from an index note, or revoke it.
+6. On the engine host, verify the audit chain:
+
+   ```
+   svod-engine audit-verify ~/svod/config.json --json
+   ```
+
+## Automate it
+
+Run lint on every push and `audit-verify` from cron; [Vault CI](vault-ci.md) has the workflow, the pre-push hook, the `FAIL_CHECKS` list that decides which checks fail the build, and a cron line. Keep the weekly human pass for the review queue and for the fixes above.
+
+## What lint does not do
+
+- It does not judge whether a note is true. It finds notes that are old, expired, duplicated or in conflict.
+- It never writes to the vault.
+- The `secret`, `missing-code-ref` and `orphan` checks are CLI-only: they are not in `GET /api/v1/lint`.
+- `missing-code-ref` runs only with `--code-root`, and `orphan` only with `--orphans`.
+
+For how to judge a vault as a whole, see [evaluate Svod](evaluate-svod.md); for how notes are layered across vaults, see [layered memory](layered-memory.md).
