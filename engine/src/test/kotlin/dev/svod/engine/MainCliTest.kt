@@ -557,6 +557,37 @@ class MainCliTest {
     }
 
     @Test
+    fun `import-jsonl is parsed and listed in the usage`() {
+        assertEquals(
+            Command.ImportJsonl(listOf("c", "m.jsonl", "--review")),
+            parseCommand(arrayOf("import-jsonl", "c", "m.jsonl", "--review")),
+        )
+        val u = usageText()
+        assertTrue("svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]" in u, u)
+    }
+
+    @Test
+    fun `importJsonlReport imports into the config vault and refuses a directory source`() {
+        val dir = Files.createTempDirectory("svod-cli-jsonl-")
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { }
+        val exportDir = Files.createTempDirectory("svod-cli-jsonl-export-")
+        val export = exportDir.resolve("m.jsonl")
+        Files.writeString(export, "{\"id\":\"a1\",\"text\":\"Likes tea\"}\n{\"text\":\"Lives in Sofia\"}\n")
+        val config = SvodConfig(vaultPath = dir.toString())
+
+        val (lines, code) = importJsonlReport(config, export, "", review = true)
+        assertEquals(0, code)
+        assertEquals("import: 2 imported, 0 unchanged, 0 skipped", lines.first(), lines.joinToString("\n"))
+        assertTrue(lines.any { it.startsWith("  2 memories await review") }, lines.joinToString("\n"))
+        assertEquals(2, Files.list(dir.resolve("jsonl")).use { it.count() }.toInt())
+
+        val (again, _) = importJsonlReport(config, export, "", review = true)
+        assertEquals("import: 0 imported, 2 unchanged, 0 skipped", again.first(), again.joinToString("\n"))
+        val e = assertFailsWith<IllegalArgumentException> { importJsonlReport(config, exportDir, "", review = false) }
+        assertTrue("export is not a file" in (e.message ?: ""), e.message)
+    }
+
+    @Test
     fun `version names the engine and the contract`() {
         assertEquals(
             "svod-engine ${SvodNode.ENGINE_VERSION} (App API contract ${ApiCompatibility.CURRENT_CONTRACT_VERSION})",

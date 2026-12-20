@@ -25,6 +25,7 @@ import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.migrate.BasicMemoryImport
 import dev.svod.engine.migrate.ChatMemoryImport
 import dev.svod.engine.migrate.ClaudeMemoryImport
+import dev.svod.engine.migrate.JsonlImport
 import dev.svod.engine.migrate.Mem0Import
 import dev.svod.engine.migrate.NotionImport
 import dev.svod.engine.migrate.ObsidianImport
@@ -66,6 +67,8 @@ import kotlin.system.exitProcess
  * note `type: fact`, `status: provisional` so it waits in the memory review queue until approved (see [Mem0Import]).
  * `svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]` imports saved
  * ChatGPT or Claude.ai memories (a text list or simple JSON file), one note per memory (see [ChatMemoryImport]).
+ * `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]` imports a JSON Lines file, one note per
+ * line, under `into` (default `jsonl`) (see [JsonlImport]).
  *
  * First run: `svod-engine init [dir] [--embedder none|onnx-local] [--demo]` writes a new `dir/config.json`
  * (default `~/svod`, one WRITE agent with a random token; never overwrites) and prints the MCP
@@ -155,6 +158,7 @@ fun main(args: Array<String>) {
         is Command.ImportClaudeMemory -> return runImportClaudeMemory(cmd.args)
         is Command.ImportMem0 -> return runImportMem0(cmd.args)
         is Command.ImportChatMemory -> return runImportChatMemory(cmd.args)
+        is Command.ImportJsonl -> return runImportJsonl(cmd.args)
         is Command.Clone -> return runClone(cmd.args)
         is Command.Init -> return runInit(cmd.args)
         is Command.Doctor -> return runDoctor(cmd.args)
@@ -199,6 +203,7 @@ internal sealed interface Command {
     data class ImportClaudeMemory(val args: List<String>) : Command
     data class ImportMem0(val args: List<String>) : Command
     data class ImportChatMemory(val args: List<String>) : Command
+    data class ImportJsonl(val args: List<String>) : Command
     data class Clone(val args: List<String>) : Command
     data class Init(val args: List<String>) : Command
     data class Doctor(val args: List<String>) : Command
@@ -229,6 +234,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "import-claude-memory" -> Command.ImportClaudeMemory(args.drop(1))
         first == "import-mem0" -> Command.ImportMem0(args.drop(1))
         first == "import-chat-memory" -> Command.ImportChatMemory(args.drop(1))
+        first == "import-jsonl" -> Command.ImportJsonl(args.drop(1))
         first == "clone" -> Command.Clone(args.drop(1))
         first == "init" -> Command.Init(args.drop(1))
         first == "doctor" -> Command.Doctor(args.drop(1))
@@ -293,6 +299,8 @@ internal fun usageText(): String = """
     |      import a Mem0 JSON export, one note per memory (default into: mem0); --review marks them type fact, status provisional for the review queue, then exit (engine stopped)
     |  svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]
     |      import saved ChatGPT or Claude.ai memories (text list or simple JSON), one note per memory (default into: chatgpt-memory or claude-ai-memory); --review marks them type fact, status provisional, then exit (engine stopped)
+    |  svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]
+    |      import a JSON Lines file, one note per line (text, optional id/title/tags/created/type; default into: jsonl); --review marks them provisional for the review queue, then exit (engine stopped)
     |  svod-engine clone <remote> <dest-dir> <vaultId> [local-branch] [--branch <sync-branch>]
     |      clone an existing synced vault onto this machine, then exit
     |  svod-engine --help | -h
@@ -1156,6 +1164,51 @@ private fun runImportChatMemory(argv: List<String>) {
         exitProcess(2)
     } catch (e: IllegalArgumentException) {
         System.err.println("svod-engine import-chat-memory: ${e.message}")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/**
+ * Imports the JSON Lines file [export] into the config's default vault under [into] (default `jsonl`) and returns the
+ * report lines and exit code 0. With [review] the notes are `type`d and `status: provisional`. Engine stopped.
+ */
+internal fun importJsonlReport(config: SvodConfig, export: Path, into: String, review: Boolean): Pair<List<String>, Int> {
+    val vault = config.vault()
+    require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
+    require(Files.isRegularFile(export)) { "export is not a file: $export" }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    return SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        val r = runBlocking { JsonlImport.import(export, engine, into = into.ifEmpty { "jsonl" }, review = review) }
+        val lines = ArrayList<String>()
+        lines += "import: ${r.imported.size} imported, ${r.unchanged.size} unchanged, ${r.skipped.size} skipped"
+        if (r.skipped.isNotEmpty()) lines += "  skipped (bad line / present-but-differs / blocked): ${r.skipped.joinToString(", ")}"
+        if (review && r.imported.isNotEmpty()) {
+            lines += "  ${r.imported.size} memories await review: GET /api/v1/memory/review or the app's review queue"
+        }
+        lines to 0
+    }
+}
+
+/** `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]`: engine stopped. */
+private fun runImportJsonl(argv: List<String>) {
+    val usage = "usage: svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]"
+    val review = "--review" in argv
+    val args = argv.filter { it != "--review" }
+    if (args.size !in 2..3 || args.any { it.startsWith("-") }) {
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        importJsonlReport(config, Paths.get(args[1]), args.getOrNull(2) ?: "", review)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine import-jsonl: ${e.message} — stop the engine first")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine import-jsonl: ${e.message}")
         exitProcess(2)
     }
     lines.forEach(::println)

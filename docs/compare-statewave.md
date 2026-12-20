@@ -66,6 +66,8 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
 
 Svod's agent interface is 24 MCP tools; none of them adds labels or tenants.
 
+Moving over? See [Moving from Hindsight, agentmemory, Statewave or a custom store (JSONL import)](migrate-from-jsonl.md).
+
 ## Sources and date
 
 Written 2026-12-06. Every Statewave fact on this page (self-hosting, licence, access policies,

@@ -82,7 +82,7 @@ class CliCommandsDocsConsistencyTest {
         assertTrue("README.md" in names && "llms.txt" in names, "README.md and llms.txt must be scanned")
         assertTrue(names.count { it.startsWith("docs") } >= 20, "expected at least 20 docs pages, got $names")
         val all = wordsByFile.values.flatten().toSet()
-        for (w in listOf("init", "doctor", "lint", "import-mem0", "undo-agent", "audit-verify")) {
+        for (w in listOf("init", "doctor", "lint", "import-mem0", "import-jsonl", "undo-agent", "audit-verify")) {
             assertTrue(w in all, "expected the docs to quote 'svod-engine $w'")
         }
     }

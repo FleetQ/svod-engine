@@ -55,6 +55,8 @@ locally with no extra service and no LLM calls on the write path.
 - **A larger community.** ⚠️ The Hindsight repository was reported at about 63.4k GitHub stars
   (as of 2026-11-27, not confirmed).
 
+Moving over? See [Moving from Hindsight, agentmemory, Statewave or a custom store (JSONL import)](migrate-from-jsonl.md).
+
 ## Sources and date
 
 Written 2026-11-27. Every Hindsight fact on this page (fact extraction and the reflect step,
