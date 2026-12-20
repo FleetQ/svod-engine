@@ -3,6 +3,7 @@ package dev.svod.engine.mcp
 import dev.svod.engine.Command
 import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.parseCommand
+import dev.svod.engine.usageText
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -62,7 +63,7 @@ class MemoryHygieneDocsConsistencyTest {
         val LINK = Regex("""\]\(([^)\s]+)\)""")
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
         val SUBCOMMAND = Regex("""svod-engine\s+([a-z][a-z0-9-]*)""")
-        val LINT_FLAGS = setOf("--stale-days", "--review-days", "--code-root", "--orphans", "--json")
+        val FLAG = Regex("""--[a-z][a-z-]*""")
     }
 
     @Test
@@ -101,15 +102,23 @@ class MemoryHygieneDocsConsistencyTest {
             cmd is Command.Unknown || cmd is Command.Run
         }
         assertTrue(bad.isEmpty(), "$PAGE names svod-engine subcommands that do not exist: $bad")
+        val usage = usageText()
+        val notInHelp = words.filter { "svod-engine $it" !in usage }
+        assertTrue(notInHelp.isEmpty(), "$PAGE names subcommands missing from the CLI help: $notInHelp")
     }
 
     @Test
     fun `every lint flag the page uses is real`() {
-        val flags = page.lines().filter { "svod-engine lint" in it }
-            .flatMap { Regex("""--[a-z][a-z-]*""").findAll(it.substringAfter("svod-engine lint")).map { m -> m.value }.toList() }
-            .toSet()
-        assertTrue(flags.isNotEmpty(), "$PAGE uses no svod-engine lint flag")
-        val bad = flags - LINT_FLAGS
+        // The lint usage line in the CLI help is the source of truth, so a renamed or dropped flag fails here.
+        val usageLine = usageText().lines().firstOrNull { "svod-engine lint " in it }
+        assertTrue(usageLine != null, "the CLI help has no svod-engine lint line")
+        val lintFlags = FLAG.findAll(usageLine).map { it.value }.toSet()
+        val commandFlags = page.lines().filter { "svod-engine lint" in it }
+            .flatMap { FLAG.findAll(it.substringAfter("svod-engine lint")).map { m -> m.value }.toList() }
+        assertTrue(commandFlags.isNotEmpty(), "$PAGE uses no svod-engine lint flag")
+        // Flags named in prose or the lint table (`--stale-days`, ...) are lint flags too.
+        val prose = Regex("""`(--[a-z][a-z-]*)`""").findAll(page).map { it.groupValues[1] }
+        val bad = (commandFlags + prose).toSet() - lintFlags
         assertTrue(bad.isEmpty(), "$PAGE uses lint flags that do not exist: $bad")
     }
 
@@ -125,10 +134,11 @@ class MemoryHygieneDocsConsistencyTest {
     @Test
     fun `the page states the engine-stopped and secret caveats`() {
         val lower = page.lowercase()
-        assertTrue("engine stopped" in lower || "vault-ci" in lower, "$PAGE must say CLI lint runs with the engine stopped or on a clone")
         assertTrue("engine stopped" in lower, "$PAGE must say CLI lint runs with the engine stopped")
-        assertTrue(page.lines().any { "`secret`" in it && "CLI-only" in it && "GET /api/v1/lint" in it },
-            "$PAGE must say the `secret` check is CLI-only and not in GET /api/v1/lint")
+        // GET /api/v1/lint runs VaultLint without scanSecrets, codeRoot or orphans.
+        assertTrue(page.lines().any { line ->
+            listOf("`secret`", "`missing-code-ref`", "`orphan`").all { it in line } && "CLI-only" in line && "GET /api/v1/lint" in line
+        }, "$PAGE must say the `secret`, `missing-code-ref` and `orphan` checks are CLI-only and not in GET /api/v1/lint")
     }
 
     @Test
