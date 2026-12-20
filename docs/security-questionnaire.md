@@ -87,6 +87,12 @@ binds `127.0.0.1` only. See
 [Data location](security-overview.md#data-location) and
 [`SvodConfig.kt`](../engine/src/main/kotlin/dev/svod/engine/lifecycle/SvodConfig.kt).
 
+**Q: How is a person's data erased?**
+**A:** Notes are soft-deleted and then purged by an admin, but the content stays in git history until the
+operator rewrites history in the vault and every remote. See
+[Deletion and retention](security-overview.md#deletion-and-retention) and the
+[erasure guide](erasure-guide.md).
+
 ## Sub-processors
 
 **Q: Does any third party process our data?**

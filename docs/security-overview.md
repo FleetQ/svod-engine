@@ -323,7 +323,7 @@ not a running, unlocked host.
   (`doPurge` in [`core/SvodEngine.kt`](../engine/src/main/kotlin/dev/svod/engine/core/SvodEngine.kt)).
 - **Purged content stays in git history** and in any sync or backup remotes. Erasing it fully
   (for example for a GDPR erasure request) means rewriting git history outside Svod and in every
-  remote.
+  remote. Follow the [erasure guide](erasure-guide.md).
 - There is no automatic retention period or expiry for notes or logs. Audit log retention is
   operator-managed: archived logs are kept until the operator removes them, and then `audit-verify` fails.
 - **Incident recovery:** `svod-engine undo-agent` reverts what one agent changed since a commit or date
