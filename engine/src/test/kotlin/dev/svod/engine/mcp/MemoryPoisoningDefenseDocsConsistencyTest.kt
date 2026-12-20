@@ -146,6 +146,17 @@ class MemoryPoisoningDefenseDocsConsistencyTest {
             rules.isNotEmpty() && rules.all { "reject" in it && "review" in it },
             "$PAGE lines naming contentRules must mention both reject and review",
         )
+        // secretScanning, personalDataScanning and contentRules are off by default (security-overview.md).
+        val map = section(page, "Threat map", PAGE).lines()
+        listOf("secretScanning", "personalDataScanning", "contentRules").forEach { control ->
+            assertTrue(
+                map.any { control in it } && map.filter { control in it }.all { Regex("[Oo]pt-in `$control`").containsMatchIn(it) },
+                "$PAGE 'Threat map' must call $control opt-in",
+            )
+        }
+        val gaps = section(page, "What Svod does not defend against", PAGE).lines()
+        val offLine = gaps.firstOrNull { "off by default" in it && "secretScanning" in it && "personalDataScanning" in it && "contentRules" in it }
+        assertTrue(offLine != null, "$PAGE gaps section must say secretScanning, personalDataScanning and contentRules are off by default")
         page.lines().filter { "encrypt" in it.lowercase() }.forEach {
             assertTrue("disk" in it.lowercase() || "host" in it.lowercase(), "$PAGE line says encrypt without host/disk wording: $it")
         }
