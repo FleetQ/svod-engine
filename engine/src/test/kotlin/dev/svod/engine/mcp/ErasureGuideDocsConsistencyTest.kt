@@ -54,10 +54,12 @@ class ErasureGuideDocsConsistencyTest {
 
     @Test
     fun `the page names its key commands and files`() {
-        for (needle in listOf("git filter-repo", "refs/svod/backup/", ".svod/index", ".svod/audit/audit.log", ".trash/", "svod-engine lint", "svod-engine doctor", "svod-engine audit-verify")) {
+        for (needle in listOf("git filter-repo", "refs/svod/backup/", ".svod/index", ".svod/audit/audit.log", ".trash/", "refs/svod/sync/", "svod-engine doctor", "svod-engine audit-verify")) {
             assertTrue(needle in page, "$PAGE must mention $needle")
         }
         assertTrue("hash chain" in section(page, "What Svod does not do", PAGE).lowercase(), "'What Svod does not do' must mention the hash chain")
+        // VaultLint runs only the secret rules, so the guide must not send readers to lint to find a person's data.
+        assertTrue("personal-data rules list" !in page, "$PAGE must not claim lint finds personal data")
     }
 
     @Test

@@ -10,7 +10,8 @@ Write down every place the vault lives:
 
 - the vault folder on the engine host;
 - the per-vault backup remote, which holds `refs/svod/backup/‹vaultId›` (and a `main` mirror unless `syncBranch` is set);
-- any sync remote and its `syncBranch`;
+- any sync remote, which holds `refs/svod/sync/‹vaultId›` or the plain `syncBranch` when one is set;
+- every other engine that syncs the same vault;
 - people's clones and Obsidian copies of the vault;
 - host or disk backups.
 
@@ -25,11 +26,13 @@ Delete that bundle once the erasure is verified, because it still holds the data
 ## Find the data
 
 1. Search the web viewer or the App API (`/api/v1/search`) for the person's name, email address and handles.
-2. With the engine stopped, run `svod-engine lint ‹config.json› --json`. Its personal-data rules list notes that match. It does not scan git history, `messy/` drafts or `.trash/`, so also search those folders:
+2. Search the files themselves, including `messy/` drafts and `.trash/`, which the viewer search may not show. Repeat for each email address and handle:
 
    ```bash
-   grep -ril '‹name›' ‹vault›/messy ‹vault›/.trash
+   grep -ril --exclude-dir=.git --exclude-dir=.svod '‹name›' ‹vault›
    ```
+
+   `svod-engine lint` does not help here: it runs only the secret rules, with no rules for names or email addresses.
 
 3. Find past versions and their paths in history:
 
@@ -66,7 +69,21 @@ git -C ‹vault› reflog expire --expire=now --all
 git -C ‹vault› gc --prune=now --aggressive
 ```
 
-Commit ids change. Force-push every branch, and `refs/svod/backup/*`, to each sync and backup remote, then run `gc` on the remote side where you can. Whether a hosted remote keeps unreachable objects after a force-push depends on the host, so ask your host. Tell everyone with a clone to re-clone; an old clone still holds the data.
+Commit ids change. Then replace the history on every remote by force-pushing the rewritten branch (`‹branch›`) to each ref that holds the vault. These refs live on the remote, not in the vault, so name them in an explicit refspec:
+
+```bash
+# backup remote: the backup ref, plus the main mirror when syncBranch is not set
+git -C ‹vault› push --force ‹backup-remote› ‹branch›:refs/svod/backup/‹vaultId›
+git -C ‹vault› push --force ‹backup-remote› ‹branch›:refs/heads/main
+
+# sync remote: the default sync ref, or the plain syncBranch when it is set
+git -C ‹vault› push --force ‹sync-remote› ‹branch›:refs/svod/sync/‹vaultId›
+git -C ‹vault› push --force ‹sync-remote› ‹branch›:refs/heads/‹syncBranch›
+```
+
+Sync pushes without force and merges whatever it fetches. Any other engine that syncs the same vault, and any clone, still holds the old history and brings it back on its next sync or push. Stop every engine that syncs the vault before you force-push, and set those vaults up again from the rewritten remote (`svod-engine clone`) instead of restarting them on their old folders. Tell everyone with a clone to re-clone.
+
+Run `gc` on the remote side where you can. Whether a hosted remote keeps unreachable objects after a force-push depends on the host, so ask your host.
 
 ## Rebuild the index
 
@@ -75,14 +92,15 @@ The search index under `.svod/index` is derived data and still holds the old tex
 ## Check the result
 
 1. Run `svod-engine doctor ‹config.json›` and `svod-engine audit-verify ‹config.json›`.
-2. Repeat the `git log -S` search, the lint run and the `grep` searches. They must return no hits.
+2. Repeat the `git log -S` search and the `grep` searches. They must return no hits.
 3. Search in the web viewer.
 4. Record the request and the date outside the vault.
 
 ## What Svod does not do
 
 - Svod has no built-in history rewrite or erasure command.
-- The agent audit log, `.svod/audit/audit.log`, and `audit-api.log` can hold paths and detail. Editing them breaks the hash chain that `audit-verify` checks. After a history rewrite, their commit ids point to commits that no longer exist.
+- The agent audit log, `.svod/audit/audit.log`, can hold note paths and detail. Editing it breaks the hash chain that `audit-verify` checks. After a history rewrite, the commit ids it records point to commits that no longer exist.
+- The App API access log, `audit-api.log` in the config directory, records each request's user, method, path, vault and status. It has no hash chain, but Svod does not edit or erase it either.
 - Svod cannot reach clones, Obsidian copies, host or disk backups, or model providers that received the text.
 - There is no automatic retention period for notes or logs.
 - This page makes no compliance or certification claim.
