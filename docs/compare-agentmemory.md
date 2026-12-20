@@ -61,6 +61,8 @@ that locally with no extra service.
 - **Connect Claude Code.** The [README](../README.md) has a ready-to-paste `claude mcp add` command
   that points Claude Code at Svod's MCP endpoint with the agent's bearer token.
 
+Moving over? See [Moving from Hindsight, agentmemory, Statewave or a custom store (JSONL import)](migrate-from-jsonl.md).
+
 ## Sources and date
 
 Written 2026-12-05. Every agentmemory fact on this page (hook-based capture, MCP access, the Claude
