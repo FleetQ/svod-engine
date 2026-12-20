@@ -50,7 +50,8 @@ object JsonlImport {
             throw IllegalArgumentException("cannot read jsonl file: ${e.message}", e)
         }
         val content = String(bytes, UTF_8).removePrefix(Char(0xFEFF).toString())
-        require(!content.trimStart().startsWith("[")) {
+        // First non-blank char, without copying the (up to 64 MiB) content the way trimStart() would.
+        require(content.firstOrNull { !it.isWhitespace() } != '[') {
             "jsonl file must have one JSON object per line, not a JSON array (convert it with: jq -c '.[]' in.json > out.jsonl)"
         }
         // A lone `{` line is never a JSONL record: the file is pretty-printed JSON (jq without -c), not one per line.
@@ -71,8 +72,11 @@ object JsonlImport {
                 skipped += "line $n: not valid JSON"; return@forEachIndexed
             }
             val obj = el as? JsonObject ?: run { skipped += "line $n: not an object"; return@forEachIndexed }
-            val text = (obj["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
-            if (text.isNullOrEmpty()) { skipped += "line $n: blank text"; return@forEachIndexed }
+            // A line without a `text` string (say `content` from an unmapped export) is not a blank memory.
+            val textEl = (obj["text"] as? JsonPrimitive)?.takeIf { it.isString }
+                ?: run { skipped += "line $n: no text string"; return@forEachIndexed }
+            val text = textEl.content.trim()
+            if (text.isEmpty()) { skipped += "line $n: blank text"; return@forEachIndexed }
             val idEl = obj["id"]
             val id = when {
                 idEl == null || idEl is JsonNull -> sha256Hex(text).take(16)
@@ -84,7 +88,7 @@ object JsonlImport {
             }
             if (!SAFE_ID.matches(id)) { skipped += "line $n: unsafe id"; return@forEachIndexed }
             if (!seen.add(id.lowercase())) { skipped += "line $n: duplicate"; return@forEachIndexed }
-            entries += Pending(id, text, obj)
+            entries += pending(id, text, obj)
         }
 
         val imported = ArrayList<String>()
@@ -103,28 +107,20 @@ object JsonlImport {
         )
     }
 
-    private class Pending(val id: String, val text: String, val obj: JsonObject)
+    /** Only the fields a note uses: holding each line's whole [JsonObject] would keep unused fields (embeddings) alive. */
+    private class Pending(
+        val id: String,
+        val text: String,
+        val title: String?,
+        val type: String?,
+        val created: String?,
+        val tags: List<String>,
+    )
 
-    private fun noteText(p: Pending, review: Boolean): String {
-        val title = str(p.obj["title"])?.trim() ?: p.text.lineSequence().first().trim().let { line ->
-            val cut = line.take(80)
-            if (cut.length < line.length && cut.last().isHighSurrogate()) cut.dropLast(1) else cut
-        }
-        val fm = linkedMapOf<String, Any?>(
-            "title" to title,
-            "source" to "jsonl",
-            "import_id" to p.id,
-        )
-        val type = (p.obj["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    private fun pending(id: String, text: String, obj: JsonObject): Pending {
+        val type = (obj["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?.trim()?.lowercase()?.takeIf { it in MemoryExtractor.TYPES }
-        if (review) {
-            fm["type"] = type ?: "fact"
-            fm["status"] = "provisional"
-        } else if (type != null) {
-            fm["type"] = type
-        }
-        str(p.obj["created"])?.let { fm["created"] = it }
-        val raw: List<JsonElement> = when (val t = p.obj["tags"]) {
+        val raw: List<JsonElement> = when (val t = obj["tags"]) {
             is JsonArray -> t
             is JsonPrimitive -> listOf(t)
             else -> emptyList()
@@ -133,7 +129,27 @@ object JsonlImport {
             (c as? JsonPrimitive)?.takeIf { it.isString }?.content
                 ?.trim()?.removePrefix("#")?.trim()?.replace(' ', '-')?.takeIf { it.isNotEmpty() }
         }
-        fm["tags"] = (listOf("jsonl-import") + tags).distinct()
+        return Pending(id, text, str(obj["title"])?.trim(), type, str(obj["created"]), tags)
+    }
+
+    private fun noteText(p: Pending, review: Boolean): String {
+        val title = p.title ?: p.text.lineSequence().first().trim().let { line ->
+            val cut = line.take(80)
+            if (cut.length < line.length && cut.last().isHighSurrogate()) cut.dropLast(1) else cut
+        }
+        val fm = linkedMapOf<String, Any?>(
+            "title" to title,
+            "source" to "jsonl",
+            "import_id" to p.id,
+        )
+        if (review) {
+            fm["type"] = p.type ?: "fact"
+            fm["status"] = "provisional"
+        } else if (p.type != null) {
+            fm["type"] = p.type
+        }
+        p.created?.let { fm["created"] = it }
+        fm["tags"] = (listOf("jsonl-import") + p.tags).distinct()
         return frontmatterFences(fm) + p.text + "\n"
     }
 

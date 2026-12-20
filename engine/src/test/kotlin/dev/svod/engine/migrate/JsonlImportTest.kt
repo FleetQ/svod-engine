@@ -66,13 +66,15 @@ class JsonlImportTest {
                 "not json\n[1]\n" +
                 """{"id":"c","text":"  "}""" + "\n" +
                 """{"id":"../x","text":"Bad"}""" + "\n" +
-                """{"id":"A","text":"Dup"}""" + "\n",
+                """{"id":"A","text":"Dup"}""" + "\n" +
+                """{"id":"d","content":"Unmapped"}""" + "\n",
         )
         engineOn().use { engine ->
             val r = JsonlImport.import(src, engine, review = true)
             assertEquals(listOf("jsonl/a.md", "jsonl/b.md"), r.imported)
             assertEquals(
-                listOf("line 3: not valid JSON", "line 4: not an object", "line 5: blank text", "line 6: unsafe id", "line 7: duplicate"),
+                listOf("line 3: not valid JSON", "line 4: not an object", "line 5: blank text", "line 6: unsafe id", "line 7: duplicate",
+                    "line 8: no text string"),
                 r.skipped,
             )
             val a = assertNotNull(engine.read("jsonl/a.md")).text
