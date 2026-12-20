@@ -20,7 +20,16 @@
   </header>
 
   <main class="grid">
-    <section class="search-pane">
+    <nav class="jump-bar" aria-label="Jump to section">
+      <a href="#search">Search</a>
+      <a href="#activity">Activity</a>
+      <a href="#review">Review <span id="jumpReviewCount" class="jump-count"></span></a>
+      <a href="#conflicts">Conflicts</a>
+      <a href="#trash">Trash</a>
+      <a href="#audit">Audit</a>
+    </nav>
+
+    <section class="search-pane" id="search">
       <div class="pane-head">
         <h2>Search memory</h2>
       </div>
@@ -43,7 +52,7 @@
       <ol id="searchResults" class="results"></ol>
     </section>
 
-    <section class="feed-pane">
+    <section class="feed-pane" id="activity">
       <div class="pane-head">
         <h2>Agent activity</h2>
         <span id="indexInfo" class="muted"></span>
