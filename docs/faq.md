@@ -34,6 +34,10 @@ The engine does not encrypt data itself; it relies on host volume or full-disk e
 
 A vault is a plain git repository of Markdown files with YAML frontmatter, so leaving is a `git clone` or a copy of the folder. A clone leaves out the uncommitted `.svod/` directory: the search index there can be rebuilt, but the agent audit log cannot, so copy the folder if you need it. The same folder opens in Obsidian, see [obsidian.md](obsidian.md). Notes you purged stay in git history, see [Deletion and retention](security-overview.md#deletion-and-retention).
 
+## What happens when a teammate or agent leaves?
+
+Delete their agents and then the person through the App API, which stops their tokens and key at once. Then check what the agents wrote with `agent-report`, revert it with `undo-agent` if needed, and confirm the audit log with `audit-verify`. See the [offboarding checklist](offboarding-agents.md).
+
 ## How do I erase a person's data?
 
 Soft-delete the notes and have an admin purge them, then rewrite git history in the vault and in every sync and backup remote with a tool such as `git filter-repo`, outside Svod. A purge alone leaves the content in history. See the [erasure guide](erasure-guide.md).
