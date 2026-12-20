@@ -466,13 +466,13 @@
       }
       if (!r.ok) {
         const msg = await errorText(r, "review list failed");
-        if (seq === reviewSeq) { reviewMsg.textContent = msg; $("reviewCount").textContent = ""; }
+        if (seq === reviewSeq) { reviewMsg.textContent = msg; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; }
         return;
       }
       const j = await r.json();
       if (seq === reviewSeq) renderReview(j);
     } catch (err) {
-      if (seq === reviewSeq) reviewMsg.textContent = "review list failed: " + err;
+      if (seq === reviewSeq) { reviewMsg.textContent = "review list failed: " + err; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; }
     }
   }
 
@@ -491,6 +491,7 @@
 
     $("reviewCount").textContent =
       `${total} waiting` + (total > items.length ? ` · showing ${items.length}` : "");
+    $("jumpReviewCount").textContent = total ? String(total) : "";
     reviewList.removeAttribute("aria-busy");
     reviewList.innerHTML = "";
     if (!items.length && !reviewed.size) {
@@ -1173,6 +1174,7 @@
     reviewItems.clear();
     conflictItems.clear();
     $("reviewCount").textContent = "";
+    $("jumpReviewCount").textContent = "";
     $("conflictCount").textContent = "";
     $("trashCount").textContent = "";
     $("auditCount").textContent = "";

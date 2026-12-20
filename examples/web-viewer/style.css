@@ -25,6 +25,8 @@
   --c3-bg: rgba(198,128,201,0.16); --c3: #d29ad6;
   --c4-bg: rgba(208,150,107,0.16); --c4: #e0b08f;
   --header-h: 52px;
+  /* The one-column jump bar's height: 6px + 33px link + 6px padding + 1px border (57px with 44px touch links). */
+  --jump-h: 46px;
   --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
 }
@@ -103,6 +105,17 @@ body {
   height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h));
 }
 .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane, .audit-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+/* Jump bar: anchor links to each pane, shown in the one-column layout only. */
+.jump-bar {
+  display: none; gap: 4px; overflow-x: auto; white-space: nowrap; padding: 6px 12px;
+  background: var(--bar-bg); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+}
+.jump-bar a { color: var(--ink-dim); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+.jump-bar a:hover, .jump-bar a:focus-visible { color: var(--ink); background: var(--panel-2); }
+/* The bar scrolls (overflow-x), which clips an outside outline: draw the focus ring inside the link. */
+.jump-bar a:focus-visible { outline-offset: -2px; }
+.jump-count { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); }
+.jump-count:empty { display: none; }
 /* Wide screens: the review queue gets its own column on the right, sync conflicts and the trash full-width rows below. */
 @media (min-width: 1500px) {
   .grid { grid-template-columns: minmax(280px, 1fr) minmax(300px, 1fr) minmax(380px, 1.3fr) minmax(320px, 1fr);
@@ -119,6 +132,9 @@ body {
 @media (max-width: 1100px) {
   .grid { grid-template-columns: 1fr; height: auto; }
   .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
+  .jump-bar { display: flex; position: sticky; top: var(--header-h); z-index: 4; }
+  /* Anchor jumps and revealPane's scrollIntoView stop below both sticky bars, not under them. */
+  html { scroll-padding-top: calc(var(--header-h) + var(--jump-h)); }
   .conflicts .merge3 { grid-template-columns: 1fr; } /* beats the 3-column rule below */
 }
 /* "Back to results" in the note and diff heads: one-column layout only. button.ghost.linkish sets
@@ -379,4 +395,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   .offline button { min-height: 44px; padding: 10px 16px; font-size: 16px; }
   /* The back link is a phone control: a 44px hit area that leaves the pane head's layout alone. */
   button.ghost.linkish.back-link { padding: 12px 0; margin: -12px 0 -12px 12px; }
+  .jump-bar a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; }
+  :root { --jump-h: 57px; }
 }
