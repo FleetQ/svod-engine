@@ -58,6 +58,9 @@ class WebViewerTitleTest {
         val failed = load.substring(load.indexOf("if (!r.ok) {"))
         assertTrue(failed.substringBefore("return;").contains("document.title = reviewTitle(0);"),
             "a failed review list clears the count from the title")
+        assertTrue(load.contains("} catch (err) {"), "loadReview has a network-error branch")
+        assertTrue(load.substringAfter("} catch (err) {").contains("document.title = reviewTitle(0);"),
+            "a network error clears the count from the title")
     }
 
     @Test

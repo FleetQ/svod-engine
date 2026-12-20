@@ -476,7 +476,7 @@
       const j = await r.json();
       if (seq === reviewSeq) renderReview(j);
     } catch (err) {
-      if (seq === reviewSeq) { reviewMsg.textContent = "review list failed: " + err; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; }
+      if (seq === reviewSeq) { reviewMsg.textContent = "review list failed: " + err; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; document.title = reviewTitle(0); }
     }
   }
 
