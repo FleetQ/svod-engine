@@ -7,9 +7,10 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="bar">
     <div class="brand">
-      <span class="name">Svod</span>
+      <h1 class="name">Svod</h1>
       <span class="tag">auditable agent memory</span>
     </div>
     <div class="conn">
@@ -19,7 +20,7 @@
     </div>
   </header>
 
-  <main class="grid">
+  <main class="grid" id="main" tabindex="-1">
     <nav class="jump-bar" aria-label="Jump to section">
       <a href="#search">Search</a>
       <a href="#activity">Activity</a>
@@ -29,9 +30,9 @@
       <a href="#audit">Audit</a>
     </nav>
 
-    <section class="search-pane" id="search">
+    <section class="search-pane" id="search" aria-labelledby="searchHeading">
       <div class="pane-head">
-        <h2>Search memory</h2>
+        <h2 id="searchHeading">Search memory</h2>
       </div>
       <form id="searchForm" class="search-form" autocomplete="off">
         <div class="search-row">
@@ -52,19 +53,19 @@
       <ol id="searchResults" class="results"></ol>
     </section>
 
-    <section class="feed-pane" id="activity">
+    <section class="feed-pane" id="activity" aria-labelledby="feedHeading">
       <div class="pane-head">
-        <h2>Agent activity</h2>
+        <h2 id="feedHeading">Agent activity</h2>
         <span id="indexInfo" class="muted"></span>
       </div>
-      <ol id="feed" class="feed">
+      <ol id="feed" class="feed" role="log" aria-live="polite" aria-relevant="additions" aria-labelledby="feedHeading">
         <li class="empty" id="feedEmpty">
           Watching for agents… make a write through MCP or the App API and it appears here, live.
         </li>
       </ol>
     </section>
 
-    <section class="diff-pane">
+    <section class="diff-pane" aria-labelledby="diffHeading">
       <div id="note" class="note hidden">
         <div class="pane-head">
           <h2 id="noteHeading" tabindex="-1">Note</h2>
@@ -85,9 +86,9 @@
 <span class="empty">Select a change in the agent activity feed or a note's history to see the diff of an agent's memory.</span></pre>
     </section>
 
-    <section class="review-pane" id="review" data-svod-review>
+    <section class="review-pane" id="review" data-svod-review aria-labelledby="reviewHeading">
       <div class="pane-head">
-        <h2>Memory review</h2>
+        <h2 id="reviewHeading">Memory review</h2>
         <span class="review-tools">
           <span id="reviewCount" class="muted"></span>
           <button type="button" id="reviewRefresh" class="ghost" aria-label="Refresh memory review">Refresh</button>
@@ -99,9 +100,9 @@
       </ol>
     </section>
 
-    <section class="conflicts-pane" id="conflicts" data-svod-conflicts>
+    <section class="conflicts-pane" id="conflicts" data-svod-conflicts aria-labelledby="conflictsHeading">
       <div class="pane-head">
-        <h2>Sync conflicts</h2>
+        <h2 id="conflictsHeading">Sync conflicts</h2>
         <span class="review-tools">
           <span id="conflictCount" class="muted"></span>
           <button type="button" id="conflictRefresh" class="ghost" aria-label="Refresh sync conflicts">Refresh</button>
@@ -113,9 +114,9 @@
       </ol>
     </section>
 
-    <section class="trash-pane" id="trash" data-svod-trash>
+    <section class="trash-pane" id="trash" data-svod-trash aria-labelledby="trashHeading">
       <div class="pane-head">
-        <h2>Trash</h2>
+        <h2 id="trashHeading">Trash</h2>
         <span class="review-tools">
           <span id="trashCount" class="muted"></span>
           <button type="button" id="trashRefresh" class="ghost" aria-label="Refresh trash">Refresh</button>
@@ -127,9 +128,9 @@
       </ol>
     </section>
 
-    <section class="audit-pane" id="audit" data-svod-audit>
+    <section class="audit-pane" id="audit" data-svod-audit aria-labelledby="auditHeading">
       <div class="pane-head">
-        <h2>Audit log</h2>
+        <h2 id="auditHeading">Audit log</h2>
         <span class="review-tools">
           <span id="auditCount" class="muted"></span>
           <button type="button" id="auditRefresh" class="ghost" aria-label="Refresh audit log">Refresh</button>

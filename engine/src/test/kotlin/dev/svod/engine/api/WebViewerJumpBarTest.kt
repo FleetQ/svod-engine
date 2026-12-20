@@ -57,10 +57,10 @@ class WebViewerJumpBarTest {
     @Test
     fun `the jump bar is the first child of main`() {
         val html = page("/")
-        val main = html.indexOf("<main class=\"grid\">")
+        val main = html.indexOf("<main class=\"grid\"")
         val nav = html.indexOf("<nav class=\"jump-bar\" aria-label=\"Jump to section\">")
         val search = html.indexOf("<section class=\"search-pane\"")
-        assertTrue(main >= 0 && nav > main, "the nav comes after <main class=\"grid\">")
+        assertTrue(main >= 0 && nav > main, "the nav comes after <main class=\"grid\" ...>")
         assertTrue(search > nav, "the nav comes before the search pane")
     }
 
