@@ -25,6 +25,8 @@
   --c3-bg: rgba(198,128,201,0.16); --c3: #d29ad6;
   --c4-bg: rgba(208,150,107,0.16); --c4: #e0b08f;
   --header-h: 52px;
+  /* The one-column jump bar's height: 6px + 33px link + 6px padding + 1px border (57px with 44px touch links). */
+  --jump-h: 46px;
   --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
 }
@@ -104,9 +106,8 @@ body {
 }
 .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane, .audit-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
 /* Jump bar: anchor links to each pane, shown in the one-column layout only. */
-.jump-bar { display: none; }
 .jump-bar {
-  flex-direction: row; gap: 4px; overflow-x: auto; white-space: nowrap; padding: 6px 12px;
+  display: none; gap: 4px; overflow-x: auto; white-space: nowrap; padding: 6px 12px;
   background: var(--bar-bg); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
 }
 .jump-bar a { color: var(--ink-dim); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
@@ -130,7 +131,8 @@ body {
   .grid { grid-template-columns: 1fr; height: auto; }
   .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
   .jump-bar { display: flex; position: sticky; top: var(--header-h); z-index: 4; }
-  .search-pane, .feed-pane, .diff-pane, .review-pane, .conflicts-pane, .trash-pane, .audit-pane { scroll-margin-top: calc(var(--header-h) + 44px); }
+  /* Anchor jumps and revealPane's scrollIntoView stop below both sticky bars, not under them. */
+  html { scroll-padding-top: calc(var(--header-h) + var(--jump-h)); }
   .conflicts .merge3 { grid-template-columns: 1fr; } /* beats the 3-column rule below */
 }
 /* "Back to results" in the note and diff heads: one-column layout only. button.ghost.linkish sets
@@ -392,4 +394,5 @@ button:disabled { opacity: 0.5; cursor: default; }
   /* The back link is a phone control: a 44px hit area that leaves the pane head's layout alone. */
   button.ghost.linkish.back-link { padding: 12px 0; margin: -12px 0 -12px 12px; }
   .jump-bar a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; }
+  :root { --jump-h: 57px; }
 }

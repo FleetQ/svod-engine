@@ -87,11 +87,15 @@ class WebViewerJumpBarTest {
     @Test
     fun `the jump bar shows only in the one-column layout`() {
         val css = page("/style.css")
-        assertTrue(css.contains(".jump-bar { display: none; }"), "hidden by default")
+        assertTrue(block(css, css.indexOf(".jump-bar {")).contains("display: none;"), "hidden by default")
         val media = block(css, css.indexOf("@media (max-width: 1100px)"))
         assertTrue(media.contains(".jump-bar {") && media.contains("display: flex"), "shown in the one-column layout")
         assertTrue(media.contains("position: sticky") && media.contains("top: var(--header-h)"), "sticky under the header")
-        assertTrue(media.contains("scroll-margin-top"), "the sections leave room for the sticky bars")
+        assertTrue(
+            media.contains("scroll-padding-top: calc(var(--header-h) + var(--jump-h))"),
+            "anchor jumps and scrollIntoView leave room for both sticky bars",
+        )
+        assertTrue(css.contains("--jump-h: 46px;") && css.contains("--jump-h: 57px;"), "the jump bar height is set for fine and coarse pointers")
     }
 
     @Test
