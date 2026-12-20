@@ -107,15 +107,16 @@ class AgentPromptPlaybookDocsConsistencyTest {
         val SECTIONS = listOf("Where to put the snippet", "Read-only agent", "Reviewed-write agent", "Multi-vault agent", "Cite sources")
         val WRITE_TOOLS = setOf("write", "edit", "delete", "restore", "move", "promote", "remember", "extract_memories")
 
-        /** Result words the snippets name that are not tool names or arguments. */
-        val RESULT_WORDS = setOf("rate_limited")
+        /** Backticked words the page may name that are neither tool names nor arguments (results, statuses, block fields). */
+        val RESULT_WORDS = setOf("rate_limited", "denied", "conflict", "provisional", "commit")
 
         val TEXT_FENCE = Regex("""(?ms)^```text\n(.*?)^```""")
         val LINK = Regex("""\]\(([^)\s]+)\)""")
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
         val INLINE_CODE = Regex("`([^`\n]+)`")
         val SUBCOMMAND = Regex("""svod-engine\s+([a-z][a-z0-9-]*)""")
-        val IDENT = Regex("""^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$|^[a-z]+(?:[A-Z][a-z0-9]*)+$""")
+        /** Any lowercase-led identifier: single words (`search`), snake_case (`context_pack`) and camelCase (`expectedRevision`). */
+        val IDENT = Regex("""^[a-z][a-zA-Z0-9_]*$""")
 
         /** Tool name -> inputSchema.properties keys, as a stateless tools/list shows them to the agent with [token]. */
         fun fetch(token: String): Map<String, Set<String>> = runBlocking {
@@ -169,14 +170,8 @@ class AgentPromptPlaybookDocsConsistencyTest {
         assertTrue(tokens.isNotEmpty(), "$PAGE names no tool or argument")
         val unknown = tokens.filter { it !in tools && it !in args }.distinct()
         assertTrue(unknown.isEmpty(), "$PAGE names tools or arguments that tools/list does not advertise: $unknown")
-        listOf("context_pack", "expectedRevision").forEach {
+        listOf("context_pack", "search", "read", "write", "remember", "promote", "expectedRevision", "mode", "type", "vault").forEach {
             assertTrue(it in tokens, "$PAGE must name `$it`")
-        }
-        listOf("context_pack", "search", "read", "write", "remember", "promote").forEach {
-            assertTrue(it in tools, "tools/list no longer advertises $it")
-        }
-        listOf("expectedRevision", "mode", "type").forEach {
-            assertTrue(it in args, "tools/list no longer advertises the argument $it")
         }
     }
 

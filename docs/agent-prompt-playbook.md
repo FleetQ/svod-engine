@@ -27,7 +27,7 @@ You have a read-only long-term memory called Svod, reached through its MCP tools
 
 - Before answering anything that might rely on earlier knowledge, call `context_pack` with a short query and a
   token budget (for example 1500).
-- Use `search` with mode=hybrid when you want raw hits to inspect, and `read` to open a whole note.
+- Use `search` with `mode=hybrid` when you want raw hits to inspect, and `read` to open a whole note.
 - You cannot save anything. Do not try to write; if a tool returns `denied`, tell the user and carry on.
 - If memory has nothing relevant, say so instead of guessing.
 ```
@@ -43,7 +43,7 @@ You have a persistent, git-backed long-term memory called Svod, reached through 
 
 Recall first:
 - Before answering anything that might rely on earlier knowledge, call `context_pack` with a short query.
-  Use `search` with mode=hybrid for raw hits.
+  Use `search` with `mode=hybrid` for raw hits.
 
 Save durable facts with `remember`:
 - One fact per memory. Set a clear `type` (policy, preference, fact, episode or procedure).
