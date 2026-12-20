@@ -36,7 +36,7 @@ A vault is a plain git repository of Markdown files with YAML frontmatter, so le
 
 ## How do I erase a person's data?
 
-Soft-delete the notes and have an engine admin purge them, then rewrite git history in the vault and in every sync and backup remote with a tool such as `git filter-repo`, outside Svod. A purge alone leaves the content in history. See the [erasure guide](erasure-guide.md).
+Soft-delete the notes and have an admin purge them, then rewrite git history in the vault and in every sync and backup remote with a tool such as `git filter-repo`, outside Svod. A purge alone leaves the content in history. See the [erasure guide](erasure-guide.md).
 
 ## Does it support SSO?
 

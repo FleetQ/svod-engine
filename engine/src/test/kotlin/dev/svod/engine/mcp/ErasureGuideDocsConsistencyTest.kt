@@ -58,6 +58,8 @@ class ErasureGuideDocsConsistencyTest {
             assertTrue(needle in page, "$PAGE must mention $needle")
         }
         assertTrue("hash chain" in section(page, "What Svod does not do", PAGE).lowercase(), "'What Svod does not do' must mention the hash chain")
+        // SyncEngine.mirror() also pushes a browsable main to the sync remote when syncBranch is unset.
+        assertTrue("‹sync-remote› ‹branch›:refs/heads/main" in page, "$PAGE must force-push the sync remote's main mirror")
         // VaultLint runs only the secret rules, so the guide must not send readers to lint to find a person's data.
         assertTrue("personal-data rules list" !in page, "$PAGE must not claim lint finds personal data")
     }

@@ -10,7 +10,7 @@ Write down every place the vault lives:
 
 - the vault folder on the engine host;
 - the per-vault backup remote, which holds `refs/svod/backup/‹vaultId›` (and a `main` mirror unless `syncBranch` is set);
-- any sync remote, which holds `refs/svod/sync/‹vaultId›` or the plain `syncBranch` when one is set;
+- any sync remote, which holds `refs/svod/sync/‹vaultId›` plus a browsable `main` mirror, or only the plain `syncBranch` when one is set;
 - every other engine that syncs the same vault;
 - people's clones and Obsidian copies of the vault;
 - host or disk backups.
@@ -46,7 +46,7 @@ Delete that bundle once the erasure is verified, because it still holds the data
 
 Soft-delete each note: in the web viewer, with `DELETE /api/v1/file`, or with a WRITER agent's delete. The note moves to `.trash/`.
 
-Then an engine admin purges it: list the trash with `GET /api/v1/trash`, and call `DELETE /api/v1/file` with the `.trash/` path. A purge only adds a `purge:` commit. The content stays in git history; see [Deletion and retention](security-overview.md#deletion-and-retention).
+Then an admin purges it (an editor gets 403): list the trash with `GET /api/v1/trash`, and call `DELETE /api/v1/file` with the `.trash/` path. A purge only adds a `purge:` commit. The content stays in git history; see [Deletion and retention](security-overview.md#deletion-and-retention).
 
 A note that only mentions the person in passing can be edited with a normal write instead of deleted.
 
@@ -76,8 +76,9 @@ Commit ids change. Then replace the history on every remote by force-pushing the
 git -C ‹vault› push --force ‹backup-remote› ‹branch›:refs/svod/backup/‹vaultId›
 git -C ‹vault› push --force ‹backup-remote› ‹branch›:refs/heads/main
 
-# sync remote: the default sync ref, or the plain syncBranch when it is set
+# sync remote: the default sync ref and its main mirror, or the plain syncBranch when it is set
 git -C ‹vault› push --force ‹sync-remote› ‹branch›:refs/svod/sync/‹vaultId›
+git -C ‹vault› push --force ‹sync-remote› ‹branch›:refs/heads/main
 git -C ‹vault› push --force ‹sync-remote› ‹branch›:refs/heads/‹syncBranch›
 ```
 
@@ -100,7 +101,7 @@ The search index under `.svod/index` is derived data and still holds the old tex
 
 - Svod has no built-in history rewrite or erasure command.
 - The agent audit log, `.svod/audit/audit.log`, can hold note paths and detail. Editing it breaks the hash chain that `audit-verify` checks. After a history rewrite, the commit ids it records point to commits that no longer exist.
-- The App API access log, `audit-api.log` in the config directory, records each request's user, method, path, vault and status. It has no hash chain, but Svod does not edit or erase it either.
+- The App API access log, `audit-api.log` in the config directory, records each request's user, method, path, vault, status and client IP address. It has no hash chain, but Svod does not edit or erase it either.
 - Svod cannot reach clones, Obsidian copies, host or disk backups, or model providers that received the text.
 - There is no automatic retention period for notes or logs.
 - This page makes no compliance or certification claim.
