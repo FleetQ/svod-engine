@@ -12,7 +12,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.Path
@@ -25,7 +24,8 @@ import java.nio.file.Path
  *
  * The path depends only on the id and the note text is built deterministically, so a re-run is idempotent: identical
  * notes are `unchanged`, a note that differs locally is `skipped`, never overwritten. Bad lines are reported in
- * `skipped` as `line N: reason` (1-based) and do not abort the import. A single JSON array is refused.
+ * `skipped` as `line N: reason` (1-based, in file order) and do not abort the import. A single JSON array and
+ * pretty-printed JSON (a first line that is a lone `{`) are refused.
  *
  * With `review` each note gets `type` (the line's `type` if it is one of [MemoryExtractor.TYPES], else `fact`) and
  * `status: provisional`, so it waits in the memory review queue. Without it `type` is written only when valid.
@@ -53,6 +53,10 @@ object JsonlImport {
         require(!content.trimStart().startsWith("[")) {
             "jsonl file must have one JSON object per line, not a JSON array (convert it with: jq -c '.[]' in.json > out.jsonl)"
         }
+        // A lone `{` line is never a JSONL record: the file is pretty-printed JSON (jq without -c), not one per line.
+        require(content.lineSequence().firstOrNull { it.isNotBlank() }?.trim() != "{") {
+            "jsonl file must have one JSON object per line, not pretty-printed JSON (write it with: jq -c)"
+        }
 
         val prefix = into.trim('/').let { if (it.isEmpty()) "" else "$it/" }
         val skipped = ArrayList<String>()
@@ -69,11 +73,13 @@ object JsonlImport {
             val obj = el as? JsonObject ?: run { skipped += "line $n: not an object"; return@forEachIndexed }
             val text = (obj["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
             if (text.isNullOrEmpty()) { skipped += "line $n: blank text"; return@forEachIndexed }
-            val idEl = obj["id"] as? JsonPrimitive
+            val idEl = obj["id"]
             val id = when {
                 idEl == null || idEl is JsonNull -> sha256Hex(text).take(16)
+                idEl !is JsonPrimitive -> { skipped += "line $n: unsafe id"; return@forEachIndexed }
                 idEl.isString -> idEl.content
-                idEl.longOrNull != null -> idEl.content
+                // Any JSON integer, also one beyond Long (an unsigned 64-bit id); its digits are the id.
+                idEl.content.toBigIntegerOrNull() != null -> idEl.content
                 else -> { skipped += "line $n: unsafe id"; return@forEachIndexed }
             }
             if (!SAFE_ID.matches(id)) { skipped += "line $n: unsafe id"; return@forEachIndexed }
@@ -83,18 +89,24 @@ object JsonlImport {
 
         val imported = ArrayList<String>()
         val unchanged = ArrayList<String>()
+        val notWritten = ArrayList<String>()
         for (chunk in entries.chunked(CHUNK)) {
             val batch = chunk.map { BatchEntry.Text("$prefix${it.id}.md", noteText(it, review)) }
             val r = engine.writeBatch(batch, author, "import: jsonl, ${batch.size} memories")
-            imported += r.written; unchanged += r.unchanged; skipped += r.skipped
+            imported += r.written; unchanged += r.unchanged; notWritten += r.skipped
         }
-        return ObsidianImport.Result(imported.distinct().sorted(), unchanged.distinct().sorted(), skipped.distinct().sorted())
+        // Bad lines stay in file order (a string sort would put `line 10` before `line 2`), then the sorted write skips.
+        return ObsidianImport.Result(
+            imported.distinct().sorted(),
+            unchanged.distinct().sorted(),
+            skipped + notWritten.distinct().sorted(),
+        )
     }
 
     private class Pending(val id: String, val text: String, val obj: JsonObject)
 
     private fun noteText(p: Pending, review: Boolean): String {
-        val title = str(p.obj["title"]) ?: p.text.lineSequence().first().trim().let { line ->
+        val title = str(p.obj["title"])?.trim() ?: p.text.lineSequence().first().trim().let { line ->
             val cut = line.take(80)
             if (cut.length < line.length && cut.last().isHighSurrogate()) cut.dropLast(1) else cut
         }

@@ -28,7 +28,7 @@ Example:
 {"text": "The staging database is reset every Monday"}
 ```
 
-A line without an `id` gets the first 16 hex characters of the SHA-256 of the trimmed text as its id. A single JSON array is refused: convert it with `jq -c '.[]'`.
+A line without an `id` gets the first 16 hex characters of the SHA-256 of the trimmed text as its id. A single JSON array is refused: convert it with `jq -c '.[]'`. Pretty-printed JSON (one object over several lines) is refused too: write it with `jq -c`.
 
 ## Getting your memories out
 

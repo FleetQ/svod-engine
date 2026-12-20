@@ -96,6 +96,20 @@ class JsonlImportTest {
 
             val e = assertFailsWith<IllegalArgumentException> { JsonlImport.import(file("[{\"text\":\"x\"}]"), engine) }
             assertTrue("jq" in (e.message ?: ""), e.message)
+            val p = assertFailsWith<IllegalArgumentException> { JsonlImport.import(file("{\n  \"text\": \"x\"\n}\n"), engine) }
+            assertTrue("pretty-printed" in (p.message ?: ""), p.message)
+        }
+    }
+
+    @Test
+    fun `big integer ids are kept, object ids are unsafe, bad lines stay in file order`() = runBlocking {
+        val lines = (1..9).map { """{"id":{"x":$it},"text":"Obj $it"}""" } +
+            """{"id":18446744073709551615,"text":"Big"}""" +
+            """{"id":[1],"text":"Arr"}"""
+        engineOn().use { engine ->
+            val r = JsonlImport.import(file(lines.joinToString("\n") + "\n"), engine)
+            assertEquals(listOf("jsonl/18446744073709551615.md"), r.imported)
+            assertEquals((1..9).map { "line $it: unsafe id" } + "line 11: unsafe id", r.skipped)
         }
     }
 }
