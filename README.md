@@ -407,6 +407,8 @@ Principles:
 - If a tool returns `rate_limited` or `denied`, stop and report it; do not retry in a loop.
 ```
 
+For read-only, reviewed-write and multi-vault variants and where to put them (AGENTS.md, CLAUDE.md), see [Agent memory prompt playbook](docs/agent-prompt-playbook.md).
+
 ## The UI interface — local App API
 
 Loopback HTTP/JSON, validated against [`contract/openapi.yaml`](contract/openapi.yaml) (the

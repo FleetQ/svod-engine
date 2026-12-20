@@ -140,3 +140,7 @@ If it fails:
 - A 401 or unauthorized error means the token is wrong.
 - A refused write means the agent is `READ_ONLY`, or its `tools` allowlist leaves out that tool.
 - If the client cannot connect, the engine is not running or a port differs from your config. `svod-engine doctor` shows the ports.
+
+## Next: tell your agent how to use memory
+
+Paste a ready-made snippet into `AGENTS.md`, `CLAUDE.md` or your system prompt: see the [Agent memory prompt playbook](agent-prompt-playbook.md).
