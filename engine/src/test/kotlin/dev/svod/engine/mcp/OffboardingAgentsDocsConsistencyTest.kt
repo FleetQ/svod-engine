@@ -11,7 +11,8 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps docs/offboarding-agents.md honest: sections exist, every `svod-engine` subcommand it names is real and in the
- * CLI help, the checklist order is revoke, revert, verify, doctor check names exist, links resolve, and the entry
+ * CLI help, the checklist order is revoke, revert, verify, the revoke and undo claims match the code, doctor check
+ * names exist, links resolve, and the entry
  * pages link to it.
  */
 class OffboardingAgentsDocsConsistencyTest {
@@ -120,12 +121,24 @@ class OffboardingAgentsDocsConsistencyTest {
     fun `the checklist is ordered and complete`() {
         val check = section(page, "Checklist", PAGE)
         val lower = check.lowercase()
-        listOf("--since", "--apply", "DELETE /api/v1/agents", "DELETE /api/v1/users", "token file", "def").forEach {
+        listOf("--since", "--apply", "DELETE /api/v1/agents", "DELETE /api/v1/users", "token file", "default vault").forEach {
             assertTrue(it.lowercase() in lower, "$PAGE 'Checklist' must mention '$it'")
         }
         assertTrue(lower.indexOf("revoke") in 0 until check.indexOf("undo-agent"), "$PAGE must revoke before undo-agent")
         assertTrue(check.indexOf("undo-agent") < check.indexOf("audit-verify"), "$PAGE must run undo-agent before audit-verify")
         assertTrue(check.indexOf("DELETE /api/v1/agents") < check.indexOf("DELETE /api/v1/users"), "$PAGE must delete agents before the person")
+    }
+
+    @Test
+    fun `revoke and undo claims match the code`() {
+        val main = "engine/src/main/kotlin/dev/svod/engine"
+        val users = Files.readString(repoRoot.resolve("$main/lifecycle/UserController.kt"))
+        assertTrue("bound to agent(s)" in users, "UserController no longer refuses deleting a person with bound agents; update $PAGE")
+        assertTrue("refuses to delete a person who still has bound agents" in page, "$PAGE must say the engine refuses deleting a person with bound agents")
+        assertTrue("@agents.svod.local" in Files.readString(repoRoot.resolve("$main/Main.kt")), "Main.kt no longer uses @agents.svod.local; update $PAGE")
+        assertTrue("@agents.svod.local" in page, "$PAGE must name the unbound agent email `‹agentId›@agents.svod.local`")
+        assertTrue("\"svod-undo\"" in Files.readString(repoRoot.resolve("$main/core/Model.kt")), "undo author is no longer svod-undo; update $PAGE")
+        assertTrue("`svod-undo`" in page, "$PAGE must name the `svod-undo` author")
     }
 
     @Test
