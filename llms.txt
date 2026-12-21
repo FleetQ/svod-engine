@@ -45,6 +45,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Erasure guide](docs/erasure-guide.md): erase a person's data from a vault: find, purge, rewrite git history, rebuild the index, verify
 - [Memory poisoning and prompt injection](docs/memory-poisoning-defense.md): attack scenarios → Svod control → CLI command that checks it
 - [Offboarding a person or agent](docs/offboarding-agents.md): revoke, agent-report, undo-agent, doctor, audit-verify checklist
+- [Incident response: leaked or misbehaving agent token](docs/incident-response.md): revoke, agent-report, undo-agent, audit-verify, evidence-pack timeline
 - [Security policy](SECURITY.md): how to report a vulnerability
 - [FAQ](docs/faq.md): short answers on data location, telemetry, embeddings, licence, backups and leaving
 - [Cost of ownership](docs/cost-of-ownership.md): self-hosted cost drivers and how to compare with hosted memory pricing
