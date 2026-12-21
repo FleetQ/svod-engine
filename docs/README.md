@@ -56,7 +56,7 @@ Pick your role to find the pages to read first, check a term in the glossary, or
 - **`writePaths`**: an optional per-agent list of paths the agent may write to. See [Layered memory](layered-memory.md).
 - **`requireReview`**: the setting that makes an agent's fact, policy and procedure memories wait for approval. See [Quickstart: reviewed memory](quickstart-reviewed-memory.md).
 - **layered memory**: separate org, team and personal vaults read together. See [Layered memory](layered-memory.md).
-- **audit trail**: the per-change git history of a vault, checked by `audit-verify`. See [Compliance controls](compliance-controls.md).
+- **audit trail**: every change is a git commit in the vault. Agent writes and refused calls also go to a hash-chained agent audit log, which `audit-verify` checks. See [Compliance controls](compliance-controls.md).
 - **context pack**: the bundle of relevant memories returned by the `context_pack` tool. See [Agent prompt playbook](agent-prompt-playbook.md).
 
 ## All docs by topic
