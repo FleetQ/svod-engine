@@ -928,7 +928,7 @@ fields (no token or endpoint), and that this README and `llms.txt` link it.
 | `contract/` | OpenAPI spec — single source of truth for all clients. |
 | `dist/` | launchd plist, jpackage/jlink packaging, install + secrets docs. |
 | `examples/` | Reference integrations — start with `examples/web-viewer/`. |
-| `docs/` | Architecture + ADRs. Start at [`docs/architecture.md`](docs/architecture.md) and [`docs/build-order.md`](docs/build-order.md). |
+| `docs/` | Start at the [docs map](docs/README.md) (by role, plus glossary). Architecture + ADRs: [`docs/architecture.md`](docs/architecture.md) and [`docs/build-order.md`](docs/build-order.md). |
 
 For security reviews and questionnaires, see [`docs/security-overview.md`](docs/security-overview.md) and [`docs/security-questionnaire.md`](docs/security-questionnaire.md). For a reviewer question to command map, see [`docs/compliance-controls.md`](docs/compliance-controls.md). To erase a person's data, follow [`docs/erasure-guide.md`](docs/erasure-guide.md). For memory poisoning and prompt-injection threats, see [`docs/memory-poisoning-defense.md`](docs/memory-poisoning-defense.md). When a person or agent leaves, follow [`docs/offboarding-agents.md`](docs/offboarding-agents.md). Short answers to common buyer questions: [`docs/faq.md`](docs/faq.md). For procurement and cost questions, see [`docs/cost-of-ownership.md`](docs/cost-of-ownership.md). To run a time-boxed proof of concept, follow [Evaluate Svod in one day](docs/evaluate-svod.md).
 
