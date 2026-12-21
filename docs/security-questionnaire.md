@@ -112,6 +112,7 @@ graph-summary or memory-extraction LLM, and sync or backup git remotes. Error lo
 with `audit-verify`, revert one agent's changes with `undo-agent`
 ([Deletion and retention](security-overview.md#deletion-and-retention)), and [restore from a backup remote](restore-from-backup.md)
 ([runbook](runbook-central-instance.md#11-per-vault-backup-adr-0014)).
+Step by step: [Incident response runbook](incident-response.md).
 
 ## Certifications
 
