@@ -189,4 +189,5 @@ Fill in one line per step and forward the table to your team.
 - [Security questionnaire](security-questionnaire.md): pre-answered vendor review questions.
 - [Cost of ownership](cost-of-ownership.md): what self-hosting costs.
 - [Sizing a shared engine](sizing.md): tiers, scaling signals and when to split vaults.
+- [Adoption playbook](adoption-playbook.md): the first four weeks after a passed proof of concept.
 - [FAQ](faq.md): short answers to common buyer questions.
