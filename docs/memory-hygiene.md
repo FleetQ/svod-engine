@@ -53,6 +53,18 @@ Lint has 10 checks. A `fail` finding makes the run exit 1; a `warn` finding does
 
 Run lint on every push and `audit-verify` from cron; [Vault CI](vault-ci.md) has the workflow, the pre-push hook, the `FAIL_CHECKS` list that decides which checks fail the build, and a cron line. Keep the weekly human pass for the review queue and for the fixes above.
 
+## Review digest
+
+To get the review queue pushed to you instead of opening the viewer, run `svod-engine review-digest ‹config› --since ‹date› --json`. It lists every note waiting in the Memory review queue with the agent (or person) who made its latest commit, when, how long it has waited, and the oldest wait. It prints only the path, the note type and the needs-review flag, never note text. It never writes, and like lint it runs with the engine stopped. On a host whose engine is running, run it on a fresh `git clone` of the vault remote with the minimal config from [Vault CI](vault-ci.md). Without a since date it lists the whole queue; the pending count and the oldest wait always cover the whole queue.
+
+A cron line that mails the text output:
+
+```
+0 8 * * 1-5  svod-engine review-digest /srv/svod-digest/config.json | mail -s 'svod review queue' team@example.com
+```
+
+The JSON output can be posted to a chat webhook by the same cron line. To query a running engine instead, use `GET /api/v1/memory/review`.
+
 ## What lint does not do
 
 - It does not judge whether a note is true. It finds notes that are old, expired, duplicated or in conflict.

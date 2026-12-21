@@ -19,6 +19,7 @@ import dev.svod.engine.mcp.AuditChainReport
 import dev.svod.engine.mcp.AuditLog
 import dev.svod.engine.mcp.AuditRotateResult
 import dev.svod.engine.memory.AgentReport
+import dev.svod.engine.memory.ReviewDigest
 import dev.svod.engine.memory.FolderDigest
 import dev.svod.engine.memory.RulesExport
 import dev.svod.engine.memory.VaultLint
@@ -104,6 +105,10 @@ import kotlin.system.exitProcess
  * commits, notes created, changed, deleted, moved and restored, notes it last changed that await review and its audit-log
  * outcomes, for the default vault, with the engine stopped; nothing is written (see [AgentReport]).
  *
+ * Review digest: `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--json]` lists the notes waiting in
+ * the Memory review queue with who last changed each, when, and how long it has waited, with the engine stopped;
+ * nothing is written and no note text is printed (see [ReviewDigest]).
+ *
  * Evidence pack: `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]` writes a new dated
  * folder with the doctor, lint, audit-verify and agent-report JSON reports, a manifest.json and SHA256SUMS, with the
  * engine stopped; nothing is written into a vault and no note text is included (see [evidencePackReport]).
@@ -170,6 +175,7 @@ fun main(args: Array<String>) {
         is Command.AuditRotate -> return runAuditRotate(cmd.args)
         is Command.UndoAgent -> return runUndoAgent(cmd.args)
         is Command.AgentReport -> return runAgentReport(cmd.args)
+        is Command.ReviewDigest -> return runReviewDigest(cmd.args)
         is Command.EvidencePack -> return runEvidencePack(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
         is Command.Run -> cmd.configPath
@@ -215,6 +221,7 @@ internal sealed interface Command {
     data class AuditRotate(val args: List<String>) : Command
     data class UndoAgent(val args: List<String>) : Command
     data class AgentReport(val args: List<String>) : Command
+    data class ReviewDigest(val args: List<String>) : Command
     data class EvidencePack(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
@@ -246,6 +253,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "audit-rotate" -> Command.AuditRotate(args.drop(1))
         first == "undo-agent" -> Command.UndoAgent(args.drop(1))
         first == "agent-report" -> Command.AgentReport(args.drop(1))
+        first == "review-digest" -> Command.ReviewDigest(args.drop(1))
         first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
@@ -283,6 +291,8 @@ internal fun usageText(): String = """
     |  svod-engine agent-report <config.json> [--since <date|instant>] [--json]
     |      per agent: commits, notes created, changed, deleted, moved and restored, notes waiting for review and audit-log outcomes; commits by people count as others; never writes (engine stopped)
     |      --json prints one JSON object (summary, agents) instead of text; exits 0 for a report, 2 for usage or vault errors
+    |  svod-engine review-digest <config.json> [--since <date|instant>] [--json]
+    |      list notes waiting in the Memory review queue with the agent that last changed each, its age and the oldest wait, for cron, mail or a chat webhook; --since lists only items changed since then; never writes (engine stopped)
     |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
     |      write a new dated folder in dir with the doctor, lint, audit-verify and agent-report JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine stdio [--url <mcp-url>]
@@ -771,6 +781,110 @@ private fun runAgentReport(rawArgs: List<String>) {
         exitProcess(2)
     } catch (e: Exception) {
         System.err.println("svod-engine agent-report: failed: $e")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/**
+ * Digest of the notes waiting in the Memory review queue of the config's default vault, as lines and exit code 0:
+ * who made each note's latest commit, when, and how long it has waited. [since] (an ISO-8601 date or instant) lists
+ * only items changed since then. Writes nothing and prints no note text.
+ */
+internal fun reviewDigestReport(
+    config: SvodConfig,
+    since: String?,
+    json: Boolean = false,
+    nowEpoch: Long = System.currentTimeMillis() / 1000,
+): Pair<List<String>, Int> {
+    val vault = config.vault()
+    require(Files.isDirectory(vault)) { "vault not found: $vault" }
+    require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
+    val sinceEpoch: Long? = since?.let {
+        try {
+            java.time.Instant.parse(it).epochSecond
+        } catch (_: java.time.format.DateTimeParseException) {
+            try {
+                java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond()
+            } catch (_: java.time.format.DateTimeParseException) {
+                throw IllegalArgumentException("since must be an ISO-8601 date or instant")
+            }
+        }
+    }
+    val unboundByEmail = config.agents.flatMap { a -> undoMatcher(config, a.agentId).emails.map { it to a.agentId } }.toMap()
+    val identify: (dev.svod.engine.core.ChangeEntry) -> String? = { c -> c.agent ?: unboundByEmail[c.authorEmail] }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val digest = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        runBlocking { ReviewDigest.build(engine, identify, sinceEpoch, nowEpoch) }
+    }
+    if (json) {
+        val obj = buildJsonObject {
+            put("command", "review-digest")
+            put("exitCode", 0)
+            putJsonObject("summary") {
+                put("since", since)
+                put("pending", digest.pending)
+                put("shown", digest.items.size)
+                put("oldestWaitDays", digest.oldestWaitDays)
+                put("oldestPath", digest.oldestPath)
+            }
+            putJsonArray("items") {
+                digest.items.forEach { i ->
+                    addJsonObject {
+                        put("path", i.path)
+                        put("type", i.type)
+                        put("needsReview", i.needsReview)
+                        put("agent", i.agent)
+                        put("author", i.author)
+                        put("changedAt", java.time.Instant.ofEpochSecond(i.changedEpoch).toString())
+                        put("waitDays", i.waitDays)
+                    }
+                }
+            }
+        }
+        return listOf(obj.toString()) to 0
+    }
+    val lines = ArrayList<String>()
+    if (digest.pending == 0) {
+        lines += "review-digest: nothing awaits review"
+    } else {
+        lines += "review-digest: ${digest.pending} pending, ${digest.items.size} shown since ${since ?: "start"}, " +
+            "oldest waiting ${digest.oldestWaitDays} days (${digest.oldestPath})"
+        digest.items.forEach { lines += "  ${it.waitDays}d  ${it.agent ?: it.author}  ${it.path}" }
+    }
+    return lines to 0
+}
+
+/** `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--json]`: read-only, engine stopped. */
+private fun runReviewDigest(rawArgs: List<String>) {
+    val usage = "usage: svod-engine review-digest <config.json> [--since <date|instant>] [--json]"
+    val (json, argv) = splitJsonFlag(rawArgs)
+    val flag = argv.indexOf("--since")
+    val since = if (flag >= 0) argv.getOrNull(flag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
+    val args = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
+    if ((flag >= 0 && since == null) || args.size != 1 || args.any { it.startsWith("-") }) {
+        if (flag >= 0 && since == null) System.err.println("svod-engine review-digest: --since needs an ISO date or instant")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        reviewDigestReport(config, since, json)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine review-digest: ${e.message} — stop the engine first (review-digest runs with the engine stopped, or run it on a clone of the vault)")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine review-digest: ${e.message}")
+        exitProcess(2)
+    } catch (e: IllegalStateException) {
+        System.err.println("svod-engine review-digest: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine review-digest: cannot read ${e.message}")
+        exitProcess(2)
+    } catch (e: Exception) {
+        System.err.println("svod-engine review-digest: failed: $e")
         exitProcess(2)
     }
     lines.forEach(::println)
