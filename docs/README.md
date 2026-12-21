@@ -1,6 +1,6 @@
 # Svod docs map
 
-Pick your role to find the pages to read first, check a term in the glossary, or browse everything by topic.
+Pick your role to find the pages to read first, check a term in the glossary, or browse every user-facing page by topic.
 
 ## Start here by role
 
@@ -21,8 +21,8 @@ Pick your role to find the pages to read first, check a term in the glossary, or
 
 ### Operator
 
-1. [Central instance runbook](runbook-central-instance.md): day-to-day operation of a shared engine.
-2. [Deploy the central engine on Debian](deploy-central-engine-debian.md): first install.
+1. [Central instance runbook](runbook-central-instance.md): install and run a shared engine for a team (the verified guide).
+2. [Solo local quickstart](solo-local-quickstart.md): one developer on one machine instead.
 3. [Upgrade](upgrade.md): moving to a newer engine version.
 4. [Restore from backup](restore-from-backup.md): recovering a vault.
 5. [Troubleshooting](troubleshooting.md): symptoms and fixes.
@@ -61,9 +61,13 @@ Pick your role to find the pages to read first, check a term in the glossary, or
 
 ## All docs by topic
 
+Every user-facing page, by topic. Internal working notes (`architecture-*`, `design-*`, `requirements-*`, `test-plan-*` and audit notes) are not listed.
+
+- **Get started**: [Svod in 5 minutes](overview-for-buyers.md), [FAQ](faq.md), [Cost of ownership](cost-of-ownership.md), [Evaluate Svod in one day](evaluate-svod.md), [Quickstart: reviewed memory](quickstart-reviewed-memory.md)
+- **Agents**: [Connect clients](connect-clients.md), [Agent prompt playbook](agent-prompt-playbook.md), [Agent framework integrations](integrations-agent-frameworks.md), [Layered memory](layered-memory.md)
 - **Compare**: [Choosing a memory tool](choose-memory-tool.md), [reviewed memory](compare-reviewed-memory.md), [agentmemory](compare-agentmemory.md), [Basic Memory](compare-basic-memory.md), [Engram](compare-engram.md), [git-first servers](compare-git-first-servers.md), [Hindsight](compare-hindsight.md), [Hypermnesic](compare-hypermnesic.md), [Letta](compare-letta.md), [Medha](compare-medha.md), [Mem0](compare-mem0.md), [Palinode](compare-palinode.md), [small git memory](compare-small-git-memory.md), [Statewave](compare-statewave.md), [Zep](compare-zep.md)
 - **Migrate**: [Basic Memory](migrate-from-basic-memory.md), [ChatGPT and Claude memory](migrate-from-chatgpt-claude-memory.md), [Claude Code memory](migrate-from-claude-code-memory.md), [JSONL](migrate-from-jsonl.md), [Letta](migrate-from-letta.md), [Markdown memory](migrate-from-markdown-memory.md), [Mem0](migrate-from-mem0.md), [Supermemory](migrate-from-supermemory.md), [Zep](migrate-from-zep.md)
-- **Operate**: [Solo local quickstart](solo-local-quickstart.md), [Runbook](runbook-central-instance.md), [Deploy on Debian](deploy-central-engine-debian.md), [Upgrade](upgrade.md), [Restore](restore-from-backup.md), [Troubleshooting](troubleshooting.md), [Memory hygiene](memory-hygiene.md), [Offboarding](offboarding-agents.md), [Vault CI](vault-ci.md), [Obsidian](obsidian.md)
+- **Operate**: [Solo local quickstart](solo-local-quickstart.md), [Runbook](runbook-central-instance.md), [Deploy on Debian](deploy-central-engine-debian.md) (older, in Bulgarian, superseded by the runbook), [Upgrade](upgrade.md), [Restore](restore-from-backup.md), [Troubleshooting](troubleshooting.md), [Memory hygiene](memory-hygiene.md), [Offboarding](offboarding-agents.md), [Vault CI](vault-ci.md), [Obsidian](obsidian.md)
 - **Security**: [Overview](security-overview.md), [Questionnaire](security-questionnaire.md), [Compliance controls](compliance-controls.md), [Memory poisoning defense](memory-poisoning-defense.md), [Erasure guide](erasure-guide.md), [Shared vault security](security-shared-vault.md)
 - **Use cases**: [Coding agent team](use-case-coding-agent-team.md), [Compliance audit](use-case-compliance-audit.md)
 - **Architecture & design notes**: [Architecture](architecture.md), [Build order](build-order.md), [Retrieval quality](retrieval-quality.md), [Performance report](perf-report.md), [Team sharing plan](plan-team-sharing.md), [Architecture decision records](adr/)

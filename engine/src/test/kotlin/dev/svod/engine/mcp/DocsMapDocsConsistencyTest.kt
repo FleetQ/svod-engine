@@ -22,22 +22,19 @@ class DocsMapDocsConsistencyTest {
         Files.readString(pagePath)
     }
 
-    private fun section(text: String, heading: String, name: String, level: String = "## "): String {
+    /** The [heading] section up to the next '## ' or, unless [whole], the next '### ' heading. */
+    private fun section(text: String, heading: String, name: String, level: String = "## ", whole: Boolean = false): String {
         val lines = text.lines()
         val start = lines.indexOfFirst { it.startsWith(level) && it.removePrefix(level).trim().startsWith(heading) }
         assertTrue(start >= 0, "$name has no '$level$heading' section")
-        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") || lines[it].startsWith("### ") } ?: lines.size
+        val end = (start + 1 until lines.size).firstOrNull {
+            lines[it].startsWith("## ") || (!whole && lines[it].startsWith("### "))
+        } ?: lines.size
         return lines.slice(start until end).joinToString("\n")
     }
 
-    /** Whole '## ' section including its '### ' subsections. */
-    private fun wholeSection(text: String, heading: String): String {
-        val lines = text.lines()
-        val start = lines.indexOfFirst { it.startsWith("## ") && it.removePrefix("## ").trim().startsWith(heading) }
-        assertTrue(start >= 0, "$PAGE has no '## $heading' section")
-        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
-        return lines.slice(start until end).joinToString("\n")
-    }
+    /** Whole '## ' section of the page, including its '### ' subsections. */
+    private fun wholeSection(text: String, heading: String): String = section(text, heading, PAGE, whole = true)
 
     private fun isRelative(target: String) = !target.startsWith("http://") && !target.startsWith("https://") &&
         !target.startsWith("mailto:") && !target.startsWith("#")
@@ -73,6 +70,8 @@ class DocsMapDocsConsistencyTest {
             "layered memory", "audit trail", "context pack",
         )
         val CODE_IDENTIFIERS = listOf("requireReview", "writePaths", "superseded_by", "context_pack")
+        /** Internal working notes the topic list deliberately leaves out. */
+        val INTERNAL_PREFIXES = listOf("architecture-", "design-", "requirements-", "test-plan-", "audit-fence-")
 
         val LINK = Regex("""\]\(([^)\s]+)\)""")
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
@@ -99,6 +98,21 @@ class DocsMapDocsConsistencyTest {
             LINK.findAll(section(roles, "Agent author", PAGE, "### ")).any { it.groupValues[1].startsWith("../README.md#the-agent-interface") },
             "Agent author must link the README agent interface anchor",
         )
+        // The Debian guide predates any install and is superseded by the runbook; no role should start there.
+        assertTrue("](deploy-central-engine-debian.md)" !in roles, "$PAGE role paths must point at the runbook, not the superseded Debian guide")
+    }
+
+    @Test
+    fun `the topic list links every user-facing docs page`() {
+        val topics = wholeSection(page, "All docs by topic")
+        val pages = Files.list(docsDir).use { s ->
+            s.map { it.fileName.toString() }
+                .filter { it.endsWith(".md") && it != "README.md" && INTERNAL_PREFIXES.none { p -> it.startsWith(p) } }
+                .sorted().toList()
+        }
+        assertTrue("compare-zep.md" in pages && "migrate-from-zep.md" in pages, "docs/ listing looks wrong: $pages")
+        val missing = pages.filter { "]($it)" !in topics }
+        assertTrue(missing.isEmpty(), "$PAGE '## All docs by topic' does not link: $missing")
     }
 
     @Test
@@ -127,11 +141,17 @@ class DocsMapDocsConsistencyTest {
             assertTrue(Regex("""\*\*`?${Regex.escape(t)}`?\*\*""").containsMatchIn(glossary), "$PAGE Glossary needs a bold entry for '$t'")
         }
         val mainDir = repoRoot.resolve("engine/src/main/kotlin")
-        val sources = Files.walk(mainDir).use { s -> s.filter { it.toString().endsWith(".kt") }.map { Files.readString(it) }.toList() }
-        CODE_IDENTIFIERS.forEach { id ->
-            assertTrue("`$id`" in glossary, "$PAGE Glossary must name `$id` in backticks")
-            assertTrue(sources.any { id in it }, "no engine source mentions '$id'; update $PAGE")
+        CODE_IDENTIFIERS.forEach { id -> assertTrue("`$id`" in glossary, "$PAGE Glossary must name `$id` in backticks") }
+        // One pass over the sources, each file read once, stopping as soon as every identifier is found.
+        val unseen = CODE_IDENTIFIERS.toMutableSet()
+        Files.walk(mainDir).use { s ->
+            val files = s.filter { it.toString().endsWith(".kt") }.iterator()
+            while (unseen.isNotEmpty() && files.hasNext()) {
+                val text = Files.readString(files.next())
+                unseen.removeAll { it in text }
+            }
         }
+        assertTrue(unseen.isEmpty(), "no engine source mentions $unseen; update $PAGE")
         val config = Files.readString(mainDir.resolve("dev/svod/engine/lifecycle/SvodConfig.kt"))
         assertTrue("data class VaultGrant" in config, "SvodConfig no longer has VaultGrant; update $PAGE")
         // grants/VaultGrant belong to people (UserSettings); agents get per-vault roles through their vaults list.
@@ -165,7 +185,9 @@ class DocsMapDocsConsistencyTest {
             val links = LINK.findAll(entry).map { it.groupValues[1].substringBefore('#') }.filter(::isRelative).toList()
             assertTrue(links.isNotEmpty(), "$PAGE Glossary '$term' must link a page")
             links.forEach { target ->
-                assertTrue(id in Files.readString(docsDir.resolve(target).normalize()),
+                val file = docsDir.resolve(target).normalize()
+                assertTrue(Files.isRegularFile(file), "$PAGE Glossary '$term' links $target, which is not a file")
+                assertTrue(id in Files.readString(file),
                     "$PAGE Glossary '$term' links $target, which never mentions '$id'")
             }
         }
