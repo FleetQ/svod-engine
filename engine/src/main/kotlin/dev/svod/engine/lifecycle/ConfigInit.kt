@@ -259,6 +259,28 @@ object ConfigInit {
         appendLine(SYSTEM_PROMPT)
     }
 
+    /** Absolute path for a shell command line, in double quotes when it contains whitespace. */
+    fun shellPath(path: Path): String {
+        val p = path.toAbsolutePath().toString()
+        return if (p.any { it.isWhitespace() }) "\"$p\"" else p
+    }
+
+    /** The short "Next steps" block `init` prints after the client snippets. Plain text; never contacts an engine. */
+    fun nextSteps(configPath: Path, demo: Boolean): String {
+        val p = shellPath(configPath)
+        return buildString {
+            appendLine("Next steps:")
+            appendLine("  1. start the engine: svod-engine $p")
+            appendLine("  2. paste ONE client entry from above into your agent (all clients: docs/connect-clients.md)")
+            appendLine("  3. check the setup: svod-engine doctor $p  (read-only; exits 1 on a failure; fixes in docs/troubleshooting.md)")
+            if (demo) {
+                appendLine("  try: svod-engine lint $p, then open Memory review")
+            } else {
+                appendLine("  try sample notes in a separate folder: svod-engine init ~/svod-demo --demo")
+            }
+        }
+    }
+
     /** Word for word the README's "Ready-to-paste system prompt". */
     val SYSTEM_PROMPT: String = """
         You have a persistent, git-backed memory called Svod, reached through its MCP tools. It is your
