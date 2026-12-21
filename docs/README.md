@@ -48,13 +48,13 @@ Pick your role to find the pages to read first, check a term in the glossary, or
 ## Glossary
 
 - **vault**: a git repository of Markdown notes that holds memory. See [Layered memory](layered-memory.md).
-- **grant**: a per-vault role an agent gets through `grants` (a `VaultGrant` in the config). See [Connect clients](connect-clients.md).
+- **grant**: per-vault access. A person gets it through `users[].grants` (`READER` or `EDITOR` per vault); an agent gets it through its `vaults` list, with a role of `reader`, `writer` or `maintainer` per vault. See [Central instance runbook](runbook-central-instance.md).
 - **review queue**: memories waiting for a person's approval when `requireReview` is on. See [Quickstart: reviewed memory](quickstart-reviewed-memory.md).
 - **supersede**: replace a memory with a newer one, recorded as `superseded_by` on the old note. See [Memory hygiene](memory-hygiene.md).
 - **revoke**: remove an agent's access so its token stops working. See [Offboarding agents](offboarding-agents.md).
 - **agent token**: the secret an agent presents to the engine. See [Connect clients](connect-clients.md).
-- **`writePaths`**: an optional per-agent list of paths the agent may write to. See [Central instance runbook](runbook-central-instance.md).
-- **`requireReview`**: the setting that makes an agent's fact and policy memories wait for approval. See [Quickstart: reviewed memory](quickstart-reviewed-memory.md).
+- **`writePaths`**: an optional per-agent list of paths the agent may write to. See [Layered memory](layered-memory.md).
+- **`requireReview`**: the setting that makes an agent's fact, policy and procedure memories wait for approval. See [Quickstart: reviewed memory](quickstart-reviewed-memory.md).
 - **layered memory**: separate org, team and personal vaults read together. See [Layered memory](layered-memory.md).
 - **audit trail**: the per-change git history of a vault, checked by `audit-verify`. See [Compliance controls](compliance-controls.md).
 - **context pack**: the bundle of relevant memories returned by the `context_pack` tool. See [Agent prompt playbook](agent-prompt-playbook.md).

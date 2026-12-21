@@ -134,6 +134,37 @@ class DocsMapDocsConsistencyTest {
         }
         val config = Files.readString(mainDir.resolve("dev/svod/engine/lifecycle/SvodConfig.kt"))
         assertTrue("data class VaultGrant" in config, "SvodConfig no longer has VaultGrant; update $PAGE")
+        // grants/VaultGrant belong to people (UserSettings); agents get per-vault roles through their vaults list.
+        val userSettings = config.substringAfter("data class UserSettings(").substringBefore(")\n")
+        assertTrue("val grants: List<VaultGrant>" in userSettings, "UserSettings no longer holds grants; update $PAGE")
+        assertTrue("reader` | `writer` | `maintainer" in config, "agent vault roles changed; update $PAGE")
+        val grantLine = glossaryEntry(glossary, "grant")
+        listOf("`users[].grants`", "`READER`", "`EDITOR`", "`vaults`", "`reader`", "`writer`", "`maintainer`").forEach {
+            assertTrue(it in grantLine, "$PAGE Glossary 'grant' must mention $it")
+        }
+        assertTrue("an agent gets it through `grants`" !in grantLine && "agent gets through `grants`" !in grantLine,
+            "$PAGE Glossary 'grant' must not say agents get access through `grants`")
+    }
+
+    @Test
+    fun `each glossary code term links a page that mentions it`() {
+        val glossary = wholeSection(page, "Glossary")
+        val terms = mapOf("grant" to "grants", "writePaths" to "writePaths", "requireReview" to "requireReview",
+            "supersede" to "superseded_by", "context pack" to "context_pack")
+        terms.forEach { (term, id) ->
+            val entry = glossaryEntry(glossary, term)
+            val links = LINK.findAll(entry).map { it.groupValues[1].substringBefore('#') }.filter(::isRelative).toList()
+            assertTrue(links.isNotEmpty(), "$PAGE Glossary '$term' must link a page")
+            links.forEach { target ->
+                assertTrue(id in Files.readString(docsDir.resolve(target).normalize()),
+                    "$PAGE Glossary '$term' links $target, which never mentions '$id'")
+            }
+        }
+    }
+
+    private fun glossaryEntry(glossary: String, term: String): String {
+        return glossary.lines().firstOrNull { Regex("""^- \*\*`?${Regex.escape(term)}`?\*\*""").containsMatchIn(it) }
+            ?: throw AssertionError("$PAGE Glossary has no entry for '$term'")
     }
 
     @Test
