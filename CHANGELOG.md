@@ -7,9 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 A team can sign in to the App API through its OIDC identity provider, and agents can be limited to the folders they may
 write in. Agent audit logs can be rotated without losing the hash chain, and `evidence-pack` collects the reports an
-audit asks for. New importers cover ChatGPT and Claude.ai saved memory, JSON Lines and Mem0 from the CLI, `init --demo`
-seeds a sample vault, and any note can be reverted to an earlier version in one step. A large set of buyer, migration
-and operations guides ships with it.
+audit asks for. New importers cover ChatGPT and Claude.ai saved memory and JSON Lines, `init --demo` seeds a sample vault, and
+any note can be reverted to an earlier version in one step. A large set of buyer, migration and operations guides
+ships with it.
 
 ### Added
 
@@ -22,8 +22,6 @@ and operations guides ships with it.
   imports saved memory from a ChatGPT or Claude.ai export as notes.
 - `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]` (engine stopped) imports a JSON Lines file,
   one note per line.
-- `svod-engine import-mem0 <config.json> <export.json> [into] [--review]` (engine stopped) imports a Mem0 JSON export
-  from the command line, as `POST /api/v1/import` with `format=mem0` already did while the engine runs.
 - `svod-engine init [dir] [--embedder none|onnx-local] --demo` also seeds the new vault with sample notes.
 - `svod-engine lint --orphans` also reports active notes that no other note links to, as warnings that alone keep the
   exit code 0.
@@ -63,13 +61,11 @@ and operations guides ships with it.
 
 ### Docs
 
-- Comparison pages: [Svod vs Mem0](docs/compare-mem0.md), [Letta](docs/compare-letta.md), [Zep](docs/compare-zep.md),
-  [Basic Memory](docs/compare-basic-memory.md), [Engram](docs/compare-engram.md),
-  [Hindsight](docs/compare-hindsight.md), [agentmemory](docs/compare-agentmemory.md) and others, plus
-  [choosing a memory tool](docs/choose-memory-tool.md); the README links them.
-- Migration guides: from [Mem0](docs/migrate-from-mem0.md), [Letta](docs/migrate-from-letta.md),
-  [Zep](docs/migrate-from-zep.md), [Supermemory](docs/migrate-from-supermemory.md),
-  [Basic Memory](docs/migrate-from-basic-memory.md), [Markdown memory](docs/migrate-from-markdown-memory.md),
+- New comparison pages: [Svod vs Engram](docs/compare-engram.md), [Palinode](docs/compare-palinode.md),
+  [git-first memory servers](docs/compare-git-first-servers.md) and
+  [small git-backed memory tools](docs/compare-small-git-memory.md); the README links them.
+- New migration guides: from [Mem0](docs/migrate-from-mem0.md), [Letta](docs/migrate-from-letta.md),
+  [Zep](docs/migrate-from-zep.md), [Markdown memory](docs/migrate-from-markdown-memory.md),
   [Claude Code memory](docs/migrate-from-claude-code-memory.md),
   [ChatGPT and Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md) and
   [JSON Lines](docs/migrate-from-jsonl.md).
