@@ -54,6 +54,11 @@ See [monitoring/README.md](monitoring/README.md).
 An org / team / personal vault layout with a read-only org vault, per-vault agent roles and `writePaths`.
 See [Layered memory](../docs/layered-memory.md).
 
+## Shared engine in a container — `docker-compose/`
+
+A sample config with container paths, file-based secrets and git backup for a shared engine.
+See [docker-compose/README.md](docker-compose/README.md).
+
 ## Agent frameworks
 
 Copy-paste MCP setups for LangGraph / LangChain, the OpenAI Agents SDK, the Vercel AI SDK and Mastra
