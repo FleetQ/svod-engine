@@ -16,10 +16,10 @@ Name one person who owns the Memory review queue for the whole four weeks, and o
 
 ## Week 1: one agent, with review on
 
-Pick one agent and set `"requireReview": true` on it, as in [Quickstart: reviewed memory](quickstart-reviewed-memory.md). Its fact and policy memories then wait in the Memory review queue until a person approves or declines them.
+Pick one agent and set `"requireReview": true` on it, as in [Quickstart: reviewed memory](quickstart-reviewed-memory.md). Its fact, policy and procedure memories then wait in the Memory review queue until a person approves or declines them.
 
 - A person opens Memory review every working day and approves or declines every waiting note.
-- Keep the rollback ready: `svod-engine undo-agent <config.json> <agent> --since <date>` shows what the agent changed since a date, and reverts it when you add the apply flag. It runs with the engine stopped.
+- Keep the rollback ready: `svod-engine undo-agent <config.json> <agent> --since <date>` shows what the agent changed since a date, and reverts it when you add `--apply`. It runs with the engine stopped.
 
 At the end of the week you should have a feel for what this agent writes and how much of it is worth keeping.
 
@@ -40,15 +40,16 @@ Check the result with `svod-engine doctor <config.json>`, then try one write out
 
 Start the weekly routine from [Memory hygiene](memory-hygiene.md). With the engine stopped:
 
-- `svod-engine lint <config.json> --orphans` lists stale notes, notes waiting for review and notes nothing links to.
+- `svod-engine lint <config.json> --orphans` lists stale notes, notes waiting for review longer than a week and notes nothing links to.
 - Clear the review queue.
 - `svod-engine audit-verify <config.json>` checks the audit log of each vault.
+- `svod-engine agent-report <config.json> --since <date> --json` gives, per agent, what it created, changed and left waiting for review. Keep it as the baseline for week 4.
 
-Then put the lint and audit-verify checks in CI, as described in [Vault CI](vault-ci.md), so the routine does not depend on someone remembering it.
+Then automate the checks, as described in [Vault CI](vault-ci.md), so the routine does not depend on someone remembering it: run lint in CI on every push, and run audit-verify from cron on the engine host. The audit log never reaches the git remote, so audit-verify cannot run in CI.
 
 ## Week 4: read the trend, then decide
 
-Run the same two reports you will want to keep, and compare them with week 3:
+With the engine stopped, run the same two reports again and compare them with week 3:
 
 - `svod-engine agent-report <config.json> --since <date> --json` gives, per agent, what it created, changed and left waiting for review.
 - `svod-engine lint <config.json> --orphans --json` gives the lint counts.
@@ -67,7 +68,7 @@ Then make the call, using the metrics below. A reasonable go is: the queue is be
 | `stale` | Lint | Flat or falling |
 | `orphan` | Lint, with `--orphans` | Flat or falling |
 
-The acceptance rate is the number of approved notes divided by approved plus declined notes. No command reports it, so count it by hand in the Memory review queue, for example once a week. A declined note becomes `status: revoked`, so it stays in the vault history.
+The acceptance rate is the number of approved notes divided by approved plus declined notes. No command reports it, so count it by hand: keep a tally as you approve and decline notes in Memory review, since a handled note leaves the queue, and total it once a week. A declined note becomes `status: revoked`, so it stays in the vault history.
 
 A falling acceptance rate means an agent writes things your team does not want. Tighten its `writePaths` or its `tools` before you give it more room.
 
@@ -84,4 +85,5 @@ This page sets no numeric targets, because there is no measured baseline for you
 ## What this page does not cover
 
 - Sizing the engine: see [Sizing a shared engine](sizing.md).
-- Pricing and the security review: see [Security overview](security-overview.md) for the review.
+- Pricing: see [Cost of ownership](cost-of-ownership.md).
+- The security review: see [Security overview](security-overview.md).

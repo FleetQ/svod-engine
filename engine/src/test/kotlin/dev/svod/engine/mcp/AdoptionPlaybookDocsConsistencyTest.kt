@@ -63,6 +63,8 @@ class AdoptionPlaybookDocsConsistencyTest {
         val LINK = Regex("""\]\(([^)\s]+)\)""")
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
         val SUBCOMMAND = Regex("""svod-engine\s+([a-z][a-z0-9-]*)""")
+        /** One `svod-engine <cmd> args...` invocation, args up to the closing backtick or end of line. */
+        val INVOCATION = Regex("""svod-engine\s+([a-z][a-z0-9-]*)([^`\n]*)""")
         val FLAG = Regex("""--[a-z][a-z-]*""")
     }
 
@@ -80,10 +82,8 @@ class AdoptionPlaybookDocsConsistencyTest {
         for (week in WEEKS) {
             val words = SUBCOMMAND.findAll(section(page, week, PAGE)).map { it.groupValues[1] }.distinct().toList()
             assertTrue(words.isNotEmpty(), "$PAGE '$week' must quote at least one svod-engine subcommand")
-            val bad = words.filter {
-                val cmd = parseCommand(arrayOf(it))
-                cmd is Command.Unknown || cmd is Command.Run
-            }
+            // An unrecognised word parses as a config path, so it would start the engine instead.
+            val bad = words.filter { parseCommand(arrayOf(it)) is Command.Run }
             assertTrue(bad.isEmpty(), "$PAGE '$week' names svod-engine subcommands that do not exist: $bad")
             val notInHelp = words.filter { "svod-engine $it" !in usage }
             assertTrue(notInHelp.isEmpty(), "$PAGE '$week' names subcommands missing from the CLI help: $notInHelp")
@@ -93,17 +93,28 @@ class AdoptionPlaybookDocsConsistencyTest {
         assertTrue(bad.isEmpty(), "$PAGE names subcommands missing from the CLI help: $bad")
     }
 
+    /** Flags the CLI help lists for [cmd]: its usage line and the indented description lines under it. */
+    private fun helpFlagsOf(usage: String, cmd: String): Set<String> {
+        val lines = usage.lines().map { it.trim() }
+        val start = lines.indexOfFirst { it == "svod-engine $cmd" || it.startsWith("svod-engine $cmd ") }
+        if (start < 0) return emptySet()
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("svod-engine") } ?: lines.size
+        return lines.slice(start until end).flatMap { l -> FLAG.findAll(l).map { it.value }.toList() }.toSet()
+    }
+
     @Test
-    fun `every lint flag and lint check the page names is real`() {
-        val usageLine = usageText().lines().firstOrNull { "svod-engine lint " in it }
-        assertTrue(usageLine != null, "the CLI help has no svod-engine lint line")
-        val lintFlags = FLAG.findAll(usageLine).map { it.value }.toSet()
-        val commandFlags = page.lines().filter { "svod-engine lint" in it }
-            .flatMap { FLAG.findAll(it.substringAfter("svod-engine lint")).map { m -> m.value }.toList() }
-        assertTrue(commandFlags.isNotEmpty(), "$PAGE uses no svod-engine lint flag")
-        val prose = Regex("""`(--[a-z][a-z-]*)`""").findAll(page).map { it.groupValues[1] }
-        val badFlags = (commandFlags + prose).toSet() - lintFlags
-        assertTrue(badFlags.isEmpty(), "$PAGE uses lint flags that do not exist: $badFlags")
+    fun `every command flag and lint check the page names is real`() {
+        val usage = usageText()
+        val invocations = INVOCATION.findAll(page).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        assertTrue(invocations.any { (cmd, args) -> cmd == "lint" && "--orphans" in args }, "$PAGE uses no svod-engine lint --orphans")
+        val badFlags = invocations.flatMap { (cmd, args) ->
+            val known = helpFlagsOf(usage, cmd)
+            FLAG.findAll(args).map { it.value }.filter { it !in known }.map { "$cmd $it" }.toList()
+        }
+        assertTrue(badFlags.isEmpty(), "$PAGE uses flags the CLI help does not list for that command: $badFlags")
+        val allFlags = FLAG.findAll(usage).map { it.value }.toSet()
+        val prose = Regex("""`(--[a-z][a-z-]*)`""").findAll(page).map { it.groupValues[1] }.toSet()
+        assertTrue((prose - allFlags).isEmpty(), "$PAGE names flags missing from the CLI help: ${prose - allFlags}")
 
         val labels = VaultLint.Kind.entries.map { VaultLint.label(it) }.toSet()
         val metrics = section(page, "Success metrics", PAGE)
@@ -142,7 +153,7 @@ class AdoptionPlaybookDocsConsistencyTest {
                 !Files.exists(file) || (anchor.isNotEmpty() && anchor !in anchorsOf(Files.readString(file)))
             }
         assertTrue(broken.isEmpty(), "$PAGE has broken relative links: $broken")
-        for (n in listOf("evaluate-svod.md", "memory-hygiene.md", "vault-ci.md", "layered-memory.md", "quickstart-reviewed-memory.md", "connect-clients.md", "offboarding-agents.md", "sizing.md", "security-overview.md")) {
+        for (n in listOf("evaluate-svod.md", "memory-hygiene.md", "vault-ci.md", "layered-memory.md", "quickstart-reviewed-memory.md", "connect-clients.md", "offboarding-agents.md", "sizing.md", "cost-of-ownership.md", "security-overview.md")) {
             assertTrue(targets.any { it.startsWith(n) }, "$PAGE must link $n")
         }
     }
