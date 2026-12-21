@@ -93,6 +93,54 @@ class MainCliTest {
     }
 
     @Test
+    fun `review-digest is parsed and listed in the usage`() {
+        assertEquals(
+            Command.ReviewDigest(listOf("c.json", "--since", "2026-01-01", "--json")),
+            parseCommand(arrayOf("review-digest", "c.json", "--since", "2026-01-01", "--json")),
+        )
+        assertTrue("svod-engine review-digest <config.json> [--since <date|instant>] [--json]" in usageText(), usageText())
+    }
+
+    @Test
+    fun `reviewDigestReport refuses a missing vault and a bad since, and prints text and JSON`() {
+        val missing = Files.createTempDirectory("svod-cli-rd-").resolve("nope")
+        val none = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = missing.toString())))
+        assertFailsWith<IllegalArgumentException> { reviewDigestReport(none, null) }
+        assertFalse(Files.exists(missing))
+
+        val vault = Files.createTempDirectory("svod-cli-rd-vault-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val out = engine.write("m.md", "---\nstatus: provisional\ntype: fact\n---\nsecret body words\n", null, Author("bot", "bot@agents.svod.local"))
+                assertTrue(out is WriteOutcome.Success, "$out")
+            }
+        }
+        val cfg = SvodConfig(
+            vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())),
+            agents = listOf(SvodConfig.AgentSettings(token = "t", agentId = "bot", role = "writer")),
+        )
+        assertFailsWith<IllegalArgumentException> { reviewDigestReport(cfg, "yesterday") }
+        val now = System.currentTimeMillis() / 1000 + 3 * 86400
+        val (lines, code) = reviewDigestReport(cfg, null, nowEpoch = now)
+        assertEquals(0, code)
+        assertTrue(lines.first().startsWith("review-digest: 1 pending"), lines.joinToString("\n"))
+        assertTrue(lines.any { it.contains("3d") && it.contains("bot") && it.contains("m.md") }, lines.joinToString("\n"))
+        assertFalse(lines.any { "secret body" in it })
+
+        val (jl, jc) = reviewDigestReport(cfg, null, json = true, nowEpoch = now)
+        assertEquals(0, jc)
+        val obj = Json.parseToJsonElement(jl.single()).jsonObject
+        assertEquals("review-digest", obj["command"]!!.jsonPrimitive.content)
+        val item = obj["items"]!!.jsonArray.single().jsonObject
+        assertEquals("m.md", item["path"]!!.jsonPrimitive.content)
+        assertEquals("bot", item["agent"]!!.jsonPrimitive.content)
+        assertEquals(3, item["waitDays"]!!.jsonPrimitive.int)
+
+        val (none2, _) = reviewDigestReport(cfg, "2999-01-01", nowEpoch = now)
+        assertTrue(none2.first().contains("1 pending") && none2.first().contains("0 shown"), none2.joinToString("\n"))
+    }
+
+    @Test
     fun `agentReportReport refuses a missing vault without creating it`() {
         val missing = Files.createTempDirectory("svod-cli-ar-").resolve("nope")
         val cfg = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = missing.toString())))
