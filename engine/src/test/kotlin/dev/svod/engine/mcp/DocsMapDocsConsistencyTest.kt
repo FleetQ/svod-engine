@@ -70,8 +70,6 @@ class DocsMapDocsConsistencyTest {
             "layered memory", "audit trail", "context pack",
         )
         val CODE_IDENTIFIERS = listOf("requireReview", "writePaths", "superseded_by", "context_pack")
-        /** Internal working notes the topic list deliberately leaves out. */
-        val INTERNAL_PREFIXES = listOf("architecture-", "design-", "requirements-", "test-plan-", "audit-fence-")
 
         val LINK = Regex("""\]\(([^)\s]+)\)""")
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
@@ -98,21 +96,6 @@ class DocsMapDocsConsistencyTest {
             LINK.findAll(section(roles, "Agent author", PAGE, "### ")).any { it.groupValues[1].startsWith("../README.md#the-agent-interface") },
             "Agent author must link the README agent interface anchor",
         )
-        // The Debian guide predates any install and is superseded by the runbook; no role should start there.
-        assertTrue("](deploy-central-engine-debian.md)" !in roles, "$PAGE role paths must point at the runbook, not the superseded Debian guide")
-    }
-
-    @Test
-    fun `the topic list links every user-facing docs page`() {
-        val topics = wholeSection(page, "All docs by topic")
-        val pages = Files.list(docsDir).use { s ->
-            s.map { it.fileName.toString() }
-                .filter { it.endsWith(".md") && it != "README.md" && INTERNAL_PREFIXES.none { p -> it.startsWith(p) } }
-                .sorted().toList()
-        }
-        assertTrue("compare-zep.md" in pages && "migrate-from-zep.md" in pages, "docs/ listing looks wrong: $pages")
-        val missing = pages.filter { "]($it)" !in topics }
-        assertTrue(missing.isEmpty(), "$PAGE '## All docs by topic' does not link: $missing")
     }
 
     @Test

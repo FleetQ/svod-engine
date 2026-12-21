@@ -1,6 +1,6 @@
 # Svod docs map
 
-Pick your role to find the pages to read first, check a term in the glossary, or browse every user-facing page by topic.
+Pick your role to find the pages to read first, check a term in the glossary, or browse the docs by topic.
 
 ## Start here by role
 
@@ -61,7 +61,7 @@ Pick your role to find the pages to read first, check a term in the glossary, or
 
 ## All docs by topic
 
-Every user-facing page, by topic. Internal working notes (`architecture-*`, `design-*`, `requirements-*`, `test-plan-*` and audit notes) are not listed.
+Pages by topic. Internal working notes (requirements, architecture, design and test plans) are grouped last.
 
 - **Get started**: [Svod in 5 minutes](overview-for-buyers.md), [FAQ](faq.md), [Cost of ownership](cost-of-ownership.md), [Evaluate Svod in one day](evaluate-svod.md), [Quickstart: reviewed memory](quickstart-reviewed-memory.md)
 - **Agents**: [Connect clients](connect-clients.md), [Agent prompt playbook](agent-prompt-playbook.md), [Agent framework integrations](integrations-agent-frameworks.md), [Layered memory](layered-memory.md)
@@ -70,4 +70,8 @@ Every user-facing page, by topic. Internal working notes (`architecture-*`, `des
 - **Operate**: [Solo local quickstart](solo-local-quickstart.md), [Runbook](runbook-central-instance.md), [Deploy on Debian](deploy-central-engine-debian.md) (older, in Bulgarian, superseded by the runbook), [Upgrade](upgrade.md), [Restore](restore-from-backup.md), [Troubleshooting](troubleshooting.md), [Memory hygiene](memory-hygiene.md), [Offboarding](offboarding-agents.md), [Vault CI](vault-ci.md), [Obsidian](obsidian.md)
 - **Security**: [Overview](security-overview.md), [Questionnaire](security-questionnaire.md), [Compliance controls](compliance-controls.md), [Memory poisoning defense](memory-poisoning-defense.md), [Erasure guide](erasure-guide.md), [Shared vault security](security-shared-vault.md)
 - **Use cases**: [Coding agent team](use-case-coding-agent-team.md), [Compliance audit](use-case-compliance-audit.md)
-- **Architecture & design notes**: [Architecture](architecture.md), [Build order](build-order.md), [Retrieval quality](retrieval-quality.md), [Performance report](perf-report.md), [Team sharing plan](plan-team-sharing.md), [Architecture decision records](adr/)
+- **Architecture & design notes**: [Architecture](architecture.md), [Build order](build-order.md), [Retrieval quality](retrieval-quality.md), [Performance report](perf-report.md), [Team sharing plan](plan-team-sharing.md), [Architecture decision records](adr/), [Audit fence 2026-12-06](audit-fence-2026-12-06.md)
+  - Requirements: [hosted team vault](requirements-hosted-team-vault.md), [multi-vault import](requirements-multivault-import.md), [shared vault](requirements-shared-vault.md)
+  - Architecture: [EverMind borrow](architecture-evermind-borrow.md), [GraphRAG](architecture-graphrag.md), [hardening](architecture-hardening.md), [Memo borrow](architecture-memo-borrow.md), [memory system](architecture-memory-system.md), [multi-vault import](architecture-multivault-import.md), [OpenViking borrow](architecture-openviking-borrow.md), [retrieval quality](architecture-retrieval-quality.md), [search latency](architecture-search-latency.md), [shared vault hardening](architecture-shared-vault-hardening.md), [shared vault](architecture-shared-vault.md), [Supermemory borrow](architecture-supermemory-borrow.md), [web viewer UX](architecture-web-viewer-ux.md)
+  - Design: [EverMind borrow](design-evermind-borrow.md), [GraphRAG](design-graphrag.md), [hardening](design-hardening.md), [hosted team vault](design-hosted-team-vault.md), [improvements](design-improvements.md), [improvements v2](design-improvements-v2.md), [Memo borrow](design-memo-borrow.md), [memory system](design-memory-system.md), [OpenViking borrow](design-openviking-borrow.md), [retrieval quality](design-retrieval-quality.md), [shared vault hardening](design-shared-vault-hardening.md), [shared vault](design-shared-vault.md), [Supermemory borrow](design-supermemory-borrow.md), [web viewer UX](design-web-viewer-ux.md)
+  - Test plans: [EverMind borrow](test-plan-evermind-borrow.md), [GraphRAG](test-plan-graphrag.md), [hardening](test-plan-hardening.md), [Memo borrow](test-plan-memo-borrow.md), [memory system](test-plan-memory-system.md), [multi-vault import](test-plan-multivault-import.md), [OpenViking borrow](test-plan-openviking-borrow.md), [retrieval quality](test-plan-retrieval-quality.md), [search latency](test-plan-search-latency.md), [shared vault hardening](test-plan-shared-vault-hardening.md), [shared vault](test-plan-shared-vault.md), [Supermemory borrow](test-plan-supermemory-borrow.md), [web viewer UX](test-plan-web-viewer-ux.md)
