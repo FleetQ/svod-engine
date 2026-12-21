@@ -197,6 +197,68 @@ class ConfigInitTest {
         assertEquals("Bearer tok-123", decoded["headers"]!!.jsonObject["Authorization"]!!.jsonPrimitive.content)
     }
 
+    @Test
+    fun `next steps name the real config path in the start and doctor commands`() {
+        val result = ConfigInit.write(Files.createTempDirectory("svod-init"))
+        val p = result.configPath.toAbsolutePath().toString()
+        val text = ConfigInit.nextSteps(result.configPath, demo = false)
+        assertTrue("svod-engine $p" in text, text)
+        assertTrue("svod-engine doctor $p" in text, text)
+    }
+
+    @Test
+    fun `next steps quote a config path with spaces`() {
+        val dir = Files.createTempDirectory("svod-init").resolve("with space")
+        val result = ConfigInit.write(dir)
+        val p = result.configPath.toAbsolutePath().toString()
+        val text = ConfigInit.nextSteps(result.configPath, demo = false)
+        assertTrue("svod-engine doctor \"$p\"" in text, text)
+    }
+
+    @Test
+    fun `next steps run doctor and lint before starting the engine and quote shell metacharacters`() {
+        val dir = Files.createTempDirectory("svod-init").resolve("a&b(c)")
+        val result = ConfigInit.write(dir)
+        val p = result.configPath.toAbsolutePath().toString()
+        val lines = ConfigInit.nextSteps(result.configPath, demo = true).lines()
+        val start = lines.indexOfFirst { "svod-engine \"$p\"" in it }
+        assertTrue(start >= 0, lines.joinToString("\n"))
+        assertTrue(lines.indexOfFirst { "svod-engine doctor \"$p\"" in it } in 0 until start, lines.joinToString("\n"))
+        assertTrue(lines.indexOfFirst { "svod-engine lint \"$p\"" in it } in 0 until start, lines.joinToString("\n"))
+    }
+
+    @Test
+    fun `next steps suggest --demo only when init ran without it`() {
+        val result = ConfigInit.write(Files.createTempDirectory("svod-init"))
+        val p = result.configPath.toAbsolutePath().toString()
+        val without = ConfigInit.nextSteps(result.configPath, demo = false).lines()
+        val hint = without.single { "init" in it && "--demo" in it }
+        assertFalse(result.configPath.parent.toString() in hint, hint)
+        val with = ConfigInit.nextSteps(result.configPath, demo = true)
+        assertFalse("--demo" in with, with)
+        assertTrue("svod-engine lint $p" in with, with)
+    }
+
+    @Test
+    fun `next steps link docs that exist and name real subcommands`() {
+        val text = listOf(false, true).joinToString("\n") { ConfigInit.nextSteps(java.nio.file.Paths.get("/tmp/svod/config.json"), demo = it) }
+        val engineDir = java.nio.file.Paths.get(System.getProperty("svod.projectDir") ?: System.getProperty("user.dir"))
+        val repoRoot = engineDir.toAbsolutePath().parent
+        val docs = Regex("""docs/[\w.-]+\.md""").findAll(text).map { it.value }.toList()
+        assertTrue(docs.isNotEmpty(), text)
+        for (d in docs) assertTrue(Files.exists(repoRoot.resolve(d)), "$d does not exist")
+        val words = Regex("""svod-engine ([a-z][a-z-]*)""").findAll(text).map { it.groupValues[1] }.toList()
+        assertTrue(words.isNotEmpty(), text)
+        for (w in words) {
+            val cmd = dev.svod.engine.parseCommand(arrayOf(w))
+            assertTrue(
+                cmd !is dev.svod.engine.Command.Run && cmd !is dev.svod.engine.Command.Unknown &&
+                    cmd != dev.svod.engine.Command.Help && cmd != dev.svod.engine.Command.Version,
+                "'$w' is not a real subcommand",
+            )
+        }
+    }
+
     private fun sample(): SvodConfig = ConfigInit.generate(Files.createTempDirectory("svod-init"), "none", "tok-123")
 
     private fun server(json: String, root: String) =
