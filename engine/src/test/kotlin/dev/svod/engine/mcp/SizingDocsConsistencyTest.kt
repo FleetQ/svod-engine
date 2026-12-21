@@ -75,7 +75,8 @@ class SizingDocsConsistencyTest {
 
     @Test
     fun `every figure the page cites is in the perf report`() {
-        val report = read("docs/perf-report.md")
+        // Compare whole figures, not substrings: "2 ms" must not pass because the report has "0.62 ms".
+        val report = FIGURE.findAll(read("docs/perf-report.md")).map { it.value }.toSet()
         val figures = FIGURE.findAll(page).map { it.value }.toSet()
         for (f in listOf("15.9 notes/sec", "6.1 notes/sec", "0.62 ms", "3.89 ms", "10.09 ms", "12.8 MB", "2.6 KB/note")) {
             assertTrue(f in figures, "$PAGE must cite $f")
@@ -92,9 +93,12 @@ class SizingDocsConsistencyTest {
         for (a in listOf("SvodWriteQueueBacklog", "SvodWriteLatencyHigh", "SvodIndexNotSynced", "SvodEmbeddingError")) {
             assertTrue(a in alerts, "$PAGE must name $a")
         }
-        val badAlerts = alerts.filter { "alert: $it" !in rules }
+        // Compare whole names, not substrings: "svod_queue" must not pass because the rules have "svod_queue_depth".
+        val ruleAlerts = Regex("""alert:\s*(\w+)""").findAll(rules).map { it.groupValues[1] }.toSet()
+        val ruleMetrics = METRIC.findAll(rules).map { it.value }.toSet()
+        val badAlerts = alerts.filter { it !in ruleAlerts }
         assertTrue(badAlerts.isEmpty(), "$PAGE names alerts that svod-alerts.yml lacks: $badAlerts")
-        val badMetrics = metrics.filter { it !in rules }
+        val badMetrics = metrics.filter { it !in ruleMetrics }
         assertTrue(badMetrics.isEmpty(), "$PAGE names metrics that svod-alerts.yml lacks: $badMetrics")
     }
 

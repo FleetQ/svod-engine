@@ -35,9 +35,9 @@ Notes on every tier:
 
 - **Search and heap** were not the limit at the measured scale.
 - **Writes** are serialised through one actor, and each write is one git commit. Write rate and bulk imports are what to plan for. See the bottlenecks in [the performance report](perf-report.md#bottlenecks).
-- **Embeddings.** `onnx-local` runs on the engine host's CPU with no per-call fee. `remote-openai` bills tokens per note, and again for a full re-embed on upgrade. See [embeddings in cost of ownership](cost-of-ownership.md#embeddings) and [the upgrade guide](upgrade.md).
+- **Embeddings.** `onnx-local` runs on the engine host's CPU with no per-call fee. `remote-openai` bills tokens per note, and again for a full re-embed when an upgrade changes the index schema or you change the embedding model. See [embeddings in cost of ownership](cost-of-ownership.md#embeddings) and [the upgrade guide](upgrade.md).
 - **Disk** grows with note text plus git history. The index can be rebuilt from the vault.
-- **Bulk imports** are many separate commits. Batch them and run them off peak.
+- **Bulk imports.** The built-in importers write one commit per batch. Loading notes through separate write calls makes one commit per note, so prefer the importers and run large imports off peak.
 
 ## Signals to scale on
 
@@ -46,20 +46,20 @@ The example Prometheus rules in [the monitoring examples](../examples/monitoring
 | Signal | Alert and metric | What it means |
 |---|---|---|
 | Queue depth | `SvodWriteQueueBacklog` (`svod_queue_depth`) | Writers are waiting on the single write actor. |
-| Write latency | `SvodWriteLatencyHigh` (`svod_write_latency_avg_ms`) | Each write is slow, which the report ties to vault size. |
+| Write latency | `SvodWriteLatencyHigh` (`svod_write_latency_avg_ms`) | Writes are slow on average since engine start, which the report ties to vault size. The value is cumulative, so it reacts slowly. |
 | Index sync | `SvodIndexNotSynced` (`svod_index_synced`) | The index is behind the vault. |
 | Embedding | `SvodEmbeddingError` | The embedder is failing. Check the embedding backend. |
 
-Two more signals have no alert:
+Two more signals have no alert or metric, so measure them yourself:
 
-- **Search latency.** Compare your own p95 with the measured 3.89 ms. A steady climb well above it means measure again.
+- **Search latency.** Time searches from your client and compare your own p95 with the measured 3.89 ms. A steady climb well above it means measure again.
 - **Lint findings.** A rising count of findings means the vault is growing faster than it is reviewed. See [memory hygiene](memory-hygiene.md).
 
 ## When a vault outgrows one engine
 
 1. **Split by team or project** into separate vaults, using layered memory: an org layer, team layers and personal layers. Keep the org vault read-only and limit each agent with `writePaths`. See [layered memory](layered-memory.md).
 2. **Run more engines**, or one central instance, as described in [the central instance runbook](runbook-central-instance.md).
-3. **Batch bulk imports** so they do not compete with interactive writes.
+3. **Use the built-in importers for bulk loads**, off peak, so they do not compete with interactive writes.
 
 Smaller vaults keep each git commit cheaper, which is the cost the report found growing with vault size.
 
@@ -67,7 +67,7 @@ Smaller vaults keep each git commit cheaper, which is the cost the report found 
 
 The following were not measured, so measure on your own hardware and vault:
 
-- Concurrent agents. The only concurrency run was a 64-writer burst of write calls.
+- Concurrent agents. The write runs used an 8-way writer pool and the queue check was a 64-writer burst of write calls; neither modelled agents mixing reads and writes.
 - ONNX or Ollama embedding in the write path. The run was keyword-only.
 - Disk use per note, including git history.
 - Hosts other than macOS.
