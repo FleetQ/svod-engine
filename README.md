@@ -544,6 +544,8 @@ Requires a JDK (20 used here; the Gradle wrapper is committed).
 
 Want agent writes to wait for a person first? Follow [Agent memory with human review in 10 minutes](docs/quickstart-reviewed-memory.md).
 
+Just you, on one machine? Follow [Svod for one developer in 5 minutes](docs/solo-local-quickstart.md).
+
 Fastest start: let the engine write the config for you, then run with it.
 
 ```sh
