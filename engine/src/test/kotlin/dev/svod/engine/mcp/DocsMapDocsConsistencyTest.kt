@@ -1,0 +1,146 @@
+package dev.svod.engine.mcp
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * Keeps docs/README.md (the docs map) honest: sections, one subsection per role with links, its own relative links
+ * and anchors, glossary terms against the code, and the entry links. Covers only this page.
+ */
+class DocsMapDocsConsistencyTest {
+
+    private val engineDir: Path = Paths.get(System.getProperty("svod.projectDir") ?: System.getProperty("user.dir"))
+    private val repoRoot: Path = engineDir.toAbsolutePath().parent
+    private val docsDir: Path = repoRoot.resolve("docs")
+    private val pagePath: Path = repoRoot.resolve(PAGE)
+
+    private val page: String by lazy {
+        assertTrue(Files.exists(pagePath), "$PAGE does not exist")
+        Files.readString(pagePath)
+    }
+
+    private fun section(text: String, heading: String, name: String, level: String = "## "): String {
+        val lines = text.lines()
+        val start = lines.indexOfFirst { it.startsWith(level) && it.removePrefix(level).trim().startsWith(heading) }
+        assertTrue(start >= 0, "$name has no '$level$heading' section")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") || lines[it].startsWith("### ") } ?: lines.size
+        return lines.slice(start until end).joinToString("\n")
+    }
+
+    /** Whole '## ' section including its '### ' subsections. */
+    private fun wholeSection(text: String, heading: String): String {
+        val lines = text.lines()
+        val start = lines.indexOfFirst { it.startsWith("## ") && it.removePrefix("## ").trim().startsWith(heading) }
+        assertTrue(start >= 0, "$PAGE has no '## $heading' section")
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].startsWith("## ") } ?: lines.size
+        return lines.slice(start until end).joinToString("\n")
+    }
+
+    private fun isRelative(target: String) = !target.startsWith("http://") && !target.startsWith("https://") &&
+        !target.startsWith("mailto:") && !target.startsWith("#")
+
+    private fun anchorsOf(file: Path): Set<String> {
+        var inFence = false
+        val seen = mutableMapOf<String, Int>()
+        val anchors = mutableSetOf<String>()
+        Files.readAllLines(file).forEach { line ->
+            if (line.trimStart().startsWith("```")) {
+                inFence = !inFence
+                return@forEach
+            }
+            if (inFence) return@forEach
+            val heading = HEADING.matchEntire(line) ?: return@forEach
+            val slug = heading.groupValues[1].trim().lowercase()
+                .filter { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' }
+                .replace(' ', '-')
+            val n = seen.getOrDefault(slug, 0)
+            seen[slug] = n + 1
+            anchors += if (n == 0) slug else "$slug-$n"
+        }
+        return anchors
+    }
+
+    private companion object {
+        const val PAGE = "docs/README.md"
+        const val LINK_FROM_ROOT = "](docs/README.md)"
+
+        val ROLES = listOf("Buyer", "Evaluator", "Operator", "Agent author", "Security reviewer")
+        val TERMS = listOf(
+            "vault", "grant", "review queue", "supersede", "revoke", "agent token", "writePaths", "requireReview",
+            "layered memory", "audit trail", "context pack",
+        )
+        val CODE_IDENTIFIERS = listOf("requireReview", "writePaths", "superseded_by", "context_pack")
+
+        val LINK = Regex("""\]\(([^)\s]+)\)""")
+        val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
+    }
+
+    @Test
+    fun `the page exists and has the expected sections`() {
+        assertTrue(page.lines().first().startsWith("# "), "$PAGE must start with an H1")
+        val headings = page.lines().filter { it.startsWith("## ") }.map { it.removePrefix("## ").trim() }
+        listOf("Start here by role", "Glossary", "All docs by topic").forEach { s ->
+            assertTrue(headings.any { it.startsWith(s) }, "$PAGE is missing '## $s'")
+        }
+    }
+
+    @Test
+    fun `every role has a section with links`() {
+        val roles = wholeSection(page, "Start here by role")
+        ROLES.forEach { role ->
+            val sub = section(roles, role, "$PAGE role section", "### ")
+            val links = LINK.findAll(sub).map { it.groupValues[1] }.filter(::isRelative).toList()
+            assertTrue(links.size >= 2, "$PAGE '### $role' needs at least two relative links, has ${links.size}")
+        }
+        assertTrue(
+            LINK.findAll(section(roles, "Agent author", PAGE, "### ")).any { it.groupValues[1].startsWith("../README.md#the-agent-interface") },
+            "Agent author must link the README agent interface anchor",
+        )
+    }
+
+    @Test
+    fun `every relative link on the page resolves`() {
+        val targets = LINK.findAll(page).map { it.groupValues[1].trim() }.filter(::isRelative).toList()
+        assertTrue(targets.isNotEmpty(), "$PAGE has no relative links")
+        val broken = mutableListOf<String>()
+        val anchorCache = mutableMapOf<Path, Set<String>>()
+        targets.forEach { target ->
+            val file = target.substringBefore('#')
+            val anchor = target.substringAfter('#', "")
+            val resolved = docsDir.resolve(file).normalize()
+            if (!Files.exists(resolved)) {
+                broken += "$target (no file)"
+            } else if (anchor.isNotEmpty() && file.endsWith(".md") && anchor !in anchorCache.getOrPut(resolved) { anchorsOf(resolved) }) {
+                broken += "$target (no heading '#$anchor')"
+            }
+        }
+        assertTrue(broken.isEmpty(), "$PAGE has broken relative links: $broken")
+    }
+
+    @Test
+    fun `the glossary defines the core terms and they match the code`() {
+        val glossary = wholeSection(page, "Glossary")
+        TERMS.forEach { t ->
+            assertTrue(Regex("""\*\*`?${Regex.escape(t)}`?\*\*""").containsMatchIn(glossary), "$PAGE Glossary needs a bold entry for '$t'")
+        }
+        val mainDir = repoRoot.resolve("engine/src/main/kotlin")
+        val sources = Files.walk(mainDir).use { s -> s.filter { it.toString().endsWith(".kt") }.map { Files.readString(it) }.toList() }
+        CODE_IDENTIFIERS.forEach { id ->
+            assertTrue("`$id`" in glossary, "$PAGE Glossary must name `$id` in backticks")
+            assertTrue(sources.any { id in it }, "no engine source mentions '$id'; update $PAGE")
+        }
+        val config = Files.readString(mainDir.resolve("dev/svod/engine/lifecycle/SvodConfig.kt"))
+        assertTrue("data class VaultGrant" in config, "SvodConfig no longer has VaultGrant; update $PAGE")
+    }
+
+    @Test
+    fun `the page is linked from README and llms txt`() {
+        val readme = Files.readString(repoRoot.resolve("README.md"))
+        assertTrue(LINK_FROM_ROOT in section(readme, "Layout", "README"), "README '## Layout' must link $LINK_FROM_ROOT")
+        val llms = Files.readString(repoRoot.resolve("llms.txt"))
+        assertTrue(LINK_FROM_ROOT in section(llms, "Docs", "llms.txt"), "llms.txt '## Docs' must link $LINK_FROM_ROOT")
+    }
+}
