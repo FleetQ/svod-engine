@@ -78,18 +78,18 @@ class AdoptionPlaybookDocsConsistencyTest {
 
     @Test
     fun `every week names a real svod-engine subcommand`() {
-        val usage = usageText()
+        // exact subcommand words from the help's usage lines, so a prefix such as `audit` does not match `audit-verify`
+        val helpCommands = usageText().lines().map { it.trim() }.filter { it.startsWith("svod-engine ") }
+            .map { it.removePrefix("svod-engine ").substringBefore(' ') }.toSet()
         for (week in WEEKS) {
             val words = SUBCOMMAND.findAll(section(page, week, PAGE)).map { it.groupValues[1] }.distinct().toList()
             assertTrue(words.isNotEmpty(), "$PAGE '$week' must quote at least one svod-engine subcommand")
             // An unrecognised word parses as a config path, so it would start the engine instead.
             val bad = words.filter { parseCommand(arrayOf(it)) is Command.Run }
             assertTrue(bad.isEmpty(), "$PAGE '$week' names svod-engine subcommands that do not exist: $bad")
-            val notInHelp = words.filter { "svod-engine $it" !in usage }
-            assertTrue(notInHelp.isEmpty(), "$PAGE '$week' names subcommands missing from the CLI help: $notInHelp")
         }
         val all = SUBCOMMAND.findAll(page).map { it.groupValues[1] }.distinct().toList()
-        val bad = all.filter { "svod-engine $it" !in usage }
+        val bad = all.filter { it !in helpCommands }
         assertTrue(bad.isEmpty(), "$PAGE names subcommands missing from the CLI help: $bad")
     }
 

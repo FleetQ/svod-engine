@@ -27,12 +27,12 @@ At the end of the week you should have a feel for what this agent writes and how
 
 Give every agent its own token, as described in [Connect clients](connect-clients.md). Agents that share a token cannot be told apart in the audit log or in the agent report.
 
-Then narrow each agent in its config entry, as described in [Layered memory](layered-memory.md):
+Then narrow each agent in its config entry:
 
-- Per-vault roles in the agent's `vaults` list, so an agent only has the access its job needs.
-- `writePaths`, so every write tool refuses a path outside the folders the agent works in.
-- The `tools` allowlist, so the agent is only offered the tools it needs.
-- Optionally `expiresAt` for a temporary agent, such as a contractor's or a one-month pilot's. From that instant the token is refused.
+- Per-vault roles in the agent's `vaults` list, so an agent only has the access its job needs. See [Layered memory](layered-memory.md).
+- `writePaths`, so every write tool refuses a path outside the folders the agent works in. See [Layered memory](layered-memory.md).
+- The `tools` allowlist, so the agent is only offered the tools it needs. See [Connecting an LLM agent](../README.md#connecting-an-llm-agent) in the README.
+- Optionally `expiresAt` for a temporary agent, such as a contractor's or a one-month pilot's. From that instant the token is refused. See [Offboarding agents](offboarding-agents.md).
 
 Check the result with `svod-engine doctor <config.json>`, then try one write outside an agent's `writePaths` and confirm it is refused.
 
@@ -40,10 +40,12 @@ Check the result with `svod-engine doctor <config.json>`, then try one write out
 
 Start the weekly routine from [Memory hygiene](memory-hygiene.md). With the engine stopped:
 
-- `svod-engine lint <config.json> --orphans` lists stale notes, notes waiting for review longer than a week and notes nothing links to.
+- `svod-engine lint <config.json> --orphans --json` lists stale notes, notes waiting for review longer than a week and notes nothing links to.
 - Clear the review queue.
 - `svod-engine audit-verify <config.json>` checks the audit log of each vault.
-- `svod-engine agent-report <config.json> --since <date> --json` gives, per agent, what it created, changed and left waiting for review. Keep it as the baseline for week 4.
+- `svod-engine agent-report <config.json> --since <date> --json` gives, per agent, what it created, changed and left waiting for review.
+
+Keep the lint and agent-report output as the baseline for week 4.
 
 Then automate the checks, as described in [Vault CI](vault-ci.md), so the routine does not depend on someone remembering it: run lint in CI on every push, and run audit-verify from cron on the engine host. The audit log never reaches the git remote, so audit-verify cannot run in CI.
 

@@ -9,7 +9,9 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -108,9 +110,9 @@ class TeamSharingTest {
                 for (a in fx.agents.filter { it.mayWrite }) {
                     assertEquals(a.mayPromote, fx.node.engine.read("kept/${a.id}.md") != null, "promote result for ${a.id}")
                 }
-                // the write actor may still be finishing the last task: wait for it to drain, then assert
-                kotlinx.coroutines.withTimeout(20_000) { while (fx.node.engine.queueDepth() != 0) kotlinx.coroutines.delay(20) }
-                assertEquals(0, fx.node.engine.queueDepth())
+                // the write actor acks a task before it decrements its depth: wait for it to drain, then assert
+                withTimeoutOrNull(20_000) { while (fx.node.engine.queueDepth() != 0) delay(20) }
+                assertEquals(0, fx.node.engine.queueDepth(), "write queue did not drain")
             } finally {
                 clients.values.forEach { it.close() }
                 seeder.close()
