@@ -89,6 +89,7 @@ class IncidentResponseDocsConsistencyTest {
         val HEADING = Regex("""#{1,6}\s+(.*?)(?:\s+#+)?\s*""")
         val INLINE_CODE = Regex("`([^`\n]+)`")
         val SUBCOMMAND = Regex("""svod-engine\s+([a-z][a-z0-9-]*)""")
+        val NUMBERED_STEP = Regex("""^\d+\. """)
     }
 
     @Test
@@ -124,6 +125,7 @@ class IncidentResponseDocsConsistencyTest {
         }
         val order = listOf(
             t.indexOf("DELETE /api/v1/agents"),
+            t.indexOf("**Stop the engine"),
             t.indexOf("agent-report"),
             t.indexOf("undo-agent"),
             t.indexOf("--apply"),
@@ -134,14 +136,20 @@ class IncidentResponseDocsConsistencyTest {
         )
         assertTrue(order.all { it >= 0 }, "$PAGE 'Timeline' is missing a step: $order")
         assertTrue(order == order.sorted(), "$PAGE 'Timeline' steps are out of order: $order")
-        assertTrue(t.lines().count { Regex("""^\d+\. """).containsMatchIn(it) } >= 7, "$PAGE 'Timeline' must be a numbered list of 7 steps")
+        assertTrue(t.lines().count { NUMBERED_STEP.containsMatchIn(it) } >= 7, "$PAGE 'Timeline' must be a numbered list of at least 7 steps")
     }
 
     @Test
     fun `the claims match the code`() {
         val main = "engine/src/main/kotlin/dev/svod/engine"
         assertTrue("\"svod-undo\"" in Files.readString(repoRoot.resolve("$main/core/Model.kt")), "undo author is no longer svod-undo; update $PAGE")
+        // The config field is `token`; `tokenRef` is only the App API name.
         assertTrue("val token: String" in Files.readString(repoRoot.resolve("$main/lifecycle/SvodConfig.kt")), "SvodConfig agent token field renamed; update $PAGE")
+        val configLines = page.lines().filter { "agents[]" in it && "config" in it }
+        assertTrue(configLines.isNotEmpty() && configLines.all { "`token`" in it && "tokenRef" !in it }, "$PAGE must name the config field `token`, not tokenRef")
+        // A deleted unbound agent has no trailer and no config entry, so only its author email finds its commits.
+        assertTrue("@agents.svod.local" in Files.readString(repoRoot.resolve("$main/Main.kt")), "Main.kt no longer uses @agents.svod.local; update $PAGE")
+        assertTrue("@agents.svod.local" in section(page, "Timeline", PAGE), "$PAGE 'Timeline' must name the unbound agent email `‹agentId›@agents.svod.local`")
         val before = section(page, "Before you start", PAGE)
         assertTrue("default vault" in before && "engine" in before, "$PAGE 'Before you start' must cover the engine state and the default vault")
     }
