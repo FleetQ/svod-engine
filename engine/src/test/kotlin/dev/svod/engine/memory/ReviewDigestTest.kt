@@ -35,7 +35,7 @@ class ReviewDigestTest {
         assertTrue(out is WriteOutcome.Success, "write $path: $out")
     }
 
-    private val identify: (dev.svod.engine.core.ChangeEntry) -> String? = { c -> c.agent }
+    private val identify: (dev.svod.engine.core.CommitInfo) -> String? = { c -> c.agent }
 
     @Test
     fun `lists only queued notes with author, agent and wait`() = runBlocking {

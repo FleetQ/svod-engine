@@ -1,6 +1,6 @@
 package dev.svod.engine.memory
 
-import dev.svod.engine.core.ChangeEntry
+import dev.svod.engine.core.CommitInfo
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.index.MarkdownChunker
 
@@ -25,30 +25,31 @@ object ReviewDigest {
 
     suspend fun build(
         engine: SvodEngine,
-        identify: (ChangeEntry) -> String?,
+        identify: (CommitInfo) -> String?,
         sinceEpoch: Long?,
         nowEpoch: Long,
     ): Digest {
         val all = ArrayList<Item>()
-        for ((path, text) in engine.readAllNotes().entries.sortedBy { it.key }) {
-            if (path.split('/').any { it.startsWith(".") } || path.startsWith(SESSIONS_PREFIX)) continue
+        // readAllNotes already skips dot-directories (.trash/, .svod/) and dot-files.
+        for ((path, text) in engine.readAllNotes()) {
+            if (path.startsWith(SESSIONS_PREFIX)) continue
             val doc = MarkdownChunker.parse(text)
             if (!VaultLint.awaitsReview(doc, nowEpoch)) continue
             val c = engine.history(path, 1).firstOrNull() ?: continue
-            val entry = ChangeEntry(c.commit, c.authorName, c.authorEmail, c.epochSeconds, c.message, c.agent, emptyList(), 0, false)
             all += Item(
                 path = path,
                 type = doc.type,
                 needsReview = doc.needsReview,
-                agent = identify(entry),
+                agent = identify(c),
                 author = c.authorName,
                 changedEpoch = c.epochSeconds,
                 waitDays = maxOf(0L, (nowEpoch - c.epochSeconds) / 86400),
             )
         }
-        val oldest = all.minWithOrNull(compareBy<Item> { it.changedEpoch }.thenBy { it.path })
-        val shown = all.filter { sinceEpoch == null || it.changedEpoch >= sinceEpoch }
-            .sortedWith(compareBy<Item> { it.changedEpoch }.thenBy { it.path })
+        // Oldest first; the first item is the oldest wait of the whole queue.
+        all.sortWith(compareBy<Item> { it.changedEpoch }.thenBy { it.path })
+        val oldest = all.firstOrNull()
+        val shown = if (sinceEpoch == null) all else all.filter { it.changedEpoch >= sinceEpoch }
         return Digest(all.size, shown, oldest?.waitDays, oldest?.path)
     }
 }

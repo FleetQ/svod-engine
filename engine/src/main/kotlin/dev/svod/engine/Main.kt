@@ -19,8 +19,8 @@ import dev.svod.engine.mcp.AuditChainReport
 import dev.svod.engine.mcp.AuditLog
 import dev.svod.engine.mcp.AuditRotateResult
 import dev.svod.engine.memory.AgentReport
-import dev.svod.engine.memory.ReviewDigest
 import dev.svod.engine.memory.FolderDigest
+import dev.svod.engine.memory.ReviewDigest
 import dev.svod.engine.memory.RulesExport
 import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.migrate.BasicMemoryImport
@@ -813,7 +813,7 @@ internal fun reviewDigestReport(
         }
     }
     val unboundByEmail = config.agents.flatMap { a -> undoMatcher(config, a.agentId).emails.map { it to a.agentId } }.toMap()
-    val identify: (dev.svod.engine.core.ChangeEntry) -> String? = { c -> c.agent ?: unboundByEmail[c.authorEmail] }
+    val identify: (dev.svod.engine.core.CommitInfo) -> String? = { c -> c.agent ?: unboundByEmail[c.authorEmail] }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val digest = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         runBlocking { ReviewDigest.build(engine, identify, sinceEpoch, nowEpoch) }
