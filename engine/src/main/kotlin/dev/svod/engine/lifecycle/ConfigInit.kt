@@ -259,22 +259,29 @@ object ConfigInit {
         appendLine(SYSTEM_PROMPT)
     }
 
-    /** Absolute path for a shell command line, in double quotes when it contains whitespace. */
-    fun shellPath(path: Path): String {
+    /** Characters a shell (sh, cmd, PowerShell) takes literally in an unquoted path. */
+    private val SHELL_SAFE_PATH = Regex("""[\p{L}\p{N}_./\\:@%+=,~-]+""")
+
+    /** Absolute path for a shell command line, in double quotes when it holds whitespace or shell metacharacters. */
+    private fun shellPath(path: Path): String {
         val p = path.toAbsolutePath().toString()
-        return if (p.any { it.isWhitespace() }) "\"$p\"" else p
+        return if (SHELL_SAFE_PATH.matches(p)) p else "\"$p\""
     }
 
-    /** The short "Next steps" block `init` prints after the client snippets. Plain text; never contacts an engine. */
+    /**
+     * The short "Next steps" block `init` prints after the client snippets. Plain text; never contacts an engine.
+     * Commands that need the engine stopped (doctor, lint) come before the start step, as in docs/solo-local-quickstart.md.
+     */
     fun nextSteps(configPath: Path, demo: Boolean): String {
         val p = shellPath(configPath)
         return buildString {
             appendLine("Next steps:")
-            appendLine("  1. start the engine: svod-engine $p")
-            appendLine("  2. paste ONE client entry from above into your agent (all clients: docs/connect-clients.md)")
-            appendLine("  3. check the setup: svod-engine doctor $p  (read-only; exits 1 on a failure; fixes in docs/troubleshooting.md)")
+            appendLine("  1. check the setup: svod-engine doctor $p  (read-only; exits 1 on a failure; fixes in docs/troubleshooting.md)")
+            if (demo) appendLine("     try the demo first: svod-engine lint $p  (runs with the engine stopped)")
+            appendLine("  2. start the engine: svod-engine $p")
+            appendLine("  3. paste ONE client entry from above into your agent (all clients: docs/connect-clients.md)")
             if (demo) {
-                appendLine("  try: svod-engine lint $p, then open Memory review")
+                appendLine("  then open Memory review: one demo note awaits your approval")
             } else {
                 appendLine("  try sample notes in a separate folder: svod-engine init ~/svod-demo --demo")
             }

@@ -216,6 +216,18 @@ class ConfigInitTest {
     }
 
     @Test
+    fun `next steps run doctor and lint before starting the engine and quote shell metacharacters`() {
+        val dir = Files.createTempDirectory("svod-init").resolve("a&b(c)")
+        val result = ConfigInit.write(dir)
+        val p = result.configPath.toAbsolutePath().toString()
+        val lines = ConfigInit.nextSteps(result.configPath, demo = true).lines()
+        val start = lines.indexOfFirst { "svod-engine \"$p\"" in it }
+        assertTrue(start >= 0, lines.joinToString("\n"))
+        assertTrue(lines.indexOfFirst { "svod-engine doctor \"$p\"" in it } in 0 until start, lines.joinToString("\n"))
+        assertTrue(lines.indexOfFirst { "svod-engine lint \"$p\"" in it } in 0 until start, lines.joinToString("\n"))
+    }
+
+    @Test
     fun `next steps suggest --demo only when init ran without it`() {
         val result = ConfigInit.write(Files.createTempDirectory("svod-init"))
         val p = result.configPath.toAbsolutePath().toString()
@@ -229,7 +241,7 @@ class ConfigInitTest {
 
     @Test
     fun `next steps link docs that exist and name real subcommands`() {
-        val text = ConfigInit.nextSteps(java.nio.file.Paths.get("/tmp/svod/config.json"), demo = false)
+        val text = listOf(false, true).joinToString("\n") { ConfigInit.nextSteps(java.nio.file.Paths.get("/tmp/svod/config.json"), demo = it) }
         val engineDir = java.nio.file.Paths.get(System.getProperty("svod.projectDir") ?: System.getProperty("user.dir"))
         val repoRoot = engineDir.toAbsolutePath().parent
         val docs = Regex("""docs/[\w.-]+\.md""").findAll(text).map { it.value }.toList()
