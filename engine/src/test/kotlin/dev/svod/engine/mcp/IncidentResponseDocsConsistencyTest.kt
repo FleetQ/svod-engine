@@ -130,6 +130,25 @@ class IncidentResponseDocsConsistencyTest {
     }
 
     @Test
+    fun `revoke, undo and doctor claims match the code`() {
+        val main = repoRoot.resolve("engine/src/main/kotlin/dev/svod/engine")
+        // A deleted unbound agent is matched only by author email (no Svod-Agent trailer, no config entry).
+        assertTrue("@agents.svod.local" in Files.readString(main.resolve("Main.kt")), "Main.kt no longer uses @agents.svod.local; update $PAGE")
+        assertTrue("@agents.svod.local" in section(page, "Timeline", PAGE), "$PAGE 'Timeline' must tell undo-agent users to pass an unbound agent's email `‹agentId›@agents.svod.local`")
+        assertTrue("\"svod-undo\"" in Files.readString(main.resolve("core/Model.kt")), "undo author is no longer svod-undo; update $PAGE")
+        // The config field is `token`; `tokenRef` is only the App API name.
+        assertTrue("val token: String" in Files.readString(main.resolve("lifecycle/SvodConfig.kt")), "SvodConfig agent token field renamed; update $PAGE")
+        val configLines = page.lines().filter { "agents[]" in it && "config" in it }
+        assertTrue(configLines.isNotEmpty() && configLines.all { "`token`" in it && "tokenRef" !in it }, "$PAGE must name the config field `token`, not tokenRef")
+        val doctor = Files.readString(main.resolve("lifecycle/Doctor.kt"))
+        val code = codeOf(page)
+        listOf("grants", "expiry").forEach {
+            assertTrue(it in code, "$PAGE must name `$it` in backticks")
+            assertTrue("\"$it\"" in doctor, "Doctor.kt has no check named \"$it\"")
+        }
+    }
+
+    @Test
     fun `every relative link on the page resolves`() {
         val targets = LINK.findAll(page).map { it.groupValues[1].trim() }.filter(::isRelative).toList()
         assertTrue(RUNBOOK_LINK in targets, "$PAGE must link $RUNBOOK_LINK")

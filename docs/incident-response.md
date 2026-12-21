@@ -7,12 +7,12 @@ Use this runbook when an agent token has leaked or an agent is writing things it
 - Step 1 uses the App API with an admin key read from a file, so the engine must be running at that point.
 - `agent-report`, `undo-agent` and `evidence-pack` hold the vault lock, so the engine must be stopped for them.
 - `agent-report` and `undo-agent` act on the default vault only.
-- Note the time you first suspected the leak and use it as ‹date› below.
-- Before deleting anything, write down the agent's `agentId`, user, email and `token` file ref from `agents[]` in config.json.
+- Use as ‹date› below the earliest time the token could have leaked, not the time you noticed: writes made between the leak and your suspicion are what you need to find. If you do not know, use the date the agent was created or its token last rotated.
+- Before deleting anything, write down the agent's `agentId`, `user`, `email` and `token` file ref from `agents[]` in config.json. Deleting an agent removes it from the config, and steps 3 and 4 need the email of an unbound agent.
 
 ## Timeline
 
-1. **Contain.** Revoke the agent with `DELETE /api/v1/agents/{id}`; its token gets 401 at once:
+1. **Contain.** Revoke the agent with `DELETE /api/v1/agents/{id}`; its token gets 401 at once, but the token file stays on disk, so delete it by hand:
 
    ```
    curl -X DELETE -H "Authorization: Bearer $(cat ‹admin-key-file›)" ‹base-url›/api/v1/agents/‹id›
@@ -20,7 +20,7 @@ Use this runbook when an agent token has leaked or an agent is writing things it
 
    To keep the agent instead, rotate: write a new token file, then call `PUT /api/v1/agents/{id}` with `tokenRef` pointing at it. Overwriting the file alone does nothing until the PUT. Delete the old token file by hand. Details: [runbook](runbook-central-instance.md#7-per-colleague-issuance-revocation-rotation).
 2. **Stop the engine.**
-3. **Scope.** Show the agent's writes and refusals since the suspected time. A deleted bound agent still shows under its id via the Svod-Agent trailer:
+3. **Scope.** Show the agent's writes and refusals since ‹date›. A deleted bound agent still shows under its id via the `Svod-Agent` trailer. A deleted unbound agent's commits have no trailer and its email is no longer in the config, so they are counted under other commits; list them with the step 4 preview using its email:
 
    ```
    svod-engine agent-report ‹config.json› --since ‹date› --json
@@ -31,6 +31,8 @@ Use this runbook when an agent token has leaked or an agent is writing things it
    ```
    svod-engine undo-agent ‹config.json› ‹agent› --since ‹commit|date›
    ```
+
+   For a bound agent (or one you kept), ‹agent› is its `agentId`. A deleted unbound agent's commits carry no trailer, so pass the author email you wrote down instead: the `email` set in its config, else `‹agentId›@agents.svod.local`. With the bare `agentId` the preview finds nothing.
 
    Then add `--apply` to revert as one commit authored `svod-undo`. Files edited later by others are skipped and listed.
 5. **Verify.** `svod-engine audit-verify ‹config.json› --json` exits 1 on the first broken line. Then run `svod-engine doctor ‹config.json›` and read the `grants` and `expiry` warnings.
