@@ -108,6 +108,8 @@ class TeamSharingTest {
                 for (a in fx.agents.filter { it.mayWrite }) {
                     assertEquals(a.mayPromote, fx.node.engine.read("kept/${a.id}.md") != null, "promote result for ${a.id}")
                 }
+                // the write actor may still be finishing the last task: wait for it to drain, then assert
+                kotlinx.coroutines.withTimeout(20_000) { while (fx.node.engine.queueDepth() != 0) kotlinx.coroutines.delay(20) }
                 assertEquals(0, fx.node.engine.queueDepth())
             } finally {
                 clients.values.forEach { it.close() }
