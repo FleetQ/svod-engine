@@ -51,6 +51,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Cost of ownership](docs/cost-of-ownership.md): self-hosted cost drivers and how to compare with hosted memory pricing
 - [Sizing a shared engine](docs/sizing.md): tiers by vault size and write rate, scaling signals, and when to split vaults
 - [Evaluate Svod in one day](docs/evaluate-svod.md): 1-day proof-of-concept plan with pass/fail checks (doctor, review queue, isolation, rollback, backup, import, lint)
+- [Adoption playbook](docs/adoption-playbook.md): week-by-week plan after a proof of concept (review mode, per-agent tokens and writePaths, hygiene and CI, agent-report and lint trends)
 - [Shared memory for a coding-agent team](docs/use-case-coding-agent-team.md): use case, one git-backed vault several coding agents share over MCP, with roles and review
 - [Auditable agent memory for compliance](docs/use-case-compliance-audit.md): use case, per-change git audit trail, human review, self-hosted data
 - [Agent frameworks](docs/integrations-agent-frameworks.md): copy-paste setups for agent frameworks

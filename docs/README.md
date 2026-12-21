@@ -28,6 +28,7 @@ Pick your role to find the pages to read first, check a term in the glossary, or
 5. [Troubleshooting](troubleshooting.md): symptoms and fixes.
 6. [Memory hygiene](memory-hygiene.md): the weekly routine.
 7. [Offboarding agents](offboarding-agents.md): when a person or agent leaves.
+8. [Adoption playbook](adoption-playbook.md): the first four weeks after a proof of concept.
 
 ### Agent author
 
@@ -63,7 +64,7 @@ Pick your role to find the pages to read first, check a term in the glossary, or
 
 Pages by topic. Internal working notes (requirements, architecture, design and test plans) are grouped last.
 
-- **Get started**: [Svod in 5 minutes](overview-for-buyers.md), [FAQ](faq.md), [Cost of ownership](cost-of-ownership.md), [Evaluate Svod in one day](evaluate-svod.md), [Quickstart: reviewed memory](quickstart-reviewed-memory.md)
+- **Get started**: [Svod in 5 minutes](overview-for-buyers.md), [FAQ](faq.md), [Cost of ownership](cost-of-ownership.md), [Evaluate Svod in one day](evaluate-svod.md), [Adoption playbook](adoption-playbook.md), [Quickstart: reviewed memory](quickstart-reviewed-memory.md)
 - **Agents**: [Connect clients](connect-clients.md), [Agent prompt playbook](agent-prompt-playbook.md), [Agent framework integrations](integrations-agent-frameworks.md), [Layered memory](layered-memory.md)
 - **Compare**: [Choosing a memory tool](choose-memory-tool.md), [reviewed memory](compare-reviewed-memory.md), [agentmemory](compare-agentmemory.md), [Basic Memory](compare-basic-memory.md), [Engram](compare-engram.md), [git-first servers](compare-git-first-servers.md), [Hindsight](compare-hindsight.md), [Hypermnesic](compare-hypermnesic.md), [Letta](compare-letta.md), [Medha](compare-medha.md), [Mem0](compare-mem0.md), [Palinode](compare-palinode.md), [small git memory](compare-small-git-memory.md), [Statewave](compare-statewave.md), [Zep](compare-zep.md)
 - **Migrate**: [Basic Memory](migrate-from-basic-memory.md), [ChatGPT and Claude memory](migrate-from-chatgpt-claude-memory.md), [Claude Code memory](migrate-from-claude-code-memory.md), [JSONL](migrate-from-jsonl.md), [Letta](migrate-from-letta.md), [Markdown memory](migrate-from-markdown-memory.md), [Mem0](migrate-from-mem0.md), [Supermemory](migrate-from-supermemory.md), [Zep](migrate-from-zep.md)
