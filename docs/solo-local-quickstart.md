@@ -12,30 +12,30 @@ You need the `svod-engine` binary. See [Download & install](../README.md#downloa
 svod-engine init ~/svod
 ```
 
-This writes `~/svod/config.json` and prints your agent token. It never overwrites an existing config.
+This writes `~/svod/config.json` and prints your agent token. The vault folder is `~/svod/vault`. It never overwrites an existing config.
 
-Options:
+Instead of the plain command, you can add options (alone or together):
 
 ```sh
 svod-engine init ~/svod --demo
 svod-engine init ~/svod --embedder onnx-local
 ```
 
-`--demo` adds a few example notes. `--embedder onnx-local` turns on local semantic search.
+`--demo` adds a few example notes. `--embedder onnx-local` turns on local semantic search. Pick one `init` line: a second `init` into the same folder is refused because the config already exists.
 
 ## 2. Start the engine
 
-```sh
-svod-engine ~/svod/config.json
-```
-
-In a second terminal, check the setup:
+First check the setup:
 
 ```sh
 svod-engine doctor ~/svod/config.json
 ```
 
-`doctor` changes nothing. It exits 1 on any failure and prints a fix for each one.
+`doctor` changes nothing. It exits 1 on any failure and prints a fix for each one. Then start the engine:
+
+```sh
+svod-engine ~/svod/config.json
+```
 
 ## 3. Connect Claude Code or Cursor
 
@@ -68,19 +68,19 @@ Ask your agent to save a fact with the `remember` MCP tool. For example: "Rememb
 
 In a new session, ask it to recall that with the `context_pack` MCP tool.
 
-Then look in the vault folder. The note is a Markdown file and the write is a git commit. For prompts to put in your agent instructions, see the [agent prompt playbook](agent-prompt-playbook.md).
+Then look in the vault folder, `~/svod/vault`. The note is a Markdown file and the write is a git commit. For prompts to put in your agent instructions, see the [agent prompt playbook](agent-prompt-playbook.md).
 
 ## 5. Optional: open the vault in Obsidian
 
-Open the vault folder as an Obsidian vault. To bring an existing one in:
+Open the vault folder, `~/svod/vault` (not `~/svod`, which holds the config and its token), as an Obsidian vault. To bring an existing one in, stop the engine first, then run:
 
 ```sh
 svod-engine import ~/svod/config.json ~/ObsidianVault
 ```
 
-Stop the engine first. More in [Obsidian](obsidian.md).
+More in [Obsidian](obsidian.md).
 
-Keep it tidy: `svod-engine lint ~/svod/config.json` reports expired notes and broken links. See [memory hygiene](memory-hygiene.md).
+Keep it tidy: with the engine stopped, `svod-engine lint ~/svod/config.json` reports expired notes and broken links. See [memory hygiene](memory-hygiene.md).
 
 ## When to move to a shared engine
 

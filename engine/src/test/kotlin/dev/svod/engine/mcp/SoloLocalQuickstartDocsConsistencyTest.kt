@@ -5,17 +5,18 @@ import dev.svod.engine.parseCommand
 import dev.svod.engine.lifecycle.ConfigInit
 import dev.svod.engine.usageText
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
  * Keeps docs/solo-local-quickstart.md honest: its sections exist, every `svod-engine` subcommand and MCP tool it
- * names is real, its MCP URL is the one `init` writes, its client setups parse, its relative links resolve, and
- * README Quickstart and llms.txt link to it.
+ * names is real, its MCP URL and vault folder are the ones `init` writes, its client setups match what `init` prints,
+ * `doctor` runs before the engine starts, its relative links resolve, and README Quickstart and llms.txt link to it.
  */
 class SoloLocalQuickstartDocsConsistencyTest {
 
@@ -88,6 +89,7 @@ class SoloLocalQuickstartDocsConsistencyTest {
     private companion object {
         const val PAGE = "docs/solo-local-quickstart.md"
         const val LINK_FROM_ROOT = "](docs/solo-local-quickstart.md)"
+        const val TOKEN_PLACEHOLDER = "PASTE-YOUR-AGENT-TOKEN"
 
         val SECTIONS = listOf(
             "Before you start", "1. Create a local vault", "2. Start the engine",
@@ -130,6 +132,18 @@ class SoloLocalQuickstartDocsConsistencyTest {
     }
 
     @Test
+    fun `doctor runs before the engine starts`() {
+        // doctor is a pre-start check: against a running engine it warns that the ports are taken and says to stop it.
+        val lines = codeOf(page).flatMap { it.lines() }.map { it.trim() }
+        val doctor = lines.indexOfFirst { it.startsWith("svod-engine doctor ") }
+        val start = lines.indexOfFirst {
+            it.startsWith("svod-engine ") && parseCommand(it.split(Regex("\\s+")).drop(1).toTypedArray()) is Command.Run
+        }
+        assertTrue(doctor >= 0 && start >= 0, "$PAGE must show `svod-engine doctor` and the start command")
+        assertTrue(doctor < start, "$PAGE must run `svod-engine doctor` before starting the engine")
+    }
+
+    @Test
     fun `the MCP URL matches what init writes`() {
         val url = ConfigInit.mcpUrl(ConfigInit.generate(Paths.get("svod"), "none", ConfigInit.newToken()))
         val code = codeOf(page)
@@ -140,16 +154,31 @@ class SoloLocalQuickstartDocsConsistencyTest {
     }
 
     @Test
-    fun `the page shows Claude Code and Cursor setups`() {
-        val lines = codeOf(page).flatMap { it.lines() }
+    fun `the page names the vault folder init writes`() {
+        val dir = Paths.get("svod")
+        val vault = Paths.get(ConfigInit.generate(dir, "none", ConfigInit.newToken()).vaultPath)
+        val shown = "~/svod/" + dir.toAbsolutePath().relativize(vault).toString().replace('\\', '/')
+        assertTrue(codeOf(page).any { shown in it }, "$PAGE must name the vault folder $shown in code")
+    }
+
+    @Test
+    fun `the page shows Claude Code and Cursor setups as init prints them`() {
+        val config = ConfigInit.generate(Paths.get("svod"), "none", ConfigInit.newToken())
+        val code = codeOf(page)
+        val claudeLine = ConfigInit.claudeCodeLine(config, TOKEN_PLACEHOLDER)
         assertTrue(
-            lines.any { it.trimStart().startsWith("claude mcp add --transport http svod-memory") },
-            "$PAGE must show a 'claude mcp add --transport http svod-memory' line",
+            code.flatMap { it.lines() }.any { it.trim() == claudeLine },
+            "$PAGE must show the Claude Code line init prints: $claudeLine",
         )
-        val block = codeOf(page).firstOrNull { "\"mcpServers\"" in it && "\"svod-memory\"" in it }
-        assertTrue(block != null, "$PAGE must show a JSON block with \"mcpServers\" and \"svod-memory\"")
-        val servers = Json.parseToJsonElement(block!!).jsonObject["mcpServers"]?.jsonObject
-        assertTrue(servers != null && "svod-memory" in servers, "$PAGE JSON block must hold mcpServers.svod-memory")
+        val block = assertNotNull(
+            code.firstOrNull { "\"mcpServers\"" in it && "\"svod-memory\"" in it },
+            "$PAGE must show a JSON block with \"mcpServers\" and \"svod-memory\"",
+        )
+        assertEquals(
+            Json.parseToJsonElement(ConfigInit.mcpServersJson(config, TOKEN_PLACEHOLDER)),
+            Json.parseToJsonElement(block),
+            "$PAGE Cursor JSON must match the entry init prints",
+        )
     }
 
     @Test
