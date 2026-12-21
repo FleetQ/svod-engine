@@ -3,10 +3,35 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased
+## v1.37.0 — 2026-12-20 (App API contract 0.43.0, additive)
+
+A team can sign in to the App API through its OIDC identity provider, and agents can be limited to the folders they may
+write in. Agent audit logs can be rotated without losing the hash chain, and `evidence-pack` collects the reports an
+audit asks for. New importers cover ChatGPT and Claude.ai saved memory and JSON Lines, `init --demo` seeds a sample vault, and
+any note can be reverted to an earlier version in one step. A large set of buyer, migration and operations guides
+ships with it.
 
 ### Added
 
+- OIDC sign-in for a shared team: an optional `oidc` config block (`issuer`, `clientId`, and optionally `jwksUri`,
+  `emailClaim` and `requireEmailVerified`) makes the App API accept an RS256 ID token from the company identity
+  provider as a bearer credential, matched to a configured user by email. Off unless `oidc` is set. See ADR-0022.
+- Optional `agents[].writePaths` (vault folders such as `projects/x`): every mutating MCP tool refuses a path outside
+  them. Reads are not limited and the list never widens the agent's role; unset means anywhere.
+- `svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]` (engine stopped)
+  imports saved memory from a ChatGPT or Claude.ai export as notes.
+- `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]` (engine stopped) imports a JSON Lines file,
+  one note per line.
+- `svod-engine init [dir] [--embedder none|onnx-local] --demo` also seeds the new vault with sample notes.
+- `svod-engine lint --orphans` also reports active notes that no other note links to, as warnings that alone keep the
+  exit code 0.
+- `svod-engine doctor` warns when a vault holds an `.obsidian/` folder: Obsidian's own file changes get committed as
+  `external`, so it suggests `.gitignore` entries and keeping Obsidian open on one machine at a time (docs/obsidian.md).
+- Examples: an Obsidian review plugin (`examples/obsidian-review-plugin`), Prometheus alert rules and a Grafana
+  dashboard (`examples/monitoring`), and a vault CI recipe with a GitHub workflow and a `pre-push` hook
+  (`examples/vault-ci`).
+- Reference web viewer: a back link in the one-column layout, a sticky section jump bar on phones and tablets, and
+  landmarks, an `h1`, a skip link and live announcements for the feed. No App API or contract change.
 - The reference web viewer shows the number of memory items waiting for review in the browser tab title as `(N) `,
   so a reviewer can notice them from a background tab or a phone. No App API or contract change.
 - `svod-engine audit-rotate <config.json>` (engine stopped): moves each vault's agent audit log unchanged into
@@ -24,9 +49,9 @@ independently of the engine; each entry notes the contract version it ships.
 - `svod-engine doctor` has a warn-only `grants` check: it flags agents bound to a user that can write a vault the
   user only reads or has no grant on, unbound agents that can write a vault people only read, vaults no agent
   reaches, and agents with no vaults in a multi-vault config. It never changes the exit code.
-- Per-vault `readOnly` config flag (default false): MCP agents may only call reader tools on that vault, whatever
-  their role or grant, including as the target of a cross-vault `move`. App API editors and admins, sync and source
-  sync can still change the vault.
+- Per-vault `readOnly` config flag (default false) for publishing a vault read-only: MCP agents may only call reader
+  tools on that vault, whatever their role or grant, including as the target of a cross-vault `move`. App API editors
+  and admins, sync and source sync can still change the vault.
 - `svod-engine agent-report <config.json> [--since <date|instant>] [--json]` (engine stopped, read-only) shows per
   agent its commits, notes created, changed, deleted, moved and restored, the notes it last changed that wait for
   review, and its audit-log outcomes; commits by people count as one "others" number.
@@ -36,6 +61,26 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Docs
 
+- New comparison pages: [Svod vs Engram](docs/compare-engram.md), [Palinode](docs/compare-palinode.md),
+  [git-first memory servers](docs/compare-git-first-servers.md) and
+  [small git-backed memory tools](docs/compare-small-git-memory.md); the README links them.
+- New migration guides: from [Mem0](docs/migrate-from-mem0.md), [Letta](docs/migrate-from-letta.md),
+  [Zep](docs/migrate-from-zep.md), [Markdown memory](docs/migrate-from-markdown-memory.md),
+  [Claude Code memory](docs/migrate-from-claude-code-memory.md),
+  [ChatGPT and Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md) and
+  [JSON Lines](docs/migrate-from-jsonl.md).
+- Buyer and pre-sales pages: [overview for buyers](docs/overview-for-buyers.md), [FAQ](docs/faq.md),
+  [cost of ownership](docs/cost-of-ownership.md), [evaluating Svod](docs/evaluate-svod.md),
+  [security questionnaire](docs/security-questionnaire.md), [compliance controls](docs/compliance-controls.md) and use
+  cases for a [coding agent team](docs/use-case-coding-agent-team.md) and a
+  [compliance audit](docs/use-case-compliance-audit.md).
+- Operations guides: [connecting clients](docs/connect-clients.md),
+  [reviewed-memory quickstart](docs/quickstart-reviewed-memory.md), [troubleshooting](docs/troubleshooting.md),
+  [restore from backup](docs/restore-from-backup.md), [vault CI](docs/vault-ci.md),
+  [offboarding agents](docs/offboarding-agents.md) and [erasure](docs/erasure-guide.md).
+- Memory guides: [layered memory](docs/layered-memory.md), [memory hygiene](docs/memory-hygiene.md),
+  [memory poisoning defense](docs/memory-poisoning-defense.md) and the
+  [agent prompt playbook](docs/agent-prompt-playbook.md).
 - New [upgrade guide](docs/upgrade.md): what to read in the CHANGELOG, what to back up, how to swap the release, check it with `doctor`, `lint` and `audit-verify`, and roll back; `UpgradeDocsConsistencyTest` keeps it tied to the CLI and its links.
 - New [Svod vs Hypermnesic](docs/compare-hypermnesic.md) comparison page; every Hypermnesic fact is marked ⚠️ with
   its research date, and `CompareHypermnesicDocsConsistencyTest` keeps its Svod claims tied to `tools/list` and the CLI.
