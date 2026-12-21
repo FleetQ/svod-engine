@@ -107,7 +107,8 @@ graph-summary or memory-extraction LLM, and sync or backup git remotes. Error lo
 **A:** Privately, as described in [SECURITY.md](../SECURITY.md), which also lists the supported versions.
 
 **Q: What can we do if a key or an agent is compromised?**
-**A:** Revoke or rotate the key or token; it takes effect immediately
+**A:** Step by step: [Incident response runbook](incident-response.md).
+Revoke or rotate the key or token; it takes effect immediately
 ([runbook](runbook-central-instance.md#7-per-colleague-issuance-revocation-rotation)). Check the agent log
 with `audit-verify`, revert one agent's changes with `undo-agent`
 ([Deletion and retention](security-overview.md#deletion-and-retention)), and [restore from a backup remote](restore-from-backup.md)
