@@ -188,4 +188,5 @@ Fill in one line per step and forward the table to your team.
 - [Central instance runbook](runbook-central-instance.md): run Svod for a team.
 - [Security questionnaire](security-questionnaire.md): pre-answered vendor review questions.
 - [Cost of ownership](cost-of-ownership.md): what self-hosting costs.
+- [Sizing a shared engine](sizing.md): tiers, scaling signals and when to split vaults.
 - [FAQ](faq.md): short answers to common buyer questions.

@@ -4,7 +4,7 @@ Svod is released under the Apache-2.0 licence. Svod charges no per-seat or per-c
 
 ## Compute
 
-Svod runs as one engine process per machine, or as one central instance that a team shares (see [the central instance runbook](runbook-central-instance.md)). For sizing, start from the measurements in [the performance report](perf-report.md). This page gives no sizing numbers of its own, so measure on your own hardware and vault.
+Svod runs as one engine process per machine, or as one central instance that a team shares (see [the central instance runbook](runbook-central-instance.md)). For sizing, start from the measurements in [the performance report](perf-report.md). This page gives no sizing numbers of its own, so measure on your own hardware and vault. For tiers and scaling signals built on those measurements, see [the sizing guide](sizing.md).
 
 ## Embeddings
 
