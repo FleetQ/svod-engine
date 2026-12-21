@@ -144,6 +144,15 @@ class DocsMapDocsConsistencyTest {
         }
         assertTrue("an agent gets it through `grants`" !in grantLine && "agent gets through `grants`" !in grantLine,
             "$PAGE Glossary 'grant' must not say agents get access through `grants`")
+        // In the code "revoke" is mainly a memory status: a declined review becomes status revoked and is withheld from recall.
+        val review = Files.readString(mainDir.resolve("dev/svod/engine/memory/MemoryReview.kt"))
+        assertTrue("DECLINE(\"decline\", \"revoked\")" in review, "decline no longer maps to revoked; update $PAGE")
+        val search = Files.readString(mainDir.resolve("dev/svod/engine/index/SearchModels.kt"))
+        assertTrue("WITHHELD_REVOKED = \"revoked\"" in search, "revoked memories are no longer withheld; update $PAGE")
+        val revokeLine = glossaryEntry(glossary, "revoke")
+        listOf("`status: revoked`", "](memory-hygiene.md)", "](offboarding-agents.md)").forEach {
+            assertTrue(it in revokeLine, "$PAGE Glossary 'revoke' must mention $it")
+        }
     }
 
     @Test

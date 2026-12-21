@@ -51,7 +51,7 @@ Pick your role to find the pages to read first, check a term in the glossary, or
 - **grant**: per-vault access. A person gets it through `users[].grants` (`READER` or `EDITOR` per vault); an agent gets it through its `vaults` list, with a role of `reader`, `writer` or `maintainer` per vault. See [Central instance runbook](runbook-central-instance.md).
 - **review queue**: memories waiting for a person's approval when `requireReview` is on. See [Quickstart: reviewed memory](quickstart-reviewed-memory.md).
 - **supersede**: replace a memory with a newer one, recorded as `superseded_by` on the old note. See [Memory hygiene](memory-hygiene.md).
-- **revoke**: remove an agent's access so its token stops working. See [Offboarding agents](offboarding-agents.md).
+- **revoke**: mostly, withdraw a memory by setting `status: revoked`, which hides it from recall; declining a provisional memory in the review queue records it this way. See [Memory hygiene](memory-hygiene.md). Removing a person's or agent's access is a separate step, covered in [Offboarding agents](offboarding-agents.md).
 - **agent token**: the secret an agent presents to the engine. See [Connect clients](connect-clients.md).
 - **`writePaths`**: an optional per-agent list of paths the agent may write to. See [Layered memory](layered-memory.md).
 - **`requireReview`**: the setting that makes an agent's fact, policy and procedure memories wait for approval. See [Quickstart: reviewed memory](quickstart-reviewed-memory.md).
