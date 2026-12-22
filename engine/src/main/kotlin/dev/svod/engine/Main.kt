@@ -8,6 +8,7 @@ import dev.svod.engine.core.UndoOutcome
 import dev.svod.engine.core.VaultLock
 import dev.svod.engine.core.VaultLockedException
 import dev.svod.engine.index.VaultEval
+import dev.svod.engine.lifecycle.AgentAccessReport
 import dev.svod.engine.lifecycle.ApiCompatibility
 import dev.svod.engine.lifecycle.ConfigInit
 import dev.svod.engine.lifecycle.DemoVault
@@ -105,12 +106,17 @@ import kotlin.system.exitProcess
  * commits, notes created, changed, deleted, moved and restored, notes it last changed that await review and its audit-log
  * outcomes, for the default vault, with the engine stopped; nothing is written (see [AgentReport]).
  *
+ * Agent access: `svod-engine agents <config.json> [--json]` lists each configured agent's role, bound user, vault
+ * grants, tools, writePaths, token expiry and last successful write from the audit logs. It never resolves or prints a
+ * token, reads only the config and audit logs and takes no vault lock, so it can run while the engine is up
+ * (see [dev.svod.engine.lifecycle.AgentAccessReport]).
+ *
  * Review digest: `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--json]` lists the notes waiting in
  * the Memory review queue with who last changed each, when, and how long it has waited, with the engine stopped;
  * nothing is written and no note text is printed (see [ReviewDigest]).
  *
  * Evidence pack: `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]` writes a new dated
- * folder with the doctor, lint, audit-verify and agent-report JSON reports, a manifest.json and SHA256SUMS, with the
+ * folder with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, a manifest.json and SHA256SUMS, with the
  * engine stopped; nothing is written into a vault and no note text is included (see [evidencePackReport]).
  *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
@@ -175,6 +181,7 @@ fun main(args: Array<String>) {
         is Command.AuditRotate -> return runAuditRotate(cmd.args)
         is Command.UndoAgent -> return runUndoAgent(cmd.args)
         is Command.AgentReport -> return runAgentReport(cmd.args)
+        is Command.Agents -> return runAgents(cmd.args)
         is Command.ReviewDigest -> return runReviewDigest(cmd.args)
         is Command.EvidencePack -> return runEvidencePack(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
@@ -221,6 +228,7 @@ internal sealed interface Command {
     data class AuditRotate(val args: List<String>) : Command
     data class UndoAgent(val args: List<String>) : Command
     data class AgentReport(val args: List<String>) : Command
+    data class Agents(val args: List<String>) : Command
     data class ReviewDigest(val args: List<String>) : Command
     data class EvidencePack(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
@@ -253,6 +261,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "audit-rotate" -> Command.AuditRotate(args.drop(1))
         first == "undo-agent" -> Command.UndoAgent(args.drop(1))
         first == "agent-report" -> Command.AgentReport(args.drop(1))
+        first == "agents" -> Command.Agents(args.drop(1))
         first == "review-digest" -> Command.ReviewDigest(args.drop(1))
         first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
@@ -291,10 +300,12 @@ internal fun usageText(): String = """
     |  svod-engine agent-report <config.json> [--since <date|instant>] [--json]
     |      per agent: commits, notes created, changed, deleted, moved and restored, notes waiting for review and audit-log outcomes; commits by people count as others; never writes (engine stopped)
     |      --json prints one JSON object (summary, agents) instead of text; exits 0 for a report, 2 for usage or vault errors
+    |  svod-engine agents <config.json> [--json]
+    |      list each agent's role, vault grants, tools, writePaths, token expiry and last write from the audit logs; never prints tokens; read-only, works with the engine running
     |  svod-engine review-digest <config.json> [--since <date|instant>] [--json]
     |      list notes waiting in the Memory review queue with the agent that last changed each, its age and the oldest wait, for cron, mail or a chat webhook; --since lists only items changed since then; never writes (engine stopped)
     |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
-    |      write a new dated folder in dir with the doctor, lint, audit-verify and agent-report JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
+    |      write a new dated folder in dir with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine stdio [--url <mcp-url>]
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
     |  svod-engine import <config.json> <obsidian-dir> [into]
@@ -781,6 +792,47 @@ private fun runAgentReport(rawArgs: List<String>) {
         exitProcess(2)
     } catch (e: Exception) {
         System.err.println("svod-engine agent-report: failed: $e")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/**
+ * Access of every configured agent as lines and exit code 0 (see [AgentAccessReport]). Takes no vault lock and writes
+ * nothing.
+ */
+internal fun agentsReport(
+    config: SvodConfig,
+    json: Boolean = false,
+    nowEpoch: Long = System.currentTimeMillis() / 1000,
+): Pair<List<String>, Int> {
+    val rows = AgentAccessReport.build(config, nowEpoch)
+    val lines = if (json) listOf(AgentAccessReport.formatJson(rows, nowEpoch)) else AgentAccessReport.formatText(rows)
+    return lines to 0
+}
+
+/** `svod-engine agents <config.json> [--json]`: read-only, works with the engine running. */
+private fun runAgents(argv: List<String>) {
+    val (json, args) = splitJsonFlag(argv)
+    if (args.size != 1 || args.any { it.startsWith("-") }) {
+        System.err.println("usage: svod-engine agents <config.json> [--json]")
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        agentsReport(SvodConfig.loadOrThrowValidated(Paths.get(args[0])), json)
+    } catch (_: kotlinx.serialization.SerializationException) {
+        // The parser's message quotes the config text, which may hold a token.
+        System.err.println("svod-engine agents: cannot parse ${args[0]}; run svod-engine doctor")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine agents: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine agents: cannot read ${e.message}")
+        exitProcess(2)
+    } catch (e: Exception) {
+        System.err.println("svod-engine agents: failed: $e")
         exitProcess(2)
     }
     lines.forEach(::println)

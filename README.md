@@ -559,7 +559,8 @@ svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash c
 svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths and, with --orphans, notes nothing links to (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
-svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only bundle of doctor, lint, audit-verify and agent-report JSON with manifest and SHA256SUMS (engine stopped)
+svod-engine agents ~/svod/config.json  # who can reach which vault with which role, tools, writePaths, token expiry and last write; never prints tokens (works with the engine running)
+svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only bundle of doctor, lint, audit-verify, agent-report and agents (agents.json) JSON with manifest and SHA256SUMS (engine stopped)
 ```
 
 `undo-agent <config.json> <agent> --since <commit|date>` finds every commit since that commit (or the start of
@@ -574,6 +575,13 @@ changed, deleted, moved and restored, and how many of its tool calls the audit l
 conflict or rate_limited. Commits are matched to agents like `undo-agent` does (trailer, or the author email of an
 unbound agent); commits by people or anyone else are counted as one "others" number. "Held" lists the notes whose
 last change in the window was by that agent and that now wait for review. Nothing is written; stop the engine first.
+
+`agents <config.json> [--json]` lists, per configured agent, its global role, bound user, vault grants, tools
+allowlist, writePaths, token expiry (the configured value and never, ok, expiring within 7 days, expired or invalid),
+token source (env, file, keychain or inline) and `lastWriteAt`. A vault granted without a role shows as `writer`; the
+global role still caps it, and an agent with no user and no `{vault, role}` grant has no per-vault limit.
+`lastWriteAt` comes from the vaults' audit logs, not git; archives made by `audit-rotate` are not read. It never
+prints a token value or ref and takes no vault lock, so it runs while the engine is up.
 
 `eval` reports recall@k, nDCG@10 and MRR per search mode for a golden set you write; see
 [Retrieval quality](docs/retrieval-quality.md) for the file format and the baseline numbers.
