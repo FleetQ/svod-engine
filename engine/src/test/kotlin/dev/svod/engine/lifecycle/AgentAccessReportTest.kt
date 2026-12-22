@@ -53,8 +53,11 @@ class AgentAccessReportTest {
         log(a, 3_000, "bound", "read", "ok")
         log(a, 4_000, "bound", "write", "denied")
         log(a, 5_000, "plain", "search", "ok")
+        log(a, 6_000, "bound", "extract_memories", "ok") // stored nothing: no `remember` entry with it
 
-        val rows = AgentAccessReport.build(config(a, b), now).associateBy { it.agent }
+        val report = AgentAccessReport.build(config(a, b), now)
+        assertEquals(emptyList(), report.unreadableVaults)
+        val rows = report.rows.associateBy { it.agent }
         val bound = rows.getValue("bound")
         assertEquals("Bound", bound.name)
         assertEquals("WRITE", bound.role)
@@ -83,12 +86,32 @@ class AgentAccessReportTest {
     }
 
     @Test
+    fun `an unreadable audit log is named and does not hide the rest`() {
+        // A regular file whose read always fails, also for root (file modes would not stop root).
+        val failing = Path.of("/proc/self/mem")
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isRegularFile(failing))
+        val a = Files.createTempDirectory("svod-access-a-")
+        val b = Files.createTempDirectory("svod-access-b-")
+        log(a, 1_000, "bound", "write", "ok")
+        Files.createDirectories(AuditLog.fileFor(b).parent)
+        Files.createSymbolicLink(AuditLog.fileFor(b), failing)
+
+        val report = AgentAccessReport.build(config(a, b), now)
+        assertEquals(listOf("b"), report.unreadableVaults)
+        assertEquals(3, report.rows.size)
+        assertEquals(1_000L, report.rows.first().lastWriteAt)
+        assertTrue(AgentAccessReport.formatText(report).last().startsWith("warning: cannot read the audit log of vault b"))
+        val summary = Json.parseToJsonElement(AgentAccessReport.formatJson(report, now)).jsonObject["summary"]!!.jsonObject
+        assertEquals(listOf("b"), summary["unreadableVaults"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test
     fun `expiry uses a seven day window and flags unparseable values`() {
         val at = Instant.ofEpochSecond(now)
         fun status(raw: String) = AgentAccessReport.build(
             SvodConfig(agents = listOf(SvodConfig.AgentSettings(token = "keychain:x", agentId = "x", role = "WRITE", expiresAt = raw))),
             now,
-        ).single()
+        ).rows.single()
         assertEquals("expiring", status(at.plusSeconds(7 * 86_400 - 1).toString()).expiry)
         assertEquals("ok", status(at.plusSeconds(7 * 86_400).toString()).expiry)
         assertEquals("invalid", status("next year").expiry)
@@ -100,11 +123,11 @@ class AgentAccessReportTest {
         val a = Files.createTempDirectory("svod-access-a-")
         val b = Files.createTempDirectory("svod-access-b-")
         log(a, 1_000, "bound", "write", "ok")
-        val rows = AgentAccessReport.build(config(a, b), now)
+        val report = AgentAccessReport.build(config(a, b), now)
         assertFalse(Files.exists(b.resolve(".svod")))
 
-        val text = AgentAccessReport.formatText(rows).joinToString("\n")
-        val json = AgentAccessReport.formatJson(rows, now)
+        val text = AgentAccessReport.formatText(report).joinToString("\n")
+        val json = AgentAccessReport.formatJson(report, now)
         listOf(text, json).forEach { out ->
             listOf(literal, "HIDDEN_VAR_NAME", "/hidden/path", "secret-note").forEach { assertFalse(it in out, "$it in $out") }
         }

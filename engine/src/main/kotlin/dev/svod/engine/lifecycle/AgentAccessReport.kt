@@ -40,19 +40,31 @@ object AgentAccessReport {
         val lastWriteVault: String?,
     )
 
-    fun build(config: SvodConfig, nowEpoch: Long): List<Row> {
+    /** [unreadableVaults] are the vault ids whose audit log could not be read, so last writes there are unknown. */
+    data class Report(val rows: List<Row>, val unreadableVaults: List<String>)
+
+    fun build(config: SvodConfig, nowEpoch: Long): Report {
         val now = Instant.ofEpochSecond(nowEpoch)
         // agent id -> (ts, vault id) of its latest successful non-read call.
         val lastWrite = HashMap<String, Pair<Long, String>>()
+        val unreadable = ArrayList<String>()
         for (v in config.resolvedVaults()) {
-            val page = AuditLog.query(AuditLog.fileFor(Paths.get(v.path)), outcomes = setOf("ok"), limit = Int.MAX_VALUE)
+            // One unreadable log must not hide the config's grants or the other vaults' writes (as in audit-verify).
+            val page = try {
+                AuditLog.query(AuditLog.fileFor(Paths.get(v.path)), outcomes = setOf("ok"), limit = Int.MAX_VALUE)
+            } catch (_: java.io.IOException) {
+                unreadable += v.id
+                continue
+            }
             for (e in page.entries) {
                 if (GrantResolver.REQUIRED[e.tool] == GrantRole.READER) continue
+                // Logged "ok" even when it stored nothing; each memory it stores has its own `remember` entry.
+                if (e.tool == "extract_memories") continue
                 val seen = lastWrite[e.agentId]
                 if (seen == null || e.ts > seen.first) lastWrite[e.agentId] = e.ts to v.id
             }
         }
-        return config.agents.map { a ->
+        val rows = config.agents.map { a ->
             Row(
                 agent = a.agentId,
                 name = a.name,
@@ -68,6 +80,7 @@ object AgentAccessReport {
                 lastWriteVault = lastWrite[a.agentId]?.second,
             )
         }
+        return Report(rows, unreadable)
     }
 
     // Same 7-day window as Doctor.expiry.
@@ -83,7 +96,8 @@ object AgentAccessReport {
 
     private fun iso(millis: Long?) = millis?.let { Instant.ofEpochMilli(it).toString() }
 
-    fun formatText(rows: List<Row>): List<String> {
+    fun formatText(report: Report): List<String> {
+        val rows = report.rows
         val lines = ArrayList<String>()
         lines += "agents: ${rows.size} agents (${rows.count { it.expiry == "expired" }} expired, " +
             "${rows.count { it.expiry == "expiring" }} expiring, ${rows.count { it.expiry == "never" }} never expire, " +
@@ -96,10 +110,12 @@ object AgentAccessReport {
                 "writePaths ${r.writePaths?.joinToString(",", "[", "]") ?: "any"}  " +
                 "expires ${r.expiresAt ?: "-"} (${r.expiry})  token ${r.tokenSource}  last write $lastWrite"
         }
+        report.unreadableVaults.forEach { lines += "warning: cannot read the audit log of vault $it; last writes there are not shown" }
         return lines
     }
 
-    fun formatJson(rows: List<Row>, nowEpoch: Long): String {
+    fun formatJson(report: Report, nowEpoch: Long): String {
+        val rows = report.rows
         fun strings(list: List<String>?) = list?.let { l -> JsonArray(l.map { JsonPrimitive(it) }) } ?: JsonNull
         return buildJsonObject {
             put("command", "agents")
@@ -110,6 +126,7 @@ object AgentAccessReport {
                 put("expiring", rows.count { it.expiry == "expiring" })
                 put("neverExpires", rows.count { it.expiry == "never" })
                 put("inlineTokens", rows.count { it.tokenSource == "inline" })
+                put("unreadableVaults", strings(report.unreadableVaults))
                 put("generatedAt", Instant.ofEpochSecond(nowEpoch).toString())
             }
             putJsonArray("agents") {

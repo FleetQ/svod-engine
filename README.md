@@ -580,8 +580,8 @@ last change in the window was by that agent and that now wait for review. Nothin
 allowlist, writePaths, token expiry (the configured value and never, ok, expiring within 7 days, expired or invalid),
 token source (env, file, keychain or inline) and `lastWriteAt`. A vault granted without a role shows as `writer`; the
 global role still caps it, and an agent with no user and no `{vault, role}` grant has no per-vault limit.
-`lastWriteAt` comes from the vaults' audit logs, not git; archives made by `audit-rotate` are not read. It never
-prints a token value or ref and takes no vault lock, so it runs while the engine is up.
+`lastWriteAt` comes from the vaults' audit logs, not git; archives made by `audit-rotate` are not read. A vault whose
+audit log cannot be read is named in a warning (`summary.unreadableVaults` with `--json`). It never prints a token value or ref and takes no vault lock, so it runs while the engine is up.
 
 `eval` reports recall@k, nDCG@10 and MRR per search mode for a golden set you write; see
 [Retrieval quality](docs/retrieval-quality.md) for the file format and the baseline numbers.

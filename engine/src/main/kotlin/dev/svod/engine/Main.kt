@@ -807,8 +807,8 @@ internal fun agentsReport(
     json: Boolean = false,
     nowEpoch: Long = System.currentTimeMillis() / 1000,
 ): Pair<List<String>, Int> {
-    val rows = AgentAccessReport.build(config, nowEpoch)
-    val lines = if (json) listOf(AgentAccessReport.formatJson(rows, nowEpoch)) else AgentAccessReport.formatText(rows)
+    val report = AgentAccessReport.build(config, nowEpoch)
+    val lines = if (json) listOf(AgentAccessReport.formatJson(report, nowEpoch)) else AgentAccessReport.formatText(report)
     return lines to 0
 }
 
@@ -819,6 +819,10 @@ private fun runAgents(argv: List<String>) {
         System.err.println("usage: svod-engine agents <config.json> [--json]")
         exitProcess(2)
     }
+    // Only the report goes to stdout: loading a config with a stale grant logs a warning, and logback's console
+    // appender writes to System.out, which would put a log line in front of the JSON.
+    val out = System.out
+    System.setOut(System.err)
     val (lines, code) = try {
         agentsReport(SvodConfig.loadOrThrowValidated(Paths.get(args[0])), json)
     } catch (_: kotlinx.serialization.SerializationException) {
@@ -835,7 +839,7 @@ private fun runAgents(argv: List<String>) {
         System.err.println("svod-engine agents: failed: $e")
         exitProcess(2)
     }
-    lines.forEach(::println)
+    lines.forEach(out::println)
     exitProcess(code)
 }
 
