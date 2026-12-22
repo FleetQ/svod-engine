@@ -100,7 +100,7 @@ class ComplianceControlsDocsConsistencyTest {
     @Test
     fun `every svod-engine subcommand the page names exists and is in the CLI help`() {
         val words = codeOf(page).flatMap { code -> SUBCOMMAND.findAll(code).map { it.groupValues[1] } }.distinct()
-        listOf("doctor", "lint", "audit-verify", "agent-report", "undo-agent", "evidence-pack").forEach {
+        listOf("doctor", "lint", "audit-verify", "agent-report", "undo-agent", "evidence-pack", "agents").forEach {
             assertTrue(it in words, "$PAGE must name `svod-engine $it`")
         }
         val bad = words.filter {
@@ -132,7 +132,7 @@ class ComplianceControlsDocsConsistencyTest {
             assertTrue(it in run, "$PAGE 'Run the checks' must mention '$it'")
         }
         val runExact = section(page, "Run the checks", PAGE)
-        listOf("SHA256SUMS", "manifest.json").forEach {
+        listOf("SHA256SUMS", "manifest.json", "agents.json").forEach {
             assertTrue(it in runExact, "$PAGE 'Run the checks' must mention '$it'")
         }
     }

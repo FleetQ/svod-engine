@@ -20,7 +20,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Writes a new dated evidence folder `svod-evidence-<UTC yyyyMMdd'T'HHmmss'Z'>` under [outDir]: the `--json` output of
- * doctor, lint, audit-verify and agent-report, a `manifest.json` (versions, vault ids, per-vault audit chain status and
+ * doctor, lint, audit-verify, agent-report and agents (five reports), a `manifest.json` (versions, vault ids, per-vault audit chain status and
  * head hash, each report's exit code and SHA-256) and `SHA256SUMS` in sha256sum format. Returns the report lines and
  * exit code: 1 when any included report found something, else 0. Every report is built in memory first, so a failure
  * (a running engine, a missing vault) writes nothing. Never writes into a vault, never overwrites, and holds only
@@ -44,6 +44,7 @@ internal fun evidencePackReport(
     val bundle = outAbs.resolve("svod-evidence-$stamp")
     require(!Files.exists(bundle)) { "evidence folder already exists: $bundle" }
 
+    val access = agentsReport(config, json = true, nowEpoch = nowEpoch)
     val doctor = Doctor.checkConfigFile(configPath).second + Doctor.run(config, doctorEnv)
     val doctorOut = Doctor.formatJson(doctor)
     val lint = lintReport(config, 180, nowEpoch, json = true)
@@ -56,6 +57,7 @@ internal fun evidencePackReport(
         Triple("lint.json", "lint", lint.first.single() to lint.second),
         Triple("audit-verify.json", "audit-verify", audit.first.single() to audit.second),
         Triple("agent-report.json", "agent-report", agents.first.single() to agents.second),
+        Triple("agents.json", "agents", access.first.single() to access.second),
     ).map { (file, command, content) -> arrayOf<Any>(file, command, content.first, content.second) }
 
     val manifest = buildJsonObject {

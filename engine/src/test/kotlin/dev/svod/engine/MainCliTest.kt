@@ -152,6 +152,34 @@ class MainCliTest {
     }
 
     @Test
+    fun `agents is parsed and listed in the usage`() {
+        assertEquals(Command.Agents(listOf("c.json", "--json")), parseCommand(arrayOf("agents", "c.json", "--json")))
+        assertTrue("svod-engine agents <config.json> [--json]" in usageText(), usageText())
+    }
+
+    @Test
+    fun `agentsReport prints text and JSON`() {
+        val vault = seedVault()
+        val cfg = SvodConfig(
+            vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())),
+            agents = listOf(SvodConfig.AgentSettings(token = plantedToken, agentId = "bot", role = "WRITE")),
+        )
+        // The vault lock is held: the report must still work.
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use {
+            val (lines, code) = agentsReport(cfg)
+            assertEquals(0, code)
+            assertTrue(lines.first().startsWith("agents:"), lines.joinToString("\n"))
+            assertTrue(lines.any { it.trimStart().startsWith("bot  ") }, lines.joinToString("\n"))
+            assertFalse(plantedToken in lines.joinToString("\n"))
+
+            val (jl, jc) = agentsReport(cfg, json = true)
+            assertEquals(0, jc)
+            assertFalse(plantedToken in jl.single())
+            assertEquals("agents", Json.parseToJsonElement(jl.single()).jsonObject["command"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test
     fun `agentReportReport prints text and JSON`() {
         val vault = Files.createTempDirectory("svod-cli-ar-vault-")
         SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->

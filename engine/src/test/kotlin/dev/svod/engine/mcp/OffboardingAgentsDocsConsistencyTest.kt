@@ -104,7 +104,7 @@ class OffboardingAgentsDocsConsistencyTest {
     @Test
     fun `every svod-engine subcommand the page names exists and is in the CLI help`() {
         val words = codeOf(page).flatMap { code -> SUBCOMMAND.findAll(code).map { it.groupValues[1] } }.distinct()
-        listOf("agent-report", "undo-agent", "doctor", "audit-verify").forEach {
+        listOf("agent-report", "undo-agent", "doctor", "audit-verify", "agents").forEach {
             assertTrue(it in words, "$PAGE must name `svod-engine $it`")
         }
         val bad = words.filter {

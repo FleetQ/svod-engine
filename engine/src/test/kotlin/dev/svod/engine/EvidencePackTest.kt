@@ -76,7 +76,7 @@ class EvidencePackTest {
         assertTrue(bundle.fileName.toString().startsWith("svod-evidence-20"), bundle.toString())
         val names = Files.list(bundle).use { s -> s.map { it.fileName.toString() }.toList() }.sorted()
         assertEquals(
-            listOf("SHA256SUMS", "agent-report.json", "audit-verify.json", "doctor.json", "lint.json", "manifest.json"),
+            listOf("SHA256SUMS", "agent-report.json", "agents.json", "audit-verify.json", "doctor.json", "lint.json", "manifest.json"),
             names,
         )
         val manifest = Json.parseToJsonElement(Files.readString(bundle.resolve("manifest.json"))).jsonObject
@@ -86,7 +86,10 @@ class EvidencePackTest {
         assertEquals(1, v["chained"]!!.jsonPrimitive.int)
         assertEquals(AuditLog.verify(AuditLog.fileFor(vault)).headHash, v["auditHeadHash"]!!.jsonPrimitive.content)
         val reports = manifest["reports"]!!.jsonArray.map { it.jsonObject }
-        assertEquals(4, reports.size)
+        assertEquals(5, reports.size)
+        val accessEntry = reports.single { it["file"]!!.jsonPrimitive.content == "agents.json" }
+        assertEquals(0, accessEntry["exitCode"]!!.jsonPrimitive.int)
+        assertFalse("\"t\"" in Files.readString(bundle.resolve("agents.json")))
         val lintEntry = reports.single { it["file"]!!.jsonPrimitive.content == "lint.json" }
         assertEquals(1, lintEntry["exitCode"]!!.jsonPrimitive.int)
         reports.forEach {
@@ -94,7 +97,7 @@ class EvidencePackTest {
             assertEquals(sha(Files.readAllBytes(bundle.resolve(f))), it["sha256"]!!.jsonPrimitive.content, f)
         }
         val sums = Files.readAllLines(bundle.resolve("SHA256SUMS"))
-        assertEquals(5, sums.size)
+        assertEquals(6, sums.size)
         sums.forEach { line ->
             val (hash, name) = line.split("  ")
             assertEquals(sha(Files.readAllBytes(bundle.resolve(name))), hash, name)
