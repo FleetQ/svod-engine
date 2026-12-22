@@ -89,7 +89,7 @@ binds `127.0.0.1` only. See
 
 **Q: Can we take our data with us if we stop using Svod?**
 **A:** Yes. Notes are Markdown files in a git repository on your machine, so you copy the folder or clone it.
-The audit logs are not in git and are copied by hand. See [Leaving Svod](exit-guide.md).
+The audit logs and the memory suggestions inbox are not in git and are copied by hand. See [Leaving Svod](exit-guide.md).
 
 **Q: How is a person's data erased?**
 **A:** Notes are soft-deleted and then purged by an admin, but the content stays in git history until the

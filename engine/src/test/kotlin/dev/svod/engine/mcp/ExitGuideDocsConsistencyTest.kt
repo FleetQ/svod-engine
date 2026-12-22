@@ -151,6 +151,24 @@ class ExitGuideDocsConsistencyTest {
     }
 
     @Test
+    fun `the page does not claim that all data stays on the machine`() {
+        assertTrue(!page.contains("everything stays on", ignoreCase = true), "$PAGE must not claim everything stays on the machine")
+        val intro = page.substringBefore("\n## ")
+        listOf("default settings", "sync or backup remote", "](security-overview.md#outbound-connections)").forEach {
+            assertTrue(it in intro, "the $PAGE intro must qualify where data goes: missing '$it'")
+        }
+    }
+
+    @Test
+    fun `the page tells readers to copy the suggestions inbox a clone leaves behind`() {
+        val store = read("engine/src/main/kotlin/dev/svod/engine/memory/RecallMemory.kt")
+        assertTrue("resolve(\"recall-proposals.json\")" in store, "the suggestions inbox moved; update $PAGE")
+        listOf("What you take with you", "Copy the audit log", "What does not come with you").forEach {
+            assertTrue("`.svod/recall-proposals.json`" in section(page, it, PAGE), "$PAGE '$it' must name `.svod/recall-proposals.json`")
+        }
+    }
+
+    @Test
     fun `the page does not overclaim exports`() {
         val lines = page.lines().filter { "svod-engine evidence-pack" in it }
         assertTrue(lines.isNotEmpty() && lines.all { "no note text" in it }, "$PAGE must say evidence-pack holds no note text")
