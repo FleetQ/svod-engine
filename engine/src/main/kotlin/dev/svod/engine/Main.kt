@@ -122,6 +122,11 @@ import kotlin.system.exitProcess
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
  *
+ * Restore rehearsal: `svod-engine restore-check <config.json> [--vault <id>] [--json]` fetches each vault's backup ref
+ * into a temp folder, opens and lints it there and compares it with the live vault's HEAD without taking the vault lock,
+ * writes nothing to a vault or remote, deletes the temp folder and exits 1 when a backup cannot be restored
+ * (see [restoreCheckReport]).
+ *
  * Audit rotation: `svod-engine audit-rotate <config.json>` moves each vault's agent audit log unchanged into
  * `archive/` beside it and starts a new log anchored to the archived file's last hash; nothing is deleted, and the
  * engine must be stopped (see [AuditLog.rotate]).
@@ -184,6 +189,7 @@ fun main(args: Array<String>) {
         is Command.Agents -> return runAgents(cmd.args)
         is Command.ReviewDigest -> return runReviewDigest(cmd.args)
         is Command.EvidencePack -> return runEvidencePack(cmd.args)
+        is Command.RestoreCheck -> return runRestoreCheck(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
         is Command.Run -> cmd.configPath
     }
@@ -231,6 +237,7 @@ internal sealed interface Command {
     data class Agents(val args: List<String>) : Command
     data class ReviewDigest(val args: List<String>) : Command
     data class EvidencePack(val args: List<String>) : Command
+    data class RestoreCheck(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
@@ -264,6 +271,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "agents" -> Command.Agents(args.drop(1))
         first == "review-digest" -> Command.ReviewDigest(args.drop(1))
         first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
+        first == "restore-check" -> Command.RestoreCheck(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> Command.Run(Paths.get(first))
@@ -306,6 +314,8 @@ internal fun usageText(): String = """
     |      list notes waiting in the Memory review queue with the agent that last changed each, its age and the oldest wait, for cron, mail or a chat webhook; --since lists only items changed since then; never writes (engine stopped)
     |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
     |      write a new dated folder in dir with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
+    |  svod-engine restore-check <config.json> [--vault <id>] [--json]
+    |      fetch each vault's backup ref into a temp folder, open and lint it there and compare it with the live vault; read-only, deletes the temp folder; exits 1 when a backup cannot be restored
     |  svod-engine stdio [--url <mcp-url>]
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
     |  svod-engine import <config.json> <obsidian-dir> [into]
@@ -978,6 +988,40 @@ private fun runEvidencePack(argv: List<String>) {
         exitProcess(2)
     } catch (e: Exception) {
         System.err.println("svod-engine evidence-pack: failed: $e")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/** `svod-engine restore-check <config.json> [--vault <id>] [--json]`: read-only, works with the engine running. */
+private fun runRestoreCheck(argv: List<String>) {
+    val usage = "usage: svod-engine restore-check <config.json> [--vault <id>] [--json]"
+    val (json, rest) = splitJsonFlag(argv)
+    val flag = rest.indexOf("--vault")
+    val vaultId = if (flag >= 0) rest.getOrNull(flag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
+    val args = if (flag >= 0) rest.filterIndexed { i, _ -> i != flag && i != flag + 1 } else rest
+    if ((flag >= 0 && vaultId == null) || args.size != 1 || args.any { it.startsWith("-") }) {
+        if (flag >= 0 && vaultId == null) System.err.println("svod-engine restore-check: --vault needs a vault id")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        dev.svod.engine.sync.PinnedHttps.enable(config.denyPrivateRemotes)
+        restoreCheckReport(config, vaultId, json)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine restore-check: ${e.message}")
+        exitProcess(2)
+    } catch (e: IllegalStateException) {
+        System.err.println("svod-engine restore-check: ${e.message}")
+        exitProcess(2)
+    } catch (e: java.io.IOException) {
+        System.err.println("svod-engine restore-check: cannot read ${e.message}")
+        exitProcess(2)
+    } catch (e: Exception) {
+        // An uncaught exception would exit the JVM with 1, the code that means "cannot be restored".
+        System.err.println("svod-engine restore-check: failed: $e")
         exitProcess(2)
     }
     lines.forEach(::println)
