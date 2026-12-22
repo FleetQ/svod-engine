@@ -446,6 +446,11 @@
   const reviewMsg = $("reviewMsg");
   const reviewed = new Map(); // path → { item, status, revision }
   const reviewItems = new Map(); // path → item, from the last list
+  const reviewBusy = new Set(); // paths with a review request in flight
+  let openReview = null; // path of the expanded row
+  let reviewDetail = null; // { path, revision, node, … } for the text on screen, null until loaded
+  let reviewDetailSeq = 0; // only the latest load may render
+  let reviewNotice = ""; // shown in the open row after the memory changed under the reader
 
   let reviewSeq = 0;
   let reviewTimer = null;
@@ -498,6 +503,11 @@
     document.title = reviewTitle(total);
     $("jumpReviewCount").textContent = total ? String(total) : "";
     reviewList.removeAttribute("aria-busy");
+    const view = reviewView();
+    if (openReview && !reviewItems.has(openReview)) {
+      if (!reviewBusy.has(openReview)) reviewMsg.textContent = `${openReview} is no longer waiting for review`;
+      closeReviewRow();
+    }
     reviewList.innerHTML = "";
     if (!items.length && !reviewed.size) {
       const li = document.createElement("li");
@@ -508,6 +518,7 @@
     }
     for (const it of items) reviewList.append(reviewRow(it, null));
     for (const [, done] of reviewed) reviewList.append(reviewRow(done.item, done));
+    restoreReviewRow(view);
   }
 
   function reviewRow(it, done) {
@@ -527,6 +538,12 @@
       ? `<button type="button" class="ghost" data-action="reopen" aria-label="Reopen ${esc(it.path)}">Reopen</button>`
       : `<button type="button" data-action="approve" aria-label="Approve ${esc(it.path)}">Approve</button>` +
         `<button type="button" class="ghost" data-action="decline" aria-label="Decline ${esc(it.path)}">Decline</button>`;
+    let toggle = "";
+    if (!done) {
+      const label = relatedNotes(it).length ? "Read and compare" : "Read in full";
+      toggle = `<button type="button" class="ghost" data-review-toggle aria-expanded="false" ` +
+        `aria-label="${label} ${esc(it.path)}">${label}</button>`;
+    }
     li.innerHTML =
       `<div class="result-head"><span class="review-title">${esc(it.title || it.path)}</span>` +
       `<span class="badges">${badges}</span></div>` +
@@ -535,14 +552,283 @@
       (meta.length ? `<div class="muted">${meta.join(" · ")}</div>` : "") +
       (it.contradicts ? `<div class="muted link">contradicts <span class="mono">${esc(it.contradicts)}</span></div>` : "") +
       (it.supersedes ? `<div class="muted link">supersedes <span class="mono">${esc(it.supersedes)}</span></div>` : "") +
-      `<div class="review-actions">${actions}</div>`;
+      `<div class="review-actions">${actions}${toggle}</div>`;
     return li;
   }
 
+  // The notes a queued memory points at. A YAML list arrives as the string "[a.md, b.md]".
+  function relatedNotes(it) {
+    const out = [];
+    for (const [kind, value] of [["supersedes", it.supersedes], ["contradicts", it.contradicts]]) {
+      if (!value) continue;
+      const list = value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1).split(", ") : [value];
+      for (const path of list) {
+        if (path && path !== it.path && !out.some((o) => o.path === path)) out.push({ kind, path });
+      }
+    }
+    return out;
+  }
+
+  function reviewRowFor(path) {
+    return [...reviewList.querySelectorAll(".review-item")].find((li) => li.dataset.path === path);
+  }
+
+  // Approve and Decline on an open row need the listed revision to be the one whose text is on screen.
+  function syncReviewButtons(li) {
+    const path = li.dataset.path;
+    const shown = openReview !== path ||
+      (reviewDetail !== null && reviewDetail.revision === li.dataset.revision);
+    li.querySelectorAll(".review-actions button[data-action]").forEach((b) => {
+      b.disabled = !shown || reviewBusy.has(path);
+    });
+  }
+
+  function markOpen(li) {
+    li.classList.add("open");
+    const toggle = li.querySelector("[data-review-toggle]");
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.setAttribute("aria-label", "Close " + li.dataset.path);
+    toggle.textContent = "Close";
+  }
+
+  function openReviewRow(li, it) {
+    openReview = it.path;
+    markOpen(li);
+    const node = document.createElement("div");
+    node.className = "review-detail";
+    li.append(node);
+    loadReviewDetail(li, it);
+  }
+
+  function closeReviewRow() {
+    const li = openReview && reviewRowFor(openReview);
+    const it = openReview && reviewItems.get(openReview);
+    openReview = null;
+    reviewDetail = null;
+    reviewNotice = "";
+    reviewDetailSeq++;
+    if (!li) return;
+    li.classList.remove("open");
+    li.querySelector(".review-detail")?.remove();
+    const toggle = li.querySelector("[data-review-toggle]");
+    if (toggle) {
+      const label = it && relatedNotes(it).length ? "Read and compare" : "Read in full";
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-label", `${label} ${li.dataset.path}`);
+      toggle.textContent = label;
+    }
+    syncReviewButtons(li);
+  }
+
+  async function fetchReviewNote(path) {
+    try {
+      const r = await api(`${base}/api/v1/file?path=${encodeURIComponent(path)}`, { cache: "no-store" });
+      if (!r.ok) return { path, status: r.status };
+      const f = await r.json();
+      return { path, status: 200, revision: f.revision, content: f.content };
+    } catch (err) {
+      console.error("review note failed", err);
+      return { path, status: 0 };
+    }
+  }
+
+  async function fetchRelatedNotes(it) {
+    return Promise.all(relatedNotes(it).map(async (n) => ({ ...(await fetchReviewNote(n.path)), kind: n.kind })));
+  }
+
+  // Changes when a related note's revision, path or availability does.
+  const relatedSignature = (notes) => JSON.stringify(notes.map((n) => [n.kind, n.path, n.status, n.revision]));
+
+  async function loadReviewDetail(li, it) {
+    const seq = ++reviewDetailSeq;
+    reviewDetail = null;
+    const node = li.querySelector(".review-detail");
+    node.textContent = "Loading…";
+    node.setAttribute("aria-busy", "true");
+    syncReviewButtons(li);
+    const [proposal, related] = await Promise.all([fetchReviewNote(it.path), fetchRelatedNotes(it)]);
+    if (seq !== reviewDetailSeq) return;
+    if ([proposal, ...related].some((n) => n.status === 401)) { showLocked(); return; }
+    if (proposal.status === 200 && proposal.revision !== it.revision) {
+      // The row's data is older than the file: wait for the next list rather than mix the two.
+      reviewMsg.textContent = `${it.path} changed since the list was loaded, reloading`;
+      scheduleReview();
+      return;
+    }
+    renderReviewDetail(node, proposal, related, reviewNotice);
+    node.removeAttribute("aria-busy");
+    if (proposal.status === 200) {
+      reviewDetail = { path: it.path, revision: proposal.revision, node, proposal, signature: relatedSignature(related) };
+    }
+    syncReviewButtons(li);
+  }
+
+  // After a queue reload the proposal is unchanged, but a note it points at may not be.
+  async function refreshRelatedNotes(it) {
+    const detail = reviewDetail;
+    const seq = ++reviewDetailSeq;
+    const related = await fetchRelatedNotes(it);
+    if (seq !== reviewDetailSeq || reviewDetail !== detail) return;
+    if (related.some((n) => n.status === 401)) { showLocked(); return; }
+    const signature = relatedSignature(related);
+    if (signature === detail.signature) return;
+    const view = reviewView();
+    const focused = [...detail.node.querySelectorAll("pre")].indexOf(view.inside);
+    detail.signature = signature;
+    renderReviewDetail(detail.node, detail.proposal, related, "The related note changed; it is shown as it is now.");
+    const panes = detail.node.querySelectorAll("pre");
+    panes.forEach((p, i) => { p.scrollTop = view.pres[i] || 0; });
+    if (focused >= 0) panes[focused]?.focus({ preventScroll: true });
+  }
+
+  // Which lines differ, by a line LCS between the common start and end. null when too long to compare.
+  function markLines(oldText, newText) {
+    const key = (line) => line.replace(/\r$/, "");
+    const a = oldText.split("\n").map(key);
+    const b = newText.split("\n").map(key);
+    let start = 0;
+    while (start < a.length && start < b.length && a[start] === b[start]) start++;
+    let end = 0;
+    while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+    const n = a.length - start - end;
+    const m = b.length - start - end;
+    if (n * m > 1000000) return null;
+    const w = m + 1;
+    const lcs = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        lcs[i * w + j] = a[start + i] === b[start + j]
+          ? lcs[(i + 1) * w + j + 1] + 1
+          : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+      }
+    }
+    const removed = new Set();
+    const added = new Set();
+    let i = 0;
+    let j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && a[start + i] === b[start + j]) { i++; j++; }
+      else if (j >= m || (i < n && lcs[(i + 1) * w + j] >= lcs[i * w + j + 1])) removed.add(start + i++);
+      else added.add(start + j++);
+    }
+    return { removed, added };
+  }
+
+  // Text nodes only: note text is untrusted.
+  function renderLines(pre, text, changed, tag) {
+    pre.textContent = "";
+    text.split("\n").forEach((line, i) => {
+      if (i) pre.append("\n");
+      if (!changed.has(i)) { pre.append(line); return; }
+      const mark = document.createElement(tag);
+      mark.textContent = line;
+      pre.append(mark);
+    });
+  }
+
+  function reviewColumn(label, note) {
+    const col = document.createElement("div");
+    const head = document.createElement("div");
+    head.className = "muted";
+    head.textContent = `${label} · ${note.path}`;
+    col.append(head);
+    if (note.status === 200) {
+      const pre = document.createElement("pre");
+      pre.tabIndex = 0;
+      pre.setAttribute("role", "region");
+      pre.setAttribute("aria-label", `${label} note ${note.path}`);
+      pre.textContent = note.content;
+      col.append(pre);
+      return col;
+    }
+    const msg = document.createElement("div");
+    if (note.status === 404 && label !== "Proposed") {
+      msg.textContent = "This note no longer exists at this path.";
+    } else {
+      msg.textContent = "Could not load this note. ";
+      msg.append(retryButton(() => {
+        const li = reviewRowFor(openReview);
+        const it = reviewItems.get(openReview);
+        if (li && it) loadReviewDetail(li, it);
+      }));
+    }
+    col.append(msg);
+    return col;
+  }
+
+  function renderReviewDetail(node, proposal, related, notice) {
+    node.textContent = "";
+    const say = (text) => {
+      const line = document.createElement("div");
+      line.className = "review-notice";
+      line.textContent = text;
+      node.append(line);
+    };
+    if (notice) say(notice);
+    const grid = document.createElement("div");
+    grid.className = "review-compare";
+    const proposed = reviewColumn("Proposed", proposal);
+    let proposalMarked = false;
+    let tooLong = false;
+    for (const n of related) {
+      const col = reviewColumn(n.kind === "supersedes" ? "Superseded" : "Contradicted", n);
+      grid.append(col);
+      if (n.kind === "supersedes" && n.status === 200 && proposal.status === 200) {
+        const marks = markLines(n.content, proposal.content);
+        if (!marks) { tooLong = true; continue; }
+        renderLines(col.querySelector("pre"), n.content, marks.removed, "del");
+        // The proposal can carry one set of marks: those against the first superseded note.
+        if (!proposalMarked) renderLines(proposed.querySelector("pre"), proposal.content, marks.added, "ins");
+        proposalMarked = true;
+      }
+    }
+    if (tooLong) say("Too long to mark the changed lines.");
+    grid.append(proposed);
+    node.append(grid);
+  }
+
+  // What a redraw of the list would lose: scroll positions and the focused control in the open row.
+  function reviewView() {
+    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null };
+    const li = reviewList.querySelector(".review-item.open");
+    if (!li) return view;
+    view.pres = [...li.querySelectorAll(".review-detail pre")].map((p) => p.scrollTop);
+    const focused = document.activeElement;
+    if (focused && li.contains(focused)) {
+      if (focused.closest(".review-detail")) view.inside = focused;
+      else view.button = focused.dataset.action ? `[data-action="${focused.dataset.action}"]` : "[data-review-toggle]";
+    }
+    return view;
+  }
+
+  function restoreReviewRow(view) {
+    const it = openReview && reviewItems.get(openReview);
+    const li = it && reviewRowFor(openReview);
+    if (li) {
+      if (reviewDetail && reviewDetail.revision === it.revision) {
+        markOpen(li);
+        li.append(reviewDetail.node);
+        syncReviewButtons(li);
+        li.querySelectorAll(".review-detail pre").forEach((p, i) => { p.scrollTop = view.pres[i] || 0; });
+        refreshRelatedNotes(it);
+      } else {
+        if (reviewDetail) {
+          reviewNotice = "This memory changed while you were reading it; the new version is shown below.";
+          reviewMsg.textContent = reviewNotice;
+        }
+        openReviewRow(li, it);
+      }
+      const focus = view.inside || (view.button && li.querySelector(view.button));
+      if (focus && focus.isConnected) focus.focus({ preventScroll: true });
+    }
+    reviewList.scrollTop = view.top;
+  }
+
   async function act(path, action, revision, item) {
-    const row = [...reviewList.querySelectorAll(".review-item")].find((li) => li.dataset.path === path);
-    const buttons = row ? row.querySelectorAll("button") : [];
+    const row = reviewRowFor(path);
+    const buttons = row ? row.querySelectorAll(".review-actions button") : [];
     buttons.forEach((b) => { b.disabled = true; });
+    reviewBusy.add(path);
     reviewMsg.textContent = `${action} ${path}…`;
     try {
       const r = await api(`${base}/api/v1/memory/review`, {
@@ -552,6 +838,7 @@
       });
       if (r.ok) {
         const j = await r.json();
+        if (openReview === path) closeReviewRow();
         if (action === "reopen") reviewed.delete(path);
         else reviewed.set(path, { item: item || { path, title: path }, status: j.status, revision: j.revision });
         reviewMsg.textContent = `${path} → ${j.status}`;
@@ -570,10 +857,20 @@
     } catch (err) {
       reviewMsg.textContent = `${action} failed: ${err}`;
     }
+    reviewBusy.delete(path);
     await loadReview();
   }
 
   reviewList.addEventListener("click", (ev) => {
+    const toggle = ev.target.closest("button[data-review-toggle]");
+    if (toggle) {
+      const row = toggle.closest(".review-item");
+      const open = openReview !== row.dataset.path;
+      closeReviewRow();
+      const it = reviewItems.get(row.dataset.path);
+      if (open && it) openReviewRow(row, it);
+      return;
+    }
     const btn = ev.target.closest("button[data-action]");
     if (!btn) return;
     const li = btn.closest(".review-item");
@@ -581,7 +878,8 @@
     const done = reviewed.get(path);
     // Keep the listed item so an acted-on row can still be drawn after it leaves the queue.
     const item = done ? done.item : reviewItems.get(path);
-    act(path, btn.dataset.action, li.dataset.revision, item);
+    const revision = openReview === path && reviewDetail ? reviewDetail.revision : li.dataset.revision;
+    act(path, btn.dataset.action, revision, item);
   });
 
   // ── sync conflicts ────────────────────────────────────────────────────
@@ -1177,6 +1475,10 @@
     clearTimeout(conflictTimer);
     clearTimeout(trashTimer);
     reviewItems.clear();
+    openReview = null; // its text belongs to the previous engine or key
+    reviewDetail = null;
+    reviewNotice = "";
+    reviewDetailSeq++;
     conflictItems.clear();
     $("reviewCount").textContent = "";
     document.title = reviewTitle(0);
