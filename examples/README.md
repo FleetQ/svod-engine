@@ -14,7 +14,9 @@ It consumes the engine's **App API + WebSocket** (`agent.activity`, `commit.crea
 `index.updated`, …) to show a live, per-agent activity feed; click any change to see the
 colorized `git diff` of that write.
 A **Memory review** pane lists the review queue (`GET /api/v1/memory/review`) and approves, declines
-or reopens a memory through `POST /api/v1/memory/review` with its `expectedRevision`.
+or reopens a memory through `POST /api/v1/memory/review` with its `expectedRevision`. A waiting row
+opens to the full note beside the one it supersedes or contradicts, with changed lines marked for
+supersedes; approval applies to the version shown.
 
 ### Run it
 
