@@ -1,0 +1,29 @@
+{
+  "host": "0.0.0.0",
+  "appApiPort": 7517,
+  "mcpPort": 7518,
+  "hostId": "svod-shared",
+  "vaults": [{ "id": "team", "path": "/srv/svod/vaults/team" }],
+  "defaultVault": "team",
+  "embedder": { "provider": "none" },
+  "localAdmin": false,
+  "secretScanning": true,
+  "users": [
+    { "userId": "admin", "name": "Example Admin", "email": "admin@example.com",
+      "keyRef": "file:/srv/svod/config/secrets/user-admin.key", "admin": true,
+      "grants": [{ "vault": "team", "role": "EDITOR" }] }
+  ],
+  "agents": [
+    { "token": "file:/srv/svod/config/secrets/agent-claude.token", "agentId": "team-claude",
+      "role": "WRITE", "user": "admin", "vaults": [{ "vault": "team", "role": "maintainer" }] }
+  ],
+  "backup": {
+    "remote": "https://git.example.com/your-org/svod-backup.git",
+    "backupOnStartup": true,
+    "backupIntervalMinutes": 60
+  },
+  "mcpTls": { "keystorePath": "/srv/svod/config/tls/engine.p12", "keystorePassword": "file:/srv/svod/config/secrets/keystore.pass",
+              "keyAlias": "svod", "keyPassword": "file:/srv/svod/config/secrets/keystore.pass" },
+  "appApiTls": { "keystorePath": "/srv/svod/config/tls/engine.p12", "keystorePassword": "file:/srv/svod/config/secrets/keystore.pass",
+                 "keyAlias": "svod", "keyPassword": "file:/srv/svod/config/secrets/keystore.pass" }
+}
