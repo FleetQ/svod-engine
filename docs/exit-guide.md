@@ -41,6 +41,11 @@ Two optional steps:
 Run `git clone` on the vault folder from your config, or make a plain copy of the folder. Attachments and
 soft-deleted notes in `.trash/` are part of the vault.
 
+A clone holds only committed files. Edits made after the engine stopped, or just before, may not be committed
+yet, and new files that your `.gitignore` lists are skipped. Run `git status --ignored` in the vault first. It
+always lists `.svod/`, which you copy by hand as described below, so do not commit that. If it shows any other
+file you want to keep, commit it (`git add -f` for an ignored one) or make a plain copy instead.
+
 If you only have a sync remote, the vault is under `refs/svod/sync/‹vaultId›` there, or under your `syncBranch`
 if you set one. A default `git clone` does not fetch the `refs/svod/sync/` ref; it gets the remote's `main`
 mirror, which is best effort and can be behind. Use `svod-engine clone ‹remote› ‹dest› ‹vaultId›` instead, and
@@ -70,8 +75,11 @@ other tools.
 
 ## What does not come with you
 
-- **Agent tokens, keys and the `secrets/` directory.** Do not hand them on: revoke them, see
-  [Offboarding a person or agent](offboarding-agents.md).
+- **Agent tokens, keys and the `secrets/` directory.** Do not hand them on. Svod's own agent tokens and user keys
+  work only against your engine, so they are useless once it is gone for good; if it will run again, revoke them
+  first, see [Offboarding a person or agent](offboarding-agents.md). Credentials for other services, such as a
+  git remote's access token or an embedder API key, keep working after Svod is gone: revoke them at the
+  service that issued them.
 - **The search index and embeddings.** They are derived from the notes, and a tool that needs them builds its
   own.
 - **The memory suggestions inbox, if you only clone.** `.svod/recall-proposals.json` is not in git and nothing
