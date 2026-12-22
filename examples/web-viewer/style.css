@@ -126,6 +126,8 @@ main#main:focus { outline: none; }
     grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane, .review-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
   .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
+  /* An open review row widens its column so two notes fit beside each other. */
+  .grid:has(.review-item.open) { grid-template-columns: minmax(200px, .6fr) minmax(220px, .6fr) minmax(300px, .9fr) minmax(640px, 2fr); }
 }
 /* Medium screens: the three panes stay side by side; the review queue, sync conflicts and the trash get full-width rows below. */
 @media (min-width: 1101px) and (max-width: 1499px) {
@@ -285,6 +287,20 @@ button {
 .review-item .link .mono { color: var(--ink-dim); word-break: break-all; }
 .badge.warn { color: var(--accent); border-color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .badge.done { color: var(--ok); border-color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.review-item.open .excerpt { display: none; }
+.review-detail { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.review-notice { color: var(--accent); font-size: 12px; }
+.review-compare { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.review-compare > div { min-width: 0; overflow-wrap: anywhere; }
+.review-compare pre {
+  margin: 2px 0 0; padding: 8px 10px; overflow: auto; max-height: 50vh;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+}
+.review-compare ins { color: var(--add); text-decoration: none; }
+.review-compare del { color: var(--del); text-decoration: none; }
+.review-compare ins::before { content: "+ "; }
+.review-compare del::before { content: "- "; }
 .review-actions { display: flex; gap: 6px; margin-top: 4px; }
 .review-actions button, .review-tools button { margin: 0; padding: 4px 12px; font-size: 12px; }
 button.ghost { background: var(--panel-2); color: var(--ink-dim); border: 1px solid var(--line); }
