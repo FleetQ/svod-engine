@@ -13,6 +13,7 @@ Claude Code, Codex and Cursor each keep their own private memory. Nobody can rev
 - **Layers and roles.** Per-vault roles and the org, team and personal layers are described in [Layered memory](layered-memory.md).
 - **Optional review.** Facts, policies and procedures can wait for a person to approve them; see [Reviewed memory quickstart](quickstart-reviewed-memory.md).
 - **Undo.** A bad memory is a commit, so you roll it back with git.
+- **No repeated dead ends.** An agent records a failed or successful attempt with the files it concerns (`remember` with `outcome` and `files`), and the next one asks `context_pack` with `file` before changing them.
 
 ## What Svod does not do
 

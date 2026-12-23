@@ -69,17 +69,17 @@ class AuditFenceDocsConsistencyTest {
 
         /** Citations the audit's conclusions rest on, and text their cited line must still contain. */
         val ANCHORS = mapOf(
-            "SvodMcpServer.kt:450" to "tool(\"promote\"",
-            "SvodTools.kt:825" to "fun promote(",
+            "SvodMcpServer.kt:458" to "tool(\"promote\"",
+            "SvodTools.kt:831" to "fun promote(",
             "GrantResolver.kt:15" to "put(\"promote\", GrantRole.MAINTAINER)",
             "GrantResolver.kt:34" to "if (!optedIn(agent)) return null",
-            "SvodTools.kt:1104" to "superseded_by",
+            "SvodTools.kt:1130" to "superseded_by",
             "SvodEngine.kt:253" to "fun promote(",
-            "SvodTools.kt:1134" to "fm[\"source\"]",
+            "SvodTools.kt:1162" to "fm[\"source\"]",
             "MemoryReview.kt:282" to "\"source\"",
             "MemoryReview.kt:175" to "needs-review",
             "MemoryReview.kt:172" to "ReviewOutcome.Superseded",
-            "SvodMcpServer.kt:467" to "tool(\"remember\"",
+            "SvodMcpServer.kt:475" to "tool(\"remember\"",
             "VaultLint.kt:19" to "enum class Kind",
             "IndexService.kt:553" to "fun searchAsOf(",
             "IndexService.kt:594" to "fun provenanceAt(",

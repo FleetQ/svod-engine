@@ -19,6 +19,7 @@ import org.apache.lucene.search.FieldExistsQuery
 import org.apache.lucene.search.IndexSearcher
 import org.apache.lucene.search.KnnFloatVectorQuery
 import org.apache.lucene.search.MatchAllDocsQuery
+import org.apache.lucene.search.MatchNoDocsQuery
 import org.apache.lucene.search.PrefixQuery
 import org.apache.lucene.search.Query
 import org.apache.lucene.search.SearcherManager
@@ -134,6 +135,7 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
         val supersededBy: String? = null,
         val expiresAt: Long? = null,
         val needsReview: Boolean = false,
+        val files: List<String> = emptyList(),
     )
 
     /** Replace all chunks for [path] with [docs]. Caller has already resolved vectors. */
@@ -162,6 +164,8 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
             // term only when it is next indexed. The review queue also matches `provisional`, which
             // covered every needs-review note that existed when this was added.
             if (memory.needsReview) d.add(StringField("needsReview", "true", Field.Store.NO))
+            // No schema bump here either: an older note that already has `files` becomes filterable when next indexed.
+            for (f in memory.files) d.add(StringField("file", f, Field.Store.NO))
             if (cd.vector != null) {
                 d.add(KnnFloatVectorField(VEC_FIELD, cd.vector, VectorSimilarityFunction.COSINE))
                 d.add(StoredField(VEC_BYTES_FIELD, floatsToBytes(cd.vector)))
@@ -242,6 +246,15 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
         for (tag in filters.tags) { b.add(TermQuery(Term("tag", tag)), BooleanClause.Occur.FILTER); positives++ }
         filters.pathPrefix?.let { b.add(PrefixQuery(Term("path", it)), BooleanClause.Occur.FILTER); positives++ }
         filters.type?.let { b.add(TermQuery(Term("type", it.lowercase())), BooleanClause.Occur.FILTER); positives++ }
+        filters.file?.let {
+            val file = FileRefs.normalize(it)
+            val clause = when {
+                file == null -> MatchNoDocsQuery()
+                file.endsWith("/") -> PrefixQuery(Term("file", file))
+                else -> TermQuery(Term("file", file))
+            }
+            b.add(clause, BooleanClause.Occur.FILTER); positives++
+        }
         if (filters.createdFrom != null || filters.createdTo != null) {
             b.add(LongPoint.newRangeQuery("created", filters.createdFrom ?: Long.MIN_VALUE, filters.createdTo ?: Long.MAX_VALUE), BooleanClause.Occur.FILTER); positives++
         }

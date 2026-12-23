@@ -17,11 +17,13 @@ data class SearchFilters(
      * default so recall stays clean; the UI sets it to manage/inspect all memories.
      */
     val includeAll: Boolean = false,
+    /** Match only notes whose frontmatter `files` holds this repo-relative path; ending in `/`, any file under that folder. */
+    val file: String? = null,
 ) {
     /** True when no USER-facing filter is set. (The default lifecycle hiding is applied regardless,
      *  inside the index, so a blank-query browse-by-filter guard still works off this.) */
     val isEmpty: Boolean
-        get() = tags.isEmpty() && pathPrefix == null && createdFrom == null && createdTo == null && type == null && status == null
+        get() = tags.isEmpty() && pathPrefix == null && createdFrom == null && createdTo == null && type == null && status == null && file == null
 }
 
 enum class SearchMode { HYBRID, KEYWORD, SEMANTIC }

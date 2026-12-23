@@ -29,6 +29,8 @@ data class ParsedDoc(
     val body: String,
     /** Index-facing chunks, with `<private>…</private>` spans stripped. Empty when [private]. */
     val chunks: List<Chunk>,
+    /** Repo-relative paths from frontmatter `files` (a list or one string), normalized; invalid entries skipped. */
+    val files: List<String> = emptyList(),
 )
 
 /** One indexable section of a document, at heading granularity. */
@@ -128,7 +130,16 @@ object MarkdownChunker {
         // `.body` stays RAW (private spans intact) so re-serialization/dedup never mutate stored bytes;
         // chunks are built from a private-stripped body and dropped entirely for a `private: true` note.
         val chunks = if (private) emptyList() else chunk(stripPrivateSpans(body))
-        return ParsedDoc(fm, tags, title, created, modified, type, status, supersededBy, expiresAt, needsReview, private, body, chunks)
+        return ParsedDoc(fm, tags, title, created, modified, type, status, supersededBy, expiresAt, needsReview, private, body, chunks, extractFiles(fm))
+    }
+
+    private fun extractFiles(fm: Map<String, Any?>): List<String> {
+        val entries = when (val v = fm["files"]) {
+            is List<*> -> v.filterIsInstance<String>()
+            is String -> listOf(v)
+            else -> emptyList()
+        }
+        return entries.mapNotNull(FileRefs::normalize).distinct()
     }
 
     private fun splitFrontmatter(raw: String): Pair<String?, String> {
