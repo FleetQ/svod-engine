@@ -813,7 +813,7 @@ Choosing between Markdown + MCP memory tools? See [Svod vs Basic Memory](docs/co
 
 Coming from a Markdown memory server (Engram, mnemonic, memory-mcp, smriti-mcp)? See [Moving from a Markdown memory server](docs/migrate-from-markdown-memory.md).
 
-Moving off a hosted memory store? See [Svod vs Mem0](docs/compare-mem0.md), [Moving from Mem0](docs/migrate-from-mem0.md) and [Moving off Supermemory](docs/migrate-from-supermemory.md).
+Moving off a hosted memory store? See [Svod vs Mem0](docs/compare-mem0.md), [Moving from Mem0](docs/migrate-from-mem0.md), [Svod vs Supermemory](docs/compare-supermemory.md) and [Moving off Supermemory](docs/migrate-from-supermemory.md).
 
 Moving from ChatGPT or Claude.ai memory? See [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md).
 

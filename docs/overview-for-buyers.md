@@ -41,6 +41,7 @@ If you want a fully hosted service with zero ops, Svod is not it: it is self-hos
 | Comparing procedural memory with human approval | [Svod vs Zep](compare-zep.md) |
 | Buying on governance (access policies, audit receipts) | [Svod vs Statewave](compare-statewave.md) |
 | Comparing with a hosted memory store | [Svod vs Mem0](compare-mem0.md) |
+| Comparing with Supermemory, a hosted memory store | [Svod vs Supermemory](compare-supermemory.md) |
 | Moving from Basic Memory | [Moving from Basic Memory](migrate-from-basic-memory.md) |
 | Moving from a Markdown memory server | [Moving from a Markdown memory server](migrate-from-markdown-memory.md) |
 | Moving from Mem0 | [Moving from Mem0](migrate-from-mem0.md) |
