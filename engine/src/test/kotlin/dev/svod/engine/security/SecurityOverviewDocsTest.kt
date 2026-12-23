@@ -167,6 +167,17 @@ class SecurityOverviewDocsTest {
     }
 
     @Test
+    fun reviewedNoteProtectionIsDescribedAsOptIn() {
+        assertEquals(false, defaults.memory.protectReviewed, "memory.protectReviewed default changed; update $PAGE '## Reviewed notes'")
+        val reviewed = section("Reviewed notes")
+        assertBackticked(reviewed, "memory.protectReviewed", "## Reviewed notes")
+        val lower = reviewed.lowercase()
+        assertTrue("off by default" in lower, "$PAGE '## Reviewed notes' must say it is off by default")
+        assertTrue("opt-in" in lower, "$PAGE '## Reviewed notes' must say it is opt-in")
+        assertTrue("not a security boundary" in lower, "$PAGE '## Reviewed notes' must not present the setting as a security boundary")
+    }
+
+    @Test
     fun secretScanExceptionsAreDocumented() = runBlocking {
         // With the scan ON, a note write is blocked but writeBytes commits the same text unscanned.
         val root = Files.createTempDirectory("svod-scan-bypass-")

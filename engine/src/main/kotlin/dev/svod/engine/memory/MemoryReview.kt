@@ -64,8 +64,8 @@ fun patchFrontmatter(raw: String, set: Map<String, String>, remove: Set<String>)
 /**
  * The review queue for agent-written memory. `remember` stores fact/policy/procedure as `provisional`, which the
  * default recall filter hides, so without a person confirming them most memories never reach an agent.
- * Approval has no MCP tool, which keeps review with a person for agents that follow the defaults. It is not
- * a security boundary: `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter.
+ * Approval has no MCP tool, which keeps review with a person for agents that follow the defaults. It is not a security
+ * boundary: `remember` honors a caller's `status`, `write`/`edit` can change frontmatter (`memory.protectReviewed` stops that once reviewed).
  */
 object MemoryReview {
 
@@ -323,4 +323,7 @@ object MemoryReview {
 
     private fun stringOf(doc: ParsedDoc, key: String): String? =
         doc.frontmatter[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** A person approved or declined this note and has not reopened it: what `memory.protectReviewed` guards. */
+    fun isReviewed(doc: ParsedDoc): Boolean = doc.frontmatter["reviewed_at"] != null && doc.status != "provisional"
 }

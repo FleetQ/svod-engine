@@ -225,6 +225,11 @@ data class SvodConfig(
          * and the result lists the findings so the agent can rewrite it. Nothing is blocked.
          */
         val selfContainmentCheck: Boolean = false,
+        /**
+         * Opt-in: an agent's MCP write, edit, delete, move, promote or `remember` cannot change, remove
+         * or retire a note a person approved or declined; the call is `denied`. People are not limited.
+         */
+        val protectReviewed: Boolean = false,
     )
     /**
      * [sessionIdleMinutes]: a 2025-11-25 (session-based) MCP session with no request for this long is
