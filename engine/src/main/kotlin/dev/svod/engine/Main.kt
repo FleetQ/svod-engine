@@ -1304,10 +1304,15 @@ internal fun importClaudeMemoryReport(config: SvodConfig, source: Path, into: St
     }
 }
 
-/** `--review` flag and the 2 to 3 positional arguments of `import-claude-memory`, or null for a usage error. */
+/**
+ * `--review` flag and the 2 to 3 positional arguments of `import-claude-memory`, or null for a usage error.
+ * Claude Code names a project's folder after its path (`/home/me/app` becomes `-home-me-app`), so a relative
+ * memory dir may start with a dash: with a path separator in it, it is a path and not an option.
+ */
 internal fun parseClaudeMemoryArgs(argv: List<String>): Pair<Boolean, List<String>>? {
     val args = argv.filter { it != "--review" }
-    if (args.size !in 2..3 || args.any { it.startsWith("-") }) return null
+    fun isOption(i: Int, arg: String) = arg.startsWith("-") && !(i == 1 && arg.any { it == '/' || it == '\\' })
+    if (args.size !in 2..3 || args.withIndex().any { (i, arg) -> isOption(i, arg) }) return null
     return ("--review" in argv) to args
 }
 

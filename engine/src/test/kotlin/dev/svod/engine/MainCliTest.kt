@@ -573,6 +573,11 @@ class MainCliTest {
         assertEquals(true to args, parseClaudeMemoryArgs(listOf("--review") + args))
         assertEquals(true to listOf("c", "d"), parseClaudeMemoryArgs(listOf("c", "--review", "d")))
         assertEquals(true to listOf("c", "d"), parseClaudeMemoryArgs(listOf("c", "d", "--review")))
+        // Claude Code's project folders start with a dash, so a relative memory dir can too.
+        val dashed = listOf("c", "-home-me-app/memory")
+        assertEquals(true to dashed, parseClaudeMemoryArgs(dashed + "--review"))
+        assertNull(parseClaudeMemoryArgs(listOf("c", "--reveiw", "d")))
+        assertNull(parseClaudeMemoryArgs(listOf("c", "d", "-in/to")))
         assertNull(parseClaudeMemoryArgs(listOf("c", "d", "--reveiw")))
         assertNull(parseClaudeMemoryArgs(listOf("c", "d", "-r")))
         assertNull(parseClaudeMemoryArgs(listOf("c", "--review")))
