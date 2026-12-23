@@ -126,7 +126,7 @@ object VaultLint {
                     }
                     if (!found) {
                         out += Finding(Kind.MISSING_CODE_REF, path, "$ref (missing)")
-                    } else if (codeHistory != null) {
+                    } else if (codeHistory != null && java.nio.file.Files.isRegularFile(root.resolve(ref))) { // not a dir like docs/v1.2
                         if (!noteRead) {
                             noteEpoch = engine.history(path, 1).firstOrNull()?.epochSeconds
                             noteRead = true

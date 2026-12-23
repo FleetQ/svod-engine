@@ -543,6 +543,20 @@ class MainCliTest {
         assertTrue(uncheckedText.first().endsWith(", 0 missing code refs)"), uncheckedText.first())
         assertEquals("  note: changed code refs not checked: the code root has no full git history", uncheckedText[1])
 
+        // In a shallow vault clone every note seems to date from the boundary commit, so nothing is claimed checked.
+        val shallow = Files.createTempDirectory("svod-cli-lint-shallow-").resolve("vault")
+        val clone = ProcessBuilder("git", "clone", "-q", "--depth", "1", vault.toUri().toString(), shallow.toString())
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        assertEquals(0, clone.waitFor(), "shallow clone failed")
+        val shallowConfig = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = shallow.toString())))
+        val (shallowJson, _) = lintReport(shallowConfig, 180, now, json = true, codeRoot = repo)
+        val shallowSummary = Json.parseToJsonElement(shallowJson.single()).jsonObject["summary"]!!.jsonObject
+        assertEquals("false", shallowSummary["codeHistoryChecked"]!!.jsonPrimitive.content)
+        val (shallowText, _) = lintReport(shallowConfig, 180, now, codeRoot = repo)
+        assertEquals("  note: changed code refs not checked: the vault has no full git history", shallowText[1])
+
         val (none, _) = lintReport(config, 180, now, json = true)
         val noneSummary = Json.parseToJsonElement(none.single()).jsonObject["summary"]!!.jsonObject
         assertEquals(0, noneSummary["changedCodeRefs"]!!.jsonPrimitive.int)

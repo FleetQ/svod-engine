@@ -628,8 +628,9 @@ A named file that still exists is a `changed-code-ref` warning (exit code unchan
 more than one day newer than the note's last commit; the finding prints the note path, the named path and both dates
 (UTC). The one-day margin covers writing a note and committing the code in the same session. Any commit to the note
 clears the warning, and uncommitted code changes are not seen. The check needs a full git history: when `DIR` is not
-in a git repository or is a shallow clone, it is skipped and the report says so (in CI use a full clone, for example
-`fetch-depth: 0`). With `--json` the summary adds `changedCodeRefs` and, with `--code-root`, `codeHistoryChecked`.
+in a git repository, or `DIR` or the vault is a shallow clone, it is skipped and the report says so (in CI use full
+clones, for example `fetch-depth: 0`). With `--json` the summary adds `changedCodeRefs` and, with `--code-root`, `codeHistoryChecked`,
+which is `false` when the check was skipped or `git log` failed part-way (the text report says that too).
 
 `lint --orphans` (opt-in) also reports orphan notes: an active note with no incoming `[[wikilink]]` from any other
 note. Links from the generated folder-digest `index.md` count, so a note listed in a digest is not an orphan. Notes with

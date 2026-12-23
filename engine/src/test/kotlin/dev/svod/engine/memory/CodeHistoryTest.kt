@@ -10,8 +10,10 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Writes [files] into the code repository at [root] and commits them with the given author and committer times. */
 internal fun commitCode(root: Path, at: Instant, vararg files: String, text: String = "x", authored: Instant = at) {
@@ -80,5 +82,21 @@ class CodeHistoryTest {
         // A subdirectory code root resolves paths relative to itself.
         val sub = assertNotNull(CodeHistory.open(root.resolve("src")))
         assertEquals(later.epochSecond, sub.lastChangedEpoch("a.kt"))
+    }
+
+    @Test
+    fun `a failing git log is remembered, a file without commits is not a failure`() {
+        val root = temp()
+        commitCode(root, t0, "src/a.kt", "src/b.kt")
+        val history = assertNotNull(CodeHistory.open(root))
+        assertEquals(t0.epochSecond, history.lastChangedEpoch("src/a.kt"))
+        assertNull(history.lastChangedEpoch("src/untracked.kt"))
+        assertFalse(history.failed)
+
+        check(root.resolve(".git").toFile().deleteRecursively())
+        assertNull(history.lastChangedEpoch("src/b.kt"))
+        assertTrue(history.failed)
+        // Answers from before the failure are kept.
+        assertEquals(t0.epochSecond, history.lastChangedEpoch("src/a.kt"))
     }
 }

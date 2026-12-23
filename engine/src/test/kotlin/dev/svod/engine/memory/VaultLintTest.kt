@@ -354,6 +354,15 @@ class VaultLintTest {
         assertEquals("changed-code-ref", VaultLint.label(Kind.CHANGED_CODE_REF))
     }
 
+    @Test
+    fun `a named directory with a dot in its name is not a changed code file`() = runBlocking {
+        write("dir.md", note("type: fact\n", "Release notes are in `docs/v1.2`."))
+        val noteEpoch = engine.history("dir.md", 1).first().epochSeconds
+        val root = java.nio.file.Files.createTempDirectory("svod-code-root")
+        commitCode(root, java.time.Instant.ofEpochSecond(noteEpoch + 3 * 86_400L), "docs/v1.2/a.md")
+        assertEquals(emptyList(), VaultLint.run(engine, 180, now, codeRoot = root, codeHistory = CodeHistory.open(root)))
+    }
+
     private fun orphans(at: Long = now) =
         runBlocking { VaultLint.run(engine, 180, at, orphans = true) }.filter { it.kind == Kind.ORPHAN }
 

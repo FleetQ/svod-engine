@@ -578,7 +578,9 @@ internal fun lintReport(
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     if (codeRoot != null) require(Files.isDirectory(codeRoot)) { "code root not found: $codeRoot" }
-    val codeHistory = codeRoot?.let { CodeHistory.open(it) }
+    // In a shallow vault clone every old note seems to date from the boundary commit, which would hide changed files.
+    val vaultShallow = codeRoot != null && CodeHistory.isShallow(vault)
+    val codeHistory = codeRoot?.takeIf { !vaultShallow }?.let { CodeHistory.open(it) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         runBlocking {
@@ -612,7 +614,7 @@ internal fun lintReport(
                 put("secrets", secrets)
                 put("missingCodeRefs", missingCodeRefs)
                 put("changedCodeRefs", changedCodeRefs)
-                if (codeRoot != null) put("codeHistoryChecked", codeHistory != null)
+                if (codeRoot != null) put("codeHistoryChecked", codeHistory != null && !codeHistory.failed)
                 put("orphans", orphanCount)
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
@@ -640,7 +642,9 @@ internal fun lintReport(
         (if (codeHistory != null) ", $changedCodeRefs changed code refs" else "") +
         (if (orphans) ", $orphanCount orphans)" else ")")
     if (codeRoot != null && codeHistory == null) {
-        lines += "  note: changed code refs not checked: the code root has no full git history"
+        lines += "  note: changed code refs not checked: the ${if (vaultShallow) "vault" else "code root"} has no full git history"
+    } else if (codeHistory?.failed == true) {
+        lines += "  note: changed code refs only partly checked: git log failed or timed out in the code root"
     }
     findings.forEach { lines += "  ${VaultLint.label(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code

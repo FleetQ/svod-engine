@@ -13,10 +13,18 @@ class CodeHistory private constructor(private val root: Path) {
 
     private val cache = HashMap<String, Long?>()
 
-    /** Committer time of the last commit touching [ref] (relative to the code root), null when unknown. */
+    /** True once `git log` failed or timed out: later files are not looked up, so the check is incomplete. */
+    var failed = false
+        private set
+
+    /**
+     * Committer time of the last commit touching [ref] (relative to the code root), null when no commit does or when
+     * git [failed].
+     */
     fun lastChangedEpoch(ref: String): Long? {
-        if (ref !in cache) {
-            cache[ref] = git(root, "-c", "log.showSignature=false", "log", "-n", "1", "--format=%ct", "--", ref)?.toLongOrNull()
+        if (ref !in cache && !failed) {
+            val out = git(root, "-c", "log.showSignature=false", "log", "-n", "1", "--format=%ct", "--", ref)
+            if (out == null) failed = true else cache[ref] = out.toLongOrNull()
         }
         return cache[ref]
     }
@@ -37,6 +45,9 @@ class CodeHistory private constructor(private val root: Path) {
             if (git(codeRoot, "rev-parse", "--verify", "HEAD") == null) return null
             return CodeHistory(codeRoot)
         }
+
+        /** True when [dir] is in a shallow clone, where files seem to have changed at the boundary commit. */
+        fun isShallow(dir: Path): Boolean = git(dir, "rev-parse", "--is-shallow-repository") == "true"
 
         /** Trimmed stdout, or null on a non-zero exit, a timeout or an exception. For short outputs only. */
         private fun git(dir: Path, vararg args: String): String? = runCatching {
