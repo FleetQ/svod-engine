@@ -1,8 +1,8 @@
 # Svod vs Supermemory
 
 Both Svod and Supermemory keep memory for agents. This page compares the two and tries to be fair.
-Facts about Svod come from this repository. Facts about Supermemory come from its public pages (see
-[Sources and date](#sources-and-date)). They could not be checked again when this page was written,
+Facts about Svod come from this repository. Facts about Supermemory come from its public pages and,
+for its review queue, from Svod's design notes (see [Sources and date](#sources-and-date)). They could not be checked again when this page was written,
 so each one is marked ⚠️ and dated. Check them against Supermemory's own docs before you rely on
 them.
 
@@ -18,7 +18,7 @@ them.
 | | Svod | Supermemory |
 |---|---|---|
 | **Storage and history** | Markdown files in a git repository, one attributed commit per write, with `history`, `blame` and restore of an earlier revision | ⚠️ Its own hosted stores; a restorable per-change history is not documented (as of 2026-12-22) |
-| **Review** | Set per agent with `requireReview` (off by default); held memories wait in the Memory review queue until a person approves them | ⚠️ Not checked (as of 2026-12-22) |
+| **Review** | Set per agent with `requireReview` (off by default); held memories wait in the Memory review queue until a person approves them | ⚠️ Reported to have a memory-review queue too, which Svod's own queue was modelled on (as of 2026-09-17); per-agent settings not checked |
 | **Access** | Each agent has its own bearer token and its own vault grants | ⚠️ Not checked (as of 2026-12-22) |
 | **Where it runs** | Self-hosted: on your machine or your own server | ⚠️ A hosted service (as of 2026-12-22) |
 | **Agent interface** | 24 MCP tools, plus the local App API (contract 0.43.0) | ⚠️ A REST API, SDKs and an MCP server (as of 2026-12-22) |
@@ -42,7 +42,6 @@ them.
 | If you want... | Pick |
 |---|---|
 | Memory you can open, edit and audit as files in git | Svod |
-| A person to approve what chosen agents remember | Svod |
 | A service someone else runs | Supermemory |
 | Ready-made connectors and SDKs | Supermemory |
 
@@ -53,11 +52,14 @@ how to bring your memories over as Markdown files with the existing import.
 
 ## Sources and date
 
-Written 2026-12-23. The Supermemory facts on this page were reported as of 2026-12-22 and could not
-be fetched when it was written. Features change; check them before you rely on them:
+Written 2026-12-23. The Supermemory facts on this page were reported as of 2026-12-22, except the
+review queue (2026-09-17), and could not be fetched when it was written. Features change; check them
+before you rely on them:
 
 - Supermemory docs and API reference (reported 2026-12-22): <https://supermemory.ai/docs>
 - Supermemory repository and licence (reported 2026-12-22): <https://github.com/supermemoryai/supermemory>
+- Supermemory memory-review queue (reported 2026-09-17): Svod's
+  [memory review design](design-supermemory-borrow.md), which names it as a source
 - Svod facts: this repository's [README](../README.md) and its [LICENSE](../LICENSE)
 
 Corrections are welcome.

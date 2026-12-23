@@ -129,6 +129,17 @@ class CompareSupermemoryDocsConsistencyTest {
     }
 
     @Test
+    fun `the page admits Supermemory is reported to have a review queue`() {
+        // docs/design-supermemory-borrow.md names Supermemory's memory-review queue as the source of Svod's own.
+        val row = section("Where Svod differs").lines().first { it.startsWith("| **Review**") }
+        val cell = row.trim().removePrefix("|").removeSuffix("|").split('|')[2]
+        assertTrue("memory-review queue" in cell, "$PAGE must report Supermemory's memory-review queue: $cell")
+        val picks = section("Which one to pick").lines().filter { it.startsWith("|") }
+        val reviewPicks = picks.filter { "approve" in it || "review" in it.lowercase() }
+        assertTrue(reviewPicks.isEmpty(), "$PAGE must not present human review as a reason to pick one side: $reviewPicks")
+    }
+
+    @Test
     fun `sources are linked and dated`() {
         val sources = bullets("Sources and date")
         listOf("https://supermemory.ai/docs", "https://github.com/supermemoryai/supermemory").forEach { url ->
