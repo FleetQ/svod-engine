@@ -223,7 +223,9 @@ private fun checkOpen(
         Git.open(copy.toFile()).use { it.reset().setMode(ResetCommand.ResetType.HARD).setRef(backup.id.name).call() }
         // The engine writes its lock and scaffold under these paths; a link there would lead it outside the temp folder,
         // e.g. to the live vault's own lock file.
-        val link = listOf(".svod", ".svod/lock", ".trash").firstOrNull { Files.isSymbolicLink(copy.resolve(it)) }
+        val svodDir = copy.resolve(".svod")
+        val link = listOf(svodDir, svodDir.resolve("lock"), copy.resolve(".trash")).firstOrNull { Files.isSymbolicLink(it) }
+            ?.let { copy.relativize(it).toString().replace('\\', '/') }
         if (link != null) {
             return add(
                 "restore-open", "fail", "not opened: $link is a symbolic link in the backup and may lead outside the copy",
