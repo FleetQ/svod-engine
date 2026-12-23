@@ -324,6 +324,15 @@ object MemoryReview {
     private fun stringOf(doc: ParsedDoc, key: String): String? =
         doc.frontmatter[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** A person approved or declined this note and has not reopened it: what `memory.protectReviewed` guards. */
-    fun isReviewed(doc: ParsedDoc): Boolean = doc.frontmatter["reviewed_at"] != null && doc.status != "provisional"
+    /**
+     * A person approved or declined the note [raw] and has not reopened it: what `memory.protectReviewed` guards.
+     * Frontmatter that is not valid YAML parses as empty; a `reviewed_at` line in it still counts, so a broken
+     * header (a hand edit, or a link in it rewritten by a move) does not lift the protection.
+     */
+    fun isReviewed(raw: String): Boolean {
+        val doc = MarkdownChunker.parse(raw)
+        if (doc.frontmatter.isNotEmpty()) return doc.frontmatter["reviewed_at"] != null && doc.status != "provisional"
+        val block = FRONTMATTER_BLOCK.find(raw)?.groupValues?.get(1) ?: return false
+        return block.lineSequence().any { TOP_LEVEL_KEY.find(it)?.groupValues?.get(1) == "reviewed_at" }
+    }
 }

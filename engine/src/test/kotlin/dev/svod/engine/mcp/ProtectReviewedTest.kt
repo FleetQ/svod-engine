@@ -251,6 +251,38 @@ class ProtectReviewedTest {
     }
 
     @Test
+    fun `a reviewed note whose frontmatter stops parsing stays protected`() {
+        Fixture().use { fx ->
+            val target = fx.seed("notes/target.md", action = null, text = "target\n")
+            fx.seed(NOTE, text = "---\ntype: fact\nstatus: provisional\nsource: \"[[target]]\"\n---\nBody.\n")
+            // The rewritten link puts a bare quote inside the quoted value, so the YAML is invalid.
+            runBlocking { assertEquals("ok", fx.tools.move(fx.agent, "notes/target.md", "notes/a\"b.md", target).status) }
+            assertTrue(MarkdownChunker.parse(fx.text(NOTE)).frontmatter.isEmpty(), fx.text(NOTE))
+            runBlocking { assertDenied(fx.tools.delete(fx.agent, NOTE, fx.revision(NOTE))) }
+        }
+    }
+
+    @Test
+    fun `a line break in a move target cannot rewrite the status of a reviewed note`() {
+        Fixture().use { fx ->
+            Fixture().use { other ->
+                val target = fx.seed("notes/target.md", action = null, text = "target\n")
+                fx.seed(NOTE, text = "---\ntype: fact\nstatus: provisional\nsource: \"[[target]]\"\n---\nBody.\n")
+                val before = fx.text(NOTE)
+                runBlocking {
+                    for (br in listOf("\n", "\r", "\u0085", "\u2028")) {
+                        val to = "notes/x\"${br}status: provisional${br}z: \"y.md"
+                        assertEquals("bad_request", fx.tools.move(fx.agent, "notes/target.md", to, target).status)
+                        assertEquals("bad_request", fx.tools.moveToVault(fx.agent, "notes/target.md", to, target, "personal", other.tools, "work").status)
+                    }
+                    assertEquals(before, fx.text(NOTE))
+                    assertDenied(fx.tools.delete(fx.agent, NOTE, fx.revision(NOTE)))
+                }
+            }
+        }
+    }
+
+    @Test
     fun `config defaults to off and reads memory protectReviewed`() {
         assertFalse(SvodConfig().memory.protectReviewed)
         val file = Files.createTempDirectory("svod-config-").resolve("on.json")

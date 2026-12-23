@@ -280,15 +280,17 @@ not a running, unlocked host.
   off, an agent with write access can change or delete a note a person approved.
 - A reviewed note is a `.md` note that has `reviewed_at` in its frontmatter and a `status` other than
   `provisional`: one a person approved or declined and has not reopened. An approved version that a
-  newer approval replaced stays reviewed.
+  newer approval replaced stays reviewed. In frontmatter that does not parse, a `reviewed_at` line is
+  enough: the note stays protected until a person repairs it.
 - With it on, an agent's MCP `write`, `edit`, `delete`, `move` (also into another vault), `promote`,
   `remember` and `extract_memories` cannot change, remove or retire a reviewed note. The call gets
   status `denied`, is audited as `reviewed note`, and commits nothing. A `provisional` procedure can
   still name an approved one in `supersedes`; a person's approval replaces it.
 - The App API, sync, import and a person's review are not limited.
 - Limits: when an agent moves a note, a `[[wikilink]]` to it inside a reviewed note is still
-  rewritten. On a note no person has reviewed, an agent can still write its own `status` or
-  `reviewed_at`, including setting a waiting note to `active`.
+  rewritten (a new path with a control character or line break is refused as `bad_request`). On a note
+  no person has reviewed, an agent can still write its own `status` or `reviewed_at`, including setting
+  a waiting note to `active`.
 - It is **not a security boundary**.
 
 ## Audit trail
