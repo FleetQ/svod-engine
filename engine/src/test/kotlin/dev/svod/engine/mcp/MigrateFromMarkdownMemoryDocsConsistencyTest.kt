@@ -166,6 +166,7 @@ class MigrateFromMarkdownMemoryDocsConsistencyTest {
         }
         assertTrue(offending.isEmpty(), "$PAGE gives plain `svod-engine import` a --review flag: $offending")
         assertTrue("status: provisional" in page, "$PAGE must tell users to set `status: provisional`")
+        assertTrue("only `import-mem0`" !in page, "$PAGE must not say only import-mem0 has --review")
     }
 
     @Test

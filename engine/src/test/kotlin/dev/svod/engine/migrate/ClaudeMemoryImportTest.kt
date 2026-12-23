@@ -3,6 +3,15 @@ package dev.svod.engine.migrate
 import dev.svod.engine.core.Author
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.graph.LinkGraph
+import dev.svod.engine.index.IndexService
+import dev.svod.engine.index.MarkdownChunker
+import dev.svod.engine.index.NoneEmbedder
+import dev.svod.engine.index.ParsedDoc
+import dev.svod.engine.index.SearchFilters
+import dev.svod.engine.index.SearchMode
+import dev.svod.engine.index.SearchQuery
+import dev.svod.engine.memory.MemoryExtractor
+import dev.svod.engine.memory.MemoryReview
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -147,6 +156,141 @@ class ClaudeMemoryImportTest {
             val again = ClaudeMemoryImport.import(source, engine)
             assertEquals(listOf("claude-memory/feedback_testing.md"), again.skipped)
             assertEquals("# edited\n", engine.read("claude-memory/feedback_testing.md")!!.text)
+        }
+    }
+
+    @Test
+    fun `review marks a note provisional with a reviewable type and keeps the Claude type`(): Unit = runBlocking {
+        val source = memoryDir()
+        engineOn().use { engine ->
+            val r = ClaudeMemoryImport.import(source, engine, review = true)
+            assertEquals(listOf("claude-memory/feedback_testing.md", "claude-memory/user_role.md"), r.imported)
+            assertNull(engine.read("claude-memory/MEMORY.md"))
+            val doc = MarkdownChunker.parse(engine.read("claude-memory/feedback_testing.md")!!.text)
+            assertEquals("fact", doc.type)
+            assertEquals("provisional", doc.status)
+            assertEquals("feedback", (doc.frontmatter["metadata"] as Map<*, *>)["type"])
+            assertEquals(listOf("claude-memory", "feedback"), doc.tags)
+            val linked = engine.read("claude-memory/user_role.md")!!.text
+            assertTrue("[[claude-memory/feedback_testing|testing-approach]]" in linked, linked)
+        }
+    }
+
+    @Test
+    fun `review imports wait in the queue and stay out of search until approved`(): Unit = runBlocking {
+        val root = Files.createTempDirectory("svod-claude-review-")
+        SvodEngine.open(root, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            IndexService(root, root.resolve(".svod").resolve("index"), NoneEmbedder).start().use { index ->
+                engine.onCommit { index.onCommit(it) }
+                val r = ClaudeMemoryImport.import(memoryDir(), engine, review = true)
+                index.waitIdle()
+
+                fun hits() = index.search(SearchQuery("integration database", SearchFilters(), SearchMode.KEYWORD, 20))
+                    .hits.map { it.path }
+
+                val queued = MemoryReview.list(engine, index, MemoryReview.MAX_LIMIT).first.map { it.path }
+                assertEquals(r.imported.toSet(), queued.toSet())
+                assertTrue(hits().isEmpty(), hits().toString())
+
+                val path = "claude-memory/feedback_testing.md"
+                MemoryReview.apply(engine, path, MemoryReview.Action.APPROVE, null, Author("me", "me@x"))
+                index.waitIdle()
+                assertEquals(listOf(path), hits().distinct())
+                assertEquals(1, MemoryReview.list(engine, index, MemoryReview.MAX_LIMIT).second)
+            }
+        }
+    }
+
+    @Test
+    fun `review leaves every odd frontmatter provisional without dropping text`() {
+        fun check(input: String): ParsedDoc {
+            val out = ClaudeMemoryImport.withReview(input)
+            val doc = MarkdownChunker.parse(out)
+            assertEquals("provisional", doc.status, out)
+            assertTrue(doc.type in MemoryExtractor.TYPES, out)
+            assertTrue("the body" in doc.body, out)
+            assertEquals(out, ClaudeMemoryImport.withReview(input), "deterministic")
+            return doc
+        }
+
+        // No frontmatter Svod can use: a new header, then the text verbatim.
+        listOf(
+            "the body\n",
+            "---\n---\nthe body\n",
+            "---\nname: [unclosed\n---\nthe body\n",
+            "--- \nname: spaced\nstatus: active\n--- \nthe body\n",
+        ).forEach { input ->
+            val doc = check(input)
+            assertTrue(ClaudeMemoryImport.withReview(input).endsWith(input), input)
+            assertEquals(listOf("claude-memory"), doc.tags.take(1))
+        }
+
+        listOf(
+            "---\n{name: n, type: user}\n---\nthe body\n",
+            "---\n  name: n\n  type: user\n---\nthe body\n",
+        ).forEach { input ->
+            val doc = check(input)
+            assertEquals("n", doc.frontmatter["name"])
+            assertEquals("user", doc.frontmatter["claude_type"])
+            assertEquals(listOf("claude-memory", "user"), doc.tags)
+        }
+
+        assertEquals("n", check("---\r\nname: n\r\n---\r\nthe body\r\n").frontmatter["name"])
+        assertEquals("n", check("\uFEFF---\nname: n\n---\nthe body\n").frontmatter["name"])
+        assertEquals("n", check("---\nname: n\nstatus: active\n---\nthe body\n").frontmatter["name"])
+        assertEquals("n", check("---\nname: n\nstatus: active\nstatus: active\n---\nthe body\n").frontmatter["name"])
+        assertEquals(listOf("x"), check("---\nname: n\ntags: [x]\n---\nthe body\n").tags)
+    }
+
+    @Test
+    fun `review keeps a Svod type and preserves an unknown one`() {
+        val policy = MarkdownChunker.parse(ClaudeMemoryImport.withReview("---\nname: n\ntype: policy\n---\nbody\n"))
+        assertEquals("policy", policy.type)
+        assertNull(policy.frontmatter["claude_type"])
+
+        val other = MarkdownChunker.parse(
+            ClaudeMemoryImport.withReview("---\nname: n\ntype: reference\ntags: [x]\n---\nbody\n"),
+        )
+        assertEquals("fact", other.type)
+        assertEquals("reference", other.frontmatter["claude_type"])
+        assertEquals(listOf("x"), other.tags)
+    }
+
+    @Test
+    fun `review re-run is idempotent and never touches existing notes`(): Unit = runBlocking {
+        val source = memoryDir()
+        engineOn().use { engine ->
+            val first = ClaudeMemoryImport.import(source, engine, review = true)
+            val head = engine.head()
+            val second = ClaudeMemoryImport.import(source, engine, review = true)
+            assertEquals(first.imported, second.unchanged)
+            assertEquals(head, engine.head())
+
+            val path = "claude-memory/feedback_testing.md"
+            MemoryReview.apply(engine, path, MemoryReview.Action.APPROVE, null, Author("me", "me@x"))
+            val third = ClaudeMemoryImport.import(source, engine, review = true)
+            assertEquals(listOf(path), third.skipped)
+            assertEquals("active", MarkdownChunker.parse(engine.read(path)!!.text).status)
+        }
+        engineOn().use { engine ->
+            val plain = ClaudeMemoryImport.import(source, engine)
+            val head = engine.head()
+            val review = ClaudeMemoryImport.import(source, engine, review = true)
+            assertEquals(plain.imported, review.skipped)
+            assertEquals(head, engine.head())
+        }
+    }
+
+    @Test
+    fun `the default import adds neither a status nor a type`(): Unit = runBlocking {
+        val source = memoryDir()
+        engineOn().use { engine ->
+            ClaudeMemoryImport.import(source, engine).imported.forEach { path ->
+                val doc = MarkdownChunker.parse(engine.read(path)!!.text)
+                assertNull(doc.status, path)
+                // user_role.md has its own top-level type; nothing else gains one.
+                assertEquals(if (path.endsWith("user_role.md")) "user" else null, doc.type, path)
+            }
         }
     }
 

@@ -23,6 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MainCliTest {
@@ -73,7 +74,7 @@ class MainCliTest {
     fun `import-claude-memory is parsed and listed in the usage`() {
         assertEquals(Command.ImportClaudeMemory(listOf("c", "d")), parseCommand(arrayOf("import-claude-memory", "c", "d")))
         val u = usageText()
-        assertTrue("svod-engine import-claude-memory <config.json> <memory-dir> [into]" in u, u)
+        assertTrue("svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]" in u, u)
     }
 
     @Test
@@ -563,6 +564,48 @@ class MainCliTest {
         assertFalse(Files.exists(dir.resolve("made.md")))
         assertTrue(Files.exists(dir.resolve(".trash/made.md")))
         assertTrue(Files.exists(dir.resolve("keep.md")))
+    }
+
+    @Test
+    fun `import-claude-memory arguments take --review anywhere and refuse other options`() {
+        val args = listOf("c", "d", "into")
+        assertEquals(false to args, parseClaudeMemoryArgs(args))
+        assertEquals(true to args, parseClaudeMemoryArgs(listOf("--review") + args))
+        assertEquals(true to listOf("c", "d"), parseClaudeMemoryArgs(listOf("c", "--review", "d")))
+        assertEquals(true to listOf("c", "d"), parseClaudeMemoryArgs(listOf("c", "d", "--review")))
+        assertNull(parseClaudeMemoryArgs(listOf("c", "d", "--reveiw")))
+        assertNull(parseClaudeMemoryArgs(listOf("c", "d", "-r")))
+        assertNull(parseClaudeMemoryArgs(listOf("c", "--review")))
+        assertNull(parseClaudeMemoryArgs(listOf("c", "d", "e", "f")))
+    }
+
+    @Test
+    fun `importClaudeMemoryReport counts the Markdown notes awaiting review`() {
+        val dir = Files.createTempDirectory("svod-cli-claude-")
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { }
+        val source = Files.createTempDirectory("svod-cli-claude-memory-")
+        Files.writeString(source.resolve("a.md"), "---\nname: a\n---\nLikes tea\n")
+        Files.writeString(source.resolve("b.md"), "Lives in Sofia\n")
+        Files.writeString(source.resolve("data.txt"), "not a note\n")
+        val config = SvodConfig(vaultPath = dir.toString())
+
+        val (lines, code) = importClaudeMemoryReport(config, source, "", review = true)
+        assertEquals(0, code)
+        assertEquals("import: 3 imported, 0 unchanged, 0 skipped", lines.first(), lines.joinToString("\n"))
+        assertTrue(lines.any { it.startsWith("  2 memories await review") }, lines.joinToString("\n"))
+        assertTrue("status: provisional" in Files.readString(dir.resolve("claude-memory/a.md")))
+
+        val (again, _) = importClaudeMemoryReport(config, source, "", review = true)
+        assertEquals("import: 0 imported, 3 unchanged, 0 skipped", again.first(), again.joinToString("\n"))
+        assertTrue(again.none { "await review" in it }, again.joinToString("\n"))
+
+        val (plain, _) = importClaudeMemoryReport(config, source, "other", review = false)
+        assertTrue(plain.none { "await review" in it }, plain.joinToString("\n"))
+
+        val e = assertFailsWith<IllegalArgumentException> {
+            importClaudeMemoryReport(config, source.resolve("a.md"), "", review = true)
+        }
+        assertTrue("source is not a directory" in (e.message ?: ""), e.message)
     }
 
     @Test

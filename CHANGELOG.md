@@ -3,6 +3,15 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased (App API contract 0.43.0, unchanged)
+
+### Added
+
+- `svod-engine import-claude-memory --review`: imported notes are `status: provisional` with a reviewable `type`, wait
+  in the Memory review queue and stay out of default search and `context_pack` until approved. Without the flag note
+  text is unchanged. The command now refuses unknown options and extra arguments instead of ignoring them or taking
+  an option as the `into` folder.
+
 ## v1.37.0 — 2026-12-20 (App API contract 0.43.0, additive)
 
 A team can sign in to the App API through its OIDC identity provider, and agents can be limited to the folders they may
