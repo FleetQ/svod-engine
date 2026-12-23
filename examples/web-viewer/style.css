@@ -269,6 +269,11 @@ button {
 /* memory review pane */
 .review-tools { display: flex; align-items: baseline; gap: 10px; }
 .review-msg { margin: 0 16px 4px; min-height: 1em; }
+.review-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 16px 4px; }
+.review-bulk[hidden] { display: none; }
+.review-bulk label { display: inline-flex; align-items: center; gap: 6px; }
+.review-bulk button { margin: 0; padding: 4px 12px; font-size: 12px; }
+.review-pick { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .review { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
 .review .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
 .review-item {
@@ -279,7 +284,7 @@ button {
 .review-item.flagged { border-color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
 /* dimmed by colour, not opacity, so the text keeps its contrast */
 .review-item.done .review-title { color: var(--ink-dim); }
-.review-title { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.review-title { flex: 1; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .review-item .excerpt {
   color: var(--ink-dim); font-size: 12.5px; white-space: pre-wrap; word-break: break-word;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden;
@@ -402,6 +407,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   .trash-actions button { min-height: 44px; padding: 10px 16px; font-size: 14px; }
   .review-actions, .conflict-actions { gap: 8px; flex-wrap: wrap; }
   .trash-actions { gap: 8px; flex-wrap: wrap; }
+  .review-bulk button { min-height: 44px; padding: 10px 16px; font-size: 14px; }
+  .review-bulk label { min-height: 44px; }
+  .review-pick { min-height: 44px; min-width: 44px; justify-content: center; }
+  .review-bulk { gap: 8px; }
   .audit-filters input, .audit-filters select, .audit-filters button { min-height: 44px; font-size: 16px; }
   .audit-filters { gap: 8px; }
   .tag-chip { min-height: 44px; padding: 6px 12px; font-size: 13px; display: inline-flex; align-items: center; }

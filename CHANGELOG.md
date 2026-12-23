@@ -11,6 +11,8 @@ independently of the engine; each entry notes the contract version it ships.
   in the Memory review queue and stay out of default search and `context_pack` until approved. Without the flag note
   text is unchanged. The command now refuses unknown options and extra arguments instead of ignoring them or taking
   an option as the `into` folder.
+- The reference web viewer can approve or decline several waiting memories at once, each still its own review request
+  and commit. No App API or contract change.
 
 ## v1.37.0 — 2026-12-20 (App API contract 0.43.0, additive)
 

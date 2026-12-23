@@ -103,6 +103,14 @@ class WebViewerTouchTargetsTest {
     }
 
     @Test
+    fun `bulk review controls get 44px tap targets on touch screens`() {
+        val (_, block) = touchBlock(css())
+        for (selector in listOf(".review-bulk button", ".review-bulk label", ".review-pick")) {
+            assertTrue(rule(block, selector).contains("min-height: 44px"), "$selector is at least 44px tall")
+        }
+    }
+
+    @Test
     fun `the desktop layout is unchanged`() {
         val css = css().replace("\r\n", "\n") // a CRLF checkout must not hide the multi-line merge-edit rule
         val (_, block, end) = touchBlock(css)

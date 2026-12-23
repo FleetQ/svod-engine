@@ -447,6 +447,9 @@
   const reviewed = new Map(); // path → { item, status, revision }
   const reviewItems = new Map(); // path → item, from the last list
   const reviewBusy = new Set(); // paths with a review request in flight
+  const reviewSelected = new Map(); // path → the revision listed when it was ticked
+  let bulkRunning = false; // a batch is posting; list reloads wait for it
+  let bulkSeq = 0; // a new engine or key abandons the running batch
   let openReview = null; // path of the expanded row
   let reviewDetail = null; // { path, revision, node, … } for the text on screen, null until loaded
   let reviewDetailSeq = 0; // only the latest load may render
@@ -466,6 +469,8 @@
 
   async function loadReview() {
     clearTimeout(reviewTimer);
+    // Each commit of a batch fires events; the batch reloads once, when it ends.
+    if (bulkRunning) return;
     const seq = ++reviewSeq;
     try {
       const r = await api(`${base}/api/v1/memory/review?limit=100`, { cache: "no-store" });
@@ -497,6 +502,12 @@
     for (const i of items) reviewItems.set(i.path, i);
     // A memory back in the queue (reopened elsewhere) is shown as a queue row again.
     for (const p of [...reviewed.keys()]) if (reviewItems.has(p)) reviewed.delete(p);
+    // A batch must never decide on text that changed since it was ticked.
+    let unticked = 0;
+    for (const [path, revision] of [...reviewSelected]) {
+      if (reviewItems.get(path)?.revision !== revision) { reviewSelected.delete(path); unticked++; }
+    }
+    syncReviewBulk();
 
     $("reviewCount").textContent =
       `${total} waiting` + (total > items.length ? ` · showing ${items.length}` : "");
@@ -507,6 +518,9 @@
     if (openReview && !reviewItems.has(openReview)) {
       if (!reviewBusy.has(openReview)) reviewMsg.textContent = `${openReview} is no longer waiting for review`;
       closeReviewRow();
+    }
+    if (unticked) {
+      reviewMsg.textContent = `${unticked} selected ${unticked === 1 ? "memory" : "memories"} changed or left the queue and ${unticked === 1 ? "was" : "were"} unticked`;
     }
     reviewList.innerHTML = "";
     if (!items.length && !reviewed.size) {
@@ -544,8 +558,10 @@
       toggle = `<button type="button" class="ghost" data-review-toggle aria-expanded="false" ` +
         `aria-label="${label} ${esc(it.path)}">${label}</button>`;
     }
+    const pick = done ? "" :
+      `<label class="review-pick"><input type="checkbox" data-review-select aria-label="Select ${esc(it.path)}"></label>`;
     li.innerHTML =
-      `<div class="result-head"><span class="review-title">${esc(it.title || it.path)}</span>` +
+      `<div class="result-head">${pick}<span class="review-title">${esc(it.title || it.path)}</span>` +
       `<span class="badges">${badges}</span></div>` +
       `<div class="path">${esc(it.path)}</div>` +
       (it.excerpt ? `<div class="excerpt">${esc(it.excerpt)}</div>` : "") +
@@ -553,7 +569,43 @@
       (it.contradicts ? `<div class="muted link">contradicts <span class="mono">${esc(it.contradicts)}</span></div>` : "") +
       (it.supersedes ? `<div class="muted link">supersedes <span class="mono">${esc(it.supersedes)}</span></div>` : "") +
       `<div class="review-actions">${actions}${toggle}</div>`;
+    const box = li.querySelector("[data-review-select]");
+    if (box) {
+      box.checked = reviewSelected.has(it.path);
+      box.disabled = bulkRunning;
+    }
     return li;
+  }
+
+  // Select all leaves out the rows that ask for a closer look; they can still be ticked by hand.
+  function bulkEligible(it) {
+    return !it.needsReview && !it.contradicts;
+  }
+
+  function syncReviewBulk() {
+    $("reviewBulk").hidden = !reviewItems.size;
+    $("reviewSelected").textContent = `${reviewSelected.size} selected`;
+    const eligible = [...reviewItems.values()].filter(bulkEligible);
+    const ticked = eligible.filter((it) => reviewSelected.has(it.path)).length;
+    const all = $("reviewSelectAll");
+    all.checked = eligible.length > 0 && ticked === eligible.length;
+    all.indeterminate = ticked > 0 && ticked < eligible.length;
+    all.disabled = bulkRunning || !eligible.length;
+    const off = !reviewSelected.size || bulkRunning || reviewBusy.size > 0;
+    $("reviewApproveSelected").disabled = off;
+    $("reviewDeclineSelected").disabled = off;
+  }
+
+  // Bring the drawn rows' checkboxes and buttons up to date without a redraw.
+  function syncReviewRows() {
+    reviewList.querySelectorAll(".review-item").forEach((li) => {
+      const box = li.querySelector("[data-review-select]");
+      if (box) {
+        box.checked = reviewSelected.has(li.dataset.path);
+        box.disabled = bulkRunning;
+      }
+      syncReviewButtons(li);
+    });
   }
 
   // The notes a queued memory points at. A YAML list arrives as the string "[a.md, b.md]".
@@ -579,7 +631,7 @@
     const shown = openReview !== path ||
       (reviewDetail !== null && reviewDetail.revision === li.dataset.revision);
     li.querySelectorAll(".review-actions button[data-action]").forEach((b) => {
-      b.disabled = !shown || reviewBusy.has(path);
+      b.disabled = !shown || reviewBusy.has(path) || bulkRunning;
     });
   }
 
@@ -789,14 +841,17 @@
 
   // What a redraw of the list would lose: scroll positions and the focused control in the open row.
   function reviewView() {
-    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null };
+    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null, pick: null };
+    const focused = document.activeElement;
+    if (focused && reviewList.contains(focused) && focused.matches("[data-review-select]")) {
+      view.pick = focused.closest(".review-item").dataset.path;
+    }
     const li = reviewList.querySelector(".review-item.open");
     if (!li) return view;
     view.pres = [...li.querySelectorAll(".review-detail pre")].map((p) => p.scrollTop);
-    const focused = document.activeElement;
     if (focused && li.contains(focused)) {
       if (focused.closest(".review-detail")) view.inside = focused;
-      else view.button = focused.dataset.action ? `[data-action="${focused.dataset.action}"]` : "[data-review-toggle]";
+      else if (!view.pick) view.button = focused.dataset.action ? `[data-action="${focused.dataset.action}"]` : "[data-review-toggle]";
     }
     return view;
   }
@@ -821,7 +876,107 @@
       const focus = view.inside || (view.button && li.querySelector(view.button));
       if (focus && focus.isConnected) focus.focus({ preventScroll: true });
     }
+    if (view.pick) reviewRowFor(view.pick)?.querySelector("[data-review-select]")?.focus({ preventScroll: true });
     reviewList.scrollTop = view.top;
+  }
+
+  async function postReview(path, action, revision) {
+    return api(`${base}/api/v1/memory/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, action, expectedRevision: revision }),
+    });
+  }
+
+  // Approving a procedure retires only an already approved version, and the queue is newest first:
+  // a ticked note that another ticked note supersedes has to go first.
+  function reviewOrder(paths) {
+    const picked = new Set(paths);
+    const visited = new Set();
+    const out = [];
+    const visit = (path) => {
+      if (visited.has(path)) return;
+      visited.add(path);
+      for (const n of relatedNotes(reviewItems.get(path))) {
+        if (n.kind === "supersedes" && picked.has(n.path)) visit(n.path);
+      }
+      out.push(path);
+    };
+    paths.forEach(visit);
+    return out;
+  }
+
+  async function actOnSelected(action) {
+    if (bulkRunning || reviewBusy.size || !reviewSelected.size) return;
+    const picked = new Map([...reviewSelected].map(([path, revision]) => [path, { revision, item: reviewItems.get(path) }]));
+    const items = [...picked.values()].map((p) => p.item);
+    const flagged = items.filter((it) => !bulkEligible(it)).length;
+    const replacing = action === "approve" ? items.filter((it) => it.supersedes).length : 0;
+    let question = `${action === "approve" ? "Approve" : "Decline"} ${picked.size} ` +
+      `${picked.size === 1 ? "memory" : "memories"}? Each is saved as its own commit.`;
+    if (flagged) question += ` Flagged or contradicting: ${flagged}.`;
+    if (replacing) question += ` Superseding another memory: ${replacing}.`;
+    if (!window.confirm(question)) return;
+
+    const order = reviewOrder([...picked.keys()]);
+    bulkRunning = true;
+    const run = ++bulkSeq;
+    reviewSeq++; // a list reply already in flight must not redraw
+    reviewMsg.textContent = "";
+    syncReviewRows();
+    syncReviewBulk();
+
+    const changed = [];
+    let succeeded = 0;
+    let failed = 0;
+    let stopped = "";
+    for (const path of order) {
+      // resetLists() has already reset everything for the new engine or key.
+      if (run !== bulkSeq) return;
+      $("reviewSelected").textContent = `${succeeded + changed.length + failed + 1} of ${order.length}`;
+      const { revision, item } = picked.get(path);
+      try {
+        const r = await postReview(path, action, revision);
+        const j = r.ok ? await r.json() : null;
+        if (run !== bulkSeq) return;
+        if (r.status === 401) { showLocked(); return; }
+        if (r.status === 403) {
+          stopped = "This engine needs a writer or admin to review memories.";
+          break;
+        }
+        if (r.ok) {
+          reviewed.set(path, { item, status: j.status, revision: j.revision });
+          succeeded++;
+        } else if (r.status === 409) {
+          changed.push(path);
+        } else {
+          failed++;
+        }
+        reviewSelected.delete(path);
+        // An open row's reload notice would overwrite the summary.
+        if ((r.ok || r.status === 409) && openReview === path) closeReviewRow();
+      } catch (err) {
+        if (run !== bulkSeq) return;
+        stopped = `${action} failed: ${err}`;
+        break;
+      }
+    }
+
+    bulkRunning = false;
+    syncReviewRows();
+    syncReviewBulk();
+    let summary = `${action === "approve" ? "Approved" : "Declined"} ${succeeded} of ${order.length}.`;
+    if (changed.length) {
+      summary += ` ${changed.length} changed or ${changed.length === 1 ? "was" : "were"} superseded since you loaded ` +
+        `${changed.length === 1 ? "it" : "them"}: ${changed.slice(0, 5).join(", ")}` +
+        (changed.length > 5 ? ` and ${changed.length - 5} more.` : ".");
+    }
+    if (failed) summary += ` ${failed} failed.`;
+    const rest = order.length - succeeded - changed.length - failed;
+    if (rest) summary += ` ${rest} not decided. ${stopped}`;
+    reviewMsg.textContent = summary;
+    await loadReview();
+    if (document.activeElement === document.body) $("reviewRefresh").focus();
   }
 
   async function act(path, action, revision, item) {
@@ -829,13 +984,12 @@
     const buttons = row ? row.querySelectorAll(".review-actions button") : [];
     buttons.forEach((b) => { b.disabled = true; });
     reviewBusy.add(path);
+    syncReviewBulk();
     reviewMsg.textContent = `${action} ${path}…`;
     try {
-      const r = await api(`${base}/api/v1/memory/review`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path, action, expectedRevision: revision }),
-      });
+      const r = await postReview(path, action, revision);
+      // Decided or changed: untick it here, so the reload keeps this action's message.
+      if (r.ok || r.status === 409) reviewSelected.delete(path);
       if (r.ok) {
         const j = await r.json();
         if (openReview === path) closeReviewRow();
@@ -858,6 +1012,7 @@
       reviewMsg.textContent = `${action} failed: ${err}`;
     }
     reviewBusy.delete(path);
+    syncReviewBulk();
     await loadReview();
   }
 
@@ -872,7 +1027,7 @@
       return;
     }
     const btn = ev.target.closest("button[data-action]");
-    if (!btn) return;
+    if (!btn || bulkRunning) return;
     const li = btn.closest(".review-item");
     const path = li.dataset.path;
     const done = reviewed.get(path);
@@ -881,6 +1036,26 @@
     const revision = openReview === path && reviewDetail ? reviewDetail.revision : li.dataset.revision;
     act(path, btn.dataset.action, revision, item);
   });
+
+  reviewList.addEventListener("change", (ev) => {
+    const box = ev.target.closest("input[data-review-select]");
+    if (!box) return;
+    const li = box.closest(".review-item");
+    if (box.checked) reviewSelected.set(li.dataset.path, li.dataset.revision);
+    else reviewSelected.delete(li.dataset.path);
+    syncReviewBulk();
+  });
+  $("reviewSelectAll").addEventListener("change", (ev) => {
+    if (ev.target.checked) {
+      for (const it of reviewItems.values()) if (bulkEligible(it)) reviewSelected.set(it.path, it.revision);
+    } else {
+      reviewSelected.clear();
+    }
+    syncReviewRows();
+    syncReviewBulk();
+  });
+  $("reviewApproveSelected").addEventListener("click", () => actOnSelected("approve"));
+  $("reviewDeclineSelected").addEventListener("click", () => actOnSelected("decline"));
 
   // ── sync conflicts ────────────────────────────────────────────────────
   // GET /api/v1/conflicts lists what sync could not merge, with base/ours/theirs for a 3-way view.
@@ -1479,6 +1654,10 @@
     reviewDetail = null;
     reviewNotice = "";
     reviewDetailSeq++;
+    bulkSeq++;
+    bulkRunning = false;
+    reviewSelected.clear();
+    syncReviewBulk();
     conflictItems.clear();
     $("reviewCount").textContent = "";
     document.title = reviewTitle(0);
