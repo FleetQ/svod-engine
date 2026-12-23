@@ -59,8 +59,9 @@ svod-engine ~/svod-demo/config.json
    [Connecting clients](connect-clients.md). The client setups that `init` printed carry the old token, so put the
    new one in.
 
-Keep a second terminal ready for `curl` and the CLI. Rehearse once, then create a fresh demo in another folder for
-the call.
+Keep a second terminal ready for `curl` and the CLI. Rehearse once, then stop the engine and repeat steps 1 to 5
+in another folder for the call: a fresh demo has the default agent again. Use that folder instead of `~/svod-demo` in
+every command below.
 
 ## Timeline
 
@@ -119,7 +120,7 @@ For teams that want the queue in a cron job or chat message, there is
 `svod-engine review-digest ~/svod-demo/config.json`. It needs the engine stopped, so run it in step 5. It lists
 what still waits, including `demo/memory/cache-ttl.md` if you did not approve it.
 
-Objection: "Who checks what agents store?" A person does, for agents with review on. See [Reviewed memory in 10 minutes](quickstart-reviewed-memory.md).
+Objection: "Who checks what agents store?" A person does, for facts, policies and procedures that an agent with review on stores through `remember`. Plain `write` notes are not held, and an agent that passes an explicit `status` skips the review. See [Reviewed memory in 10 minutes](quickstart-reviewed-memory.md) and the limits in [Memory poisoning defense](memory-poisoning-defense.md).
 
 ## 3. Search finds it
 
@@ -153,7 +154,8 @@ svod-engine audit-verify ~/svod-demo/config.json
 svod-engine undo-agent ~/svod-demo/config.json demo-scoped --since ‹date›
 ```
 
-Use today's date as `‹date›`, in the form year-month-day.
+Use yesterday's date as `‹date›`, in the form year-month-day. A date means the start of that day in UTC, so today's
+local date can still lie in the future and match nothing. In a fresh demo, yesterday covers the whole call.
 
 Expected output: `review-digest` lists the notes still waiting. `audit-verify` reports `ok` for the vault. The
 `undo-agent` line starts with `undo-agent: preview, nothing changed` and lists `demo/projects/atlas/demo-call.md`
