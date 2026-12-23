@@ -25,6 +25,9 @@ import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder
 import org.eclipse.jgit.transport.RefSpec
+import org.eclipse.jgit.transport.URIish
+import org.eclipse.jgit.util.FS
+import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -46,10 +49,13 @@ private data class RestoreFinding(
 /** The backup commit that was fetched into the temp copy. */
 private data class FetchedBackup(val id: ObjectId, val epochSeconds: Long)
 
-private val URL_USERINFO = Regex("""://[^/@\s]*@""")
+/** Up to the last `@` before the path, as jgit reads it: a password may itself hold an unescaped `@`. */
+private val URL_USERINFO = Regex("""://[^/\s]*@""")
 
 /** BackupService skips the push while HEAD is the commit it last pushed, even when the remote has lost that commit. */
 private const val NEW_BACKUP = "run a backup; if it answers noChange, change a note first, because the engine skips a commit it already pushed"
+
+private const val TEMP_SPACE_FIX = "free space in the temp folder or set -Djava.io.tmpdir to a larger disk, then rehearse again"
 
 /**
  * Rehearses the restore of docs/restore-from-backup.md for each vault with a backup: fetches
@@ -88,10 +94,11 @@ internal fun restoreCheckReport(
         val cfg = saved?.let {
             SvodConfig.BackupSettings(it.remote, it.enabled, syncEnabled = it.syncEnabled)
         } ?: config.backupFor(v.id)
-        if (cfg == null && !Files.isDirectory(root)) {
+        if (cfg == null && !Files.exists(root.resolve(".git"))) {
             // The setting made through the App API lives in the vault folder: gone is not the same as never configured.
+            // An unmounted disk leaves its empty mount point behind, so an existing folder alone proves nothing.
             add(
-                "backup-config", "fail", "vault folder not found, so its backup setting cannot be read",
+                "backup-config", "fail", "vault folder not found or holds no git repository, so its backup setting cannot be read",
                 "mount or restore the vault folder, or set the vault's backup in config.json, then rehearse again",
             )
         } else if (cfg == null || !cfg.enabled) {
@@ -142,6 +149,18 @@ internal fun restoreCheckReport(
     return listOf(obj.toString()) to code
 }
 
+/**
+ * jgit resolves a relative local path against the repository's work tree: the live vault for a backup, but the temp
+ * folder here. Make such a [remote] absolute against [root]; any other remote is returned unchanged.
+ */
+private fun anchorRelativePath(remote: String, root: Path): String {
+    val uri = runCatching { URIish(remote) }.getOrNull() ?: return remote
+    val path = uri.path
+    if (uri.scheme != null || uri.host != null || path.isNullOrBlank() || File(path).isAbsolute) return remote
+    val base = runCatching { root.toRealPath() }.getOrDefault(root.toAbsolutePath())
+    return FS.DETECTED.resolve(base.toFile(), path).toPath().normalize().toString()
+}
+
 private fun checkRestore(
     config: SvodConfig,
     id: String,
@@ -152,20 +171,27 @@ private fun checkRestore(
 ) {
     // The configured remote is a credential-free URL or a secret ref; strip userinfo in case a hand edit put one there.
     val shown = configuredRemote.replace(URL_USERINFO, "://")
-    val remoteFix = "check the backup remote and its secret, then $NEW_BACKUP"
+    // No advice to back up here: the copy on the remote may be the only good one, and a backup force-pushes over it.
+    val remoteFix = "check the backup remote and its secret, then rehearse again"
     val remote = try {
-        Secrets.resolve(configuredRemote).also { RemoteGuard(config.denyPrivateRemotes).check(it) }
+        val resolved = Secrets.resolve(configuredRemote)
+        RemoteGuard(config.denyPrivateRemotes).check(resolved)
+        anchorRelativePath(resolved, root)
     } catch (e: RemoteGuard.Refused) {
         return add("backup-ref", "fail", "$shown: ${e.message}", remoteFix)
     } catch (e: Exception) {
         return add("backup-ref", "fail", "cannot resolve the remote $shown: ${e.javaClass.simpleName}", remoteFix)
     }
 
-    // jgit's messages carry the URL without its password, so the resolved remote is cut in both spellings.
-    fun redact(text: String): String = listOf(remote, remote.replace(URL_USERINFO, "://"))
-        .distinct().filter { it.isNotBlank() }
-        .fold(text) { t, url -> t.replace(url, shown) }
-        .replace(URL_USERINFO, "://")
+    // jgit's messages carry the URL without its password, so userinfo is cut first and one spelling is left to replace.
+    fun redact(text: String): String {
+        val plain = text.replace(URL_USERINFO, "://")
+        val url = remote.replace(URL_USERINFO, "://")
+        val cut = if (url.isBlank()) plain else plain.replace(url, shown)
+        // An UnknownHostException names the host alone; behind a secret ref that is part of the hidden remote.
+        val host = runCatching { URIish(remote).host }.getOrNull()
+        return if (host.isNullOrBlank() || host in shown) cut else cut.replace(host, "(remote host)")
+    }
 
     val tmp = Files.createTempDirectory("svod-restore-check-")
     // Ctrl-C or a kill skips `finally`; the copy holds the vault's notes, so it must not stay behind.
@@ -175,21 +201,23 @@ private fun checkRestore(
         val copy = tmp.resolve("vault")
         val ref = "refs/svod/backup/$id"
         val backup = try {
-            Git.init().setInitialBranch("main").setDirectory(copy.toFile()).call().use { git ->
-                git.repository.config.apply {
+            // Not Git.init(): it reads GIT_DIR from the environment (set inside a git hook) and would fetch into that repository.
+            FileRepositoryBuilder().setGitDir(copy.resolve(".git").toFile()).setWorkTree(copy.toFile()).build().use { repo ->
+                repo.create(false)
+                repo.config.apply {
                     // As SyncBootstrap does: a global autocrlf would rewrite the notes on check-out.
                     setBoolean("core", null, "autocrlf", false)
                     // As SyncGit does under denyPrivateRemotes: a redirect could lead past the host check.
                     if (config.denyPrivateRemotes) setString("http", null, "followRedirects", "false")
                     save()
                 }
-                git.fetch()
+                Git(repo).fetch()
                     .setRemote(remote)
                     .setRefSpecs(RefSpec("+$ref:$ref"))
                     .setTimeout(SyncGit.TRANSPORT_TIMEOUT_SECONDS)
                     .call()
-                val fetched = checkNotNull(git.repository.resolve(ref)) { "Remote does not have $ref" }
-                RevWalk(git.repository).use { FetchedBackup(fetched, it.parseCommit(fetched).commitTime.toLong()) }
+                val fetched = checkNotNull(repo.resolve(ref)) { "Remote does not have $ref" }
+                RevWalk(repo).use { FetchedBackup(fetched, it.parseCommit(fetched).commitTime.toLong()) }
             }
         } catch (e: Exception) {
             val missing = (e is TransportException || e is IllegalStateException) &&
@@ -199,7 +227,12 @@ private fun checkRestore(
             } else {
                 "cannot fetch $ref from $shown: " + redact(SyncGit.describeFailure(e))
             }
-            return add("backup-ref", "fail", message, remoteFix)
+            val fix = when {
+                missing -> "check the backup remote, then $NEW_BACKUP"
+                outOfSpace(e) -> TEMP_SPACE_FIX
+                else -> remoteFix
+            }
+            return add("backup-ref", "fail", message, fix)
         }
         add("backup-ref", "ok", "$ref fetched from $shown", null)
         checkOpen(config, copy, backup, nowEpoch, add)
@@ -218,7 +251,7 @@ private fun checkOpen(
     nowEpoch: Long,
     add: (check: String, level: String, message: String, fix: String?) -> Unit,
 ) {
-    val openFix = "$NEW_BACKUP; then rehearse again"
+    val openFix = "rehearse again; if it fails again and the live vault is intact, $NEW_BACKUP"
     try {
         Git.open(copy.toFile()).use { it.reset().setMode(ResetCommand.ResetType.HARD).setRef(backup.id.name).call() }
         // The engine writes its lock and scaffold under these paths; a link there would lead it outside the temp folder,
@@ -258,8 +291,18 @@ private fun checkOpen(
             }
         }
     } catch (e: Exception) {
-        add("restore-open", "fail", "cannot open the restored copy: ${e.javaClass.simpleName}", openFix)
+        if (outOfSpace(e)) {
+            add("restore-open", "fail", "not checked: no space left in the temp folder for the restored copy", TEMP_SPACE_FIX)
+        } else {
+            add("restore-open", "fail", "cannot open the restored copy: ${e.javaClass.simpleName}", openFix)
+        }
     }
+}
+
+/** True when the temp folder ran full, which says nothing about the backup itself. */
+private fun outOfSpace(e: Throwable): Boolean = generateSequence(e) { it.cause }.any {
+    val m = it.message.orEmpty()
+    "No space left on device" in m || "not enough space on the disk" in m
 }
 
 /** Compares the backup with the live HEAD, reading the live repository without the vault lock. */
@@ -294,7 +337,8 @@ private fun checkFresh(
                 )
             }
         }
-    } catch (e: IOException) {
+    } catch (e: Exception) {
+        // Not only IOException: iterating a RevWalk wraps it in the unchecked RevWalkException, which would end the whole run.
         warn("cannot read the live vault: ${e.javaClass.simpleName}")
     }
 }

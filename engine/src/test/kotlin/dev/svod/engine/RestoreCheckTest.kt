@@ -143,6 +143,41 @@ class RestoreCheckTest {
     }
 
     @Test
+    fun `the host of a secret remote never reaches the output when it cannot be resolved`() {
+        val secret = Files.createTempFile("svod-rc-remote-", ".secret")
+        Files.writeString(secret, "https://user:s3cr3t@hidden-host-zq81.invalid/x.git\n")
+        val out = restoreCheckReport(config(seededVault(), "file:$secret")).first.joinToString("\n")
+        assertTrue("cannot fetch" in out, out)
+        assertFalse("hidden-host-zq81" in out, out)
+    }
+
+    @Test
+    fun `a backup that could not be read is not answered with run a backup`() {
+        // The live vault may be a fresh, empty one: a backup would force-push it over the only good copy.
+        val (lines, code) = restoreCheckReport(config(seededVault(), "https://127.0.0.1:1/x.git"), json = true)
+        assertEquals(1, code, lines.joinToString("\n"))
+        val fix = findings(lines.single()).check("backup-ref").str("fix")
+        assertFalse("run a backup" in fix, fix)
+    }
+
+    @Test
+    fun `an inline password holding an at sign is cut whole from the output`() {
+        val out = restoreCheckReport(config(seededVault(), "https://user:p@s3cr3t@127.0.0.1:1/x.git")).first.joinToString("\n")
+        assertTrue("backup-ref fail" in out && "https://127.0.0.1:1/x.git" in out, out)
+        assertFalse("s3cr3t" in out, out)
+    }
+
+    @Test
+    fun `a relative remote path is resolved against the live vault as the backup does`() {
+        val vault = seededVault()
+        val relative = vault.relativize(bareRemote())
+        backUp(vault, relative)
+        val (lines, code) = restoreCheckReport(config(vault, relative.toString()), json = true)
+        assertEquals(0, code, lines.joinToString("\n"))
+        assertEquals("ok", findings(lines.single()).check("backup-fresh").str("level"))
+    }
+
+    @Test
     fun `the resolved remote URL never reaches the output when the server refuses`() {
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { it.sendResponseHeaders(404, -1); it.close() }
@@ -262,6 +297,10 @@ class RestoreCheckTest {
         assertEquals("fail", f.str("level"))
         assertTrue("vault folder not found" in f.str("message"), f.str("message"))
         assertFalse(Files.exists(gone), "the check must not create the vault folder")
+
+        // What an unmounted disk leaves behind: the mount point, empty.
+        val unmounted = Files.createTempDirectory("svod-rc-unmounted-")
+        assertEquals(1, restoreCheckReport(config(unmounted, null)).second)
     }
 
     @Test
