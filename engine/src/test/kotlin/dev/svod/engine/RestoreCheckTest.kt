@@ -143,6 +143,128 @@ class RestoreCheckTest {
     }
 
     @Test
+    fun `the resolved remote URL never reaches the output when the server refuses`() {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { it.sendResponseHeaders(404, -1); it.close() }
+        server.start()
+        try {
+            val url = "127.0.0.1:${server.address.port}/hidden-repo.git"
+            val secret = Files.createTempFile("svod-rc-remote-", ".secret")
+            Files.writeString(secret, "http://user:s3cr3t@$url\n")
+            val (lines, code) = restoreCheckReport(config(seededVault(), "file:$secret"))
+            val out = lines.joinToString("\n")
+            assertEquals(1, code, out)
+            assertTrue("cannot fetch" in out, out)
+            assertFalse("s3cr3t" in out || "hidden-repo" in out, out)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `a vault whose gitignore does not list svod restores with a warning, counting only notes`() {
+        val vault = Files.createTempDirectory("svod-rc-own-ignore-")
+        Files.writeString(vault.resolve(".gitignore"), "*.log\n")
+        Files.write(vault.resolve("picture.png"), byteArrayOf(1, 2, 3))
+        write(vault, "top.md" to "# Top\n\nhello")
+        // What another process's PID in the committed lock file looks like to the restored copy.
+        Files.writeString(vault.resolve(".svod/lock"), "0\n")
+        Git.open(vault.toFile()).use { g ->
+            g.add().addFilepattern(".").call()
+            g.commit().setMessage("lock").setAuthor("t", "t@svod.test").setCommitter("t", "t@svod.test").setSign(false).call()
+        }
+        val bare = bareRemote()
+        backUp(vault, bare)
+        val (lines, code) = restoreCheckReport(config(vault, bare.toString()), json = true)
+        assertEquals(0, code, lines.joinToString("\n"))
+        val open = findings(lines.single()).check("restore-open")
+        assertEquals("warn", open.str("level"))
+        assertTrue(": 1 notes" in open.str("message"), open.str("message"))
+    }
+
+    @Test
+    fun `a note that is not UTF-8 does not fail the check`() {
+        val vault = seededVault()
+        Files.write(vault.resolve("latin1.md"), byteArrayOf('c'.code.toByte(), 0xE9.toByte(), '\n'.code.toByte()))
+        write(vault) // opening commits the file
+        val bare = bareRemote()
+        backUp(vault, bare)
+        val (lines, code) = restoreCheckReport(config(vault, bare.toString()), json = true)
+        assertEquals(0, code, lines.joinToString("\n"))
+        val f = findings(lines.single())
+        assertEquals("ok", f.check("restore-open").str("level"))
+        assertEquals("warn", f.check("restore-lint").str("level"))
+    }
+
+    @Test
+    fun `a backup with a linked svod folder is not opened through the link`() {
+        val outside = Files.createTempDirectory("svod-rc-outside-")
+        val vault = Files.createTempDirectory("svod-rc-linked-")
+        Files.writeString(vault.resolve("top.md"), "# Top\n")
+        Files.createSymbolicLink(vault.resolve(".svod"), outside)
+        Git.init().setDirectory(vault.toFile()).call().use { g ->
+            g.add().addFilepattern(".").call()
+            g.commit().setMessage("init").setAuthor("t", "t@svod.test").setCommitter("t", "t@svod.test").setSign(false).call()
+        }
+        val bare = bareRemote()
+        backUp(vault, bare)
+        val (lines, code) = restoreCheckReport(config(vault, bare.toString()), json = true)
+        assertEquals(1, code, lines.joinToString("\n"))
+        val open = findings(lines.single()).check("restore-open")
+        assertTrue(".svod is a symbolic link" in open.str("message"), open.str("message"))
+        assertFalse(Files.exists(outside.resolve("lock")), "nothing may be written through the link")
+    }
+
+    @Test
+    fun `an unreadable backup json fails its vault and the others are still checked`() {
+        val broken = seededVault()
+        Files.writeString(broken.resolve(".svod/backup.json"), "{\"remote\": \"zq81-quoted\", ")
+        val good = seededVault()
+        val bare = bareRemote()
+        backUp(good, bare)
+        val cfg = SvodConfig(
+            vaults = listOf(
+                SvodConfig.VaultSettings(id = "broken", path = broken.toString()),
+                SvodConfig.VaultSettings(id = "team", path = good.toString(), backup = SvodConfig.BackupSettings(bare.toString())),
+            ),
+        )
+        val (lines, code) = restoreCheckReport(cfg, json = true)
+        assertEquals(1, code, lines.joinToString("\n"))
+        val f = findings(lines.single())
+        assertEquals("fail", f.check("backup-config", "broken").str("level"))
+        assertEquals("ok", f.check("restore-open").str("level"))
+        assertFalse("zq81-quoted" in lines.single(), lines.single())
+    }
+
+    @Test
+    fun `a live vault without the backup commit is not told to run a backup`() {
+        val lost = seededVault()
+        val bare = bareRemote()
+        backUp(lost, bare)
+        val gone = Files.createTempDirectory("svod-rc-gone-").resolve("vault")
+        // Other content than seededVault(): the same writes within one second would give the same commit ids.
+        val recreated = Files.createTempDirectory("svod-rc-vault-").also { write(it, "other.md" to "# Other") }
+        for (live in listOf(recreated, gone)) {
+            val (lines, code) = restoreCheckReport(config(live, bare.toString()), json = true)
+            assertEquals(0, code, lines.joinToString("\n"))
+            val fresh = findings(lines.single()).check("backup-fresh")
+            assertEquals("warn", fresh.str("level"))
+            assertTrue(fresh.str("fix").startsWith("do not run a backup yet"), fresh.str("fix"))
+        }
+    }
+
+    @Test
+    fun `a missing vault folder fails instead of counting as not backed up`() {
+        val gone = Files.createTempDirectory("svod-rc-gone-").resolve("vault")
+        val (lines, code) = restoreCheckReport(config(gone, null), json = true)
+        assertEquals(1, code, lines.joinToString("\n"))
+        val f = findings(lines.single()).check("backup-config")
+        assertEquals("fail", f.str("level"))
+        assertTrue("vault folder not found" in f.str("message"), f.str("message"))
+        assertFalse(Files.exists(gone), "the check must not create the vault folder")
+    }
+
+    @Test
     fun `a write after the backup warns that the backup is behind`() {
         val vault = seededVault()
         val bare = bareRemote()

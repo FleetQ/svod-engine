@@ -1006,10 +1006,17 @@ private fun runRestoreCheck(argv: List<String>) {
         System.err.println(usage)
         exitProcess(2)
     }
+    // As in runAgents: logback's console appender writes to System.out, which would put log lines in front of the JSON.
+    val out = System.out
+    System.setOut(System.err)
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
         dev.svod.engine.sync.PinnedHttps.enable(config.denyPrivateRemotes)
         restoreCheckReport(config, vaultId, json)
+    } catch (_: kotlinx.serialization.SerializationException) {
+        // The parser's message quotes the config text, which may hold a token.
+        System.err.println("svod-engine restore-check: cannot parse ${args[0]}; run svod-engine doctor")
+        exitProcess(2)
     } catch (e: IllegalArgumentException) {
         System.err.println("svod-engine restore-check: ${e.message}")
         exitProcess(2)
@@ -1024,7 +1031,7 @@ private fun runRestoreCheck(argv: List<String>) {
         System.err.println("svod-engine restore-check: failed: $e")
         exitProcess(2)
     }
-    lines.forEach(::println)
+    lines.forEach(out::println)
     exitProcess(code)
 }
 

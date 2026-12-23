@@ -48,6 +48,9 @@ private data class FetchedBackup(val id: ObjectId, val epochSeconds: Long)
 
 private val URL_USERINFO = Regex("""://[^/@\s]*@""")
 
+/** BackupService skips the push while HEAD is the commit it last pushed, even when the remote has lost that commit. */
+private const val NEW_BACKUP = "run a backup; if it answers noChange, change a note first, because the engine skips a commit it already pushed"
+
 /**
  * Rehearses the restore of docs/restore-from-backup.md for each vault with a backup: fetches
  * `refs/svod/backup/<vaultId>` into a fresh temp folder, checks it out, opens and lints it with the engine and compares
@@ -72,10 +75,26 @@ internal fun restoreCheckReport(
             findings += RestoreFinding(check, v.id, level, v.path, message, fix)
         }
         // Same precedence as SvodNode.backupBindingFor: a runtime setting in .svod/backup.json wins.
-        val cfg = BackupConfigStore(root).load()?.let {
+        val saved = try {
+            BackupConfigStore(root).load()
+        } catch (e: Exception) {
+            // One unreadable file must not stop the other vaults' checks; the parser's message quotes the file, so drop it.
+            add(
+                "backup-config", "fail", "cannot read .svod/backup.json: ${e.javaClass.simpleName}",
+                "repair or remove .svod/backup.json, then set the backup up again",
+            )
+            continue
+        }
+        val cfg = saved?.let {
             SvodConfig.BackupSettings(it.remote, it.enabled, syncEnabled = it.syncEnabled)
         } ?: config.backupFor(v.id)
-        if (cfg == null || !cfg.enabled) {
+        if (cfg == null && !Files.isDirectory(root)) {
+            // The setting made through the App API lives in the vault folder: gone is not the same as never configured.
+            add(
+                "backup-config", "fail", "vault folder not found, so its backup setting cannot be read",
+                "mount or restore the vault folder, or set the vault's backup in config.json, then rehearse again",
+            )
+        } else if (cfg == null || !cfg.enabled) {
             val named = vaultId != null
             if (!named) skipped++
             add("backup-config", if (named) "fail" else "warn", "no backup configured", "set up a backup for this vault")
@@ -133,7 +152,7 @@ private fun checkRestore(
 ) {
     // The configured remote is a credential-free URL or a secret ref; strip userinfo in case a hand edit put one there.
     val shown = configuredRemote.replace(URL_USERINFO, "://")
-    val remoteFix = "check the backup remote and its secret, then run a backup"
+    val remoteFix = "check the backup remote and its secret, then $NEW_BACKUP"
     val remote = try {
         Secrets.resolve(configuredRemote).also { RemoteGuard(config.denyPrivateRemotes).check(it) }
     } catch (e: RemoteGuard.Refused) {
@@ -142,15 +161,27 @@ private fun checkRestore(
         return add("backup-ref", "fail", "cannot resolve the remote $shown: ${e.javaClass.simpleName}", remoteFix)
     }
 
+    // jgit's messages carry the URL without its password, so the resolved remote is cut in both spellings.
+    fun redact(text: String): String = listOf(remote, remote.replace(URL_USERINFO, "://"))
+        .distinct().filter { it.isNotBlank() }
+        .fold(text) { t, url -> t.replace(url, shown) }
+        .replace(URL_USERINFO, "://")
+
     val tmp = Files.createTempDirectory("svod-restore-check-")
+    // Ctrl-C or a kill skips `finally`; the copy holds the vault's notes, so it must not stay behind.
+    val onExit = Thread { deleteTreeRetrying(tmp) }
+    Runtime.getRuntime().addShutdownHook(onExit)
     try {
         val copy = tmp.resolve("vault")
         val ref = "refs/svod/backup/$id"
         val backup = try {
             Git.init().setInitialBranch("main").setDirectory(copy.toFile()).call().use { git ->
-                // As SyncGit does under denyPrivateRemotes: a redirect could lead past the host check.
-                if (config.denyPrivateRemotes) {
-                    git.repository.config.apply { setString("http", null, "followRedirects", "false"); save() }
+                git.repository.config.apply {
+                    // As SyncBootstrap does: a global autocrlf would rewrite the notes on check-out.
+                    setBoolean("core", null, "autocrlf", false)
+                    // As SyncGit does under denyPrivateRemotes: a redirect could lead past the host check.
+                    if (config.denyPrivateRemotes) setString("http", null, "followRedirects", "false")
+                    save()
                 }
                 git.fetch()
                     .setRemote(remote)
@@ -166,8 +197,7 @@ private fun checkRestore(
             val message = if (missing) {
                 "backup ref $ref not found on the remote"
             } else {
-                "cannot fetch $ref from $shown: " +
-                    SyncGit.describeFailure(e).replace(remote, shown).replace(URL_USERINFO, "://")
+                "cannot fetch $ref from $shown: " + redact(SyncGit.describeFailure(e))
             }
             return add("backup-ref", "fail", message, remoteFix)
         }
@@ -175,7 +205,9 @@ private fun checkRestore(
         checkOpen(config, copy, backup, nowEpoch, add)
         checkFresh(root, backup, add)
     } finally {
-        deleteTree(tmp)
+        // A failed cleanup is reported, not thrown: it must not replace the results of every vault.
+        if (!deleteTreeRetrying(tmp)) add("temp-copy", "warn", "cannot delete the temp folder $tmp", "delete it by hand; it holds a copy of the vault")
+        runCatching { Runtime.getRuntime().removeShutdownHook(onExit) } // throws when the JVM is already shutting down
     }
 }
 
@@ -186,25 +218,41 @@ private fun checkOpen(
     nowEpoch: Long,
     add: (check: String, level: String, message: String, fix: String?) -> Unit,
 ) {
-    val openFix = "run a new backup and rehearse again"
+    val openFix = "$NEW_BACKUP; then rehearse again"
     try {
         Git.open(copy.toFile()).use { it.reset().setMode(ResetCommand.ResetType.HARD).setRef(backup.id.name).call() }
+        // The engine writes its lock and scaffold under these paths; a link there would lead it outside the temp folder,
+        // e.g. to the live vault's own lock file.
+        val link = listOf(".svod", ".svod/lock", ".trash").firstOrNull { Files.isSymbolicLink(copy.resolve(it)) }
+        if (link != null) {
+            return add(
+                "restore-open", "fail", "not opened: $link is a symbolic link in the backup and may lead outside the copy",
+                "stop tracking $link in the vault (git rm --cached, then commit) and run a new backup",
+            )
+        }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         SvodEngine.open(copy, scope, SecretScanner(config.secretScanning)).use { engine ->
             runBlocking {
-                val head = engine.head()
-                if (head != backup.id.name) {
-                    add("restore-open", "fail", "restored head ${head?.take(12)} differs from the backup ${backup.id.name.take(12)}", openFix)
+                val opened = "opened the restored copy at ${backup.id.name.take(12)}: ${engine.diskStats().notes} notes"
+                // The reset put HEAD on the backup commit, so another HEAD is the engine's own recovery commit on open,
+                // e.g. for a tracked `.svod/lock`. The backup restored all the same.
+                if (engine.head() == backup.id.name) {
+                    add("restore-open", "ok", opened, null)
                 } else {
-                    add("restore-open", "ok", "opened the restored copy at ${head.take(12)}: ${engine.list().size} notes", null)
+                    add("restore-open", "warn", "$opened; the engine added a recovery commit on open", "check that the vault's .gitignore lists .svod/")
                 }
-                val lint = VaultLint.run(engine, 180, nowEpoch, scanSecrets = true)
-                val failing = lint.count { VaultLint.level(it.kind) == "fail" }
-                add(
-                    "restore-lint", if (failing == 0) "ok" else "warn",
-                    "lint: ${lint.size} findings, $failing failing",
-                    if (failing == 0) null else "run svod-engine lint on the vault",
-                )
+                try {
+                    val lint = VaultLint.run(engine, 180, nowEpoch, scanSecrets = true)
+                    val failing = lint.count { VaultLint.level(it.kind) == "fail" }
+                    add(
+                        "restore-lint", if (failing == 0) "ok" else "warn",
+                        "lint: ${lint.size} findings, $failing failing",
+                        if (failing == 0) null else "run svod-engine lint on the vault",
+                    )
+                } catch (e: Exception) {
+                    // E.g. a note that is not UTF-8. Lint never decides whether a backup can be restored.
+                    add("restore-lint", "warn", "lint could not run: ${e.javaClass.simpleName}", "run svod-engine lint on the vault")
+                }
             }
         }
     } catch (e: Exception) {
@@ -219,8 +267,9 @@ private fun checkFresh(
     add: (check: String, level: String, message: String, fix: String?) -> Unit,
 ) {
     val time = "backup commit ${Instant.ofEpochSecond(backup.epochSeconds)}"
-    val fix = "run a backup now and check the backup schedule"
-    fun warn(message: String) = add("backup-fresh", "warn", "$message ($time)", fix)
+    // A backup force-pushes the live branch, so it is the right advice only when the live vault contains the backup.
+    val keepFix = "do not run a backup yet, it would replace this one: find out why the live vault lacks this commit, and restore from the backup if the vault was lost"
+    fun warn(message: String, fix: String = keepFix) = add("backup-fresh", "warn", "$message ($time)", fix)
     if (!Files.isDirectory(root.resolve(".git"))) return warn("live vault not found, nothing to compare with")
     try {
         FileRepositoryBuilder().setGitDir(root.resolve(".git").toFile()).setWorkTree(root.toFile()).build().use { repo ->
@@ -237,7 +286,10 @@ private fun checkFresh(
                 walk.markStart(headCommit)
                 walk.markUninteresting(backupCommit)
                 val behind = walk.count()
-                warn("backup is $behind ${if (behind == 1) "commit" else "commits"} behind the live HEAD")
+                warn(
+                    "backup is $behind ${if (behind == 1) "commit" else "commits"} behind the live HEAD",
+                    "run a backup now and check the backup schedule",
+                )
             }
         }
     } catch (e: IOException) {
@@ -245,12 +297,26 @@ private fun checkFresh(
     }
 }
 
+/** [deleteTree], tried again when a file appears or vanishes during the walk; false when [dir] is still there. */
+private fun deleteTreeRetrying(dir: Path): Boolean {
+    repeat(5) { attempt ->
+        if (attempt > 0) Thread.sleep(100)
+        try {
+            if (Files.exists(dir)) deleteTree(dir)
+            return true
+        } catch (_: IOException) {
+            // next attempt
+        }
+    }
+    return !Files.exists(dir)
+}
+
 /** Deletes the temp folder. The walk does not follow symlinks, so a link in a backup cannot lead outside it. */
 private fun deleteTree(dir: Path) {
     fun remove(p: Path) {
         // Git object files are read-only, which blocks deletion on some file systems.
         if (!Files.isSymbolicLink(p)) p.toFile().setWritable(true)
-        Files.delete(p)
+        Files.deleteIfExists(p)
     }
     Files.walkFileTree(dir, object : SimpleFileVisitor<Path>() {
         override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {

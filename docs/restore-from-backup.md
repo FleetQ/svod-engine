@@ -51,6 +51,7 @@ svod-engine restore-check ‹config.json› --json               # one JSON obje
 It works while the engine is running. It writes nothing to a vault or to the backup remote, and it deletes the
 temp folder. Exit codes: `0` no backup failed (there may be warnings), `1` a vault's backup cannot be restored,
 `2` usage or config error. A vault with no backup is a warning, or a failure when you name it with `--vault`.
+A missing vault folder with no `backup` in `config.json` is a failure, because its backup setting went with it.
 A synced vault is reported and skipped. A cron line that rehearses every Monday at 06:00:
 
 ```bash
