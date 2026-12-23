@@ -561,6 +561,7 @@ svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview re
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 svod-engine agents ~/svod/config.json  # who can reach which vault with which role, tools, writePaths, token expiry and last write; never prints tokens (works with the engine running)
 svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only bundle of doctor, lint, audit-verify, agent-report and agents (agents.json) JSON with manifest and SHA256SUMS (engine stopped)
+svod-engine restore-check ~/svod/config.json # fetch each vault's backup into a temp folder and check it opens (exits 1 when a backup cannot be restored)
 ```
 
 `undo-agent <config.json> <agent> --since <commit|date>` finds every commit since that commit (or the start of
@@ -736,7 +737,7 @@ no image. Work through this checklist; the details are in the
 - [ ] Optionally set `requireReview` to `true` on agents whose memories a person must approve in `/api/v1/memory/review` or the viewer's Memory review pane.
 - [ ] Colleagues paste the `claude mcp add` command from runbook section 8.
 - [ ] Run the runbook's section 9 gate and check that `git log` shows the person as author.
-- [ ] Set up per-vault backup and rehearse a restore, as in [Restore a vault from its backup](docs/restore-from-backup.md).
+- [ ] Set up per-vault backup and rehearse a restore, as in [Restore a vault from its backup](docs/restore-from-backup.md) (`svod-engine restore-check` rehearses it).
 
 Roles and binding are described in [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md).
 For org / team / personal layers, see [Layered memory](docs/layered-memory.md).

@@ -158,6 +158,12 @@ class MainCliTest {
     }
 
     @Test
+    fun `restore-check is parsed and listed in the usage`() {
+        assertEquals(Command.RestoreCheck(listOf("c.json")), parseCommand(arrayOf("restore-check", "c.json")))
+        assertTrue("svod-engine restore-check <config.json> [--vault <id>] [--json]" in usageText(), usageText())
+    }
+
+    @Test
     fun `agentsReport prints text and JSON`() {
         val vault = seedVault()
         val cfg = SvodConfig(

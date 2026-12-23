@@ -371,6 +371,9 @@ The engine makes no outbound connections except these:
     configured for each vault and for `backup`
     ([`sync/SyncGit.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncGit.kt),
     [`sync/SyncBootstrap.kt`](../engine/src/main/kotlin/dev/svod/engine/sync/SyncBootstrap.kt)).
+    `svod-engine restore-check` only fetches from each backup remote, into a temp folder it deletes
+    afterwards
+    ([`RestoreCheck.kt`](../engine/src/main/kotlin/dev/svod/engine/RestoreCheck.kt)).
 - **Identity provider (opt-in).** Only when `oidc` is set, the engine fetches the provider's discovery
   document (unless `oidc.jwksUri` is given) and its signing keys (JWKS) over HTTPS, with a 5 s timeout
   and no redirects. Keys are cached for 10 minutes. No note text and no token is sent
