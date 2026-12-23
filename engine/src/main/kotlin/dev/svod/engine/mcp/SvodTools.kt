@@ -228,6 +228,12 @@ class SvodTools(
      * bad_request, returned as the second element.
      */
     private fun withAsOf(query: SearchQuery, asOf: String?): Pair<SearchQuery?, ToolResult?> {
+        // A path that cannot match is refused, so it is not mistaken for "nothing known".
+        query.filters.file?.let {
+            if (dev.svod.engine.index.FileRefs.normalize(it) == null) {
+                return null to ToolResult.badRequest("file must be a repo-relative path without '..', got '${it.take(200)}'")
+            }
+        }
         val raw = asOf?.trim()?.takeIf { it.isNotEmpty() } ?: return query to null
         val epoch = parseAsOf(raw) ?: return null to ToolResult.badRequest("asOf must be an ISO-8601 instant or date, got '$raw'")
         return query.copy(asOfEpoch = epoch) to null
@@ -856,8 +862,12 @@ class SvodTools(
         source: String?, status: String?, into: String?, supersedes: String?,
         /** ISO instant or date (start of day UTC); must be in the future. Stored as `expires_at`. */
         expiresAt: String? = null,
+        /** `failed` or `succeeded`: the memory records an attempt, so its type is `episode`. */
+        outcome: String? = null,
+        /** Repo-relative paths the memory is about; recalled with the `file` filter. */
+        files: List<String>? = null,
     ): ToolResult = guarded(agent, "remember", write = true) {
-        rememberUnguarded(agent, content, type, subject, confidence, source, status, into, supersedes, expiresAt)
+        rememberUnguarded(agent, content, type, subject, confidence, source, status, into, supersedes, expiresAt, outcome, files)
     }
 
     /**
@@ -931,6 +941,8 @@ class SvodTools(
         agent: AgentIdentity, content: String, type: String?, subject: String?, confidence: Double?,
         source: String?, status: String?, into: String?, supersedes: String?,
         expiresAt: String? = null,
+        outcome: String? = null,
+        files: List<String>? = null,
     ): ToolResult {
         if (content.isBlank()) return ToolResult.badRequest("content must not be blank")
         val expires = expiresAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -942,10 +954,22 @@ class SvodTools(
             if (!instant.isAfter(java.time.Instant.now())) return ToolResult.badRequest("expiresAt must be in the future, got '$raw'")
             instant
         }
-        val t = type?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "fact"
+        val result = outcome?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (result != null && result != "failed" && result != "succeeded") {
+            return ToolResult.badRequest("outcome must be 'failed' or 'succeeded', got '${result.take(40)}'")
+        }
+        val t = type?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: if (result != null) "episode" else "fact"
+        if (result != null && t != "episode") return ToolResult.badRequest("outcome is only for type 'episode', got type '${t.take(40)}'")
+        if ((files?.size ?: 0) > MAX_MEMORY_FILES) return ToolResult.badRequest("files takes at most $MAX_MEMORY_FILES paths")
+        val refs = files.orEmpty().map {
+            dev.svod.engine.index.FileRefs.normalize(it)
+                ?: return ToolResult.badRequest("files entries must be repo-relative paths without '..', got '${it.take(200)}'")
+        }.distinct().sorted()
         val callerStatus = status?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val dir = (into ?: "memory").trim('/').ifEmpty { "memory" }
-        val hash = dev.svod.engine.index.sha256Hex("$t\n${content.trim()}").take(12)
+        // The same text about other files, or with the other outcome, is another note.
+        val scope = if (result == null && refs.isEmpty()) "" else "\noutcome: ${result.orEmpty()}\nfiles: ${refs.joinToString("\n")}"
+        val hash = dev.svod.engine.index.sha256Hex("$t\n${content.trim()}$scope").take(12)
         val path = "$dir/$t/$hash.md"
         pathDenial(agent, "remember", path)?.let { return it }
 
@@ -958,10 +982,10 @@ class SvodTools(
             return ToolResult.blocked(path, secrets)
         }
         // Personal data the memory adds makes it wait for a person, whatever status was asked for.
-        // `subject` and `source` land in the note's frontmatter, so they are scanned too (after the content,
+        // `subject`, `source` and `files` land in the note's frontmatter, so they are scanned too (after the content,
         // so a finding's line number is the content's own for anything in the content).
         // Content rules run here too, before classification, so rejected text never reaches an embedder or LLM.
-        val scanned = listOfNotNull(content, subject, source).joinToString("\n")
+        val scanned = (listOfNotNull(content, subject, source) + refs).joinToString("\n")
         val previous = if (personalDataScanner.enabled || contentRuleScanner.enabled) engine.read(path)?.text else null
         val rules = contentRuleGate(path, scanned, previous)
         contentRuleRejection(agent, "remember", path, rules)?.let { return it }
@@ -998,7 +1022,7 @@ class SvodTools(
                     1.0, "caller-declared supersedes", mapOf(supersedes to old.revision),
                 )
             } else {
-                classifier.plan(content, t, subject, path, provisional = st == "provisional")
+                classifier.plan(content, t, subject, path, provisional = st == "provisional", outcome = result, files = refs)
             }
 
             if (plan.classification == Classification.DUPLICATE && plan.related != null) {
@@ -1021,6 +1045,8 @@ class SvodTools(
                 supersedes = related?.path?.takeIf { plan.classification == Classification.UPDATE },
                 needsReview = plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty(),
                 expiresAt = expires,
+                outcome = result,
+                refs = refs,
             )
             val files = LinkedHashMap<String, String>()
             files[path] = note
@@ -1125,6 +1151,8 @@ class SvodTools(
         /** Classification could not be settled; the note is persisted flagged for a human. */
         needsReview: Boolean = false,
         expiresAt: java.time.Instant? = null,
+        outcome: String? = null,
+        refs: List<String> = emptyList(),
     ): String {
         val fm = LinkedHashMap<String, Any?>()
         fm["type"] = type
@@ -1136,6 +1164,8 @@ class SvodTools(
         supersedes?.let { fm["supersedes"] = it }
         if (needsReview) fm["needs-review"] = true
         expiresAt?.let { fm["expires_at"] = it.toString() }
+        outcome?.let { fm["outcome"] = it }
+        if (refs.isNotEmpty()) fm["files"] = refs
         fm["created"] = java.time.Instant.now().toString()
         return frontmatterFences(fm) + content + "\n"
     }
@@ -1497,6 +1527,7 @@ class SvodTools(
 
         /** Upper bound on `extract_memories`' maxMemories. */
         const val EXTRACT_MAX_MEMORIES = 20
+        const val MAX_MEMORY_FILES = 50
 
         /** The `.N` a repeated soft delete of one path appends to the trashed copy's file name. */
         val TRASH_COPY_SUFFIX = Regex("""\.\d+$""")

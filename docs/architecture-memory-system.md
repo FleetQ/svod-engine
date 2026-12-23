@@ -11,6 +11,10 @@ Companion to `design-memory-system.md`. Engine = Kotlin. All changes additive; e
 | `expires_at` | ISO-8601 date/datetime | memory expiry | never expires |
 | `confidence` | number | (metadata, stored in note; not indexed) | — |
 | `source` | string | (metadata) | — |
+| `outcome` | string | `failed\|succeeded`: how the attempt an `episode` records went (stored in note; not indexed) | — |
+| `files` | list or string | repo-relative paths the memory is about; indexed for the `file` filter (exact path, or a folder ending in `/`) | tied to no file |
+
+The `files` index field did not bump the index schema version, which would force a full re-embed of every vault: a note that already had `files` becomes filterable when it is next indexed. There is no data migration.
 
 Parsed by `MarkdownChunker.parse` (snakeyaml, already tolerant of malformed YAML).
 

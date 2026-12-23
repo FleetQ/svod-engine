@@ -5,10 +5,10 @@ three questions: what lifecycle and governance Svod already has (F1), how the co
 and what is missing (F3). Every `File.kt:line` reference below is checked by `AuditFenceDocsConsistencyTest`.
 
 One premise of the idea needs correcting first: a `promote` MCP tool **already exists**
-(SvodMcpServer.kt:450, SvodTools.kt:825; MAINTAINER-only in GrantResolver.kt:15, but only for an agent that opts in
+(SvodMcpServer.kt:458, SvodTools.kt:831; MAINTAINER-only in GrantResolver.kt:15, but only for an agent that opts in
 to per-grant roles, GrantResolver.kt:34). It is a file move from `messy/`
 into the curated vault (SvodEngine.kt:253-257), not a status change. And `remember` already stores a `source`
-frontmatter field (SvodTools.kt:1134, read back by MemoryReview.kt:282), but that is free text, not a typed link
+frontmatter field (SvodTools.kt:1162, read back by MemoryReview.kt:282), but that is free text, not a typed link
 from a memory to its source.
 
 ## F1: what already exists
@@ -28,7 +28,7 @@ from a memory to its source.
 
 **(b) Expiry.**
 
-- `remember` takes `expiresAt` and stores it as `expires_at` (SvodMcpServer.kt:467, SvodTools.kt:858).
+- `remember` takes `expiresAt` and stores it as `expires_at` (SvodMcpServer.kt:475, SvodTools.kt:864).
 - Recall visibility hides an expired note (MemoryReview.kt:263-266); lint uses the same rule (VaultLint.kt:179-182).
 - `svod-engine lint` reports an `EXPIRED` finding for an expired note that is not already revoked or superseded
   (VaultLint.kt:40-41).
@@ -38,16 +38,16 @@ from a memory to its source.
 - On approval, a provisional procedure revokes the live procedure its `supersedes` names, setting `status: revoked`
   and `superseded_by` in the same commit (MemoryReview.kt:181-201, MemoryReview.kt:214-230).
 - `remember` classifies each new memory as NEW, DUPLICATE, UPDATE, CONTRADICTION or UNCERTAIN
-  (SvodTools.kt:847-852). A caller-declared `supersedes` is an UPDATE (SvodTools.kt:991-998); UPDATE links its
-  predecessor and revokes it with `superseded_by` (SvodTools.kt:1104-1110), except that a provisional procedure
-  only names it until approval (SvodTools.kt:843-844), and CONTRADICTION keeps both notes linked by `contradicts`
-  (SvodTools.kt:1020-1021, SvodTools.kt:1135-1136).
+  (SvodTools.kt:853-858). A caller-declared `supersedes` is an UPDATE (SvodTools.kt:1015-1022); UPDATE links its
+  predecessor and revokes it with `superseded_by` (SvodTools.kt:1130-1136), except that a provisional procedure
+  only names it until approval (SvodTools.kt:849-850), and CONTRADICTION keeps both notes linked by `contradicts`
+  (SvodTools.kt:1044-1045, SvodTools.kt:1163-1164).
 - Lint reports `DANGLING_CONTRADICTS` and `UNRESOLVED_CONTRADICTION` (VaultLint.kt:45-62).
 
 **(d) Recall hides retired notes.**
 
 - `search` and `context_pack` hide provisional, revoked, superseded and expired memories by default and report a
-  `withheld` count per reason (SvodMcpServer.kt:455, SvodMcpServer.kt:458, IndexService.kt:662-665).
+  `withheld` count per reason (SvodMcpServer.kt:463, SvodMcpServer.kt:466, IndexService.kt:662-665).
 - Point-in-time queries apply the same lifecycle filter at the `asOf` commit: `searchAsOf` (IndexService.kt:553)
   and `enumerateAsOf` (IndexService.kt:581); `readAt` and `provenanceAt` (IndexService.kt:591, IndexService.kt:594)
   then read a note and its last commit at that point without filtering. An `asOf` search reports no `withheld`
@@ -76,7 +76,7 @@ private notes, and revoked, provisional, superseded or expired notes (RulesExpor
 path and commit (RulesExport.kt:83).
 
 **(g) `promote`.** Moves a note from `messy/` to a path outside it, and nothing else (SvodEngine.kt:253-257). Its
-tool description says it does not change `status` (SvodMcpServer.kt:450-452). It needs the MAINTAINER role
+tool description says it does not change `status` (SvodMcpServer.kt:458-460). It needs the MAINTAINER role
 (GrantResolver.kt:15) only from an agent bound to a user or holding an explicit grant; any other agent with write
 access can call it (GrantResolver.kt:18-19, GrantResolver.kt:34).
 
@@ -115,7 +115,7 @@ Repo-side counts measured on 2026-12-06:
 - **No `verify` or `synthesize` tool.** Both greps above return 0, and neither name is in the advertised tools/list
   (the test checks this).
 - **No typed memory-to-source link.** No `source_ref` or `derived_from` field exists (0 hits). The only link is the
-  free-text `source` frontmatter value that `remember` stores (SvodTools.kt:1134) and the review queue shows
+  free-text `source` frontmatter value that `remember` stores (SvodTools.kt:1162) and the review queue shows
   (MemoryReview.kt:282). Nothing checks that it names a note, a commit or a URL.
 - **`promote` is taken.** It is a file move, not a verdict (SvodEngine.kt:253-257). A Part 1 "promote" verdict needs
   another name or must extend `promote`; that is a decision for the owner.

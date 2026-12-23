@@ -96,8 +96,9 @@ class FactClassifier(
      */
     suspend fun plan(
         content: String, type: String, subject: String?, targetPath: String, provisional: Boolean = false,
+        outcome: String? = null, files: List<String> = emptyList(),
     ): ClassificationPlan {
-        val candidates = retrieve(content, type, subject, targetPath)
+        val candidates = retrieve(content, type, subject, targetPath, outcome, files)
         val guards = candidates.associate { it.path to it.revision }
         if (candidates.isEmpty()) {
             return ClassificationPlan(Classification.NEW, null, 1.0, "no comparable memory of this type/subject", guards)
@@ -185,8 +186,12 @@ class FactClassifier(
      * yet they are exactly what an incoming fact must be checked against. Retired memories (revoked
      * or already superseded) are dropped — they cannot be contradicted. Subject scoping is applied
      * here, after retrieval, because `subject` is note frontmatter and is not an indexed field.
+     * An incoming memory with an outcome or files is scoped the same way: a candidate must have the same
+     * outcome and list all of those files.
      */
-    private suspend fun retrieve(content: String, type: String, subject: String?, targetPath: String): List<MemoryCandidate> {
+    private suspend fun retrieve(
+        content: String, type: String, subject: String?, targetPath: String, outcome: String?, files: List<String>,
+    ): List<MemoryCandidate> {
         val hits = index.search(
             SearchQuery(
                 text = content,
@@ -202,6 +207,9 @@ class FactClassifier(
             if (parsed.status == "revoked" || parsed.supersededBy != null) continue
             val candidateSubject = parsed.frontmatter["subject"]?.toString()
             if (subject != null && !candidateSubject.equals(subject, ignoreCase = true)) continue
+            if ((outcome != null || files.isNotEmpty()) &&
+                (parsed.frontmatter["outcome"]?.toString() != outcome || !parsed.files.containsAll(files))
+            ) continue
             out[path] = MemoryCandidate(path, file.revision, parsed.body.trim(), candidateSubject, parsed.status)
         }
         return out.values.toList()

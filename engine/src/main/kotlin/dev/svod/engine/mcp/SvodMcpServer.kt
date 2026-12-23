@@ -406,7 +406,15 @@ class SvodMcpServer(
         // Every per-vault tool's schema gets an optional `vault` (default = the agent's vault). A
         // call may target any vault the agent is granted; an ungranted/unknown vault is rejected.
         fun props(props: Map<String, String>) = buildJsonObject {
-            props.forEach { (name, type) -> putJsonObject(name) { put("type", type) } }
+            props.forEach { (name, type) ->
+                putJsonObject(name) {
+                    if (type == "string[]") {
+                        put("type", "array"); putJsonObject("items") { put("type", "string") }
+                    } else {
+                        put("type", type)
+                    }
+                }
+            }
             putJsonObject("vault") { put("type", "string") }
         }
 
@@ -455,7 +463,7 @@ class SvodMcpServer(
         tool("search", "Hybrid search (keyword/semantic/hybrid) with filters: finds notes by meaning. For exact strings (versions, hosts, identifiers, error messages) use grep; for the folder structure use tree. Provisional, revoked, superseded and expired memories are hidden by default; when hidden ones match, `withheld` counts them per reason and `hint` says to retry with includeAll=true. A non-empty `degraded` (semantic, rerank) means a retrieval step failed: `semantic` = no semantic part, any hits are keyword-only, `rerank` = hits are not reranked. A miss is then weaker evidence than usual. For a question with several parts, search each part on its own, then search the thing they point to. $AS_OF_TEXT", mapOf("query" to "string", "mode" to "string", "limit" to "integer", "asOf" to "string"), listOf("query")) { req ->
             val (t, d) = routed(req, "search"); d ?: t!!.search(agent, req.toSearchQuery(), req.str("asOf")).toCallToolResult()
         }
-        tool("context_pack", "Assemble a cited context block. Default: token-budgeted hybrid recall. enumerate=true: return EVERY note matching the filters (type/tags) in full, unranked — the 'rule book' (all active policies/preferences) every turn. graphExpand=true: also pull the 1-hop wikilink neighbourhood of the top hits into any leftover budget (those blocks are marked viaGraph) — worth it when you need the CONTEXT around an answer (what a decision links to, what cites it), not when you just need the matching text. `degraded`, `withheld` and `hint` have the same meaning as in search. $AS_OF_TEXT", mapOf("query" to "string", "mode" to "string", "tokenBudget" to "integer", "type" to "string", "status" to "string", "enumerate" to "boolean", "graphExpand" to "boolean", "asOf" to "string"), emptyList()) { req ->
+        tool("context_pack", "Assemble a cited context block. Default: token-budgeted hybrid recall. enumerate=true: return EVERY note matching the filters (type/tags) in full, unranked — the 'rule book' (all active policies/preferences) every turn. graphExpand=true: also pull the 1-hop wikilink neighbourhood of the top hits into any leftover budget (those blocks are marked viaGraph) — worth it when you need the CONTEXT around an answer (what a decision links to, what cites it), not when you just need the matching text. `degraded`, `withheld` and `hint` have the same meaning as in search. file=<repo-relative path> keeps only notes whose 'files' list holds it (a trailing '/' means anything under that folder); omit query to get everything recorded about the file, within tokenBudget. $AS_OF_TEXT", mapOf("query" to "string", "mode" to "string", "tokenBudget" to "integer", "type" to "string", "file" to "string", "status" to "string", "enumerate" to "boolean", "graphExpand" to "boolean", "asOf" to "string"), emptyList()) { req ->
             val (t, d) = routed(req, "context_pack")
             d ?: run {
                 // Pull a generous candidate pool, then trim to the token budget.
@@ -464,9 +472,9 @@ class SvodMcpServer(
                 t!!.contextPack(agent, q, req.int("tokenBudget", 2000), req.bool("enumerate", false), req.bool("graphExpand", false), req.str("asOf")).toCallToolResult()
             }
         }
-        tool("remember", "Promote an observation into durable typed memory (policy/preference/fact/episode/procedure). type=procedure stores ordered how-to steps (one step per line) for a subject; a later active procedure with the same subject replaces and links the previous version that the similarity search finds (pass 'supersedes' after a full rewrite), so pass a stable subject such as deploy-api; a provisional version names the version it would replace (returned as 'pendingSupersede', stored as 'supersedes') and replaces it only when a person approves it. Classifies the incoming memory against existing memory of the same type+subject and returns 'classification' (NEW|DUPLICATE|UPDATE|CONTRADICTION|UNCERTAIN) with 'relatedNote' and 'confidence': DUPLICATE is a no-op, UPDATE revokes+links its predecessor, CONTRADICTION keeps BOTH sides linked by 'contradicts' (never overwrites), UNCERTAIN is stored with 'needs-review: true'. " + rememberReviewText(review) + " Write the memory so it reads on its own months later: name the thing instead of 'it' or 'they', use an absolute date instead of 'today', no 'as discussed above'. If the engine runs the self-containment check, a memory that leans on its conversation is stored with 'needs-review: true' and the result lists it in 'selfContainment' with a 'hint'. Use 'supersedes' to declare a replacement explicitly. 'expiresAt' (ISO-8601 instant or date, must be in the future) stores 'expires_at'; recall hides the memory after it. Do not use it for scratch notes or drafts: write those under messy/.", mapOf("content" to "string", "type" to "string", "subject" to "string", "confidence" to "number", "source" to "string", "status" to "string", "into" to "string", "supersedes" to "string", "expiresAt" to "string"), listOf("content")) { req ->
+        tool("remember", "Promote an observation into durable typed memory (policy/preference/fact/episode/procedure). type=procedure stores ordered how-to steps (one step per line) for a subject; a later active procedure with the same subject replaces and links the previous version that the similarity search finds (pass 'supersedes' after a full rewrite), so pass a stable subject such as deploy-api; a provisional version names the version it would replace (returned as 'pendingSupersede', stored as 'supersedes') and replaces it only when a person approves it. Classifies the incoming memory against existing memory of the same type+subject and returns 'classification' (NEW|DUPLICATE|UPDATE|CONTRADICTION|UNCERTAIN) with 'relatedNote' and 'confidence': DUPLICATE is a no-op, UPDATE revokes+links its predecessor, CONTRADICTION keeps BOTH sides linked by 'contradicts' (never overwrites), UNCERTAIN is stored with 'needs-review: true'. " + rememberReviewText(review) + " Write the memory so it reads on its own months later: name the thing instead of 'it' or 'they', use an absolute date instead of 'today', no 'as discussed above'. If the engine runs the self-containment check, a memory that leans on its conversation is stored with 'needs-review: true' and the result lists it in 'selfContainment' with a 'hint'. Use 'supersedes' to declare a replacement explicitly. 'expiresAt' (ISO-8601 instant or date, must be in the future) stores 'expires_at'; recall hides the memory after it. To record an attempt, pass 'outcome' (failed or succeeded; the type is then episode) and 'files' (up to 50 repo-relative paths it concerns); context_pack with 'file' recalls it. Do not use it for scratch notes or drafts: write those under messy/.", mapOf("content" to "string", "outcome" to "string", "files" to "string[]", "type" to "string", "subject" to "string", "confidence" to "number", "source" to "string", "status" to "string", "into" to "string", "supersedes" to "string", "expiresAt" to "string"), listOf("content")) { req ->
             val (t, d) = routed(req, "remember")
-            d ?: t!!.remember(agent, req.str("content") ?: "", req.str("type"), req.str("subject"), req.double("confidence"), req.str("source"), req.str("status"), req.str("into"), req.str("supersedes"), req.str("expiresAt")).toCallToolResult()
+            d ?: t!!.remember(agent, req.str("content") ?: "", req.str("type"), req.str("subject"), req.double("confidence"), req.str("source"), req.str("status"), req.str("into"), req.str("supersedes"), req.str("expiresAt"), req.str("outcome"), req.strList("files")).toCallToolResult()
         }
         tool(
             "extract_memories",
@@ -659,6 +667,7 @@ class SvodMcpServer(
                 "all active policies; 'read' fetches one note. 'remember' stores a durable typed memory. " +
                 "After a run that worked, record the reusable how-to with 'remember' as type 'procedure' with a subject, " +
                 "and load all of them with 'context_pack' enumerate=true type=procedure. " +
+                "Before changing a file, call 'context_pack' with file; after an approach fails, record it with 'remember', outcome=failed and files. " +
                 (if (requireReview) {
                     "A fact, policy or procedure defaults to 'provisional', hidden from search and context_pack until a person approves it " +
                         "in the Svod app; a new procedure version replaces the active one only when a person approves it. " +
@@ -696,6 +705,14 @@ private fun io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest.str(key: St
     return element.jsonPrimitive.content.takeIf { it.isNotEmpty() }
 }
 
+/** A JSON array of strings, or a single string. An entry that is not a string comes back blank, so it is refused. */
+private fun io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest.strList(key: String): List<String>? {
+    val element = arguments?.get(key) ?: return null
+    if (element is kotlinx.serialization.json.JsonNull) return null
+    val entries = element as? kotlinx.serialization.json.JsonArray ?: listOf(element)
+    return entries.map { e -> (e as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty() }
+}
+
 private fun io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest.int(key: String, default: Int): Int =
     runCatching { arguments?.get(key)?.jsonPrimitive?.int }.getOrNull() ?: default
 
@@ -725,6 +742,7 @@ private fun io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest.toSearchQue
         createdTo = runCatching { filtersObj?.get("createdTo")?.jsonPrimitive?.long }.getOrNull(),
         type = fld("type"),
         status = fld("status"),
+        file = fld("file"),
         includeAll = bool("includeAll", false) || (filtersObj?.get("includeAll")?.jsonPrimitive?.content?.toBooleanStrictOrNull() == true),
     )
     return SearchQuery(text, filters, mode, limit)

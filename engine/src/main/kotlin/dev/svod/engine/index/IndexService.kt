@@ -801,7 +801,7 @@ class IndexService(
     /** Prepared documents for one file: blob id, tags/created, memory meta, and resolved chunk docs. */
     private class FileDocs(val blob: String, val tags: List<String>, val created: Long?, val memory: LuceneIndex.MemoryMeta, val docs: List<LuceneIndex.ChunkDoc>)
 
-    private fun memoryMetaOf(doc: ParsedDoc) = LuceneIndex.MemoryMeta(doc.type, doc.status, doc.supersededBy, doc.expiresAt, doc.needsReview)
+    private fun memoryMetaOf(doc: ParsedDoc) = LuceneIndex.MemoryMeta(doc.type, doc.status, doc.supersededBy, doc.expiresAt, doc.needsReview, doc.files)
 
     /**
      * Build the Lucene docs for [path] at [commit]. [embed]=false ⇒ text + reused vectors only (the

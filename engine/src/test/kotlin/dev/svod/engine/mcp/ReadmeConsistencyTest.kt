@@ -150,6 +150,14 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `the agent interface section describes episode outcome, files and the file filter`() {
+        val text = section("The agent interface")
+        listOf("`outcome`", "`files`", "`context_pack` with `file`").forEach {
+            assertTrue(it in text, "README agent interface section does not mention $it")
+        }
+    }
+
+    @Test
     fun `the agent interface section lists exactly the advertised prompt names`() {
         val listed = interfaceNamesOn("**Prompts:**")
         val advertised = ADVERTISED_PROMPTS.toSet()
