@@ -76,6 +76,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 - [Choosing an agent memory tool](docs/choose-memory-tool.md): decision guide
 - [Svod vs Mem0](docs/compare-mem0.md): comparison
 - [Moving from Mem0](docs/migrate-from-mem0.md): migration guide
+- [Svod vs Supermemory](docs/compare-supermemory.md): comparison
 - [Moving off Supermemory](docs/migrate-from-supermemory.md): migration guide
 - [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md): migration guide
 - [Moving from any JSON-exporting store](docs/migrate-from-jsonl.md): migration guide

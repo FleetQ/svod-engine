@@ -48,7 +48,8 @@ Run `svod-engine import-mem0` with the engine stopped, or call the App API while
 [Importing an existing Mem0 export](compare-mem0.md#importing-an-existing-mem0-export), or the
 full walkthrough in [Moving from Mem0](migrate-from-mem0.md).
 Svod has no Supermemory import format; [Moving off Supermemory](migrate-from-supermemory.md)
-shows how to bring those memories over as Markdown files with the existing import.
+shows how to bring those memories over as Markdown files with the existing import. For a
+side-by-side, see [Svod vs Supermemory](compare-supermemory.md).
 Saved ChatGPT or Claude.ai memories import with `svod-engine import-chat-memory`; see
 [Moving from ChatGPT or Claude.ai memory](migrate-from-chatgpt-claude-memory.md).
 Memories from Hindsight, agentmemory, Statewave or a custom store import as JSON Lines with
@@ -128,6 +129,7 @@ For a side-by-side of Svod with mnemonic and memory-mcp, see
 - [Svod vs Palinode](compare-palinode.md)
 - [Svod vs saga, memgit, DiffMem, zircote/mnemonic, Krimto and OpenContext](compare-small-git-memory.md)
 - [Svod vs Statewave](compare-statewave.md)
+- [Svod vs Supermemory](compare-supermemory.md)
 - [Svod vs Zep](compare-zep.md)
 - [Moving off Supermemory](migrate-from-supermemory.md)
 - [Moving from Basic Memory](migrate-from-basic-memory.md)
