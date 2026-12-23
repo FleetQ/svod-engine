@@ -440,6 +440,19 @@ class PrincipalAuthTest {
     }
 
     @Test
+    fun `other local addresses are not loopback names for a keyless request`(): Unit = runBlocking {
+        Fixture().use { fx ->
+            listOf("127.0.0.2:${fx.port}", "127.0.0.2", "127.1", "0.0.0.0:${fx.port}", "2130706433").forEach {
+                assertEquals(401, fx.rawGet("/api/v1/tree", host = it), "Host $it")
+            }
+            val h = "127.0.0.1:${fx.port}"
+            val other = "127.0.0.2:${fx.port}"
+            assertEquals(401, fx.rawGet("/api/v1/tree", host = h, origin = "http://$other"))
+            assertEquals(401, fx.rawGet("/api/v1/tree", host = other, origin = "http://$other"), "matching Host and Origin are not enough")
+        }
+    }
+
+    @Test
     fun `a keyless request from a foreign Origin is not the local UI - cross-origin WebSocket`(): Unit = runBlocking {
         Fixture().use { fx ->
             val h = "127.0.0.1:${fx.port}"

@@ -226,6 +226,7 @@ class SvodNode private constructor(
                     // Read live, like toolsByVault: a vault deleted and re-created at runtime under the
                     // same id must not keep (or miss) the flag from the startup config.
                     readOnlyVaults = { configStore.config.resolvedVaults().filter { it.readOnly }.mapTo(HashSet()) { it.id } },
+                    publicMcpUrl = config.publicMcpUrl,
                 )
                 val api = AppApiServer(
                     vaults = vaults,
