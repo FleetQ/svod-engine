@@ -64,8 +64,8 @@ fun patchFrontmatter(raw: String, set: Map<String, String>, remove: Set<String>)
 /**
  * The review queue for agent-written memory. `remember` stores fact/policy/procedure as `provisional`, which the
  * default recall filter hides, so without a person confirming them most memories never reach an agent.
- * Approval has no MCP tool, which keeps review with a person for agents that follow the defaults. It is not
- * a security boundary: `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter.
+ * Approval has no MCP tool, which keeps review with a person for agents that follow the defaults. It is not a security
+ * boundary: `remember` honors a caller's `status`, `write`/`edit` can change frontmatter (`memory.protectReviewed` stops that once reviewed).
  */
 object MemoryReview {
 
@@ -323,4 +323,16 @@ object MemoryReview {
 
     private fun stringOf(doc: ParsedDoc, key: String): String? =
         doc.frontmatter[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * A person approved or declined the note [raw] and has not reopened it: what `memory.protectReviewed` guards.
+     * Frontmatter that is not valid YAML parses as empty; a `reviewed_at` line in it still counts, so a broken
+     * header (a hand edit, or a link in it rewritten by a move) does not lift the protection.
+     */
+    fun isReviewed(raw: String): Boolean {
+        val doc = MarkdownChunker.parse(raw)
+        if (doc.frontmatter.isNotEmpty()) return doc.frontmatter["reviewed_at"] != null && doc.status != "provisional"
+        val block = FRONTMATTER_BLOCK.find(raw)?.groupValues?.get(1) ?: return false
+        return block.lineSequence().any { TOP_LEVEL_KEY.find(it)?.groupValues?.get(1) == "reviewed_at" }
+    }
 }

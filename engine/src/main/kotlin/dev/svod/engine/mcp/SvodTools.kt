@@ -76,11 +76,11 @@ class SvodTools(
     private val personalDataScanner: dev.svod.engine.security.PersonalDataScanner = dev.svod.engine.security.PersonalDataScanner.OFF,
     /** `memory.selfContainmentCheck`: a remembered memory that leans on its conversation gets `needs-review: true`. */
     private val selfContainmentScanner: dev.svod.engine.memory.SelfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner.OFF,
-    /**
-     * `contentRules`: an agent write/edit/remember that ADDS a `reject` match is refused, one that adds a
-     * `review` match is stored `provisional`. Only here, like [personalDataScanner].
-     */
+    /** `contentRules`: an agent write/edit/remember that ADDS a `reject` match is refused, one that adds a
+     * `review` match is stored `provisional`. Only here, like [personalDataScanner]. */
     private val contentRuleScanner: ContentRuleScanner = ContentRuleScanner.OFF,
+    /** `memory.protectReviewed`: an agent may not change a note a person approved or declined. */
+    private val protectReviewed: Boolean = false,
 ) {
     /** Classifies an incoming memory against existing memory of the same type/subject. */
     private val classifier = FactClassifier(engine, index, adjudicator)
@@ -636,12 +636,12 @@ class SvodTools(
         guarded(agent, "write", write = true) {
             pathDenial(agent, "write", path)?.let { return@guarded it }
             val prev = if (personalDataScanner.enabled || contentRuleScanner.enabled) engine.read(path) else null
+            reviewedDenial(agent, "write", path)?.let { return@guarded it }
             val rules = contentRuleGate(path, content, prev?.text)
             contentRuleRejection(agent, "write", path, rules)?.let { return@guarded it }
             val personal = personalDataGate(content, prev?.text)
             val text = if (personal.isEmpty() && rules.isEmpty()) content else markProvisional(content)
-            // The gate judged the note as read above; without a caller revision, pin the write to that read
-            // so a change in between surfaces as a conflict rather than a verdict on stale content.
+            // Without a caller revision, pin the write to the read the gates judged: a change since is a conflict.
             val expected = expectedRevision ?: prev?.revision
             outcomeResult("write", agent, engine.write(path, text, expected, agent.author), path, personalData = personal, contentRules = rules)
         }
@@ -732,9 +732,9 @@ class SvodTools(
         if (oldString.isEmpty()) return@guarded ToolResult.badRequest("oldString must be non-empty")
         if (oldString == newString) return@guarded ToolResult.badRequest("oldString and newString are identical")
         val cur = engine.read(path) ?: return@guarded ToolResult.notFound(path)
+        reviewedDenial(agent, "edit", path)?.let { return@guarded it }
         if (expectedRevision != null && expectedRevision != cur.revision) {
-            // Surface the standard conflict shape (expected/current/currentContent) via the
-            // engine's own guard rather than re-implementing it here.
+            // Surface the standard conflict shape (expected/current/currentContent) via the engine's own guard.
             return@guarded outcomeResult("edit", agent, engine.write(path, cur.text, expectedRevision, agent.author), path)
         }
         val count = countOccurrences(cur.text, oldString)
@@ -803,13 +803,13 @@ class SvodTools(
 
     suspend fun delete(agent: AgentIdentity, path: String, expectedRevision: String?): ToolResult =
         guarded(agent, "delete", write = true) {
-            pathDenial(agent, "delete", path)?.let { return@guarded it }
+            (pathDenial(agent, "delete", path) ?: reviewedDenial(agent, "delete", path))?.let { return@guarded it }
             outcomeResult("delete", agent, engine.delete(path, expectedRevision, agent.author), path)
         }
 
     suspend fun move(agent: AgentIdentity, from: String, to: String, expectedRevision: String?): ToolResult =
         guarded(agent, "move", write = true) {
-            pathDenial(agent, "move", from, to)?.let { return@guarded it }
+            (pathDenial(agent, "move", from, to) ?: reviewedDenial(agent, "move", from) ?: lineBreakRefusal(agent, from, to))?.let { return@guarded it }
             val moved = engine.moveWithLinks(from, to, expectedRevision, agent.author)
             val base = outcomeResult("move", agent, moved.outcome, from, to)
             if (moved.outcome is dev.svod.engine.core.WriteOutcome.Success && moved.rewrittenBacklinks.isNotEmpty()) {
@@ -824,7 +824,7 @@ class SvodTools(
 
     suspend fun promote(agent: AgentIdentity, from: String, to: String, expectedRevision: String?): ToolResult =
         guarded(agent, "promote", write = true) {
-            pathDenial(agent, "promote", from, to)?.let { return@guarded it }
+            (pathDenial(agent, "promote", from, to) ?: reviewedDenial(agent, "promote", from))?.let { return@guarded it }
             try {
                 outcomeResult("promote", agent, engine.promote(from, to, expectedRevision, agent.author), from, to)
             } catch (e: IllegalArgumentException) {
@@ -1032,7 +1032,7 @@ class SvodTools(
             val guards = LinkedHashMap<String, String?>()
             plan.guards.forEach { (p, rev) -> guards[p] = rev }
             guards[path] = existing?.revision
-            pathDenial(agent, "remember", *files.keys.toTypedArray())?.let { return it } // a revoked predecessor too
+            (pathDenial(agent, "remember", *files.keys.toTypedArray()) ?: reviewedDenial(agent, "remember", *files.keys.toTypedArray()))?.let { return it } // a revoked predecessor too
             when (val outcome = engine.writeGuarded(files, guards, agent.author, "remember: $path (${plan.classification})")) {
                 is GuardedWrite.Applied -> {
                     audit.record(
@@ -1188,6 +1188,7 @@ class SvodTools(
         sourceVaultId: String, target: SvodTools, targetVaultId: String,
     ): ToolResult = guarded(agent, "move", write = true) {
         pathDenial(agent, "move", from, to)?.let { return@guarded it }
+        (reviewedDenial(agent, "move", from) ?: lineBreakRefusal(agent, from, to))?.let { return@guarded it }
         val qualifiedTo = "$targetVaultId:$to"
         val fromPath = dev.svod.engine.core.VaultPath.of(from).value
         val bytes = engine.readBytes(from) ?: return@guarded outcomeResult("move", agent, WriteOutcome.NotFound(fromPath), from, qualifiedTo)
@@ -1372,6 +1373,38 @@ class SvodTools(
         val bad = paths.firstOrNull { it != null && !agent.mayWrite(it) } ?: return null
         audit.record(agent.agentId, tool, "denied", bad, detail = "outside writePaths")
         return ToolResult.denied("agent '${agent.agentId}' may not write '$bad' (outside its writePaths)")
+    }
+
+    /**
+     * With `memory.protectReviewed`, refuses (and audits) the first `.md` note of [paths] a person has
+     * reviewed ([dev.svod.engine.memory.MemoryReview.isReviewed]); null otherwise. An invalid path is
+     * skipped here and reported by the call itself. A caller that pins its write to its own read must call
+     * this AFTER that read: an approval landing in between is then refused here or a conflict on write.
+     */
+    private suspend fun reviewedDenial(agent: AgentIdentity, tool: String, vararg paths: String): ToolResult? {
+        if (!protectReviewed) return null
+        for (path in paths) {
+            val normalized = dev.svod.engine.core.VaultPath.ofOrNull(path)?.value ?: continue
+            if (!normalized.endsWith(".md", ignoreCase = true)) continue
+            val text = engine.read(normalized)?.text ?: continue
+            if (!dev.svod.engine.memory.MemoryReview.isReviewed(text)) continue
+            audit.record(agent.agentId, tool, "denied", path, detail = "reviewed note")
+            return ToolResult.denied(
+                "a person reviewed '$path' and agent '${agent.agentId}' may not change it; ask a person, or have them reopen it in Memory review",
+            )
+        }
+        return null
+    }
+
+    /**
+     * With `memory.protectReviewed`, refuses a move [to] a path holding a control character or a line separator.
+     * The move writes the new name into every `[[link]]` to the note, so a line break in it could add a
+     * `status: provisional` line to a reviewed note's frontmatter and lift its protection.
+     */
+    private fun lineBreakRefusal(agent: AgentIdentity, from: String, to: String): ToolResult? {
+        if (!protectReviewed || to.none { it.isISOControl() || it == '\u2028' || it == '\u2029' }) return null
+        audit.record(agent.agentId, "move", "bad_request", from, detail = "control character in the target path")
+        return ToolResult.badRequest("the target path must not contain control characters or line breaks")
     }
 
     /** `; personal data: email, phone` for an audit detail — rule names only, never a value. */
