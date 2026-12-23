@@ -38,6 +38,38 @@ Store the copy somewhere other than the server and the backup remote. See the "N
 note in runbook [section 11](runbook-central-instance.md#11-per-vault-backup-adr-0014). Rehearse the
 restore once, before you need it.
 
+## Rehearse with restore-check
+
+`restore-check` does the fetch and check-out below for you, in a temp folder:
+
+```bash
+svod-engine restore-check ‹config.json›                      # every vault
+svod-engine restore-check ‹config.json› --vault ‹vaultId›    # one vault
+svod-engine restore-check ‹config.json› --json               # one JSON object
+```
+
+It works while the engine is running. It writes nothing to a vault or to the backup remote, and it deletes the
+temp folder. Exit codes: `0` no backup failed (there may be warnings), `1` a vault's backup cannot be restored
+or could not be checked, for example because the temp folder is full, `2` usage or config error. A vault with no backup is a warning, or a failure when you name it with `--vault`.
+A vault folder that is missing or holds no git repository (an unmounted disk, for example), with no `backup` in
+`config.json`, is a failure, because its backup setting went with it. A synced vault is reported and skipped. A cron
+line that rehearses every Monday at 06:00; cron often runs without a UTF-8 locale, and note names that are not ASCII
+need one:
+
+```bash
+0 6 * * 1 LC_ALL=C.UTF-8 svod-engine restore-check /srv/svod/config/config.json
+```
+
+It checks that:
+
+- the backup ref exists and can be fetched;
+- the copy checks out and the engine opens it, and how many notes it holds;
+- what lint finds in the copy, as counts only (findings warn, they do not fail the check);
+- how far the backup is behind the live vault.
+
+It does **not** check the audit log, `config.json`, `secrets/` or `.svod/backup.json`. None of them is in the git
+backup, so you still need the file-level copy above.
+
 ## Restore the vault
 
 Stop the old engine's backup first, so two engines never push to one ref. Make an empty folder that the
@@ -121,5 +153,8 @@ curl -s -H "Authorization: Bearer $AK" -X POST "https://svod.example.com/api/v1/
 adds audit entries and backs up to a local bare repository, with and without `syncBranch`. It then runs the
 three `git` commands above with the real `git` binary, copies the audit log back, checks the log chain and
 opens the restored folder with the engine.
+
+`RestoreCheckTest` runs `restore-check` against local bare repositories: a good backup, a ref that was never
+pushed, an unreachable remote and a backup that is behind.
 
 Not covered: a real hosted remote, systemd, and the `onnx-local` index rebuild time.

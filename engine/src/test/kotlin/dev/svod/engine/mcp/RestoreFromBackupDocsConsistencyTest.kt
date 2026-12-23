@@ -56,6 +56,14 @@ class RestoreFromBackupDocsConsistencyTest {
     }
 
     @Test
+    fun `the page and README name the restore-check command`() {
+        for (needle in listOf("svod-engine restore-check", "RestoreCheckTest")) {
+            assertTrue(needle in page, "$PAGE must mention $needle")
+        }
+        assertTrue("svod-engine restore-check" in read("README.md"), "README must name svod-engine restore-check")
+    }
+
+    @Test
     fun `turning backup back on restores syncBranch so main is not force-mirrored`() {
         val lines = page.lines()
         val start = lines.indexOfFirst { it.startsWith("## Turn backup back on") }
