@@ -125,7 +125,9 @@ through one actor, so integrity is structural, not best-effort. Indexing runs *o
 path, so a slow embed never blocks a write, and the index self-heals against git `HEAD` after
 any wipe. The App API is **loopback by default**; remote agents come in through MCP with
 TLS + per-agent tokens (architecture invariant #7). A shared engine may expose both ports off
-loopback only with TLS on each, personal keys and `localAdmin` off (ADR-0019).
+loopback only with TLS on each, personal keys and `localAdmin` off (ADR-0019). Keyless App API
+calls need a loopback `Host` and no foreign `Origin`, and MCP refuses a foreign `Origin`
+([`docs/security-overview.md`](docs/security-overview.md)).
 
 Full detail: [`docs/architecture.md`](docs/architecture.md) and the ADRs in
 [`docs/adr/`](docs/adr/).

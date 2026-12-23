@@ -110,8 +110,15 @@ not a running, unlocked host.
   rebinding and cross-origin requests or WebSockets from a browser on the same machine
   ([`api/AppApiAuth.kt`](../engine/src/main/kotlin/dev/svod/engine/api/AppApiAuth.kt)). No CORS
   is enabled.
+- MCP always requires a bearer token. It also answers 403, before authentication, to a request
+  whose `Origin` is neither the engine's own loopback origin nor the origin of `publicMcpUrl`; a
+  request without `Origin` is not affected
+  ([`mcp/McpOriginGuard.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/McpOriginGuard.kt)).
+- Only `localhost`, `127.0.0.1` and `::1` count as local names, so a keyless call that names
+  `127.0.0.2` is refused.
 - `/health` and `/ready` are unauthenticated by design and return no vault data. `/metrics`
-  lists vaults, so on a shared engine it requires an admin key.
+  lists vaults, so on a shared engine it requires an admin key. On a `localAdmin` engine
+  `/metrics` is open and is not covered by the `Host`/`Origin` check.
 
 ## Authentication and access control
 

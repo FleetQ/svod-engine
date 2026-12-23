@@ -88,7 +88,7 @@ class SvodMcpServer(
      */
     private val sessionIdleTtl: java.time.Duration = java.time.Duration.ofMinutes(DEFAULT_SESSION_IDLE_MINUTES.toLong()),
     /** Milliseconds clock for session idle times; injectable for tests. Then the ids of the vaults published read-only (only reader tools reach them). */
-    private val clock: () -> Long = System::currentTimeMillis, private val readOnlyVaults: () -> Set<String> = { emptySet() },
+    private val clock: () -> Long = System::currentTimeMillis, private val readOnlyVaults: () -> Set<String> = { emptySet() }, private val publicMcpUrl: String? = null,
 ) {
     /** Single-vault convenience: one tool set for every vault id. */
     constructor(tools: SvodTools, registry: AgentRegistry, host: String = "127.0.0.1", requireReview: Boolean = true)
@@ -176,7 +176,7 @@ class SvodMcpServer(
     }
 
     private fun Application.configure() {
-        install(SSE)
+        install(SSE); installMcpOriginGuard(publicMcpUrl) // before the route-scoped bearer auth
         install(ContentNegotiation) { json(McpJson) }
         // The POST handler peeks at the body to tell the two wire formats apart; the legacy
         // transport then parses it again for itself.
