@@ -8,15 +8,15 @@ import java.time.Instant
 
 /**
  * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at`, `contradicts`
- * links whose target is missing or both active, approved notes with no commit for a number of days, notes awaiting
- * review longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes, with `scanSecrets` (CLI only) leaked
- * secrets, with `codeRoot` (`--code-root`) active notes naming a missing repo-relative file, and with `orphans` notes
- * nothing links to (warn). Also served to admins by `GET /api/v1/lint`, without secrets. Nothing is written. Findings hold only paths, link
- * targets, dates and rule ids, never note text, so no key or `<private>` span reaches it. Skips messy/, dot-folders.
+ * links whose target is missing or both active, approved notes with no commit for some days, notes awaiting review
+ * longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes, `scanSecrets` (CLI only) leaked secrets,
+ * `codeRoot` (`--code-root`) missing repo-relative files (`codeHistory`: or committed over a day after the note, warn)
+ * and `orphans` notes (warn). Admins also get it from `GET /api/v1/lint`, without secrets. Writes nothing; findings
+ * hold paths, link targets, dates, rule ids, never note text, so no `<private>` span leaks. Skips messy/, dot-folders.
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, SECRET, ORPHAN }
+    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, CHANGED_CODE_REF, SECRET, ORPHAN }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -29,6 +29,7 @@ object VaultLint {
         nowEpoch: Long = System.currentTimeMillis() / 1000,
         reviewDays: Int = DEFAULT_REVIEW_DAYS,
         codeRoot: java.nio.file.Path? = null, scanSecrets: Boolean = false, orphans: Boolean = false,
+        codeHistory: CodeHistory? = null,
     ): List<Finding> {
         val all = engine.readAllNotes()
         val notes = all.filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
@@ -109,18 +110,36 @@ object VaultLint {
         }
 
         // Opt-in drift check: active, non-private notes naming a repo-relative file (inline code, private spans
-        // dropped) that is not under the code root. Only the note path and the named path are reported.
+        // dropped) that is not under the code root, or (codeHistory) was committed over a day after the note. Only the
+        // note path, the named path and dates are reported.
         if (codeRoot != null) {
             val root = codeRoot.toAbsolutePath().normalize()
             val exists = HashMap<String, Boolean>()
             for ((path, doc) in docs) {
                 if (doc.private || !active(doc, nowEpoch)) continue
+                var noteEpoch: Long? = null
+                var noteRead = false
                 for (ref in codeRefs(MarkdownChunker.stripPrivateSpans(doc.body))) {
                     val found = exists.getOrPut(ref) {
                         val target = runCatching { root.resolve(ref).normalize() }.getOrNull()
                         target != null && target.startsWith(root) && java.nio.file.Files.exists(target)
                     }
-                    if (!found) out += Finding(Kind.MISSING_CODE_REF, path, "$ref (missing)")
+                    if (!found) {
+                        out += Finding(Kind.MISSING_CODE_REF, path, "$ref (missing)")
+                    } else if (codeHistory != null && java.nio.file.Files.isRegularFile(root.resolve(ref))) { // not a dir like docs/v1.2
+                        if (!noteRead) {
+                            noteEpoch = engine.history(path, 1).firstOrNull()?.epochSeconds
+                            noteRead = true
+                        }
+                        val noted = noteEpoch ?: continue
+                        val changed = codeHistory.lastChangedEpoch(ref) ?: continue
+                        if (changed > noted + DAY_SECONDS) {
+                            out += Finding(
+                                Kind.CHANGED_CODE_REF, path,
+                                "$ref (changed ${utcDate(changed)}, note last changed ${utcDate(noted)})",
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -143,6 +162,9 @@ object VaultLint {
 
         return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))
     }
+
+    private fun utcDate(epoch: Long): String =
+        Instant.ofEpochSecond(epoch).atOffset(java.time.ZoneOffset.UTC).toLocalDate().toString()
 
     /** The `contradicts` targets: one path, or a YAML list of paths. */
     private fun contradictsTargets(doc: ParsedDoc): List<String> = when (val v = doc.frontmatter["contradicts"]) {
@@ -177,12 +199,13 @@ object VaultLint {
         Kind.BROKEN_LINK -> "broken-link"
         Kind.DUPLICATE -> "duplicate"
         Kind.MISSING_CODE_REF -> "missing-code-ref"
+        Kind.CHANGED_CODE_REF -> "changed-code-ref"
         Kind.SECRET -> "secret"
         Kind.ORPHAN -> "orphan"
     }
 
     /** `warn` findings alone do not fail a lint run; every other kind is `fail`. */
-    fun level(kind: Kind): String = if (kind == Kind.ORPHAN) "warn" else "fail"
+    fun level(kind: Kind): String = if (kind == Kind.ORPHAN || kind == Kind.CHANGED_CODE_REF) "warn" else "fail"
 
     /** One-line fix per kind; exhaustive, so a new kind cannot be left without one. */
     fun fix(kind: Kind): String = when (kind) {
@@ -194,6 +217,7 @@ object VaultLint {
         Kind.BROKEN_LINK -> "create the target note or fix the wikilink"
         Kind.DUPLICATE -> "keep one note and supersede or delete the other copies"
         Kind.MISSING_CODE_REF -> "update or retire the note: the file it names is gone from the code root"
+        Kind.CHANGED_CODE_REF -> "check the note against the current file, then update it (any commit to the note clears this) or retire it"
         Kind.SECRET -> "rotate the credential, then remove it from the note; it stays in git history"
         Kind.ORPHAN -> "link the note from a related note or a folder index, or archive it"
     }

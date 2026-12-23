@@ -16,7 +16,7 @@ See the "Typed memory + two retrieval paths" item in the [README](../README.md) 
 
 ## Lint findings
 
-Lint has 10 checks. A `fail` finding makes the run exit 1; a `warn` finding does not. There is no archive command: to archive a note, set `status: revoked` or delete it.
+Lint has 11 checks. A `fail` finding makes the run exit 1; a `warn` finding does not. There is no archive command: to archive a note, set `status: revoked` or delete it.
 
 | Check | Level | Meaning | Fix |
 | --- | --- | --- | --- |
@@ -28,12 +28,13 @@ Lint has 10 checks. A `fail` finding makes the run exit 1; a `warn` finding does
 | `broken-link` | fail | a `[[wikilink]]` points at a note that does not exist | create the target note or fix the wikilink |
 | `duplicate` | fail | two or more active notes have the same text | keep one note and supersede or delete the other copies |
 | `missing-code-ref` | fail | a note names a file that is gone from the code root (needs `--code-root`) | update or retire the note: the file it names is gone from the code root |
+| `changed-code-ref` | warn | a file the note names was committed more than one day after the note (needs `--code-root` with a full git history) | check the note against the current file, then update it (any commit to the note clears this) or retire it |
 | `secret` | fail | a note holds something that looks like a credential | rotate the credential, then remove it from the note; it stays in git history |
 | `orphan` | warn | an active note has no incoming wikilink (needs `--orphans`) | link the note from a related note or a folder index, or archive it |
 
 ## Weekly routine
 
-1. Run lint. On a running engine, an admin calls `GET /api/v1/lint`, optionally with `staleDays` and `reviewDays`; that report never has `secret`, `missing-code-ref` or `orphan` findings. For those, run it from the CLI with the engine stopped (or on a clone, as in [Vault CI](vault-ci.md)):
+1. Run lint. On a running engine, an admin calls `GET /api/v1/lint`, optionally with `staleDays` and `reviewDays`; that report never has `secret`, `missing-code-ref`, `changed-code-ref` or `orphan` findings. For those, run it from the CLI with the engine stopped (or on a clone, as in [Vault CI](vault-ci.md)):
 
    ```
    svod-engine lint ~/svod/config.json --orphans --json | jq -r '.findings[] | "\(.check) \(.path): \(.fix)"'
@@ -69,7 +70,8 @@ The JSON output can be posted to a chat webhook by the same cron line. To query 
 
 - It does not judge whether a note is true. It finds notes that are old, expired, duplicated or in conflict.
 - It never writes to the vault.
-- The `secret`, `missing-code-ref` and `orphan` checks are CLI-only: they are not in `GET /api/v1/lint`.
-- `missing-code-ref` runs only with `--code-root`, and `orphan` only with `--orphans`.
+- The `secret`, `missing-code-ref`, `changed-code-ref` and `orphan` checks are CLI-only: they are not in `GET /api/v1/lint`.
+- `missing-code-ref` and `changed-code-ref` run only with `--code-root`, and `orphan` only with `--orphans`.
+- `changed-code-ref` compares commit dates; it does not judge how large the code change was.
 
 For how to judge a vault as a whole, see [evaluate Svod](evaluate-svod.md); for how notes are layered across vaults, see [layered memory](layered-memory.md).

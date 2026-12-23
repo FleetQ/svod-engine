@@ -560,7 +560,7 @@ svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your 
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
-svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths and, with --orphans, notes nothing links to (engine stopped)
+svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 svod-engine agents ~/svod/config.json  # who can reach which vault with which role, tools, writePaths, token expiry and last write; never prints tokens (works with the engine running)
@@ -623,6 +623,14 @@ or `` `src/app/Main.kt:42` ``), must still exist under `DIR`; a missing one is a
 fenced code blocks, URLs and other text with a `:` (beyond a `:42` line suffix), absolute, `~` and `..` paths and text in `<private>` spans are ignored, and only the note
 path and the named path are printed. No model is used and nothing is written. With `--json` the summary counts
 these as `missingCodeRefs` and adds `codeRoot`.
+
+A named file that still exists is a `changed-code-ref` warning (exit code unchanged) when its last git commit is
+more than one day newer than the note's last commit; the finding prints the note path, the named path and both dates
+(UTC). The one-day margin covers writing a note and committing the code in the same session. Any commit to the note
+clears the warning, and uncommitted code changes are not seen. The check needs a full git history: when `DIR` is not
+in a git repository, or `DIR` or the vault is a shallow clone, it is skipped and the report says so (in CI use full
+clones, for example `fetch-depth: 0`). With `--json` the summary adds `changedCodeRefs` and, with `--code-root`, `codeHistoryChecked`,
+which is `false` when the check was skipped or `git log` failed part-way (the text report says that too).
 
 `lint --orphans` (opt-in) also reports orphan notes: an active note with no incoming `[[wikilink]]` from any other
 note. Links from the generated folder-digest `index.md` count, so a note listed in a digest is not an orphan. Notes with
@@ -708,7 +716,7 @@ For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-ver
 report they print one JSON object on one line (`agent-report` also accepts `--json`, but prints its own report shape, not a findings list):
 
 ```json
-{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"orphans":0,"staleDays":180,"reviewDays":7},
+{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"changedCodeRefs":0,"orphans":0,"staleDays":180,"reviewDays":7},
  "findings":[{"check":"broken-link","level":"fail","path":"old.md","message":"[[missing-note]]","fix":"create the target note or fix the wikilink"}]}
 ```
 
