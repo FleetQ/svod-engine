@@ -505,6 +505,51 @@ class MainCliTest {
     }
 
     @Test
+    fun `lintReport with a code root warns about changed code refs, or says it could not check`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val vault = Files.createTempDirectory("svod-cli-lint-changed-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val a = Author("a", "a@example.com")
+                assertTrue(engine.write("ref.md", "---\ntype: fact\n---\nBuilt in `src/X.kt`.\n", null, a) is WriteOutcome.Success)
+            }
+        }
+        val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())))
+        val repo = Files.createTempDirectory("svod-cli-code-repo-")
+        dev.svod.engine.memory.commitCode(repo, java.time.Instant.ofEpochSecond(now + 3 * 86_400), "src/X.kt")
+
+        val (lines, code) = lintReport(config, 180, now, json = true, codeRoot = repo)
+        assertEquals(0, code, lines.joinToString("\n"))
+        val obj = Json.parseToJsonElement(lines.single()).jsonObject
+        val summary = obj["summary"]!!.jsonObject
+        assertEquals(1, summary["changedCodeRefs"]!!.jsonPrimitive.int)
+        assertEquals("true", summary["codeHistoryChecked"]!!.jsonPrimitive.content)
+        val f = obj["findings"]!!.jsonArray.map { it.jsonObject }.single()
+        assertEquals("changed-code-ref", f["check"]!!.jsonPrimitive.content)
+        assertEquals("warn", f["level"]!!.jsonPrimitive.content)
+
+        val (textLines, textCode) = lintReport(config, 180, now, codeRoot = repo)
+        assertEquals(0, textCode)
+        assertTrue(textLines.first().endsWith(", 0 missing code refs, 1 changed code refs)"), textLines.first())
+
+        val plainDir = Files.createTempDirectory("svod-cli-code-plain-")
+        Files.createDirectories(plainDir.resolve("src"))
+        Files.writeString(plainDir.resolve("src/X.kt"), "x")
+        val (unchecked, _) = lintReport(config, 180, now, json = true, codeRoot = plainDir)
+        val uncheckedSummary = Json.parseToJsonElement(unchecked.single()).jsonObject["summary"]!!.jsonObject
+        assertEquals("false", uncheckedSummary["codeHistoryChecked"]!!.jsonPrimitive.content)
+        assertEquals(0, uncheckedSummary["changedCodeRefs"]!!.jsonPrimitive.int)
+        val (uncheckedText, _) = lintReport(config, 180, now, codeRoot = plainDir)
+        assertTrue(uncheckedText.first().endsWith(", 0 missing code refs)"), uncheckedText.first())
+        assertEquals("  note: changed code refs not checked: the code root has no full git history", uncheckedText[1])
+
+        val (none, _) = lintReport(config, 180, now, json = true)
+        val noneSummary = Json.parseToJsonElement(none.single()).jsonObject["summary"]!!.jsonObject
+        assertEquals(0, noneSummary["changedCodeRefs"]!!.jsonPrimitive.int)
+        assertFalse("codeHistoryChecked" in noneSummary)
+    }
+
+    @Test
     fun `lintReport refuses a missing vault without creating it`() {
         val out = Files.createTempDirectory("svod-cli-out-")
         val missing = SvodConfig(vaultPath = out.resolve("no-such-vault").toString())

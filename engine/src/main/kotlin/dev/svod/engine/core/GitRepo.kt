@@ -588,7 +588,7 @@ class GitRepo private constructor(
 
     companion object {
         /** macOS ships git at this stable path (Xcode CLT shim); avoids launchd PATH gaps. */
-        private const val GIT_BIN = "/usr/bin/git"
+        internal const val GIT_BIN = "/usr/bin/git"
 
         /** Changed paths listed per commit in [changes]; the rest is counted, not listed. */
         private const val CHANGES_MAX_PATHS = 200

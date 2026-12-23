@@ -321,6 +321,39 @@ class VaultLintTest {
         assertTrue(findings.none { it.kind == Kind.MISSING_CODE_REF }, findings.toString())
     }
 
+    @Test
+    fun `code files changed more than a day after the note are warned about`() = runBlocking {
+        write("note.md", note("type: fact\n", "secret detail: see `src/app/Foo.kt` and `src/app/Foo.kt:3`."))
+        val noteEpoch = engine.history("note.md", 1).first().epochSeconds
+        val day = 86_400L
+        fun rootChangedAt(epoch: Long): java.nio.file.Path {
+            val root = java.nio.file.Files.createTempDirectory("svod-code-root")
+            commitCode(root, java.time.Instant.ofEpochSecond(epoch), "src/app/Foo.kt")
+            return root
+        }
+        fun changed(root: java.nio.file.Path) = runBlocking {
+            VaultLint.run(engine, 180, now, codeRoot = root, codeHistory = CodeHistory.open(root))
+        }.filter { it.kind == Kind.CHANGED_CODE_REF }
+        fun date(epoch: Long) = java.time.Instant.ofEpochSecond(epoch).toString().take(10)
+
+        val newer = rootChangedAt(noteEpoch + 3 * day)
+        assertEquals(
+            listOf(
+                Finding(
+                    Kind.CHANGED_CODE_REF, "note.md",
+                    "src/app/Foo.kt (changed ${date(noteEpoch + 3 * day)}, note last changed ${date(noteEpoch)})",
+                ),
+            ),
+            changed(newer),
+        )
+        assertEquals(emptyList(), changed(rootChangedAt(noteEpoch - 3 * day)))
+        assertEquals(emptyList(), changed(rootChangedAt(noteEpoch + day)))
+        // Without a code history the check does not run.
+        assertTrue(VaultLint.run(engine, 180, now, codeRoot = newer).none { it.kind == Kind.CHANGED_CODE_REF })
+        assertEquals("warn", VaultLint.level(Kind.CHANGED_CODE_REF))
+        assertEquals("changed-code-ref", VaultLint.label(Kind.CHANGED_CODE_REF))
+    }
+
     private fun orphans(at: Long = now) =
         runBlocking { VaultLint.run(engine, 180, at, orphans = true) }.filter { it.kind == Kind.ORPHAN }
 
