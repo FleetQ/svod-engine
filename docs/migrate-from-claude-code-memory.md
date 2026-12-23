@@ -21,7 +21,7 @@ Claude Code versions.
 ## Importing into Svod
 
 ```bash
-svod-engine import-claude-memory <config.json> <memory-dir> [into]
+svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]
 ```
 
 `<memory-dir>` is the folder from the first section. The optional `into` is the folder in your vault
@@ -38,6 +38,20 @@ import: 12 imported, 0 unchanged, 1 skipped
   skipped (present-but-differs / blocked): claude-memory/notes.md
 ```
 
+Add `--review` to have a person approve the memories before agents can recall them (see
+[Reviewing what you imported](#reviewing-what-you-imported)):
+
+```bash
+svod-engine import-claude-memory config.json ~/.claude/projects/my-project/memory --review
+```
+
+It adds a line that counts the imported Markdown notes:
+
+```
+import: 12 imported, 0 unchanged, 0 skipped
+  12 memories await review: GET /api/v1/memory/review or the app's review queue
+```
+
 Re-running is safe: a note whose content is unchanged is reported as unchanged, and a note that
 already exists with different content is skipped and never overwritten. Symlinks, unreadable files
 and writes the vault refuses (for example by secret scanning) are reported as skipped too.
@@ -51,6 +65,12 @@ There is no App API import format for Claude Code memory; the command line is th
 - **Tags.** `tags: [claude-memory, <type>]` is added, with the type taken from `metadata.type` or
   `type`. If the frontmatter is missing, already has `tags` or `tag`, or cannot be parsed, the file
   is kept byte for byte.
+- **With `--review`.** Each Markdown note also gets `status: provisional` (replacing any status it
+  had) and a `type`: its own top-level `type` if it is `policy`, `preference`, `fact`, `episode` or
+  `procedure`, else `fact`. A replaced top-level type that is not among the tags is kept as
+  `claude_type`. Frontmatter may be rewritten when it cannot be edited line by line. A file without
+  usable frontmatter gets a new header above its text, so an old block Svod could not read stays
+  visible in the body.
 - **Links.** A `[[name]]` link to another memory's `name` is rewritten to `[[path|name]]` so it
   resolves in the vault.
 - **MEMORY.md.** The top-level `MEMORY.md` index is skipped. One in a subfolder is imported.
@@ -63,9 +83,22 @@ those into the vault is a manual step.
 
 ## Reviewing what you imported
 
-Imports are written straight into the vault as git commits by the author `claude-memory-import`.
-They do not go through the review queue, so look at them yourself in the web viewer or in the
-vault's git history. The import is not a configured agent, so `svod-engine agent-report <config.json>`
+Imports are written into the vault as git commits by the author `claude-memory-import`.
+
+With `--review`, the notes wait in the review queue (`GET /api/v1/memory/review` or the app) and
+stay out of `search` and `context_pack` until someone approves them. Without the flag they
+do not go through the review queue and are live at once, so look at them yourself in the web viewer
+or in the vault's git history.
+
+The limits of `--review`:
+
+- Notes already imported without the flag are skipped on a re-run and stay live.
+- A note you approved is skipped on a re-run.
+- Files that are not Markdown are copied but never queued.
+- Notes with `private: true` stay out of both the index and the queue.
+- Provisional notes are still files in the vault. This is a review step, not access control.
+
+The import is not a configured agent, so `svod-engine agent-report <config.json>`
 does not give it a row of its own; its commits are only counted in the report's "by others" total.
 
 To roll the import back, `svod-engine undo-agent <config.json> import@svod.localhost --since <commit>`

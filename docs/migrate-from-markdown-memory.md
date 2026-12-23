@@ -53,7 +53,8 @@ files and compare them with the list above.
    not its parent.
 3. If you want the imported notes to wait for a person before they count as approved, add
    `status: provisional` to each file's frontmatter first. The plain `import` command has no
-   `--review` flag; only `import-mem0` does, so frontmatter is the way. (`needs-review: true` also
+   `--review` flag (the Mem0, chat-memory, JSONL and Claude Code importers do), so frontmatter is
+   the way. (`needs-review: true` also
    puts a note in the queue, but a note can only be approved or declined when its frontmatter has a
    `status` or a `type`, so use `status: provisional`.)
 4. Check that no file holds a secret. If secret scanning is turned on in your config

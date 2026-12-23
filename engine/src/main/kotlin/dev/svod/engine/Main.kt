@@ -62,8 +62,9 @@ import kotlin.system.exitProcess
  * Basic Memory project, rewriting relations to note titles/permalinks into resolvable wikilinks.
  * `svod-engine import-notion <config.json> <notion-export-dir> [into]` imports an unzipped Notion
  * export under `into` (default `notion`), removing page ids from names and turning page links into wikilinks.
- * `svod-engine import-claude-memory <config.json> <memory-dir> [into]` imports a Claude Code memory folder under
+ * `svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]` imports a Claude Code memory folder under
  * `into` (default `claude-memory`), tagging each memory with its type and resolving `[[name]]` links; MEMORY.md is skipped.
+ * `--review` also marks each note `status: provisional` so it waits in the memory review queue (see [ClaudeMemoryImport]).
  * `svod-engine import-mem0 <config.json> <export.json> [into] [--review]` imports a Mem0 JSON export file, one note
  * per memory under `into` (default `mem0`), like POST /api/v1/import with format mem0; `--review` also marks each
  * note `type: fact`, `status: provisional` so it waits in the memory review queue until approved (see [Mem0Import]).
@@ -324,8 +325,8 @@ internal fun usageText(): String = """
     |      import a Basic Memory project (relations to titles/permalinks resolved), then exit (engine stopped)
     |  svod-engine import-notion <config.json> <notion-export-dir> [into]
     |      import an unzipped Notion Markdown & CSV export (default into: notion; CSVs skipped), then exit (engine stopped)
-    |  svod-engine import-claude-memory <config.json> <memory-dir> [into]
-    |      import a Claude Code memory folder (type → tag, [[name]] links resolved, MEMORY.md skipped), then exit (engine stopped)
+    |  svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]
+    |      import a Claude Code memory folder (type → tag, [[name]] links resolved, MEMORY.md skipped); --review marks notes status provisional for the review queue, then exit (engine stopped)
     |  svod-engine import-mem0 <config.json> <export.json> [into] [--review]
     |      import a Mem0 JSON export, one note per memory (default into: mem0); --review marks them type fact, status provisional for the review queue, then exit (engine stopped)
     |  svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]
@@ -1280,9 +1281,61 @@ private fun runImportNotion(args: List<String>) {
     runImportWith(args) { source, engine, into -> NotionImport.import(source, engine, into = into.ifEmpty { "notion" }) }
 }
 
-private fun runImportClaudeMemory(args: List<String>) {
-    require(args.size >= 2) { "usage: svod-engine import-claude-memory <config.json> <memory-dir> [into]" }
-    runImportWith(args) { source, engine, into -> ClaudeMemoryImport.import(source, engine, into = into.ifEmpty { "claude-memory" }) }
+/**
+ * Imports the Claude Code memory folder [source] into the config's default vault under [into] (default `claude-memory`)
+ * and returns the report lines and exit code 0. With [review] the notes are `status: provisional`. Engine stopped.
+ */
+internal fun importClaudeMemoryReport(config: SvodConfig, source: Path, into: String, review: Boolean): Pair<List<String>, Int> {
+    require(Files.isDirectory(source)) { "source is not a directory: $source" }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    return SvodEngine.open(config.vault(), scope, SecretScanner(config.secretScanning)).use { engine ->
+        val r = runBlocking {
+            ClaudeMemoryImport.import(source, engine, into = into.ifEmpty { "claude-memory" }, review = review)
+        }
+        val lines = ArrayList<String>()
+        lines += "import: ${r.imported.size} imported, ${r.unchanged.size} unchanged, ${r.skipped.size} skipped"
+        if (r.skipped.isNotEmpty()) lines += "  skipped (present-but-differs / blocked): ${r.skipped.joinToString(", ")}"
+        // Only Markdown notes reach the review queue; other files are copied as they are.
+        val queued = r.imported.count { it.endsWith(".md") }
+        if (review && queued > 0) {
+            lines += "  $queued memories await review: GET /api/v1/memory/review or the app's review queue"
+        }
+        lines to 0
+    }
+}
+
+/**
+ * `--review` flag and the 2 to 3 positional arguments of `import-claude-memory`, or null for a usage error.
+ * Claude Code names a project's folder after its path (`/home/me/app` becomes `-home-me-app`), so a relative
+ * memory dir may start with a dash: with a path separator in it, it is a path and not an option.
+ */
+internal fun parseClaudeMemoryArgs(argv: List<String>): Pair<Boolean, List<String>>? {
+    val args = argv.filter { it != "--review" }
+    fun isOption(i: Int, arg: String) = arg.startsWith("-") && !(i == 1 && arg.any { it == '/' || it == '\\' })
+    if (args.size !in 2..3 || args.withIndex().any { (i, arg) -> isOption(i, arg) }) return null
+    return ("--review" in argv) to args
+}
+
+/** `svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]`: engine stopped. */
+private fun runImportClaudeMemory(argv: List<String>) {
+    val parsed = parseClaudeMemoryArgs(argv)
+    if (parsed == null) {
+        System.err.println("usage: svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]")
+        exitProcess(2)
+    }
+    val (review, args) = parsed
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        importClaudeMemoryReport(config, Paths.get(args[1]), args.getOrNull(2) ?: "", review)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine import-claude-memory: ${e.message} — stop the engine first")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine import-claude-memory: ${e.message}")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
 }
 
 /**

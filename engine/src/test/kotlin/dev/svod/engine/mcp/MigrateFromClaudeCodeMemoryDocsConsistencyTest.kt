@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 /**
  * Keeps docs/migrate-from-claude-code-memory.md honest: its sections exist, every `svod-engine` subcommand and
  * MCP tool it names is real, its import usage matches the engine, it names no App API import format the engine
- * lacks, it does not claim the import goes through review, its relative links resolve, and README and llms.txt link it.
+ * lacks, it says which imports go through review, its relative links resolve, and README and llms.txt link it.
  */
 class MigrateFromClaudeCodeMemoryDocsConsistencyTest {
 
@@ -102,7 +102,7 @@ class MigrateFromClaudeCodeMemoryDocsConsistencyTest {
     private companion object {
         const val PAGE = "docs/migrate-from-claude-code-memory.md"
         const val LINK_FROM_ROOT = "](docs/migrate-from-claude-code-memory.md)"
-        const val USAGE = "import-claude-memory <config.json> <memory-dir> [into]"
+        const val USAGE = "import-claude-memory <config.json> <memory-dir> [into] [--review]"
         const val NO_API_FORMAT = "There is no App API import format for Claude Code memory"
 
         val SECTIONS = listOf(
@@ -168,13 +168,14 @@ class MigrateFromClaudeCodeMemoryDocsConsistencyTest {
     }
 
     @Test
-    fun `the page does not claim the import goes through review`() {
+    fun `the page says which imports go through review`() {
         val review = section(page, "Reviewing what you imported", PAGE)
         assertTrue("claude-memory-import" in review, "$PAGE review section must name the author 'claude-memory-import'")
-        // The importer writes straight into the vault: say so, and never offer a review flag it does not have.
-        assertTrue("do not go through the review queue" in review, "$PAGE must say imports do not go through the review queue")
-        val reviewFlag = codeOf(page).filter { "import-claude-memory" in it && "--review" in it }
-        assertTrue(reviewFlag.isEmpty(), "$PAGE offers a --review flag import-claude-memory does not have: $reviewFlag")
+        listOf("--review", "status: provisional", "/api/v1/memory/review").forEach {
+            assertTrue(it in page, "$PAGE must document `$it`")
+        }
+        // Without the flag the importer writes straight into the vault.
+        assertTrue("do not go through the review queue" in review, "$PAGE must say imports without the flag do not go through the review queue")
         assertTrue(
             "svod-engine agent-report" in review || "svod-engine undo-agent" in review,
             "$PAGE review section must name `svod-engine agent-report` or `svod-engine undo-agent`",
