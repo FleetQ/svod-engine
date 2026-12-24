@@ -3,6 +3,15 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased
+
+### Added
+
+- `svod-engine add-agent <config.json> <agentId> [--role WRITE|READ_ONLY] [--name NAME] [--vault ID]... [--write-path FOLDER]...`
+  adds one agent with a new random token to an existing config, with the engine stopped, and prints the same client
+  setup as `init`. Other entries and unknown keys are kept. Printed client setup now honours `publicMcpUrl` and
+  `mcpTls`.
+
 ## v1.38.0 — 2026-12-24 (App API contract 0.43.0, additive)
 
 Agents can record a failed or successful attempt and recall it by file path before they change that file. MCP refuses

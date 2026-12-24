@@ -78,6 +78,10 @@ import kotlin.system.exitProcess
  * (default `~/svod`, one WRITE agent with a random token; never overwrites) and prints the MCP
  * client snippets and system prompt, then exits.
  *
+ * Another agent: `svod-engine add-agent <config.json> <agentId> [--role WRITE|READ_ONLY] [--name NAME] [--vault ID]...
+ * [--write-path FOLDER]...` appends one agent with a new random token to an existing config, with the engine stopped,
+ * and prints the same client setup as `init` (see [ConfigInit.addAgent]).
+ *
  * Setup check: `svod-engine doctor [config.json] [--json]` checks the config, secret refs, vault folders,
  * ports and the embedder model without changing anything, prints one line per check and exits 1
  * when any check fails.
@@ -179,6 +183,7 @@ fun main(args: Array<String>) {
         is Command.ImportJsonl -> return runImportJsonl(cmd.args)
         is Command.Clone -> return runClone(cmd.args)
         is Command.Init -> return runInit(cmd.args)
+        is Command.AddAgent -> return runAddAgent(cmd.args)
         is Command.Doctor -> return runDoctor(cmd.args)
         is Command.Eval -> return runEval(cmd.args)
         is Command.Digest -> return runDigest(cmd.args)
@@ -227,6 +232,7 @@ internal sealed interface Command {
     data class ImportJsonl(val args: List<String>) : Command
     data class Clone(val args: List<String>) : Command
     data class Init(val args: List<String>) : Command
+    data class AddAgent(val args: List<String>) : Command
     data class Doctor(val args: List<String>) : Command
     data class Eval(val args: List<String>) : Command
     data class Digest(val args: List<String>) : Command
@@ -261,6 +267,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "import-jsonl" -> Command.ImportJsonl(args.drop(1))
         first == "clone" -> Command.Clone(args.drop(1))
         first == "init" -> Command.Init(args.drop(1))
+        first == "add-agent" -> Command.AddAgent(args.drop(1))
         first == "doctor" -> Command.Doctor(args.drop(1))
         first == "eval" -> Command.Eval(args.drop(1))
         first == "digest" -> Command.Digest(args.drop(1))
@@ -286,6 +293,8 @@ internal fun usageText(): String = """
     |      start the engine (default vault ~/svod-vault when no config is given)
     |  svod-engine init [dir] [--embedder none|onnx-local] [--demo]
     |      write a new config.json in dir (default ~/svod) and print how to connect an agent
+    |  svod-engine add-agent <config.json> <agentId> [--role WRITE|READ_ONLY] [--name NAME] [--vault ID]... [--write-path FOLDER]...
+    |      add an agent with a new random token to an existing config and print how to connect it (engine stopped)
     |  svod-engine doctor [config.json] [--json]
     |      check the setup (config, secrets, vault, ports, model) without changing anything; exits 1 on any failure
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
@@ -408,6 +417,92 @@ private fun runInit(allArgs: List<String>) {
     println()
     println(ConfigInit.clientSetup(result.config, result.token))
     print(ConfigInit.nextSteps(result.configPath, demo))
+}
+
+/** The parsed arguments of `add-agent`. */
+internal data class AddAgentArgs(
+    val configPath: String,
+    val agentId: String,
+    val role: String = "WRITE",
+    val name: String? = null,
+    val vaults: List<String> = emptyList(),
+    val writePaths: List<String> = emptyList(),
+)
+
+/** Options may stand before or after the two positionals; null on a usage error. */
+internal fun parseAddAgentArgs(argv: List<String>): AddAgentArgs? {
+    val positionals = mutableListOf<String>()
+    var role: String? = null
+    var name: String? = null
+    val vaults = mutableListOf<String>()
+    val writePaths = mutableListOf<String>()
+    val rest = argv.iterator()
+    while (rest.hasNext()) {
+        val arg = rest.next()
+        if (!arg.startsWith("-")) {
+            positionals += arg
+            continue
+        }
+        val value = if (rest.hasNext()) rest.next() else return null
+        if (value.startsWith("--")) return null
+        when {
+            arg == "--role" && role == null -> role = value
+            arg == "--name" && name == null -> name = value
+            arg == "--vault" -> vaults += value
+            arg == "--write-path" -> writePaths += value
+            else -> return null
+        }
+    }
+    if (positionals.size != 2) return null
+    return AddAgentArgs(positionals[0], positionals[1], role ?: "WRITE", name, vaults, writePaths)
+}
+
+/** Adds the agent and returns the client setup as lines and exit code 0, or the error and exit code 2. */
+internal fun addAgentReport(args: AddAgentArgs): Pair<List<String>, Int> {
+    fun failed(message: String) = listOf("svod-engine add-agent: $message") to 2
+    return try {
+        val result = ConfigInit.addAgent(
+            Paths.get(args.configPath), args.agentId, args.role, args.name, args.vaults, args.writePaths,
+        )
+        val config = result.config
+        val path = result.configPath.toAbsolutePath()
+        buildList {
+            add("add-agent: added agent '${args.agentId}' to $path")
+            add("  the agent token below is a secret; it is kept in that file")
+            add("")
+            add(ConfigInit.clientSetup(config, result.token))
+            if (config.host in setOf("0.0.0.0", "::") && config.publicMcpUrl.isNullOrBlank()) {
+                add("${config.host} is not an address to connect to: replace the host above with the server's name.")
+            }
+            add("Start the engine: svod-engine ${ConfigInit.shellPath(path)}")
+        } to 0
+    } catch (e: VaultLockedException) {
+        failed("${e.message}; stop the engine first, or use POST /api/v1/agents on the running engine")
+    } catch (_: kotlinx.serialization.SerializationException) {
+        // The parser's message quotes the config text, which may hold a token.
+        failed("cannot parse ${args.configPath}; run svod-engine doctor")
+    } catch (e: IllegalArgumentException) {
+        failed("${e.message}")
+    } catch (e: IllegalStateException) {
+        failed("${e.message}")
+    } catch (e: java.io.IOException) {
+        failed("cannot read or write ${e.message}")
+    }
+}
+
+/** `svod-engine add-agent <config.json> <agentId> [options]`: append an agent to a config; engine stopped. */
+private fun runAddAgent(argv: List<String>) {
+    val args = parseAddAgentArgs(argv)
+    if (args == null) {
+        System.err.println(
+            "usage: svod-engine add-agent <config.json> <agentId> [--role WRITE|READ_ONLY] [--name NAME] " +
+                "[--vault ID]... [--write-path FOLDER]...",
+        )
+        exitProcess(2)
+    }
+    val (lines, code) = addAgentReport(args)
+    lines.forEach(if (code == 0) System.out::println else System.err::println)
+    exitProcess(code)
 }
 
 /**

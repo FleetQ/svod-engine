@@ -561,6 +561,7 @@ Fastest start: let the engine write the config for you, then run with it. `init`
 
 ```sh
 svod-engine init ~/svod                    # writes ~/svod/config.json (never overwrites); add --embedder onnx-local for semantic search
+svod-engine add-agent ~/svod/config.json scribe # add another agent with its own token and print its client setup (engine stopped)
 svod-engine ~/svod/config.json             # start the engine with it
 svod-engine doctor ~/svod/config.json      # check the setup without changing anything (exits 1 on a failure)
 svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your own notes (engine stopped)
@@ -650,6 +651,11 @@ From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.
 `init` creates one `WRITE` agent with a random token (kept in the owner-only config file) and prints a
 ready-to-paste MCP setup for Claude Desktop (through `svod-engine stdio`), Cursor, Claude Code (`claude mcp add`), Codex CLI,
 VS Code / GitHub Copilot, Windsurf and Gemini CLI, plus the system prompt.
+
+`add-agent <config.json> <agentId> [--role WRITE|READ_ONLY] [--name NAME] [--vault ID]... [--write-path FOLDER]...`
+adds one more agent to an existing config and prints the same setup. Without options the agent is `WRITE`, reaches
+the default vault only and may write anywhere in it. Stop the engine first. The new token is printed once, by this
+command, and stored in the config file.
 
 Or write the config by hand:
 
