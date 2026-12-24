@@ -3,10 +3,13 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.43.0, unchanged)
+## Unreleased (App API contract 0.43.0, additive)
 
 ### Added
 
+- `GET /api/v1/memory/review` items carry optional `agent`, `author`, `changedAt` and `waitDays` from each note's latest
+  commit, by the same rules as `svod-engine review-digest`. The reference web viewer and the Obsidian review plugin show
+  them on waiting rows; the web viewer now labels the note's `source` text as "source" instead of "by".
 - `svod-engine import-claude-memory --review`: imported notes are `status: provisional` with a reviewable `type`, wait
   in the Memory review queue and stay out of default search and `context_pack` until approved. Without the flag note
   text is unchanged. The command now refuses unknown options and extra arguments instead of ignoring them or taking

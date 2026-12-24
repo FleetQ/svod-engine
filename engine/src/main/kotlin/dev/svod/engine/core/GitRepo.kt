@@ -324,6 +324,49 @@ class GitRepo private constructor(
     }
 
     /**
+     * The latest commit touching each of [paths], from ONE native `git log` over all of them; a path with no
+     * commit is absent. The batched form of `log(path, 1)`, with the same per-path jgit fallback. Renames are
+     * not followed.
+     */
+    fun latestCommits(paths: Collection<String>): Map<String, CommitInfo> {
+        val wanted = paths.toSet()
+        if (wanted.isEmpty() || headId() == null) return emptyMap()
+        return try {
+            nativeLatest(wanted)
+        } catch (_: Exception) {
+            wanted.mapNotNull { p -> jgitLog(p, 1).firstOrNull()?.let { p to it } }.toMap()
+        }
+    }
+
+    private fun nativeLatest(paths: Set<String>): Map<String, CommitInfo> {
+        // %x1e STARTS each commit and %x1f ends every field, the message included, so what follows the
+        // last %x1f is that commit's NUL-separated names, unquoted because of -z.
+        val args = listOf(
+            GIT_BIN, "log", "--no-renames", "--name-only", "-z",
+            "--format=%x1e%H%x1f%an%x1f%ae%x1f%at%x1f%B%x1f", "--",
+        ) + paths
+        val proc = ProcessBuilder(args)
+            .directory(repo.workTree)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .apply { environment()["GIT_LITERAL_PATHSPECS"] = "1" }
+            .start()
+        val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
+        if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
+        if (proc.exitValue() != 0) throw IOException("git log exited ${proc.exitValue()}")
+        val latest = HashMap<String, CommitInfo>()
+        for (rec in out.split('\u001e')) {
+            if (rec.isEmpty()) continue
+            val f = rec.split('\u001f')
+            val commit = CommitInfo(f[0], f[1], f[2], f[3].toLong(), f[4].trim(), agentTrailer(f[4]))
+            for (name in f[5].split('\u0000')) {
+                val path = name.trimStart('\n')
+                if (path in paths) latest.putIfAbsent(path, commit)
+            }
+        }
+        return latest
+    }
+
+    /**
      * True only when native `git status --porcelain` DEFINITIVELY reports a clean working tree.
      *
      * Any doubt — git missing, non-zero exit, timeout — answers false, so the caller falls back to

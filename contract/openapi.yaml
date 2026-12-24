@@ -1663,6 +1663,7 @@ paths:
         re-read, so a note changed after indexing is judged by its current frontmatter. Order:
         `needsReview` or `contradicts` first, then newest `created`, then path. `<private>` spans are
         removed from `excerpt` (≤ 280 characters). `total` counts the whole queue, not just `items`.
+        `agent`, `author`, `changedAt` and `waitDays` describe each note's latest commit and are absent when it has none.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
         - name: limit
@@ -3207,6 +3208,10 @@ components:
         supersedes: { type: string, nullable: true, description: Path of the memory this one replaced }
         needsReview: { type: boolean }
         revision: { type: string, description: Pass back as expectedRevision }
+        agent: { type: string, nullable: true, description: "Svod-Agent trailer of the latest commit; null for a person or an agent not bound to a user (then author holds its name)" }
+        author: { type: string, nullable: true, description: Author name of the latest commit }
+        changedAt: { type: string, nullable: true, description: ISO-8601 instant of the latest commit }
+        waitDays: { type: integer, format: int64, nullable: true, description: Whole days since the latest commit }
 
     MemoryReviewList:
       type: object

@@ -69,6 +69,16 @@ class WebViewerReviewCompareTest {
     }
 
     @Test
+    fun `a waiting row says who changed it last and how long it has waited`() {
+        val row = functionBody(served("/app.js"), "function reviewRow(")
+        assertContains(row, "it.agent", "it.author", "it.waitDays", "\"last change by \"", "\"waiting less than a day\"",
+            "\"waiting 1 day\"", "\"source \" + esc(it.source)")
+        assertTrue("\"by \" + esc(it.source)" !in row, "the free-text source is not labelled 'by'")
+        val block = row.substringAfter("if (!done) {").substringBefore("const actions")
+        assertContains(block, "esc(it.agent)", "esc(it.author)", "it.waitDays")
+    }
+
+    @Test
     fun `the detail loads and renders notes as text only`() {
         val js = served("/app.js")
         assertContains(functionBody(js, "async function fetchReviewNote("),

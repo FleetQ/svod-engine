@@ -547,7 +547,19 @@
       (done ? `<span class="badge done">${esc(done.status)}</span>` : "");
     const meta = [it.type, done ? null : it.status].filter(Boolean).map(esc);
     if (typeof it.confidence === "number") meta.push("confidence " + esc(it.confidence.toFixed(2)));
-    if (it.source) meta.push("by " + esc(it.source));
+    if (it.source) meta.push("source " + esc(it.source));
+    if (!done) {
+      if (it.agent) {
+        const person = it.author && it.author !== it.agent ? " (" + esc(it.author) + ")" : "";
+        meta.push("last change by " + esc(it.agent) + person);
+      } else if (it.author) {
+        meta.push("last change by " + esc(it.author));
+      }
+      if (typeof it.waitDays === "number") {
+        meta.push(it.waitDays === 0 ? "waiting less than a day"
+          : it.waitDays === 1 ? "waiting 1 day" : "waiting " + esc(it.waitDays) + " days");
+      }
+    }
     const actions = done
       ? `<button type="button" class="ghost" data-action="reopen" aria-label="Reopen ${esc(it.path)}">Reopen</button>`
       : `<button type="button" data-action="approve" aria-label="Approve ${esc(it.path)}">Approve</button>` +

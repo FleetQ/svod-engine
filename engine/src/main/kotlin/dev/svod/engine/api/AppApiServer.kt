@@ -1236,6 +1236,7 @@ class AppApiServer(
                     MemoryReviewItemDto(
                         it.path, it.title, it.excerpt, it.type, it.status, it.subject, it.confidence, it.source,
                         it.created, it.contradicts, it.supersedes, it.needsReview, it.revision,
+                        agent = it.agent, author = it.author, changedAt = it.changedAt, waitDays = it.waitDays,
                     )
                 }))
             }
