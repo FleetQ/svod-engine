@@ -16,7 +16,8 @@ colorized `git diff` of that write.
 A **Memory review** pane lists the review queue (`GET /api/v1/memory/review`) and approves, declines
 or reopens a memory through `POST /api/v1/memory/review` with its `expectedRevision`. A waiting row
 opens to the full note beside the one it supersedes or contradicts, with changed lines marked for
-supersedes; approval applies to the version shown.
+supersedes; approval applies to the version shown. A waiting row also says who made the note's latest
+change and how many whole days it has waited since.
 Ticked rows (or **Select all shown**, which skips needs-review and contradicting ones) can be approved
 or declined together after one confirmation; each is still its own request and commit.
 

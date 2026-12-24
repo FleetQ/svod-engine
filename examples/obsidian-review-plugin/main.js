@@ -91,7 +91,18 @@ class ReviewView extends ItemView {
     const row = this.listEl.createDiv({ cls: "svod-review-row" });
     row.createDiv({ cls: "svod-review-title", text: item.title || item.path });
     const status = done ? done.status : item.status;
-    const meta = [item.path, item.type, status, item.confidence != null ? "confidence " + item.confidence : null, item.source ? "source " + item.source : null]
+    let changedBy = null;
+    let waiting = null;
+    if (!done) {
+      const person = item.author && item.author !== item.agent ? " (" + item.author + ")" : "";
+      if (item.agent) changedBy = "last change by " + item.agent + person;
+      else if (item.author) changedBy = "last change by " + item.author;
+      if (typeof item.waitDays === "number") {
+        waiting = item.waitDays === 0 ? "waiting less than a day"
+          : item.waitDays === 1 ? "waiting 1 day" : "waiting " + item.waitDays + " days";
+      }
+    }
+    const meta = [item.path, item.type, status, item.confidence != null ? "confidence " + item.confidence : null, item.source ? "source " + item.source : null, changedBy, waiting]
       .filter(Boolean).join(" · ");
     row.createDiv({ cls: "svod-review-meta", text: meta });
     const badges = row.createDiv();

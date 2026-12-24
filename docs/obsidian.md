@@ -131,7 +131,8 @@ example, not listed in Obsidian's community plugin directory.
   Settings → Community plugins. It is desktop only.
 - **Settings.** Engine URL (default `http://127.0.0.1:7517`), API key, and an optional vault id.
 - **What it does.** For each memory it shows the title, path, type, status, confidence and source,
-  and a badge when it needs review, contradicts or supersedes another. **Open** opens the note,
+  and a badge when it needs review, contradicts or supersedes another. A waiting memory also shows
+  who made its latest change and how many whole days it has waited since. **Open** opens the note,
   **Show change** shows the last change as a diff, and **Approve**, **Decline** and **Reopen** act
   on the memory with the revision it loaded, so a memory that changed since is refused (409) and
   the list reloads.

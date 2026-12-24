@@ -44,6 +44,14 @@ class ObsidianReviewPluginTest {
         assertTrue("expectedRevision" in mainJs)
     }
 
+    @Test
+    fun `a waiting row says who changed it last and how long it has waited`() {
+        val row = mainJs.substringAfter("renderRow(item, done) {").substringBefore("openNote(path) {")
+        for (needle in listOf("item.agent", "item.author", "item.waitDays", "last change by ", "waiting less than a day", "waiting 1 day", "!done")) {
+            assertTrue(needle in row, "renderRow must contain: $needle")
+        }
+    }
+
     private fun pluginPaths(): List<String> =
         Regex("""["'](/api/v1/[a-z/]+)["']""").findAll(mainJs).map { it.groupValues[1] }.toSet().toList()
 

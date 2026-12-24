@@ -18,8 +18,10 @@ import org.eclipse.jgit.treewalk.CanonicalTreeParser
 import org.eclipse.jgit.treewalk.FileTreeIterator
 import org.eclipse.jgit.treewalk.TreeWalk
 import org.eclipse.jgit.treewalk.WorkingTreeIterator
+import org.eclipse.jgit.treewalk.filter.AndTreeFilter
 import org.eclipse.jgit.treewalk.filter.PathFilter
 import org.eclipse.jgit.treewalk.filter.PathFilterGroup
+import org.eclipse.jgit.treewalk.filter.TreeFilter
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.charset.StandardCharsets
@@ -324,6 +326,132 @@ class GitRepo private constructor(
     }
 
     /**
+     * The latest commit touching each of [paths], from ONE native `git log` over all of them; a path with no
+     * commit is absent. The batched form of `log(path, 1)`, merges included. Renames are not followed. When the
+     * git subprocess can't be run (or [useNative] is false) the same single walk reads the trees itself. A path
+     * whose history can't be read is absent too, never an exception.
+     *
+     * The newest listed commit naming a path is not always the answer: over several paths git walks both sides
+     * of a merge, even for a path whose merged content came from one side only, and it lists no names for the
+     * merge itself. So [followHistory] walks from HEAD and picks the side to follow for each path on its own.
+     */
+    fun latestCommits(paths: Collection<String>, useNative: Boolean = true): Map<String, CommitInfo> {
+        val wanted = paths.toSet()
+        val head = repo.resolve(Constants.HEAD)
+        if (wanted.isEmpty() || head == null) return emptyMap()
+        val touching = if (!useNative) null else try {
+            nativeTouching(head, wanted)
+        } catch (_: Exception) {
+            null
+        }
+        return followHistory(head, wanted, touching)
+    }
+
+    /**
+     * Git's history simplification, applied to each path separately but walked together: at a merge a path goes
+     * to the first parent that has the same content, and the merge is its latest commit when no parent has.
+     * [touching] says which paths each single-parent commit changed, so trees are read only at merges and roots;
+     * when it is null they are read at every commit.
+     */
+    private fun followHistory(head: ObjectId, paths: Set<String>, touching: Map<String, Set<String>>?): Map<String, CommitInfo> {
+        val latest = HashMap<String, CommitInfo>()
+        RevWalk(repo).use { rw ->
+            rw.isRetainBody = false
+            val pending = ArrayDeque<Pair<ObjectId, Set<String>>>()
+            pending.add(head to paths)
+            while (pending.isNotEmpty()) {
+                val (id, group) = pending.removeLast()
+                try {
+                    pending += followCommit(rw, rw.parseCommit(id), group, touching, latest)
+                } catch (_: Exception) {
+                    // History that can't be read from here on (a missing object, say): these paths stay absent and
+                    // the ones already found, or on another side of a merge, are still answered.
+                }
+            }
+        }
+        return latest
+    }
+
+    /** One step of [followHistory]: puts the paths [c] decides into [latest], returns where the others go on. */
+    private fun followCommit(
+        rw: RevWalk, c: org.eclipse.jgit.revwalk.RevCommit, group: Set<String>,
+        touching: Map<String, Set<String>>?, latest: MutableMap<String, CommitInfo>,
+    ): List<Pair<ObjectId, Set<String>>> {
+        fun decide(paths: Collection<String>) {
+            if (paths.isEmpty()) return
+            rw.parseBody(c)
+            val commit = commitInfo(c)
+            for (p in paths) latest[p] = commit
+        }
+        if (touching != null && c.parentCount == 1) {
+            val names = touching[c.name] ?: return listOf(c.getParent(0) to group)
+            val (changed, rest) = group.partition { it in names }
+            decide(changed)
+            return if (rest.isEmpty()) emptyList() else listOf(c.getParent(0) to rest.toSet())
+        }
+        val sameParent = sameParents(rw, c, group)
+        decide(sameParent.filterValues { it == null }.keys)
+        if (c.parentCount == 0) return emptyList()
+        // A path that differs from no parent is not in the map: it follows the first one.
+        return group.filter { it !in sameParent || sameParent[it] != null }
+            .groupBy { sameParent[it] ?: 0 }
+            .map { (parent, rest) -> c.getParent(parent) to rest.toSet() }
+    }
+
+    /**
+     * For each of [paths] that [c] has different from at least one parent (from nothing, for a root commit): the
+     * index of the first parent with the same content, null when there is none.
+     */
+    private fun sameParents(rw: RevWalk, c: org.eclipse.jgit.revwalk.RevCommit, paths: Set<String>): Map<String, Int?> {
+        val out = HashMap<String, Int?>()
+        TreeWalk(rw.objectReader).use { tw ->
+            tw.addTree(c.tree)
+            for (p in c.parents) tw.addTree(rw.parseCommit(p).tree)
+            tw.isRecursive = true
+            tw.filter = AndTreeFilter.create(PathFilterGroup.createFromStrings(paths), TreeFilter.ANY_DIFF)
+            while (tw.next()) {
+                val path = tw.pathString
+                if (path !in paths) continue
+                out[path] = (1..c.parentCount)
+                    .firstOrNull { tw.getRawMode(it) == tw.getRawMode(0) && tw.idEqual(it, 0) }?.minus(1)
+            }
+        }
+        return out
+    }
+
+    /** Every non-merge commit reachable from [head] that changed one of [paths], by id, with the paths it changed. */
+    private fun nativeTouching(head: ObjectId, paths: Set<String>): Map<String, Set<String>> {
+        // Only ids and names, NUL-separated and unquoted because of -z. A git path never starts with '/', so that
+        // marks an id. Messages and author names stay out: a client's path ends up in "write: <path>", and any
+        // separator byte in it would shift the fields and hide or fake who changed a note.
+        // A user's log.showSignature would print text in front of the id, so it is switched off.
+        val args = listOf(
+            GIT_BIN, "log", "--full-history", "--no-merges", "--no-renames", "--no-show-signature", "--name-only", "-z",
+            "--format=/%H", head.name, "--",
+        ) + paths
+        val proc = ProcessBuilder(args)
+            .directory(repo.workTree)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .apply { environment()["GIT_LITERAL_PATHSPECS"] = "1" }
+            .start()
+        val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
+        if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
+        if (proc.exitValue() != 0) throw IOException("git log exited ${proc.exitValue()}")
+        val touching = HashMap<String, Set<String>>()
+        var names = HashSet<String>()
+        for (token in out.split('\u0000')) {
+            if (token.startsWith('/')) {
+                names = HashSet()
+                touching[token.substring(1)] = names
+            } else if (token.isNotEmpty()) {
+                // git puts one newline between the id and the first name.
+                names.add(if (names.isEmpty()) token.removePrefix("\n") else token)
+            }
+        }
+        return touching
+    }
+
+    /**
      * True only when native `git status --porcelain` DEFINITIVELY reports a clean working tree.
      *
      * Any doubt — git missing, non-zero exit, timeout — answers false, so the caller falls back to
@@ -375,17 +503,17 @@ class GitRepo private constructor(
     private fun jgitLog(path: String?, max: Int): List<CommitInfo> {
         val cmd = git.log().setMaxCount(max)
         if (path != null) cmd.addPath(path)
-        return cmd.call().map { c ->
-            CommitInfo(
-                commit = c.name,
-                authorName = c.authorIdent.name,
-                authorEmail = c.authorIdent.emailAddress,
-                epochSeconds = c.authorIdent.whenAsInstant.epochSecond,
-                message = c.fullMessage.trim(),
-                agent = agentTrailer(c.fullMessage),
-            )
-        }
+        return cmd.call().map(::commitInfo)
     }
+
+    private fun commitInfo(c: org.eclipse.jgit.revwalk.RevCommit) = CommitInfo(
+        commit = c.name,
+        authorName = c.authorIdent.name,
+        authorEmail = c.authorIdent.emailAddress,
+        epochSeconds = c.authorIdent.whenAsInstant.epochSecond,
+        message = c.fullMessage.trim(),
+        agent = agentTrailer(c.fullMessage),
+    )
 
     /**
      * Vault-wide change feed, newest first (jgit only, no subprocess). Walks from HEAD — skipping through
