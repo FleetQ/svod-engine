@@ -1,10 +1,18 @@
 package dev.svod.engine.lifecycle
 
+import dev.svod.engine.core.VaultLock
+import dev.svod.engine.core.VaultLockedException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlin.test.assertNull
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -305,6 +313,185 @@ class ConfigInitTest {
         assertEquals("add to claude_desktop_config.json", snippets.getValue("Claude Desktop").where)
         assertEquals(ConfigInit.mcpServersJson(sample(), "tok-123"), snippets.getValue("Cursor").body)
         assertEquals("add to ~/.cursor/mcp.json", snippets.getValue("Cursor").where)
+    }
+
+    private fun initialised() = ConfigInit.write(Files.createTempDirectory("svod-add"))
+
+    private fun root(path: java.nio.file.Path) = Json.parseToJsonElement(Files.readString(path)).jsonObject
+
+    /** Rewrites the top-level object of the config at [path]. */
+    private fun edit(path: java.nio.file.Path, change: (Map<String, JsonElement>) -> Map<String, JsonElement>) {
+        Files.writeString(path, JsonObject(change(root(path))).toString())
+    }
+
+    @Test
+    fun `addAgent appends an agent and keeps the first one`() {
+        val first = initialised()
+        val before = root(first.configPath)["agents"]!!.jsonArray.single()
+        val added = ConfigInit.addAgent(first.configPath, "second")
+
+        val loaded = SvodConfig.loadOrThrowValidated(first.configPath)
+        assertEquals(listOf("agent", "second"), loaded.agents.map { it.agentId })
+        assertEquals(before, root(first.configPath)["agents"]!!.jsonArray.first())
+        assertEquals(first.token, loaded.agents[0].token)
+        assertEquals(added.token, loaded.agents[1].token)
+        assertTrue(added.token.startsWith("sva_"))
+        assertNotEquals(first.token, added.token)
+        assertEquals(loaded, added.config)
+    }
+
+    @Test
+    fun `addAgent stores the options and defaults to WRITE anywhere`() {
+        val dir = Files.createTempDirectory("svod-add")
+        val path = ConfigInit.write(dir).configPath
+        edit(path) { root ->
+            val vaults = listOf("a", "b").map { id ->
+                buildJsonObject {
+                    put("id", id)
+                    put("path", dir.resolve(id).toString())
+                }
+            }
+            root - "vaultPath" + ("vaults" to JsonArray(vaults))
+        }
+
+        ConfigInit.addAgent(path, "reader", role = "read_only", name = "Reader", vaults = listOf("a", "b"))
+        ConfigInit.addAgent(path, "writer", writePaths = listOf("projects/x", "notes"))
+        ConfigInit.addAgent(path, "plain")
+
+        val agents = SvodConfig.loadOrThrowValidated(path).agents.associateBy { it.agentId }
+        assertEquals("READ_ONLY", agents.getValue("reader").role)
+        assertEquals("Reader", agents.getValue("reader").name)
+        assertEquals(listOf("a", "b"), agents.getValue("reader").vaults)
+        assertEquals(listOf("projects/x", "notes"), agents.getValue("writer").writePaths)
+        val plain = agents.getValue("plain")
+        assertEquals("WRITE", plain.role)
+        assertEquals(emptyList(), plain.vaults)
+        assertNull(plain.writePaths)
+    }
+
+    @Test
+    fun `addAgent keeps unknown keys and object grants and creates a missing agents array`() {
+        val path = initialised().configPath
+        edit(path) { root ->
+            val agent = root["agents"]!!.jsonArray.single().jsonObject
+            val grant = buildJsonObject {
+                put("vault", "default")
+                put("role", "reader")
+            }
+            val changed = JsonObject(agent + ("myNote" to JsonPrimitive("keep")) + ("vaults" to JsonArray(listOf(grant))))
+            root + ("agents" to JsonArray(listOf(changed))) + ("futureKey" to JsonPrimitive(7))
+        }
+        val before = root(path)
+
+        ConfigInit.addAgent(path, "second")
+
+        val after = root(path)
+        assertEquals(before["futureKey"], after["futureKey"])
+        assertEquals(before["agents"]!!.jsonArray.single(), after["agents"]!!.jsonArray.first())
+        assertEquals(before.keys.toList(), after.keys.toList())
+
+        edit(path) { it - "agents" }
+        ConfigInit.addAgent(path, "only")
+        assertEquals(listOf("only"), SvodConfig.loadOrThrowValidated(path).agents.map { it.agentId })
+    }
+
+    @Test
+    fun `addAgent refusals leave the file unchanged`() {
+        val path = initialised().configPath
+        val before = Files.readAllBytes(path)
+        val refused = listOf<Pair<String, () -> Unit>>(
+            "duplicate id" to { ConfigInit.addAgent(path, "agent") },
+            "malformed id" to { ConfigInit.addAgent(path, "Not An Id") },
+            "unknown role" to { ConfigInit.addAgent(path, "x", role = "ADMIN") },
+            "unknown vault" to { ConfigInit.addAgent(path, "x", vaults = listOf("nope")) },
+            "invalid writePath" to { ConfigInit.addAgent(path, "x", writePaths = listOf("../out")) },
+            "read-only writePaths" to { ConfigInit.addAgent(path, "x", role = "READ_ONLY", writePaths = listOf("a")) },
+        )
+        for ((what, call) in refused) {
+            assertFailsWith<IllegalArgumentException>(what) { call() }
+            assertContentEquals(before, Files.readAllBytes(path), what)
+        }
+    }
+
+    @Test
+    fun `addAgent is refused while any vault is locked and creates no vault folder`() {
+        val dir = Files.createTempDirectory("svod-add")
+        val path = ConfigInit.write(dir).configPath
+        edit(path) { root ->
+            val vaults = listOf("a", "b", "missing").map { id ->
+                buildJsonObject {
+                    put("id", id)
+                    put("path", dir.resolve(id).toString())
+                }
+            }
+            root - "vaultPath" + ("vaults" to JsonArray(vaults))
+        }
+        VaultLock.acquire(Files.createDirectories(dir.resolve("a"))).close()
+        Files.createDirectories(dir.resolve("b"))
+        val before = Files.readAllBytes(path)
+
+        VaultLock.acquire(dir.resolve("b")).use {
+            assertFailsWith<VaultLockedException> { ConfigInit.addAgent(path, "second") }
+            assertContentEquals(before, Files.readAllBytes(path))
+        }
+        // The lock on "a", taken before "b" refused, was released.
+        VaultLock.acquire(dir.resolve("a")).close()
+
+        ConfigInit.addAgent(path, "second")
+        assertEquals(2, SvodConfig.loadOrThrowValidated(path).agents.size)
+        assertFalse(Files.exists(dir.resolve("missing")))
+    }
+
+    @Test
+    fun `addAgent leaves nothing behind in a vault folder no engine has opened`() {
+        val first = initialised()
+        val vault = Files.createDirectories(java.nio.file.Paths.get(first.config.vaultPath!!))
+        ConfigInit.addAgent(first.configPath, "second")
+        assertEquals(emptyList(), Files.list(vault).use { it.toList() })
+    }
+
+    @Test
+    fun `addAgent accepts a loopback config with a stale grant`() {
+        val path = initialised().configPath
+        edit(path) { root ->
+            val agent = root["agents"]!!.jsonArray.single().jsonObject
+            root + ("agents" to JsonArray(listOf(JsonObject(agent + ("vaults" to JsonArray(listOf(JsonPrimitive("gone"))))))))
+        }
+
+        ConfigInit.addAgent(path, "second")
+
+        assertEquals(listOf("agent", "second"), SvodConfig.loadOrThrowValidated(path).agents.map { it.agentId })
+    }
+
+    @Test
+    fun `addAgent keeps the owner-only mode on POSIX`() {
+        val path = initialised().configPath
+        if (Files.getFileAttributeView(path, PosixFileAttributeView::class.java) == null) return
+        ConfigInit.addAgent(path, "second")
+        assertEquals(
+            setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+            Files.getPosixFilePermissions(path),
+        )
+    }
+
+    @Test
+    fun `mcpUrl honours publicMcpUrl and mcpTls`() {
+        val base = sample()
+        assertEquals("http://127.0.0.1:7518/mcp", ConfigInit.mcpUrl(base))
+        val tls = base.copy(mcpTls = SvodConfig.TlsSettings("ks.p12", "env:KS_PASS", "svod", "env:KEY_PASS"))
+        assertEquals("https://127.0.0.1:7518/mcp", ConfigInit.mcpUrl(tls))
+        assertEquals("https://memory.example.com/mcp", ConfigInit.mcpUrl(tls.copy(publicMcpUrl = "https://memory.example.com/mcp")))
+        assertEquals("http://127.0.0.1:7518/mcp", ConfigInit.mcpUrl(base.copy(publicMcpUrl = " ")))
+        assertEquals("http://[::1]:7518/mcp", ConfigInit.mcpUrl(base.copy(host = "::1")))
+    }
+
+    @Test
+    fun `claude code line quotes a url with shell metacharacters`() {
+        val base = sample()
+        assertTrue(" http://127.0.0.1:7518/mcp --header" in ConfigInit.claudeCodeLine(base, "t"))
+        assertTrue(" \"http://[::1]:7518/mcp\" --header" in ConfigInit.claudeCodeLine(base.copy(host = "::1"), "t"))
+        val query = base.copy(publicMcpUrl = "https://memory.example.com/mcp?a=1&b=2")
+        assertTrue(" \"https://memory.example.com/mcp?a=1&b=2\" --header" in ConfigInit.claudeCodeLine(query, "t"))
     }
 
     @Test

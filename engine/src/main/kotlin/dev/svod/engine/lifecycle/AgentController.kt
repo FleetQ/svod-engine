@@ -138,6 +138,6 @@ class AgentController(
     )
 
     companion object {
-        private val ID_PATTERN = Regex("^[a-z0-9][a-z0-9_-]*$")
+        internal val ID_PATTERN = Regex("^[a-z0-9][a-z0-9_-]*$")
     }
 }
