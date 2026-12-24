@@ -125,7 +125,7 @@ class TeamSharingTest {
         TeamFixture().use { fx ->
             val http = HttpClient(ClientCIO) { engine { https { trustManager = trustAll } } }
             try {
-                val url = "https://127.0.0.1:${fx.port}/mcp"
+                val url = "https://localhost:${fx.port}/mcp"
                 val body = """{"jsonrpc":"2.0","id":1,"method":"tools/list"}"""
                 val none = http.post(url) { contentType(ContentType.Application.Json); setBody(body) }
                 assertEquals(HttpStatusCode.Unauthorized, none.status, "no token")

@@ -121,7 +121,7 @@ jobs:
       # history, writes, MCP) and writes a profile on SIGTERM; the shipped build is optimized with it.
       # macOS: a plain build (the instrumented one ran out of a 6 GB heap, v1.34.2-rc1). The runner is a 16 GB Mac
       # with other work on it, so the heap is capped. The deployment target keeps the binary running on macOS 15:
-      # without it the linker takes the build machine's version. Windows has no SIGTERM to make the instrumented binary
+      # without it the linker takes the build machine's version (native-image drops the caller's environment, hence -E). Windows has no SIGTERM to make the instrumented binary
       # write its profile, so it gets -O3.
       - name: Build native-image
         id: native
@@ -133,7 +133,8 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then
             ./gradlew -Psvod.jdk=23 "-Psvod.nativeArgs=-O3" nativeCompile --no-daemon
           elif [ "${{ runner.os }}" = "macOS" ]; then
-            MACOSX_DEPLOYMENT_TARGET=15.0 ./gradlew -Psvod.jdk=23 "-Psvod.nativeArgs=-J-Xmx6g" nativeCompile --no-daemon
+            ./gradlew -Psvod.jdk=23 "-Psvod.nativeArgs=-J-Xmx6g -EMACOSX_DEPLOYMENT_TARGET=15.0" nativeCompile --no-daemon
+            vtool -show-build "$BIN" | grep -q "minos 15.0"
           else
             PROFILE="$RUNNER_TEMP/svod-engine.iprof"
             ./gradlew -Psvod.jdk=23 "-Psvod.nativeArgs=--pgo-instrument" nativeCompile --no-daemon

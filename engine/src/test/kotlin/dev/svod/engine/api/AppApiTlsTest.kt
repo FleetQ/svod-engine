@@ -34,10 +34,10 @@ class AppApiTlsTest {
             ).start(0)
             try {
                 val https = HttpClient(CIO) { engine { https { trustManager = trustAll } } }
-                val r = https.get("https://127.0.0.1:${server.port}/health")
+                val r = https.get("https://localhost:${server.port}/health")
                 assertEquals(HttpStatusCode.OK, r.status)
                 assertTrue("\"status\"" in r.bodyAsText(), r.bodyAsText())
-                val me = https.get("https://127.0.0.1:${server.port}/api/v1/me")
+                val me = https.get("https://localhost:${server.port}/api/v1/me")
                 assertEquals(HttpStatusCode.OK, me.status, "loopback + localAdmin ⇒ the local UI over TLS too")
                 https.close()
 

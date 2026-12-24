@@ -64,7 +64,7 @@ internal class McpAgent(val def: TestAgent, private val port: Int, token: String
     private val client = Client(Implementation("team-sharing-qa-${def.id}", "1.0.0"))
 
     suspend fun open(): McpAgent {
-        client.connect(StreamableHttpClientTransport(client = http, url = "https://127.0.0.1:$port/mcp"))
+        client.connect(StreamableHttpClientTransport(client = http, url = "https://localhost:$port/mcp"))
         return this
     }
 
