@@ -164,6 +164,43 @@ class McpStatelessProtocolTest {
     }
 
     @Test
+    fun `an episode is recorded and recalled by file over HTTP`() = runBlocking {
+        McpFixture().use { fx ->
+            val server = SvodMcpServer(fx.tools, fx.registry).start(0)
+            try {
+                client().use { http ->
+                    val tools = http.rpc(server.port, """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{${meta()}}}""")
+                        .jsonBody()["result"]!!.jsonObject["tools"]!!.jsonArray.associateBy { it.jsonObject["name"]!!.jsonPrimitive.content }
+                    fun prop(tool: String, name: String) =
+                        tools[tool]!!.jsonObject["inputSchema"]!!.jsonObject["properties"]!!.jsonObject[name]!!.jsonObject
+                    assertEquals("string", prop("context_pack", "file")["type"]!!.jsonPrimitive.content)
+                    assertEquals("string", prop("remember", "outcome")["type"]!!.jsonPrimitive.content)
+                    assertEquals("array", prop("remember", "files")["type"]!!.jsonPrimitive.content)
+                    assertEquals("string", prop("remember", "files")["items"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+
+                    fun call(name: String, arguments: String) = runBlocking {
+                        http.rpc(
+                            server.port,
+                            """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"$name","arguments":$arguments,${meta()}}}""",
+                        ).jsonBody()["result"]!!.jsonObject["content"]!!.jsonArray.first().jsonObject["text"]!!.jsonPrimitive.content
+                    }
+                    val written = call("remember", """{"content":"Retrying the upload in a loop failed.","outcome":"failed","files":["src/Up.kt"]}""")
+                    assertTrue("\"status\":\"written\"" in written, written)
+                    val single = call("remember", """{"content":"Streaming the upload worked.","outcome":"succeeded","files":"src/Up.kt"}""")
+                    assertTrue("\"status\":\"written\"" in single, single)
+                    fx.index.waitIdle()
+                    val packed = call("context_pack", """{"file":"src/Up.kt"}""")
+                    assertTrue("Retrying the upload" in packed && "Streaming the upload" in packed, packed)
+                    val filtered = call("context_pack", """{"filters":{"file":"src/Other.kt"}}""")
+                    assertTrue("Retrying the upload" !in filtered, filtered)
+                    val bad = call("remember", """{"content":"x","files":[{"path":"a"}]}""")
+                    assertTrue("\"status\":\"bad_request\"" in bad, bad)
+                }
+            } finally { server.stop() }
+        }
+    }
+
+    @Test
     fun `a request whose headers disagree with its body is rejected`() = runBlocking {
         McpFixture().use { fx ->
             val server = SvodMcpServer(fx.tools, fx.registry).start(0)
