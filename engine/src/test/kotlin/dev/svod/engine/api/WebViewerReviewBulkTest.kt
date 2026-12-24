@@ -100,7 +100,7 @@ class WebViewerReviewBulkTest {
         assertTrue(batch.indexOf("window.confirm(") < batch.indexOf("postReview("), "confirmed before any request")
         assertTrue("Promise.all" !in batch, "one request at a time")
         assertContains(functionBody(js, "async function postReview("), "expectedRevision: revision")
-        assertContains(functionBody(js, "async function act("), "postReview(path, action, revision)")
+        assertContains(functionBody(js, "async function act("), "postReview(path, action, revision, reason)")
         assertContains(js, "reviewSelected.set(li.dataset.path, li.dataset.revision)")
     }
 
