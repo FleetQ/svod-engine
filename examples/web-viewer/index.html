@@ -95,6 +95,12 @@
         </span>
       </div>
       <p id="reviewMsg" class="muted review-msg" role="status"></p>
+      <div id="reviewBulk" class="review-bulk" role="group" aria-label="Decide on several memories" hidden>
+        <label><input type="checkbox" id="reviewSelectAll" /> Select all shown</label>
+        <span id="reviewSelected" class="muted"></span>
+        <button type="button" id="reviewApproveSelected" disabled>Approve selected</button>
+        <button type="button" id="reviewDeclineSelected" class="ghost" disabled>Decline selected</button>
+      </div>
       <ol id="reviewList" class="review" aria-busy="true">
         <li class="empty">Loading...</li>
       </ol>
