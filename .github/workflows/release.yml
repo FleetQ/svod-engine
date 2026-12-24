@@ -134,7 +134,8 @@ jobs:
             ./gradlew -Psvod.jdk=23 "-Psvod.nativeArgs=-O3" nativeCompile --no-daemon
           elif [ "${{ runner.os }}" = "macOS" ]; then
             ./gradlew -Psvod.jdk=23 "-Psvod.nativeArgs=-J-Xmx6g -EMACOSX_DEPLOYMENT_TARGET=15.0" nativeCompile --no-daemon
-            vtool -show-build "$BIN" | grep -q "minos 15.0"
+            vtool -show-build "$BIN" | grep -q "minos 15.0" \
+              || { echo "::warning::the macOS binary does not target macOS 15; it is NOT uploaded"; exit 1; }
           else
             PROFILE="$RUNNER_TEMP/svod-engine.iprof"
             ./gradlew -Psvod.jdk=23 "-Psvod.nativeArgs=--pgo-instrument" nativeCompile --no-daemon

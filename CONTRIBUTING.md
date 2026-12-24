@@ -18,7 +18,7 @@ The suite is self-contained. Tests that depend on optional local services
 (ONNX embedding models, a running Ollama instance) auto-skip when the model or
 service is absent, so a clean checkout runs green without extra setup.
 
-CI runs this same command on `macos-14` for every push and pull request to
+CI runs this same command on Linux for every push and pull request to
 `main`.
 
 ## Commits and Pull Requests
