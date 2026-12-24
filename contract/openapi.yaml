@@ -1663,7 +1663,8 @@ paths:
         re-read, so a note changed after indexing is judged by its current frontmatter. Order:
         `needsReview` or `contradicts` first, then newest `created`, then path. `<private>` spans are
         removed from `excerpt` (≤ 280 characters). `total` counts the whole queue, not just `items`.
-        `agent`, `author`, `changedAt` and `waitDays` describe each note's latest commit and are absent when it has none.
+        `agent`, `author`, `changedAt` and `waitDays` describe each note's latest commit and are absent when it has none
+        or its history cannot be read.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
         - name: limit

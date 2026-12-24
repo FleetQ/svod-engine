@@ -81,6 +81,45 @@ class LatestCommitsTest {
             assertEquals(ours, latest["mine.md"]!!.commit, "keep mine: not the newer, discarded edit")
             assertEquals(theirs, latest["theirs.md"]!!.commit)
             for (p in paths) assertEquals(repo.log(p, 1).first(), latest[p], p)
+            assertEquals(latest, repo.latestCommits(paths, useNative = false), "without the git subprocess")
+        }
+    }
+
+    @Test
+    fun `separator bytes in a commit message neither hide nor fake a change`() {
+        GitRepo.openOrInit(root).use { repo ->
+            fun commit(message: String, author: Author, vararg files: Pair<String, String>): String {
+                for ((path, text) in files) Files.writeString(root.resolve(path), text)
+                return repo.commitPaths(files.map { it.first }, message, author)!!
+            }
+            val agent = Author("Pat", "pat@example.com", agent = "helper")
+            commit("base", ANN, "a.md" to "a", "b.md" to "b", "c.md" to "c")
+            val b = commit("b", BOB, "b.md" to "b2")
+            // The message names b.md as if it were in the list of changed paths; only a.md and c.md change.
+            val latest1 = commit("move: x -> \u001fb.md\u001f", agent, "a.md" to "a2")
+            val latest2 = commit("write: \u001e.md", agent, "c.md" to "c2")
+
+            for (native in listOf(true, false)) {
+                val latest = repo.latestCommits(listOf("a.md", "b.md", "c.md"), native)
+                assertEquals(mapOf("a.md" to latest1, "b.md" to b, "c.md" to latest2), latest.mapValues { it.value.commit })
+                assertEquals("helper", latest["a.md"]!!.agent)
+                assertEquals("helper", latest["c.md"]!!.agent)
+            }
+        }
+    }
+
+    @Test
+    fun `history with a missing object leaves its paths absent instead of failing`() {
+        GitRepo.openOrInit(root).use { repo ->
+            val (old, _, new) = listOf("old.md", "mid.md", "new.md").map { path ->
+                Files.writeString(root.resolve(path), path)
+                repo.commitPaths(listOf(path), "write: $path", ANN)!!
+            }
+            Files.delete(root.resolve(".git/objects/${old.take(2)}/${old.drop(2)}"))
+            for (native in listOf(true, false)) {
+                val latest = repo.latestCommits(listOf("old.md", "new.md"), native)
+                assertEquals(mapOf("new.md" to new), latest.mapValues { it.value.commit })
+            }
         }
     }
 

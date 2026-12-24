@@ -327,32 +327,33 @@ class GitRepo private constructor(
 
     /**
      * The latest commit touching each of [paths], from ONE native `git log` over all of them; a path with no
-     * commit is absent. The batched form of `log(path, 1)`, merges included, with the same per-path jgit
-     * fallback. Renames are not followed.
+     * commit is absent. The batched form of `log(path, 1)`, merges included. Renames are not followed. When the
+     * git subprocess can't be run (or [useNative] is false) the same single walk reads the trees itself. A path
+     * whose history can't be read is absent too, never an exception.
      *
      * The newest listed commit naming a path is not always the answer: over several paths git walks both sides
      * of a merge, even for a path whose merged content came from one side only, and it lists no names for the
      * merge itself. So [followHistory] walks from HEAD and picks the side to follow for each path on its own.
      */
-    fun latestCommits(paths: Collection<String>): Map<String, CommitInfo> {
+    fun latestCommits(paths: Collection<String>, useNative: Boolean = true): Map<String, CommitInfo> {
         val wanted = paths.toSet()
         val head = repo.resolve(Constants.HEAD)
         if (wanted.isEmpty() || head == null) return emptyMap()
-        return try {
-            followHistory(head, wanted, nativeTouching(head, wanted))
+        val touching = if (!useNative) null else try {
+            nativeTouching(head, wanted)
         } catch (_: Exception) {
-            wanted.mapNotNull { p -> jgitLog(p, 1).firstOrNull()?.let { p to it } }.toMap()
+            null
         }
+        return followHistory(head, wanted, touching)
     }
 
     /**
      * Git's history simplification, applied to each path separately but walked together: at a merge a path goes
      * to the first parent that has the same content, and the merge is its latest commit when no parent has.
-     * [touching] says which paths each single-parent commit changed, so trees are read only at merges and roots.
+     * [touching] says which paths each single-parent commit changed, so trees are read only at merges and roots;
+     * when it is null they are read at every commit.
      */
-    private fun followHistory(
-        head: ObjectId, paths: Set<String>, touching: Map<String, Pair<CommitInfo, Set<String>>>,
-    ): Map<String, CommitInfo> {
+    private fun followHistory(head: ObjectId, paths: Set<String>, touching: Map<String, Set<String>>?): Map<String, CommitInfo> {
         val latest = HashMap<String, CommitInfo>()
         RevWalk(repo).use { rw ->
             rw.isRetainBody = false
@@ -360,28 +361,41 @@ class GitRepo private constructor(
             pending.add(head to paths)
             while (pending.isNotEmpty()) {
                 val (id, group) = pending.removeLast()
-                val c = rw.parseCommit(id)
-                if (c.parentCount == 1) {
-                    val touched = touching[c.name]
-                    if (touched != null) for (p in group) if (p in touched.second) latest[p] = touched.first
-                    val rest = if (touched == null) group else group - touched.second
-                    if (rest.isNotEmpty()) pending.add(c.getParent(0) to rest)
-                    continue
+                try {
+                    pending += followCommit(rw, rw.parseCommit(id), group, touching, latest)
+                } catch (_: Exception) {
+                    // History that can't be read from here on (a missing object, say): these paths stay absent and
+                    // the ones already found, or on another side of a merge, are still answered.
                 }
-                val sameParent = sameParents(rw, c, group)
-                if (sameParent.containsValue(null)) {
-                    rw.parseBody(c)
-                    val commit = commitInfo(c)
-                    for ((p, parent) in sameParent) if (parent == null) latest[p] = commit
-                }
-                if (c.parentCount == 0) continue
-                // A path that differs from no parent is not in the map: it follows the first one.
-                group.filter { it !in sameParent || sameParent[it] != null }
-                    .groupBy { sameParent[it] ?: 0 }
-                    .forEach { (parent, rest) -> pending.add(c.getParent(parent) to rest.toSet()) }
             }
         }
         return latest
+    }
+
+    /** One step of [followHistory]: puts the paths [c] decides into [latest], returns where the others go on. */
+    private fun followCommit(
+        rw: RevWalk, c: org.eclipse.jgit.revwalk.RevCommit, group: Set<String>,
+        touching: Map<String, Set<String>>?, latest: MutableMap<String, CommitInfo>,
+    ): List<Pair<ObjectId, Set<String>>> {
+        fun decide(paths: Collection<String>) {
+            if (paths.isEmpty()) return
+            rw.parseBody(c)
+            val commit = commitInfo(c)
+            for (p in paths) latest[p] = commit
+        }
+        if (touching != null && c.parentCount == 1) {
+            val names = touching[c.name] ?: return listOf(c.getParent(0) to group)
+            val (changed, rest) = group.partition { it in names }
+            decide(changed)
+            return if (rest.isEmpty()) emptyList() else listOf(c.getParent(0) to rest.toSet())
+        }
+        val sameParent = sameParents(rw, c, group)
+        decide(sameParent.filterValues { it == null }.keys)
+        if (c.parentCount == 0) return emptyList()
+        // A path that differs from no parent is not in the map: it follows the first one.
+        return group.filter { it !in sameParent || sameParent[it] != null }
+            .groupBy { sameParent[it] ?: 0 }
+            .map { (parent, rest) -> c.getParent(parent) to rest.toSet() }
     }
 
     /**
@@ -406,12 +420,14 @@ class GitRepo private constructor(
     }
 
     /** Every non-merge commit reachable from [head] that changed one of [paths], by id, with the paths it changed. */
-    private fun nativeTouching(head: ObjectId, paths: Set<String>): Map<String, Pair<CommitInfo, Set<String>>> {
-        // %x1e STARTS each commit and %x1f ends every field, the message included, so what follows the
-        // last %x1f is that commit's NUL-separated names, unquoted because of -z.
+    private fun nativeTouching(head: ObjectId, paths: Set<String>): Map<String, Set<String>> {
+        // Only ids and names, NUL-separated and unquoted because of -z. A git path never starts with '/', so that
+        // marks an id. Messages and author names stay out: a client's path ends up in "write: <path>", and any
+        // separator byte in it would shift the fields and hide or fake who changed a note.
+        // A user's log.showSignature would print text in front of the id, so it is switched off.
         val args = listOf(
-            GIT_BIN, "log", "--full-history", "--no-merges", "--no-renames", "--name-only", "-z",
-            "--format=%x1e%H%x1f%an%x1f%ae%x1f%at%x1f%B%x1f", head.name, "--",
+            GIT_BIN, "log", "--full-history", "--no-merges", "--no-renames", "--no-show-signature", "--name-only", "-z",
+            "--format=/%H", head.name, "--",
         ) + paths
         val proc = ProcessBuilder(args)
             .directory(repo.workTree)
@@ -421,12 +437,16 @@ class GitRepo private constructor(
         val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
         if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
         if (proc.exitValue() != 0) throw IOException("git log exited ${proc.exitValue()}")
-        val touching = HashMap<String, Pair<CommitInfo, Set<String>>>()
-        for (rec in out.split('\u001e')) {
-            if (rec.isEmpty()) continue
-            val f = rec.split('\u001f')
-            val commit = CommitInfo(f[0], f[1], f[2], f[3].toLong(), f[4].trim(), agentTrailer(f[4]))
-            touching[commit.commit] = commit to f[5].split('\u0000').map { it.trimStart('\n') }.toSet()
+        val touching = HashMap<String, Set<String>>()
+        var names = HashSet<String>()
+        for (token in out.split('\u0000')) {
+            if (token.startsWith('/')) {
+                names = HashSet()
+                touching[token.substring(1)] = names
+            } else if (token.isNotEmpty()) {
+                // git puts one newline between the id and the first name.
+                names.add(if (names.isEmpty()) token.removePrefix("\n") else token)
+            }
         }
         return touching
     }
