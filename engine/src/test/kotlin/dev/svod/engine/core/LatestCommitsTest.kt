@@ -12,6 +12,9 @@ class LatestCommitsTest {
     private val ANN = Author("Ann", "ann@example.com")
     private val BOB = Author("Bob", "bob@example.com")
 
+    /** The repository of the merge tests; JUnit makes a new instance per test. */
+    private val root by lazy { Files.createTempDirectory("svod-latest-merge-") }
+
     private suspend fun assertSameAsHistory(engine: SvodEngine, paths: List<String>) {
         val latest = engine.latestCommits(paths)
         assertEquals(paths.toSet(), latest.keys)
@@ -38,6 +41,58 @@ class LatestCommitsTest {
             assertEquals("Bob", latest["twice.md"]!!.authorName)
             assertEquals("helper", latest["agent.md"]!!.agent)
             assertEquals(latest["pair/a.md"], latest["pair/b.md"])
+        }
+    }
+
+    /**
+     * Two machines diverge after `base`: Ann (ours) edits both.md and mine.md, then Bob (theirs), later, edits the
+     * same two and theirs.md. The merge combines both.md, keeps Ann's mine.md and takes Bob's theirs.md.
+     */
+    private fun withMergedHistory(check: (repo: GitRepo, ours: String, theirs: String, merge: String) -> Unit) {
+        fun git(vararg args: String) = GitCli.run(root, *args).let { (code, out) -> assertEquals(0, code, out) }
+        fun GitRepo.commit(author: Author, vararg files: Pair<String, String>): String {
+            for ((path, text) in files) Files.writeString(root.resolve(path), text)
+            return commitPaths(files.map { it.first }, "edit by ${author.name}", author)!!
+        }
+        GitRepo.openOrInit(root).use { repo ->
+            val names = listOf("both.md", "mine.md", "theirs.md", "same.md")
+            repo.commit(ANN, *names.map { it to "base" }.toTypedArray())
+            val branch = repo.branch()
+            git("branch", "peer")
+            val ours = repo.commit(ANN, "both.md" to "ours both", "mine.md" to "ours kept")
+            Thread.sleep(1100) // Bob's discarded edit must be the newer one
+            git("checkout", "-q", "peer")
+            val theirs = repo.commit(BOB, "both.md" to "theirs, both", "mine.md" to "theirs, dropped", "theirs.md" to "theirs, taken")
+            git("checkout", "-q", branch)
+            Files.writeString(root.resolve("both.md"), "ours both + theirs, both")
+            Files.writeString(root.resolve("theirs.md"), "theirs, taken")
+            val merge = repo.commitMerge("sync: merge", Author("sync", "sync@example.com"), theirs, ours)!!
+            check(repo, ours, theirs, merge)
+        }
+    }
+
+    @Test
+    fun `a merge is followed for each path on its own, as single-path history does`() {
+        withMergedHistory { repo, ours, theirs, merge ->
+            val paths = listOf("both.md", "mine.md", "theirs.md", "same.md")
+            val latest = repo.latestCommits(paths)
+            assertEquals(merge, latest["both.md"]!!.commit, "both sides combined: the merge itself")
+            assertEquals("sync", latest["both.md"]!!.authorName)
+            assertEquals(ours, latest["mine.md"]!!.commit, "keep mine: not the newer, discarded edit")
+            assertEquals(theirs, latest["theirs.md"]!!.commit)
+            for (p in paths) assertEquals(repo.log(p, 1).first(), latest[p], p)
+        }
+    }
+
+    @Test
+    fun `an edit after a merge is found first, and the merge still decides the other paths`() {
+        withMergedHistory { repo, ours, theirs, merge ->
+            Files.writeString(root.resolve("same.md"),"edited after the merge")
+            val after = repo.commitPaths(listOf("same.md"), "after", BOB)!!
+            val expected = mapOf("same.md" to after, "both.md" to merge, "mine.md" to ours, "theirs.md" to theirs)
+            val latest = repo.latestCommits(expected.keys + "never.md")
+            assertEquals(expected, latest.mapValues { it.value.commit })
+            for (p in expected.keys) assertEquals(repo.log(p, 1).first(), latest[p], p)
         }
     }
 
