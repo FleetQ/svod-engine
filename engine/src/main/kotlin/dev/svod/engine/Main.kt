@@ -469,6 +469,14 @@ internal fun addAgentReport(args: AddAgentArgs): Pair<List<String>, Int> {
         buildList {
             add("add-agent: added agent '${args.agentId}' to $path")
             add("  the agent token below is a secret; it is kept in that file")
+            if (ConfigInit.readableByOthers(path)) {
+                add("  warning: other users can read that file; make it owner-only: chmod 600 ${ConfigInit.shellPath(path)}")
+            }
+            // A vault path that is not visible here (a container's path, say) hides the lock of a running engine.
+            for (v in config.resolvedVaults().filterNot { java.nio.file.Files.isDirectory(Paths.get(it.path)) }) {
+                add("  note: vault folder ${v.path} does not exist here, so a running engine could not be detected;")
+                add("  if one uses this config (in a container, for example), restart it now or it may drop the new agent")
+            }
             add("")
             add(ConfigInit.clientSetup(config, result.token))
             if (config.host in setOf("0.0.0.0", "::") && config.publicMcpUrl.isNullOrBlank()) {

@@ -426,7 +426,7 @@ class ConfigInitTest {
             }
             root - "vaultPath" + ("vaults" to JsonArray(vaults))
         }
-        Files.createDirectories(dir.resolve("a"))
+        VaultLock.acquire(Files.createDirectories(dir.resolve("a"))).close()
         Files.createDirectories(dir.resolve("b"))
         val before = Files.readAllBytes(path)
 
@@ -440,6 +440,14 @@ class ConfigInitTest {
         ConfigInit.addAgent(path, "second")
         assertEquals(2, SvodConfig.loadOrThrowValidated(path).agents.size)
         assertFalse(Files.exists(dir.resolve("missing")))
+    }
+
+    @Test
+    fun `addAgent leaves nothing behind in a vault folder no engine has opened`() {
+        val first = initialised()
+        val vault = Files.createDirectories(java.nio.file.Paths.get(first.config.vaultPath!!))
+        ConfigInit.addAgent(first.configPath, "second")
+        assertEquals(emptyList(), Files.list(vault).use { it.toList() })
     }
 
     @Test
@@ -474,6 +482,16 @@ class ConfigInitTest {
         assertEquals("https://127.0.0.1:7518/mcp", ConfigInit.mcpUrl(tls))
         assertEquals("https://memory.example.com/mcp", ConfigInit.mcpUrl(tls.copy(publicMcpUrl = "https://memory.example.com/mcp")))
         assertEquals("http://127.0.0.1:7518/mcp", ConfigInit.mcpUrl(base.copy(publicMcpUrl = " ")))
+        assertEquals("http://[::1]:7518/mcp", ConfigInit.mcpUrl(base.copy(host = "::1")))
+    }
+
+    @Test
+    fun `claude code line quotes a url with shell metacharacters`() {
+        val base = sample()
+        assertTrue(" http://127.0.0.1:7518/mcp --header" in ConfigInit.claudeCodeLine(base, "t"))
+        assertTrue(" \"http://[::1]:7518/mcp\" --header" in ConfigInit.claudeCodeLine(base.copy(host = "::1"), "t"))
+        val query = base.copy(publicMcpUrl = "https://memory.example.com/mcp?a=1&b=2")
+        assertTrue(" \"https://memory.example.com/mcp?a=1&b=2\" --header" in ConfigInit.claudeCodeLine(query, "t"))
     }
 
     @Test

@@ -196,6 +196,29 @@ class MainCliTest {
         assertTrue(ConfigInit.clientSetup(config, token) in out, out)
         assertFalse(first.token in out, "the first agent's token must not be printed")
         assertFalse("replace the host" in out, out)
+        assertFalse("chmod 600" in out, out)
+    }
+
+    @Test
+    fun `addAgentReport says when a missing vault folder hides a running engine`() {
+        val first = ConfigInit.write(Files.createTempDirectory("svod-add"))
+        val vault = Paths.get(SvodConfig.load(first.configPath).vaultPath!!)
+        val path = first.configPath.toString()
+        val missing = addAgentReport(AddAgentArgs(path, "second")).first.joinToString("\n")
+        assertTrue("vault folder $vault does not exist here" in missing, missing)
+        Files.createDirectories(vault)
+        val present = addAgentReport(AddAgentArgs(path, "third")).first.joinToString("\n")
+        assertFalse("does not exist here" in present, present)
+    }
+
+    @Test
+    fun `addAgentReport warns when other users can read the config`() {
+        val path = ConfigInit.write(Files.createTempDirectory("svod-add")).configPath
+        if (Files.getFileAttributeView(path, java.nio.file.attribute.PosixFileAttributeView::class.java) == null) return
+        Files.setPosixFilePermissions(path, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"))
+        val (lines, code) = addAgentReport(AddAgentArgs(path.toString(), "second"))
+        assertEquals(0, code)
+        assertTrue(lines.any { "warning" in it && "chmod 600" in it }, lines.joinToString("\n"))
     }
 
     @Test

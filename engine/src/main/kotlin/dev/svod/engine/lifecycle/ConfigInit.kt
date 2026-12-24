@@ -108,7 +108,7 @@ object ConfigInit {
 
     /**
      * Appends one agent with a fresh token to the existing config at [configPath], with the engine stopped:
-     * every vault whose folder exists is locked while the file is read and written. The edit is made on the raw
+     * every vault that has a lock file is locked while the file is read and written. The edit is made on the raw
      * JSON, so other entries and keys the engine does not know are kept. A refusal leaves the file untouched.
      */
     fun addAgent(
@@ -123,8 +123,10 @@ object ConfigInit {
         try {
             for (vault in SvodConfig.loadOrThrowValidated(configPath).resolvedVaults()) {
                 val dir = Path.of(vault.path)
-                // VaultLock.acquire would create a missing folder; nothing can be running on one.
-                if (Files.isDirectory(dir)) locks += VaultLock.acquire(dir)
+                // An engine running on the vault always has a lock file. Without one, acquire would leave a new
+                // `.svod/lock` behind: `clone` then refuses the folder, and run as root it shuts the engine user out.
+                // `notExists` is false when the folder cannot be read, so that case still fails in acquire.
+                if (!Files.notExists(dir.resolve(".svod").resolve("lock"))) locks += VaultLock.acquire(dir)
             }
             val original = Files.readAllBytes(configPath)
             val source = original.toString(StandardCharsets.UTF_8)
@@ -173,10 +175,17 @@ object ConfigInit {
         }
     }
 
-    /** `publicMcpUrl` when set, else the bind address, over https when `mcpTls` is set. */
-    fun mcpUrl(config: SvodConfig): String =
-        config.publicMcpUrl?.takeIf { it.isNotBlank() }
-            ?: "${if (config.mcpTls != null) "https" else "http"}://${config.host}:${config.mcpPort}/mcp"
+    /** True when the POSIX mode lets the group or anyone else read the file; false when the mode cannot be read (Windows). */
+    internal fun readableByOthers(path: Path): Boolean = runCatching {
+        Files.getPosixFilePermissions(path).any { it == PosixFilePermission.GROUP_READ || it == PosixFilePermission.OTHERS_READ }
+    }.getOrDefault(false)
+
+    /** `publicMcpUrl` when set, else the bind address (IPv6 in brackets), over https when `mcpTls` is set. */
+    fun mcpUrl(config: SvodConfig): String {
+        config.publicMcpUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val host = if (':' in config.host && !config.host.startsWith("[")) "[${config.host}]" else config.host
+        return "${if (config.mcpTls != null) "https" else "http"}://$host:${config.mcpPort}/mcp"
+    }
 
     /**
      * A JSON MCP client entry: `{ <root>: { svod-memory: { [type], <urlKey>: url, headers: { Authorization } } } }`.
@@ -298,7 +307,7 @@ object ConfigInit {
 
     /** The Claude Code CLI line. */
     fun claudeCodeLine(config: SvodConfig, token: String): String =
-        "claude mcp add --transport http $SERVER_NAME ${mcpUrl(config)} --header \"Authorization: Bearer $token\""
+        "claude mcp add --transport http $SERVER_NAME ${shellWord(mcpUrl(config))} --header \"Authorization: Bearer $token\""
 
     /** Every supported client's setup, in the order `init` prints them and the README shows them. */
     fun clientSnippets(config: SvodConfig, token: String): List<ClientSnippet> = listOf(
@@ -336,14 +345,14 @@ object ConfigInit {
         appendLine(SYSTEM_PROMPT)
     }
 
-    /** Characters a shell (sh, cmd, PowerShell) takes literally in an unquoted path. */
-    private val SHELL_SAFE_PATH = Regex("""[\p{L}\p{N}_./\\:@%+=,~-]+""")
+    /** Characters a shell (sh, cmd, PowerShell) takes literally in an unquoted path or URL. */
+    private val SHELL_SAFE = Regex("""[\p{L}\p{N}_./\\:@%+=,~-]+""")
 
-    /** Absolute path for a shell command line, in double quotes when it holds whitespace or shell metacharacters. */
-    internal fun shellPath(path: Path): String {
-        val p = path.toAbsolutePath().toString()
-        return if (SHELL_SAFE_PATH.matches(p)) p else "\"$p\""
-    }
+    /** [s] for a shell command line, in double quotes when it holds whitespace or shell metacharacters. */
+    private fun shellWord(s: String): String = if (SHELL_SAFE.matches(s)) s else "\"$s\""
+
+    /** Absolute path for a shell command line, quoted like [shellWord]. */
+    internal fun shellPath(path: Path): String = shellWord(path.toAbsolutePath().toString())
 
     /**
      * The short "Next steps" block `init` prints after the client snippets. Plain text; never contacts an engine.
