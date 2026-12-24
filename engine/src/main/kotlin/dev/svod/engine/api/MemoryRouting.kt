@@ -107,6 +107,10 @@ data class MemoryReviewItemDto(
     val supersedes: String? = null,
     val needsReview: Boolean,
     val revision: String,
+    val agent: String? = null,
+    val author: String? = null,
+    val changedAt: String? = null,
+    val waitDays: Long? = null,
 )
 
 @Serializable

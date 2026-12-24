@@ -2,12 +2,15 @@ package dev.svod.engine.api
 
 import dev.svod.engine.core.Author
 import dev.svod.engine.core.GuardedWrite
+import dev.svod.engine.core.VaultFixture
 import dev.svod.engine.events.EventTypes
 import dev.svod.engine.events.SvodEvent
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.SearchFilters
 import dev.svod.engine.index.SearchMode
 import dev.svod.engine.index.SearchQuery
+import dev.svod.engine.memory.MemoryReview
+import dev.svod.engine.memory.ReviewDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -196,6 +199,91 @@ class MemoryReviewApiTest {
             assertEquals("active", MarkdownChunker.parse(fx.engine.read(path)!!.text).status)
             assertTrue(fx.engine.read(path)!!.text.endsWith("Базата е в Германия."))
         }
+    }
+
+    // ---- who changed a waiting memory, and how long ago ----
+
+    private val PAT = Author("Pat", "pat@example.com", agent = "helper")
+
+    @Test
+    fun `W1 a waiting memory names the agent and author of its latest commit and when`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val agentPath = "memory/fact/agent.md"
+            val personPath = "memory/fact/person.md"
+            note(fx, agentPath, "type: fact\nstatus: provisional", "First.")
+            fx.engine.write(agentPath, "---\ntype: fact\nstatus: provisional\n---\nSecond.", fx.engine.read(agentPath)!!.revision, PAT)
+            note(fx, personPath, "type: fact\nstatus: provisional", "By a person.")
+            fx.index.waitIdle()
+
+            val r = fx.get("/api/v1/memory/review")
+            val rows = items(obj(r.body())).associateBy { it.s("path") }
+            val agent = rows[agentPath]!!
+            assertEquals("helper", agent.s("agent"))
+            assertEquals("Pat", agent.s("author"))
+            val changed = fx.engine.history(agentPath, 1).first().epochSeconds
+            assertEquals(java.time.Instant.ofEpochSecond(changed).toString(), agent.s("changedAt"))
+            assertEquals("0", agent.s("waitDays"))
+            assertFalse("agent" in rows[personPath]!!, "no agent for a person's commit")
+            assertEquals("ui", rows[personPath]!!.s("author"))
+            assertFalse("pat@example.com" in r.body(), "the author's email is not returned")
+        }
+    }
+
+    @Test
+    fun `W2 waiting days follow review-digest and do not change order, limit or total`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            note(fx, "memory/fact/a.md", "type: fact\nstatus: provisional\ncreated: 2026-01-01T00:00:00Z", "A.")
+            note(fx, "memory/fact/b.md", "type: fact\nstatus: provisional\ncreated: 2026-02-01T00:00:00Z", "B.")
+            fx.index.waitIdle()
+            val now = System.currentTimeMillis() / 1000
+
+            for (nowEpoch in listOf(now + 5 * 86400 + 60, now - 3 * 86400)) {
+                val (rows, total) = MemoryReview.list(fx.engine, fx.index, 1, nowEpoch)
+                assertEquals(2, total)
+                assertEquals(listOf("memory/fact/b.md"), rows.map { it.path })
+                val digest = ReviewDigest.build(fx.engine, { it.agent }, null, nowEpoch).items.associateBy { it.path }
+                val row = rows.single()
+                assertEquals(if (nowEpoch > now) 5L else 0L, row.waitDays)
+                assertEquals(digest[row.path]!!.waitDays, row.waitDays)
+                assertEquals(digest[row.path]!!.author, row.author)
+            }
+        }
+    }
+
+    @Test
+    fun `W3 an indexed note without a commit is listed without the commit fields`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            VaultFixture.create().use { other ->
+                val path = "memory/fact/loose.md"
+                val text = "---\ntype: fact\nstatus: provisional\n---\nNever committed."
+                // The index only reads commits, so it gets the path from one vault and is paired with a second
+                // engine whose copy of the file was never committed.
+                fx.engine.write(path, text, null, UI)
+                fx.index.waitIdle()
+                val engine = other.open()
+                Files.createDirectories(other.root.resolve("memory/fact"))
+                Files.writeString(other.root.resolve(path), text)
+
+                val (rows, total) = MemoryReview.list(engine, fx.index, 10)
+                assertEquals(1, total)
+                val row = rows.single()
+                assertEquals(path, row.path)
+                assertEquals(listOf(null, null, null, null), listOf(row.agent, row.author, row.changedAt, row.waitDays))
+            }
+        }
+    }
+
+    @Test
+    fun `W4 the contract describes the four fields as optional`() {
+        val projectDir = System.getProperty("svod.projectDir")
+        assertNotNull(projectDir)
+        val yaml = Files.readString(java.nio.file.Paths.get(projectDir, "..", "contract", "openapi.yaml").normalize())
+            .replace("\r\n", "\n")
+        val block = yaml.substringAfter("\n    MemoryReviewItem:\n").substringBefore("\n    MemoryReviewList:")
+        for (k in listOf("agent", "author", "changedAt", "waitDays")) {
+            assertTrue(Regex("\n        $k: \\{[^\n]*nullable: true").containsMatchIn(block), k)
+        }
+        assertTrue("required: [path, title, excerpt, needsReview, revision]" in block, block)
     }
 
     // ---- review actions ----

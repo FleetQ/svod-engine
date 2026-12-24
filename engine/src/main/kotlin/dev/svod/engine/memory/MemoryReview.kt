@@ -83,6 +83,11 @@ object MemoryReview {
         val supersedes: String?,
         val needsReview: Boolean,
         val revision: String,
+        /** From the note's latest commit, as in [ReviewDigest]; all four null when it has none. */
+        val agent: String? = null,
+        val author: String? = null,
+        val changedAt: String? = null,
+        val waitDays: Long? = null,
     )
 
     data class RulebookItem(val path: String, val title: String, val type: String, val subject: String?, val summary: String)
@@ -124,14 +129,27 @@ object MemoryReview {
     private val WHITESPACE = Regex("\\s+")
 
     /** Up to [limit] queue items in review order (design D4), plus the full count. */
-    suspend fun list(engine: SvodEngine, index: IndexService, limit: Int): Pair<List<ReviewItem>, Int> {
-        val items = queue(NoteCache(engine), index).map { (path, revision, doc) -> itemOf(path, revision, doc) }.toMutableList()
+    suspend fun list(
+        engine: SvodEngine, index: IndexService, limit: Int, nowEpoch: Long = System.currentTimeMillis() / 1000,
+    ): Pair<List<ReviewItem>, Int> {
+        val items = queue(NoteCache(engine), index, nowEpoch).map { (path, revision, doc) -> itemOf(path, revision, doc) }.toMutableList()
         items.sortWith(
             compareByDescending<ReviewItem> { it.needsReview || it.contradicts != null }
                 .thenByDescending { it.created?.let(java.time.Instant::parse) }
                 .thenBy { it.path },
         )
-        return items.take(limit.coerceIn(0, MAX_LIMIT)) to items.size
+        val shown = items.take(limit.coerceIn(0, MAX_LIMIT))
+        // One git call, and only for the rows that are returned.
+        val commits = engine.latestCommits(shown.map { it.path })
+        return shown.map { item ->
+            val c = commits[item.path] ?: return@map item
+            item.copy(
+                agent = c.agent,
+                author = c.authorName,
+                changedAt = java.time.Instant.ofEpochSecond(c.epochSeconds).toString(),
+                waitDays = maxOf(0L, (nowEpoch - c.epochSeconds) / 86400),
+            )
+        } to items.size
     }
 
     /** The queue size, i.e. `list(...).second`, without building excerpts or sorting. */
@@ -144,8 +162,9 @@ object MemoryReview {
             if (path in notes) notes[path] else engine.read(path)?.let { it.revision to MarkdownChunker.parse(it.text) }.also { notes[path] = it }
     }
 
-    private suspend fun queue(cache: NoteCache, index: IndexService): List<Triple<String, String, ParsedDoc>> {
-        val now = System.currentTimeMillis() / 1000
+    private suspend fun queue(
+        cache: NoteCache, index: IndexService, now: Long = System.currentTimeMillis() / 1000,
+    ): List<Triple<String, String, ParsedDoc>> {
         return index.enumerateReview(SCAN_CAP).mapNotNull { path ->
             val (revision, doc) = cache.get(path) ?: return@mapNotNull null
             // The index can lag a file that was just written; the file decides.

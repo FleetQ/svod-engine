@@ -3,7 +3,7 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## v1.38.0 — 2026-12-24 (App API contract 0.43.0, unchanged)
+## v1.38.0 — 2026-12-24 (App API contract 0.43.0, additive)
 
 Agents can record a failed or successful attempt and recall it by file path before they change that file. MCP refuses
 requests from web pages of another origin, and an engine can protect the notes a person has reviewed from its agents.
@@ -31,6 +31,9 @@ see Security for the `Origin` check.
   them and for how long, without note text. It needs the vault lock, so run it on a clone or with the engine stopped.
 - `svod-engine lint --code-root` also warns (`changed-code-ref`) when a file a note names was committed more than a day
   after the note. The exit code does not change.
+- `GET /api/v1/memory/review` items carry optional `agent`, `author`, `changedAt` and `waitDays` from each note's latest
+  commit, by the same rules as `svod-engine review-digest`. The reference web viewer and the Obsidian review plugin show
+  them on waiting rows; the web viewer now labels the note's `source` text as "source" instead of "by".
 - `svod-engine init` ends with the next steps: the start and `doctor` commands with the real config path.
 - The reference web viewer opens a waiting memory in full beside the note it supersedes or contradicts, with the changed
   lines marked; approval applies to the version shown. No App API or contract change.
