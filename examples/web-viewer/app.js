@@ -942,6 +942,9 @@
       `${picked.size === 1 ? "memory" : "memories"}? Each is saved as its own commit.`;
     if (flagged) question += ` Flagged or contradicting: ${flagged}.`;
     if (replacing) question += ` Superseding another memory: ${replacing}.`;
+    // A batch sends no reasons and a decided row's draft is dropped, so say so before that happens.
+    const drafts = [...picked.keys()].filter((path) => (reviewReasons.get(path) || "").trim()).length;
+    if (drafts) question += ` Typed reasons that will be discarded, not saved: ${drafts}.`;
     if (!window.confirm(question)) return;
 
     const order = reviewOrder([...picked.keys()]);

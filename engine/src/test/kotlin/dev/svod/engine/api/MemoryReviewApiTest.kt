@@ -659,6 +659,23 @@ class MemoryReviewApiTest {
     }
 
     @Test
+    fun `moving a note named in a reason cannot break the declined note's frontmatter`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/x.md"
+            note(fx, path, "type: fact\nstatus: provisional", "The body.\n")
+            note(fx, "notes/target.md", "type: fact", "Target.\n")
+            assertEquals(200, actWithReason(fx, path, "decline", "replaced by [[target]]").statusCode())
+            val target = fx.engine.read("notes/target.md")!!
+            val author = dev.svod.engine.core.Author("Person", "person@example.test")
+            val moved = fx.engine.moveWithLinks(target.path, "notes/it's new.md", target.revision, author)
+            assertTrue(moved.outcome is dev.svod.engine.core.WriteOutcome.Success, "$moved")
+            val fm = frontmatter(fx, path)
+            assertEquals("revoked", fm["status"])
+            assertEquals("replaced by [target]", fm["review_reason"])
+        }
+    }
+
+    @Test
     fun `a reason over 500 characters is refused and nothing is written`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->
             val path = "memory/fact/x.md"

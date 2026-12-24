@@ -359,8 +359,15 @@ object MemoryReview {
 
     private val REASON_GAP = Regex("[\\p{Cc}\\s\\u2028\\u2029]+")
 
-    /** A reviewer's reason as one line; null when there is nothing left. */
-    fun normalizeReason(raw: String?): String? = raw?.replace(REASON_GAP, " ")?.trim()?.takeIf { it.isNotEmpty() }
+    private val REASON_LINK = Regex("\\[{2,}([^\\[\\]]+)]{2,}")
+
+    /**
+     * A reviewer's reason as one line; null when there is nothing left. `[[x]]` becomes `[x]`: a move rewrites
+     * wikilinks in the raw note, and a new name with an apostrophe would end the quoted YAML value, so the
+     * frontmatter would stop parsing and a declined memory would lose its `status: revoked`.
+     */
+    fun normalizeReason(raw: String?): String? =
+        raw?.replace(REASON_GAP, " ")?.replace(REASON_LINK) { "[${it.groupValues[1]}]" }?.trim()?.takeIf { it.isNotEmpty() }
 
     data class ReviewNote(val reason: String, val by: String?, val at: String)
 

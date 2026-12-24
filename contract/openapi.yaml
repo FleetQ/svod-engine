@@ -3236,7 +3236,8 @@ components:
           maxLength: 500
           description: >
             Since 0.44.0. Why the person decided, stored as `review_reason` with control characters and whitespace
-            runs turned into one space. Blank or omitted removes an earlier `review_reason`.
+            runs turned into one space and `[[x]]` into `[x]` (it is not a link). Blank or omitted removes an
+            earlier `review_reason`.
 
     MemoryReviewResult:
       type: object
