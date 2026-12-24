@@ -43,7 +43,7 @@ class McpTlsTest {
                     engine { https { trustManager = trustAll } }
                 }
                 val client = Client(Implementation("tls-test-client", "1.0.0"))
-                client.connect(StreamableHttpClientTransport(client = http, url = "https://127.0.0.1:${server.port}/mcp"))
+                client.connect(StreamableHttpClientTransport(client = http, url = "https://localhost:${server.port}/mcp"))
                 try {
                     assertEquals(24, client.listTools().tools.size, "tools listed over HTTPS")
                     val r = client.callTool("write", mapOf("path" to "tls/note.md", "content" to "# Over TLS"))
