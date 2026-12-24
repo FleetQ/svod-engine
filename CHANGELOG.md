@@ -3,16 +3,53 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.43.0, unchanged)
+## v1.38.0 — 2026-12-24 (App API contract 0.43.0, unchanged)
+
+Agents can record a failed or successful attempt and recall it by file path before they change that file. MCP refuses
+requests from web pages of another origin, and an engine can protect the notes a person has reviewed from its agents.
+New commands rehearse a restore from backup, list who can reach which vault, and report the review queue. Upgrade note:
+see Security for the `Origin` check.
+
+### Security
+
+- MCP answers 403, before authentication, to a request whose `Origin` is neither the engine's own loopback origin nor
+  the origin of `publicMcpUrl` (DNS rebinding). Requests without `Origin` are not affected. A browser client that reaches
+  MCP through a reverse proxy now needs `publicMcpUrl` set to that address.
+- Opt-in `memory.protectReviewed` (default `false`): an agent's MCP `write`, `edit`, `delete`, `move`, `promote` or
+  `remember` cannot change, remove or retire a note a person approved or declined. The call is `denied` and audited.
 
 ### Added
 
+- `remember` takes `outcome` (`failed` or `succeeded`, stored as an episode) and `files` (repo-relative paths);
+  `context_pack` takes `file` to recall what was recorded about a file, or about a folder with a trailing `/`. An older
+  note that already has `files` becomes filterable when it is next indexed.
+- `svod-engine restore-check <config.json> [--vault <id>] [--json]` fetches each vault's backup into a temporary folder
+  and checks that it opens. It works while the engine runs and exits 1 when a backup cannot be restored.
+- `svod-engine agents <config.json> [--json]` lists each agent's role, vault grants, tools, `writePaths`, token expiry and
+  last write, never a token. It works while the engine runs. `evidence-pack` includes it as `agents.json`.
+- `svod-engine review-digest <config.json> [--since <date>] [--json]` lists the notes waiting for review, who proposed
+  them and for how long, without note text. It needs the vault lock, so run it on a clone or with the engine stopped.
+- `svod-engine lint --code-root` also warns (`changed-code-ref`) when a file a note names was committed more than a day
+  after the note. The exit code does not change.
+- `svod-engine init` ends with the next steps: the start and `doctor` commands with the real config path.
+- The reference web viewer opens a waiting memory in full beside the note it supersedes or contradicts, with the changed
+  lines marked; approval applies to the version shown. No App API or contract change.
 - `svod-engine import-claude-memory --review`: imported notes are `status: provisional` with a reviewable `type`, wait
   in the Memory review queue and stay out of default search and `context_pack` until approved. Without the flag note
   text is unchanged. The command now refuses unknown options and extra arguments instead of ignoring them or taking
   an option as the `into` folder.
 - The reference web viewer can approve or decline several waiting memories at once, each still its own review request
   and commit. No App API or contract change.
+
+### Changed
+
+- The macOS binaries are built on the project's own Mac. The native binary still runs on macOS 15 and later.
+
+### Docs
+
+- New guides: a docs map with a glossary, sizing and capacity, incident response for a leaked or misbehaving token,
+  leaving Svod, a team adoption playbook, a demo script, and a comparison with Supermemory.
+- New example: configuration and volume layout for a shared engine in a container (`examples/docker-compose`).
 
 ## v1.37.0 — 2026-12-20 (App API contract 0.43.0, additive)
 
