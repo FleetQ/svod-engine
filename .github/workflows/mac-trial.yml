@@ -1,0 +1,62 @@
+# TEMPORARY: proves the macOS release build on our Mac without a release. Removed before the merge.
+name: mac-trial
+on:
+  push:
+    branches: [ci/self-hosted-macos]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: [self-hosted, macOS, jarvis]
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: "21"
+          distribution: graalvm-community
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build app-image (jpackage)
+        run: |
+          ./gradlew -Psvod.jdk=21 installDist --no-daemon
+          MAIN_JAR=$(basename "$(ls build/install/svod-engine/lib/svod-engine-*.jar)")
+          # jpackage --app-version accepts only numeric MAJOR[.MINOR[.PATCH]] — strip the tag's
+          # leading `v` and any pre-release suffix (`v1.11.2-rc1` → `1.11.2`), else jpackage errors.
+          APP_VERSION="1.37.1"
+          APP_VERSION="${APP_VERSION%%-*}"
+          jpackage --type app-image --name SvodEngine \
+            --input build/install/svod-engine/lib \
+            --main-jar "$MAIN_JAR" --main-class dev.svod.engine.MainKt \
+            --app-version "$APP_VERSION" --java-options "-Dfile.encoding=UTF-8" \
+            --dest out
+
+      - name: Archive app-image (unix)
+        if: runner.os != 'Windows'
+        run: |
+          cd out
+          if [ -d SvodEngine.app ]; then tar -czf "../SvodEngine-macos-arm64.tar.gz" SvodEngine.app
+          else tar -czf "../SvodEngine-macos-arm64.tar.gz" SvodEngine; fi
+
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: "23"
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build native-image
+        timeout-minutes: 75
+        run: |
+          MACOSX_DEPLOYMENT_TARGET=15.0 ./gradlew -Psvod.jdk=23 "-Psvod.nativeArgs=-J-Xmx6g" nativeCompile --no-daemon
+          cp build/native/nativeCompile/svod-engine svod-engine-macos-arm64
+      - name: Smoke-test native-image
+        run: python3 ../.github/scripts/native-smoke.py svod-engine-macos-arm64
+      - name: Check
+        if: always()
+        run: |
+          ls -l SvodEngine-macos-arm64.tar.gz svod-engine-macos-arm64
+          vtool -show-build svod-engine-macos-arm64
+          out/SvodEngine.app/Contents/MacOS/SvodEngine --version
+          command -v gh; sysctl vm.swapusage
