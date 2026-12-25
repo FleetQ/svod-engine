@@ -304,8 +304,16 @@ class MemoryClassificationTest {
             fx.index.waitIdle()
             val fresh = fx.tools.remember(fx.write, "$US Fresh.", "fact", "database", null, null, null, null, null)
             assertEquals(3, fresh.data["similarSubjects"]!!.jsonArray.size)
-            fx.engine.write(str(fresh, "path")!!, "---\ntype: fact\nstatus: active\nsubject: database\n---\nVacuum runs weekly.", fx.engine.read(str(fresh, "path")!!)!!.revision, Author("ui", "ui@svod.local"))
-            fx.index.waitIdle()
+            suspend fun replaceFresh(status: String, subject: String) {
+                val path = str(fresh, "path")!!
+                fx.engine.write(path, "---\ntype: fact\nstatus: $status\nsubject: $subject\n---\nVacuum runs weekly.", fx.engine.read(path)!!.revision, Author("ui", "ui@svod.local"))
+                fx.index.waitIdle()
+            }
+            replaceFresh("revoked", "database")
+            val free = fx.tools.remember(fx.write, "$US Once more.", "fact", "database", null, null, null, null, null)
+            assertEquals(3, free.data["similarSubjects"]!!.jsonArray.size, "a revoked memory does not hold its subject")
+            fx.engine.delete(str(free, "path")!!, fx.engine.read(str(free, "path")!!)!!.revision, Author("ui", "ui@svod.local"))
+            replaceFresh("active", "\"database <private>x</private>\"")
             val used = fx.tools.remember(fx.write, "$US Again.", "fact", "database", null, null, null, null, null)
             assertEquals("NEW", str(used, "classification"))
             assertNull(used.data["similarSubjects"], used.data.toString())

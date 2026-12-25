@@ -386,6 +386,13 @@ object MemoryReview {
         return block.lineSequence().any { TOP_LEVEL_KEY.find(it)?.groupValues?.get(1) == "reviewed_at" }
     }
 
+    /**
+     * A person declined [doc]: revoked, reviewed, and not replaced by another note. A reviewed note that was later
+     * revoked by hand matches too; the frontmatter does not tell the two apart.
+     */
+    fun isDeclined(doc: ParsedDoc): Boolean =
+        doc.status == "revoked" && doc.frontmatter["reviewed_at"] != null && doc.supersededBy == null
+
     const val REASON_MAX_CHARS = 500
 
     private val REASON_GAP = Regex("[\\p{Cc}\\s\\u2028\\u2029]+")
