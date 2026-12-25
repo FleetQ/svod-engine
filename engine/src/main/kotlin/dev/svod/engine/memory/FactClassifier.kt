@@ -6,6 +6,9 @@ import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.SearchFilters
 import dev.svod.engine.index.SearchQuery
+import org.apache.lucene.analysis.standard.StandardAnalyzer
+import org.apache.lucene.analysis.tokenattributes.CharTermAttribute
+import org.apache.lucene.queryparser.classic.QueryParser
 
 /**
  * How an incoming memory relates to what is already stored.
@@ -170,33 +173,43 @@ class FactClassifier(
      * duplicate bands, so a correction still goes through: unless the normalized text is equal, a procedure never
      * matches, and other types need the same numbers and negations. An incoming [outcome] or [files] scopes the
      * check as in [retrieve]: the same text with the other outcome, or about other files, is another memory.
-     * No LLM is consulted.
+     * No LLM is consulted. [relatedPath] is the note the incoming memory replaces or relates to: when it is live, a
+     * declined copy of its text was an extra copy, not a refusal of what it says, and does not count.
      */
     suspend fun findDeclined(
         content: String, type: String, subject: String?, outcome: String? = null, files: List<String> = emptyList(),
+        relatedPath: String? = null,
     ): DeclinedMatch? {
         val declared = subject?.takeIf { it.isNotBlank() }
         val incomingNorm = normalize(content)
+        val kept = relatedPath?.let { engine.read(it) }?.let { MarkdownChunker.parse(it.text) }
+            ?.takeIf { it.status != "revoked" && it.status != "provisional" && it.supersededBy == null }
+            ?.let { normalize(it.body) }
+        // The query may be embedded or reranked by a remote provider, so private spans stay out of it.
+        val visible = MarkdownChunker.stripPrivateSpans(content)
         val hits = index.search(
             SearchQuery(
                 // Not the raw text: the index parses it as query syntax, where `NOT push` or `-force` excludes the very
-                // note it restates. Capped, because a query with too many words throws.
-                text = incomingNorm.split(' ').take(DECLINED_QUERY_WORDS).joinToString(" "),
+                // note it restates. Capped, because a query with too many terms throws.
+                text = queryTerms(visible),
                 filters = SearchFilters(type = type, status = "revoked", includeAll = true),
-                limit = DECLINED_LIMIT,
+                limit = DECLINED_HITS,
             ),
         ).hits
-        val candidates = hits.map { it.path }.distinct().mapNotNull { path ->
-            val file = engine.read(path) ?: return@mapNotNull null
+        val candidates = ArrayList<MemoryCandidate>()
+        for (path in hits.map { it.path }.distinct()) {
+            if (candidates.size >= DECLINED_LIMIT) break
+            val file = engine.read(path) ?: continue
             // The index can lag a file that was just written; the file decides.
             val doc = MarkdownChunker.parse(file.text)
-            if (!MemoryReview.isDeclined(doc) || doc.type != type) return@mapNotNull null
+            if (!MemoryReview.isDeclined(doc) || doc.type != type || doc.private) continue
+            if (kept != null && normalize(doc.body) == kept) continue
             val other = doc.frontmatter["subject"]?.toString()?.takeIf { it.isNotBlank() }
-            if (declared != null && other != null && !other.equals(declared, ignoreCase = true)) return@mapNotNull null
+            if (declared != null && other != null && !other.equals(declared, ignoreCase = true)) continue
             if ((outcome != null || files.isNotEmpty()) &&
                 (doc.frontmatter["outcome"]?.toString() != outcome || !doc.files.containsAll(files))
-            ) return@mapNotNull null
-            MemoryCandidate(path, file.revision, doc.body.trim(), other, doc.status)
+            ) continue
+            candidates += MemoryCandidate(path, file.revision, doc.body.trim(), other, doc.status)
         }
 
         candidates.firstOrNull { normalize(it.body) == incomingNorm }?.let {
@@ -217,10 +230,14 @@ class FactClassifier(
             }
 
         val embedder = index.activeEmbedder()
-        if (!embedder.isActive || comparable.isEmpty()) return null
+        // A text with a private span is compared by its words only: the span must not reach the embedder, and
+        // without it two texts that differ only inside their spans would look the same.
+        if (!embedder.isActive || visible != content) return null
+        val embeddable = comparable.map { it.first }.filter { MarkdownChunker.stripPrivateSpans(it.body) == it.body }
+        if (embeddable.isEmpty()) return null
         val (candidate, score) = runCatching {
-            val vectors = embedder.embedPassages(listOf(content) + comparable.map { it.first.body })
-            comparable.map { it.first }.zip(vectors.drop(1))
+            val vectors = embedder.embedPassages(listOf(content) + embeddable.map { it.body })
+            embeddable.zip(vectors.drop(1))
                 .map { (c, v) -> c to cosine(vectors.first(), v) }
                 .maxByOrNull { it.second }
         }.getOrNull() ?: return null
@@ -298,8 +315,27 @@ class FactClassifier(
         /** How many declined memories [findDeclined] compares; its own search, so live notes cannot crowd them out. */
         private const val DECLINED_LIMIT = 20
 
-        /** Words of the incoming text [findDeclined] searches with; two fields each, well under Lucene's 1024 clauses. */
-        private const val DECLINED_QUERY_WORDS = 256
+        /** Search hits [findDeclined] looks through for them: superseded notes are `revoked` too, and a long note has several. */
+        private const val DECLINED_HITS = 100
+
+        /** Terms of the incoming text [findDeclined] searches with; two fields each, well under Lucene's 1024 clauses. */
+        private const val DECLINED_QUERY_TERMS = 256
+
+        /**
+         * The first [DECLINED_QUERY_TERMS] terms of [text] as the index splits it, lowercased and escaped, so none is
+         * read as query syntax. Not words between spaces: every Chinese character, for one, is a term of its own.
+         */
+        private fun queryTerms(text: String): String {
+            val terms = ArrayList<String>()
+            StandardAnalyzer().use { analyzer ->
+                analyzer.tokenStream("text", text).use { stream ->
+                    val term = stream.addAttribute(CharTermAttribute::class.java)
+                    stream.reset()
+                    while (terms.size < DECLINED_QUERY_TERMS && stream.incrementToken()) terms += QueryParser.escape(term.toString())
+                }
+            }
+            return terms.joinToString(" ")
+        }
 
         private val NEGATIONS = setOf(
             "no", "not", "never", "without", "none", "nothing", "neither", "nor",

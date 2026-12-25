@@ -85,16 +85,20 @@ guesses a confident class to fill the gap, and it never fails the write.
 | declined | No write. Returns `deduped` with `declined: true` and a reference to the declined note. |
 
 The declined check runs for every outcome that would write, a caller-declared `supersedes` included. It has its own
-search (the first 256 words, lowercased and without punctuation, so `NOT` or `-flag` is not read as query syntax; same
-`type`, `status: revoked`, up to 20 hits) and skips a note only when both sides declare a subject and they
-differ. An incoming memory with an `outcome` or `files` is compared only with declined notes that have the same outcome
-and list all of those files: the same text with the other outcome, or about other files, is another memory.
+search (the first 256 index terms outside `<private>` spans, lowercased and escaped, so `NOT` or `-flag` is not read as
+query syntax; same `type`, `status: revoked`, up to 20 declined notes among the first 100 hits) and skips a note only
+when it is `private: true`, when both sides declare a subject and they differ, or when it has the same normalized text
+as the live note (not `provisional`) the incoming memory replaces or relates to: a person who declined the extra copy
+of a duplicate kept that text. An incoming memory with an `outcome` or `files` is compared only with declined notes
+that have the same outcome and list all of those files: the same text with the other outcome, or about other files, is
+another memory.
 
 Among the notes found, equal normalized text always matches. A `procedure` matches on nothing else, so a revised version
 goes through. Other types must also have the same digit-containing tokens in the same order and the same negations,
 and then reach 0.90 token overlap or, with an active embedder, 0.97 cosine. Negations are a fixed list of English and Bulgarian words
 (`NEGATIONS` in `FactClassifier`), counted with repeats; `cannot` and contractions such as `don't` count as `not`.
-No LLM is asked.
+No LLM is asked. When either text has a `<private>` span, only the words are compared: the span is not sent to the
+embedder.
 
 Its limits:
 

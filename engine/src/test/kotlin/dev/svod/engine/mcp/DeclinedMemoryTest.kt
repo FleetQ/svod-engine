@@ -270,6 +270,72 @@ class DeclinedMemoryTest {
     }
 
     @Test
+    fun `a long text in a script without spaces between words is checked too`(): Unit = runBlocking {
+        // The index makes one term of each of these characters, so 70 groups of 10 are 700 query terms.
+        val long = (0 until 700).chunked(10).joinToString("，") { g -> g.joinToString("") { (0x4E00 + it).toChar().toString() } }
+        val live = "memory/fact/live.md"
+        Fixture().use { fx ->
+            val path = "memory/fact/declined.md"
+            fx.put(path, "type: fact\nstatus: revoked\nreviewed_at: '2026-01-01T00:00:00Z'", long)
+            fx.put(live, "type: fact\nstatus: active", "The office opens early on Fridays.")
+            assertRefused(fx.remember("$long。", supersedes = live), path)
+            // An added number is a correction, so this one is stored rather than failing on the query size.
+            assertWritten(fx.remember("$long 30", supersedes = live))
+        }
+    }
+
+    @Test
+    fun `declining the extra copy of a kept memory does not block an update of the kept one`(): Unit = runBlocking {
+        val live = "memory/fact/live.md"
+        val copy = "memory/fact/copy.md"
+        for (status in listOf("active", "provisional")) {
+            Fixture().use { fx ->
+                fx.put(live, "type: fact\nstatus: $status", base)
+                fx.put(copy, "type: fact\nstatus: provisional", base)
+                fx.review(copy, MemoryReview.Action.DECLINE)
+                val r = fx.remember(near, supersedes = live)
+                // A waiting note was not kept by a person, so it does not lift the refusal.
+                if (status == "active") assertWritten(r) else assertRefused(r, copy)
+            }
+        }
+    }
+
+    @Test
+    fun `superseded notes with the same words do not crowd out the declined one`(): Unit = runBlocking {
+        Fixture().use { fx ->
+            val path = fx.declined(base)
+            for (i in 1..25) {
+                fx.put("memory/fact/old$i.md", "type: fact\nstatus: revoked\nsuperseded_by: memory/fact/x.md", near)
+            }
+            assertRefused(fx.remember(near), path)
+        }
+    }
+
+    @Test
+    fun `private spans are not sent to the embedder`(): Unit = runBlocking {
+        val sent = java.util.Collections.synchronizedList(ArrayList<String>())
+        val embedder = object : Embedder {
+            override val model = "recording-test"
+            override val dim = 3
+            override fun embedPassages(texts: List<String>) = texts.map { sent += it; floatArrayOf(1f, 0f, 0f) }
+            override fun embedQuery(text: String): FloatArray { sent += text; return floatArrayOf(1f, 0f, 0f) }
+        }
+        val live = "memory/fact/live.md"
+        Fixture(embedder).use { fx ->
+            fx.put(
+                "memory/fact/declined.md", "type: fact\nstatus: revoked\nreviewed_at: '2026-01-01T00:00:00Z'",
+                "The archive key is kept by <private>storedneedle</private> in the office.",
+            )
+            fx.put(live, "type: fact\nstatus: active", "The office opens early on Fridays.")
+            // A declared supersedes skips the classification search, so only the declined check could send these.
+            assertWritten(fx.remember("The archive label is printed at the office.", supersedes = live))
+            assertWritten(fx.remember("The archive shelf is near <private>incomingneedle</private> the door.", supersedes = live))
+            assertTrue(sent.isNotEmpty())
+            assertEquals(emptyList(), sent.filter { "needle" in it })
+        }
+    }
+
+    @Test
     fun `swapped numbers are a correction`(): Unit = runBlocking {
         val corrections = listOf(
             "Staging runs 2 replicas and production runs 3 replicas" to "Staging runs 3 replicas and production runs 2 replicas",
