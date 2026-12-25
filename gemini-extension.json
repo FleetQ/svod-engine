@@ -1,6 +1,6 @@
 {
     "name": "svod",
-    "version": "1.38.0",
+    "version": "1.39.0",
     "description": "Auditable git-backed memory for AI agents: plain Markdown, every write an attributed git commit",
     "contextFileName": "GEMINI.md",
     "mcpServers": {

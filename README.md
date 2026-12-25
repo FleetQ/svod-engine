@@ -608,7 +608,8 @@ audit log cannot be read is named in a warning (`summary.unreadableVaults` with 
 `eval` reports recall@k, nDCG@10 and MRR per search mode for a golden set you write; see
 [Retrieval quality](docs/retrieval-quality.md) for the file format and the baseline numbers.
 
-`digest` writes a generated `index.md` (each note's title, last change and author/agent) and `log.md` (the
+`digest` writes a generated `index.md` (each note's title, last change and author/agent, without `private: true` notes
+and `<private>` text) and `log.md` (the
 folder's commits, newest first) into each named folder, or every top-level folder when none is given, in one
 commit per folder; a re-run with nothing new makes no commit, and a file without the
 `generated: svod-folder-digest` frontmatter marker is never overwritten.

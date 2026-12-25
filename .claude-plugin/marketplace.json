@@ -8,7 +8,7 @@
       "name": "svod",
       "source": "./",
       "description": "Auditable git-backed memory for AI agents: plain Markdown, every write an attributed git commit",
-      "version": "1.38.0"
+      "version": "1.39.0"
     }
   ]
 }
