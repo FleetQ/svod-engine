@@ -331,6 +331,9 @@ class McpStatelessProtocolTest {
                     assertEquals("string", rememberProps["expiresAt"]!!.jsonObject["type"]!!.jsonPrimitive.content)
                     assertTrue("grep" in description("search"), description("search"))
                     assertTrue("search each part on its own" in description("search"), description("search"))
+                    for (name in listOf("search", "context_pack")) {
+                        assertTrue("`reviewedBy`" in description(name) && "`reviewedAt`" in description(name), description(name))
+                    }
                     assertTrue("'selfContainment'" in description("remember"), description("remember"))
                     assertTrue("tree" in description("list"), description("list"))
                 }

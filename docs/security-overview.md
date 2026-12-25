@@ -299,6 +299,9 @@ not a running, unlocked host.
   no person has reviewed, an agent can still write its own `status` or `reviewed_at`, including setting
   a waiting note to `active`.
 - It is **not a security boundary**.
+- MCP `search` and `context_pack` return `reviewedBy` and `reviewedAt` for approved notes. The values
+  come from the note's frontmatter: with `memory.protectReviewed` off, an agent can edit an approved
+  note while the marks stay, and can write the marks itself on an unreviewed note.
 
 ## Audit trail
 

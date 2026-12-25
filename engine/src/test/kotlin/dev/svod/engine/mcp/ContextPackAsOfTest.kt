@@ -1,6 +1,8 @@
 package dev.svod.engine.mcp
 
+import dev.svod.engine.core.Author
 import dev.svod.engine.index.SearchQuery
+import dev.svod.engine.memory.MemoryReview
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -103,6 +105,50 @@ class ContextPackAsOfTest {
                 val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
                 val byDate = fx.tools.search(fx.read, SearchQuery("pelican"), asOf = today)
                 assertEquals(s.v2Commit, byDate.data["asOf"]!!.jsonObject["commit"]!!.jsonPrimitive.content)
+            }
+        }
+    }
+
+    /** The `topic.md` row from `search`, ranked `context_pack` and enumerating `context_pack`. */
+    private suspend fun McpFixture.topicRows(asOf: String?): List<JsonObject> {
+        val q = SearchQuery("codename", limit = 50)
+        fun ToolResult.row(key: String) = data[key]!!.jsonArray.map { it.jsonObject }
+            .single { it["path"]!!.jsonPrimitive.content == "topic.md" }
+        return listOf(
+            tools.search(read, q, asOf = asOf).row("hits"),
+            tools.contextPack(read, q, 4000, asOf = asOf).row("blocks"),
+            tools.contextPack(read, q, 4000, enumerate = true, asOf = asOf).row("blocks"),
+        )
+    }
+
+    private suspend fun McpFixture.reviewTopic(action: MemoryReview.Action): Long {
+        Thread.sleep(1100)
+        MemoryReview.apply(engine, "topic.md", action, null, Author("Person", "person@example.test"))
+        index.reconcileNow()
+        return engine.history("topic.md", 1).first().epochSeconds
+    }
+
+    @Test
+    fun `asOf reports the approval the note held at that time`() {
+        McpFixture().use { fx ->
+            runBlocking {
+                fx.tools.write(fx.write, "topic.md", "---\nstatus: active\ntype: fact\n---\nthe codename is walrus", null)
+                val created = fx.engine.history("topic.md", 1).first().epochSeconds
+                val approved = fx.reviewTopic(MemoryReview.Action.APPROVE)
+                fun assertMarked(rows: List<JsonObject>) = rows.forEach {
+                    assertEquals("Person", it["reviewedBy"]?.jsonPrimitive?.content, "$it")
+                    assertTrue("reviewedAt" in it, "$it")
+                }
+                fun assertUnmarked(rows: List<JsonObject>) = rows.forEach {
+                    assertTrue("reviewedBy" !in it && "reviewedAt" !in it, "$it")
+                }
+                assertUnmarked(fx.topicRows(iso(created)))
+                assertMarked(fx.topicRows(iso(approved)))
+                assertMarked(fx.topicRows(null))
+
+                // Reopened later: live reads lose the fields, the approval commit keeps them.
+                fx.reviewTopic(MemoryReview.Action.REOPEN)
+                assertMarked(fx.topicRows(iso(approved)))
             }
         }
     }

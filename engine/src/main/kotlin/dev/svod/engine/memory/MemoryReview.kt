@@ -343,6 +343,23 @@ object MemoryReview {
     private fun stringOf(doc: ParsedDoc, key: String): String? =
         doc.frontmatter[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 
+    /** A person's approval as recorded in a note's frontmatter. */
+    data class Approval(val by: String, val at: String)
+
+    /** The approval of [text] that still stands; null for any other note, a private one, or unparsable frontmatter. */
+    fun approvalOf(text: String): Approval? {
+        // The header only, so the body is not chunked for every hit.
+        val header = FRONTMATTER_BLOCK.find(text)?.value ?: return null
+        val doc = MarkdownChunker.parse(header)
+        if (doc.status != "active" || doc.supersededBy != null || doc.private) return null
+        val by = stringOf(doc, "reviewed_by") ?: return null
+        val at = when (val v = doc.frontmatter["reviewed_at"]) {
+            is java.util.Date -> v.toInstant().toString()
+            else -> stringOf(doc, "reviewed_at")
+        } ?: return null
+        return Approval(by, at)
+    }
+
     /**
      * A person approved or declined the note [raw] and has not reopened it: what `memory.protectReviewed` guards.
      * Frontmatter that is not valid YAML parses as empty; a `reviewed_at` line in it still counts, so a broken

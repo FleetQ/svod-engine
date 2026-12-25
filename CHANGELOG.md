@@ -11,6 +11,9 @@ independently of the engine; each entry notes the contract version it ships.
   adds one agent with a new random token to an existing config, with the engine stopped, and prints the same client
   setup as `init`. Other entries and unknown keys are kept. Printed client setup now honours `publicMcpUrl` and
   `mcpTls`.
+- MCP `search` hits and `context_pack` blocks carry `reviewedBy` and `reviewedAt` when the note's frontmatter records
+  a person's approval that still stands; with `asOf`, as committed at that time. Other notes omit both. No App API or
+  contract change.
 
 ## v1.38.0 — 2026-12-24 (App API contract 0.43.0, additive)
 

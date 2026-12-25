@@ -13,6 +13,7 @@ import dev.svod.engine.memory.ClassificationPlan
 import dev.svod.engine.memory.FactClassifier
 import dev.svod.engine.memory.MemoryAdjudicator
 import dev.svod.engine.memory.MemoryCandidate
+import dev.svod.engine.memory.MemoryReview
 import dev.svod.engine.memory.TraceTranscripts
 import dev.svod.engine.memory.frontmatterFences
 import dev.svod.engine.security.ContentRuleScanner
@@ -268,6 +269,11 @@ class SvodTools(
         val (q, bad) = withAsOf(query, asOf)
         if (q == null) return@guarded bad!!
         val result = index.search(q)
+        // One read per note: several hits can share it. As of a time, the text comes from the resolved commit.
+        val approvals = result.hits.map { it.path }.distinct().associateWith { path ->
+            val text = if (q.asOfEpoch == null) engine.read(path)?.text else result.asOfCommit?.let { index.readAt(it, path) }
+            text?.let { MemoryReview.approvalOf(dev.svod.engine.index.MarkdownChunker.stripPrivateSpans(it)) }
+        }
         ToolResult.ok {
             put("mode", result.mode.name)
             putAsOf(q, asOf, result.asOfCommit)
@@ -279,10 +285,18 @@ class SvodTools(
                         put("path", h.path); put("heading", h.heading); put("snippet", h.snippet)
                         put("score", h.score); put("matchedKeyword", h.matchedKeyword); put("matchedSemantic", h.matchedSemantic)
                         putJsonArray("tags") { h.tags.forEach { add(it) } }
+                        putApproval(approvals[h.path])
                     }
                 }
             }
         }
+    }
+
+    /** `reviewedBy`/`reviewedAt`, only for a note whose approval still stands. */
+    private fun JsonObjectBuilder.putApproval(approval: MemoryReview.Approval?) {
+        if (approval == null) return
+        put("reviewedBy", approval.by)
+        put("reviewedAt", approval.at)
     }
 
     suspend fun history(agent: AgentIdentity, path: String, max: Int): ToolResult = guarded(agent, "history", write = false) {
@@ -539,7 +553,7 @@ class SvodTools(
                     val content = contentOf(p) ?: continue
                     val est = estimateTokens(content)
                     val (commit, author) = provenanceOf(p)
-                    blocks.add(PackBlock(p, "", content, 0.0, commit, author, est))
+                    blocks.add(PackBlock(p, "", content, 0.0, commit, author, est, approval = MemoryReview.approvalOf(content)))
                     total += est
                 }
             } else {
@@ -551,11 +565,12 @@ class SvodTools(
                 val seenPaths = HashSet<String>()
                 for (h in result.hits) {
                     if (!seenPaths.add(h.path)) continue // one block per note (dedup + source diversity)
-                    val content = contentOf(h.path) ?: h.snippet
+                    val full = contentOf(h.path)
+                    val content = full ?: h.snippet
                     val est = estimateTokens(content)
                     if (blocks.isNotEmpty() && total + est > tokenBudget) continue // keep ≥1 block, else respect budget
                     val (commit, author) = provenanceOf(h.path)
-                    blocks.add(PackBlock(h.path, h.heading, content, h.score, commit, author, est))
+                    blocks.add(PackBlock(h.path, h.heading, content, h.score, commit, author, est, approval = full?.let(MemoryReview::approvalOf)))
                     total += est
                     if (total >= tokenBudget) break
                 }
@@ -579,6 +594,7 @@ class SvodTools(
                             // Additive and only present on expanded blocks, so an agent can tell
                             // primary evidence from the context pulled in around it.
                             if (b.viaPath != null) { put("viaGraph", true); put("viaPath", b.viaPath) }
+                            putApproval(b.approval)
                         }
                     }
                 }
@@ -619,7 +635,7 @@ class SvodTools(
             val est = estimateTokens(content)
             if (total + est > tokenBudget) continue
             val prov = engine.history(path, 1).firstOrNull()
-            added.add(PackBlock(path, "", content, 0.0, prov?.commit, prov?.authorName, est, viaPath = via))
+            added.add(PackBlock(path, "", content, 0.0, prov?.commit, prov?.authorName, est, viaPath = via, approval = MemoryReview.approvalOf(content)))
             total += est
         }
         blocks.addAll(added)
@@ -631,6 +647,7 @@ class SvodTools(
         val score: Double, val commit: String?, val author: String?, val tokens: Int,
         /** Non-null on a graph-expanded block: the ranked hit whose neighbourhood pulled it in. */
         val viaPath: String? = null,
+        val approval: MemoryReview.Approval? = null,
     )
 
     /** Cheap token estimate (~4 chars/token); the App API search DTO shares the same estimator. */
