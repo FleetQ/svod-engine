@@ -18,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -614,6 +615,76 @@ class MemoryReviewApiTest {
             assertFalse(summary.contains("abc"), summary)
             assertEquals("Heading", rows["memory/policy/s.md"]!!.s("title"))
             assertEquals(160, rows["memory/policy/long.md"]!!.s("summary")!!.length)
+        }
+    }
+
+    private fun actWithReason(fx: ApiFixture, path: String, action: String, reason: String) =
+        fx.post(
+            "/api/v1/memory/review",
+            JsonObject(mapOf("path" to JsonPrimitive(path), "action" to JsonPrimitive(action), "reason" to JsonPrimitive(reason))).toString(),
+        )
+
+    private suspend fun frontmatter(fx: ApiFixture, path: String) = MarkdownChunker.parse(fx.engine.read(path)!!.text).frontmatter
+
+    @Test
+    fun `a reason is stored in the review commit and a later action without one removes it`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/x.md"
+            note(fx, path, "type: fact\n# kept\ncreated: 2026-09-01T10:00:00Z\nstatus: provisional", "The body.\n")
+            val before = fx.engine.head()
+
+            val declined = actWithReason(fx, path, "decline", "  out of\n\tdate \u2028 now  ")
+            assertEquals(200, declined.statusCode(), declined.body())
+            val commit = obj(declined.body()).s("commit")
+            assertEquals(commit, fx.engine.head())
+            assertEquals(before, fx.engine.history(path, 2)[1].commit, "a single commit")
+            val text = fx.engine.read(path)!!.text
+            assertTrue(text.startsWith("---\ntype: fact\n# kept\ncreated: 2026-09-01T10:00:00Z\nstatus: revoked\n"), text)
+            assertTrue(text.endsWith("---\nThe body.\n"), text)
+            val fm = frontmatter(fx, path)
+            assertEquals("out of date now", fm["review_reason"])
+            assertNotNull(fm["reviewed_at"])
+            assertNotNull(fm["reviewed_by"])
+
+            assertEquals(200, act(fx, path, "reopen").statusCode())
+            assertFalse("review_reason" in frontmatter(fx, path))
+
+            assertEquals(200, actWithReason(fx, path, "approve", "no").statusCode())
+            assertEquals("no", frontmatter(fx, path)["review_reason"])
+            assertEquals(200, actWithReason(fx, path, "reopen", "check again").statusCode())
+            assertEquals("check again", frontmatter(fx, path)["review_reason"])
+            assertEquals(200, actWithReason(fx, path, "decline", "   ").statusCode())
+            assertFalse("review_reason" in frontmatter(fx, path))
+        }
+    }
+
+    @Test
+    fun `moving a note named in a reason cannot break the declined note's frontmatter`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/x.md"
+            note(fx, path, "type: fact\nstatus: provisional", "The body.\n")
+            note(fx, "notes/target.md", "type: fact", "Target.\n")
+            assertEquals(200, actWithReason(fx, path, "decline", "replaced by [[target]]").statusCode())
+            val target = fx.engine.read("notes/target.md")!!
+            val author = dev.svod.engine.core.Author("Person", "person@example.test")
+            val moved = fx.engine.moveWithLinks(target.path, "notes/it's new.md", target.revision, author)
+            assertTrue(moved.outcome is dev.svod.engine.core.WriteOutcome.Success, "$moved")
+            val fm = frontmatter(fx, path)
+            assertEquals("revoked", fm["status"])
+            assertEquals("replaced by [target]", fm["review_reason"])
+        }
+    }
+
+    @Test
+    fun `a reason over 500 characters is refused and nothing is written`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/x.md"
+            note(fx, path, "type: fact\nstatus: provisional", "The body.\n")
+            val before = fx.engine.head()
+            val r = actWithReason(fx, path, "decline", "a".repeat(501))
+            assertEquals(400, r.statusCode(), r.body())
+            assertEquals(before, fx.engine.head())
+            assertEquals(200, actWithReason(fx, path, "decline", "a".repeat(500)).statusCode())
         }
     }
 

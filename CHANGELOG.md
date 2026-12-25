@@ -3,10 +3,14 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased
+## Unreleased (App API contract 0.44.0, additive)
 
 ### Added
 
+- A person can give an optional reason when approving, declining or reopening a memory (`reason` in
+  `POST /api/v1/memory/review`, at most 500 characters; also in the web viewer and the example Obsidian plugin). It is
+  stored as `review_reason` in the review commit. MCP `read`, an exact restatement through `remember` and the
+  `protectReviewed` denial return it to the agent.
 - `svod-engine add-agent <config.json> <agentId> [--role WRITE|READ_ONLY] [--name NAME] [--vault ID]... [--write-path FOLDER]...`
   adds one agent with a new random token to an existing config, with the engine stopped, and prints the same client
   setup as `init`. Other entries and unknown keys are kept. Printed client setup now honours `publicMcpUrl` and

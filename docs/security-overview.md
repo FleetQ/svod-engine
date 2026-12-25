@@ -294,6 +294,9 @@ not a running, unlocked host.
   status `denied`, is audited as `reviewed note`, and commits nothing. A `provisional` procedure can
   still name an approved one in `supersedes`; a person's approval replaces it.
 - The App API, sync, import and a person's review are not limited.
+- A reviewer's optional reason is stored as `review_reason`, plain note text that every agent able to read the note
+  can see (the `denied` message repeats it), so it must not hold anything private. On an unprotected note an agent
+  with write access can edit it.
 - Limits: when an agent moves a note, a `[[wikilink]]` to it inside a reviewed note is still
   rewritten (a new path with a control character or line break is refused as `bad_request`). On a note
   no person has reviewed, an agent can still write its own `status` or `reviewed_at`, including setting

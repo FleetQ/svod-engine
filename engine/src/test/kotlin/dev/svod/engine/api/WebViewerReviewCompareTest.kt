@@ -79,6 +79,23 @@ class WebViewerReviewCompareTest {
     }
 
     @Test
+    fun `a waiting row takes an optional reason that survives a redraw`() {
+        val js = served("/app.js")
+        val row = functionBody(js, "function reviewRow(")
+        assertContains(row, "data-review-reason", "maxlength=\"500\"", "aria-label=\"Reason for \${esc(it.path)}, optional\"",
+            "reason.value = reviewReasons.get(it.path) || \"\"")
+        assertTrue(row.indexOf("data-review-reason") < row.indexOf("class=\"review-actions\""), "before the buttons")
+        assertContains(js, "const reviewReasons = new Map();", "reviewReasons.set(")
+        assertContains(functionBody(js, "function reviewView("), "[data-review-reason]", "selectionStart", "selectionEnd")
+        assertContains(functionBody(js, "function restoreReviewRow("), "[data-review-reason]", "setSelectionRange(")
+        assertContains(functionBody(js, "async function postReview("), "reason && reason.trim() ? { reason")
+        assertContains(functionBody(js, "async function act("), "reviewReasons.delete(path)")
+        assertContains(js, "reviewReasons.get(path)")
+        assertContains(functionBody(js, "function resetLists("), "reviewReasons.clear()")
+        assertContains(served("/style.css").substringAfter("44px tap targets"), ".review-reason { min-height: 44px; font-size: 16px; }")
+    }
+
+    @Test
     fun `the detail loads and renders notes as text only`() {
         val js = served("/app.js")
         assertContains(functionBody(js, "async function fetchReviewNote("),

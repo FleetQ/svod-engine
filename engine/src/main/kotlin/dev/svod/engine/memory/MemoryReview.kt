@@ -49,7 +49,7 @@ fun patchFrontmatter(raw: String, set: Map<String, String>, remove: Set<String>)
         if (value.isEmpty() || value[0] in "|>[{&*!" || continued) return null
     }
 
-    fun scalar(v: String) = if (PLAIN_SCALAR.matches(v)) v else "'" + v.replace("'", "''") + "'"
+    fun scalar(v: String) = if (PLAIN_SCALAR.matches(v) && org.yaml.snakeyaml.Yaml().load<Any?>(v) is String) v else "'" + v.replace("'", "''") + "'"
     for ((key, value) in set) index[key]?.let { lines[it] = "$key: ${scalar(value)}" }
     for (i in index.filterKeys { it in remove }.values.sortedDescending()) lines.removeAt(i)
     for ((key, value) in set) if (key !in index) lines += "$key: ${scalar(value)}"
@@ -177,11 +177,11 @@ object MemoryReview {
      * procedure also revokes the live, reviewed procedure its `supersedes` names ([liveProcedure]) with
      * superseded_by=[path], in the same commit; declining or reopening never touches it.
      */
-    suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author): ReviewOutcome =
-        apply(engine, path, action, expectedRevision, author, retried = false)
+    suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String? = null): ReviewOutcome =
+        apply(engine, path, action, expectedRevision, author, reason, retried = false)
 
     private suspend fun apply(
-        engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, retried: Boolean,
+        engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String?, retried: Boolean,
     ): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
         val doc = MarkdownChunker.parse(current.text)
@@ -190,8 +190,8 @@ object MemoryReview {
         }
         doc.supersededBy?.let { return ReviewOutcome.Superseded(path, it) }
 
-        val set = linkedMapOf("status" to action.status, "reviewed_at" to java.time.Instant.now().toString(), "reviewed_by" to author.name)
-        val remove = if (action != Action.REOPEN) setOf("needs-review", "needsReview") else emptySet()
+        val set = linkedMapOf("status" to action.status, "reviewed_at" to java.time.Instant.now().toString(), "reviewed_by" to author.name).apply { normalizeReason(reason)?.let { put("review_reason", it) } }
+        val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
         // The body is never touched: a review changes the memory's state, never what it says.
         val text = patchFrontmatter(current.text, set, remove)
             ?: (frontmatterFences(LinkedHashMap<String, Any?>(doc.frontmatter).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
@@ -210,7 +210,7 @@ object MemoryReview {
                 // Only the old version moved, not the note under review: re-read it once rather than
                 // answering with a conflict on a path the reviewer never sent.
                 is GuardedWrite.Stale -> if (w.path == target && !retried) {
-                    return apply(engine, path, action, expectedRevision, author, retried = true)
+                    return apply(engine, path, action, expectedRevision, author, reason, retried = true)
                 } else {
                     WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
                 }
@@ -353,5 +353,45 @@ object MemoryReview {
         if (doc.frontmatter.isNotEmpty()) return doc.frontmatter["reviewed_at"] != null && doc.status != "provisional"
         val block = FRONTMATTER_BLOCK.find(raw)?.groupValues?.get(1) ?: return false
         return block.lineSequence().any { TOP_LEVEL_KEY.find(it)?.groupValues?.get(1) == "reviewed_at" }
+    }
+
+    const val REASON_MAX_CHARS = 500
+
+    private val REASON_GAP = Regex("[\\p{Cc}\\s\\u2028\\u2029]+")
+
+    private val REASON_LINK = Regex("\\[{2,}([^\\[\\]]+)]{2,}")
+
+    private val REASON_PRIVATE_TAG = Regex("<(/?private)>", RegexOption.IGNORE_CASE)
+
+    /**
+     * A reviewer's reason as one line; null when there is nothing left. `[[x]]` becomes `[x]`: a move rewrites
+     * wikilinks in the raw note, and a new name with an apostrophe would end the quoted YAML value, so the
+     * frontmatter would stop parsing and a declined memory would lose its `status: revoked`.
+     * `<private>` becomes `[private]`: recall strips private spans from the raw note, and an opening tag left
+     * unclosed in the frontmatter would hide the whole body of an approved memory.
+     */
+    fun normalizeReason(raw: String?): String? =
+        raw?.replace(REASON_GAP, " ")
+            ?.replace(REASON_PRIVATE_TAG) { "[${it.groupValues[1]}]" }
+            ?.replace(REASON_LINK) { "[${it.groupValues[1]}]" }
+            ?.trim()?.takeIf { it.isNotEmpty() }
+
+    data class ReviewNote(val reason: String, val by: String?, val at: String)
+
+    /**
+     * The reason of the latest review of the note [raw]; null without `review_reason` and `reviewed_at`, and for a
+     * superseded note, whose stored reason explained an approval that no longer holds.
+     */
+    fun reviewNote(raw: String): ReviewNote? {
+        val doc = MarkdownChunker.parse(raw)
+        if (doc.supersededBy != null) return null
+        val reason = stringOf(doc, "review_reason") ?: return null
+        // A hand-written unquoted timestamp loads as a Date.
+        val at = when (val v = doc.frontmatter["reviewed_at"]) {
+            null -> return null
+            is java.util.Date -> v.toInstant().toString()
+            else -> v.toString()
+        }
+        return ReviewNote(reason, stringOf(doc, "reviewed_by"), at)
     }
 }

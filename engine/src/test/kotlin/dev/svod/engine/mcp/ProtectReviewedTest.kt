@@ -283,6 +283,30 @@ class ProtectReviewedTest {
     }
 
     @Test
+    fun `the denial of a declined note gives the reviewer's reason and no note body`() {
+        Fixture().use { fx ->
+            fx.seed(NOTE, action = null)
+            fx.seed("memory/fact/plain.md", MemoryReview.Action.DECLINE)
+            runBlocking {
+                MemoryReview.apply(fx.engine, NOTE, MemoryReview.Action.DECLINE, null, PERSON, "moved to eu-west-1")
+                val denied = fx.tools.write(fx.agent, NOTE, "x", fx.revision(NOTE))
+                assertDenied(denied)
+                val message = str(denied, "message")!!
+                assertTrue(message.contains("moved to eu-west-1"), message)
+                assertFalse(denied.data.toString().contains("us-east-1"), denied.data.toString())
+
+                val plain = fx.tools.write(fx.agent, "memory/fact/plain.md", "x", fx.revision("memory/fact/plain.md"))
+                assertEquals(
+                    "a person reviewed 'memory/fact/plain.md' and agent '${fx.agent.agentId}' may not change it; " +
+                        "ask a person, or have them reopen it in Memory review",
+                    str(plain, "message"),
+                )
+            }
+            assertFalse(fx.audit().contains("moved to eu-west-1"), fx.audit())
+        }
+    }
+
+    @Test
     fun `config defaults to off and reads memory protectReviewed`() {
         assertFalse(SvodConfig().memory.protectReviewed)
         val file = Files.createTempDirectory("svod-config-").resolve("on.json")

@@ -35,8 +35,11 @@ class SvodClient {
   list() { return this.request("GET", "/api/v1/memory/review", { limit: 100 }); }
   history(path) { return this.request("GET", "/api/v1/file/history", { path, max: 2 }); }
   diff(path, from, to) { return this.request("GET", "/api/v1/file/diff", { path, from, to }); }
-  review(path, action, expectedRevision) {
-    return this.request("POST", "/api/v1/memory/review", null, { path, action, expectedRevision });
+  review(path, action, expectedRevision, reason) {
+    const body = { path, action, expectedRevision };
+    // Only when typed: an engine before contract 0.44.0 rejects the unknown key.
+    if (reason && reason.trim()) body.reason = reason.trim();
+    return this.request("POST", "/api/v1/memory/review", null, body);
   }
 }
 
@@ -45,6 +48,7 @@ class ReviewView extends ItemView {
     super(leaf);
     this.plugin = plugin;
     this.reviewed = new Map(); // path -> { item, status, revision }, this session only
+    this.reasons = new Map(); // path -> the reason typed in its row, not yet sent
   }
   getViewType() { return VIEW_TYPE; }
   getDisplayText() { return "Svod memory review"; }
@@ -58,6 +62,10 @@ class ReviewView extends ItemView {
   }
 
   async refresh() {
+    // A reason typed for one engine or vault must not be sent with a note at the same path in another.
+    const source = this.plugin.settings.engineUrl + "\n" + this.plugin.settings.vaultId;
+    if (this.reasonsSource !== source) this.reasons.clear();
+    this.reasonsSource = source;
     this.headerEl.empty();
     this.listEl.empty();
     const bar = this.headerEl.createDiv({ cls: "svod-review-buttons" });
@@ -109,6 +117,15 @@ class ReviewView extends ItemView {
     if (item.needsReview) badges.createSpan({ cls: "svod-review-badge", text: "needs review" });
     if (item.contradicts) badges.createSpan({ cls: "svod-review-badge", text: "contradicts " + item.contradicts });
     if (item.supersedes) badges.createSpan({ cls: "svod-review-badge", text: "supersedes " + item.supersedes });
+    if (!done) {
+      const reason = row.createEl("input", {
+        cls: "svod-review-reason",
+        type: "text",
+        attr: { maxlength: "500", placeholder: "Reason (optional)", "aria-label": "Reason for " + item.path + ", optional" },
+      });
+      reason.value = this.reasons.get(item.path) || "";
+      reason.addEventListener("input", () => this.reasons.set(item.path, reason.value));
+    }
     const buttons = row.createDiv({ cls: "svod-review-buttons" });
     const diffEl = row.createEl("pre", { cls: "svod-review-diff" });
     diffEl.hide();
@@ -148,8 +165,9 @@ class ReviewView extends ItemView {
   }
 
   async act(item, action, revision) {
-    const res = await this.plugin.client.review(item.path, action, revision);
+    const res = await this.plugin.client.review(item.path, action, revision, this.reasons.get(item.path));
     if (res.status === 200 && res.json) {
+      this.reasons.delete(item.path);
       if (action === "reopen") this.reviewed.delete(item.path);
       else this.reviewed.set(item.path, { item, status: res.json.status, revision: res.json.revision });
       new Notice(item.path + " → " + res.json.status);

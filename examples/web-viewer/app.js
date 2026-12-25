@@ -448,6 +448,7 @@
   const reviewItems = new Map(); // path → item, from the last list
   const reviewBusy = new Set(); // paths with a review request in flight
   const reviewSelected = new Map(); // path → the revision listed when it was ticked
+  const reviewReasons = new Map(); // path → the reason typed in its row, not yet sent
   let bulkRunning = false; // a batch is posting; list reloads wait for it
   let bulkSeq = 0; // a new engine or key abandons the running batch
   let openReview = null; // path of the expanded row
@@ -580,7 +581,11 @@
       (meta.length ? `<div class="muted">${meta.join(" · ")}</div>` : "") +
       (it.contradicts ? `<div class="muted link">contradicts <span class="mono">${esc(it.contradicts)}</span></div>` : "") +
       (it.supersedes ? `<div class="muted link">supersedes <span class="mono">${esc(it.supersedes)}</span></div>` : "") +
+      (done ? "" : `<input type="text" class="review-reason" data-review-reason maxlength="500" ` +
+        `placeholder="Reason (optional)" aria-label="Reason for ${esc(it.path)}, optional">`) +
       `<div class="review-actions">${actions}${toggle}</div>`;
+    const reason = li.querySelector("[data-review-reason]");
+    if (reason) reason.value = reviewReasons.get(it.path) || "";
     const box = li.querySelector("[data-review-select]");
     if (box) {
       box.checked = reviewSelected.has(it.path);
@@ -853,8 +858,11 @@
 
   // What a redraw of the list would lose: scroll positions and the focused control in the open row.
   function reviewView() {
-    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null, pick: null };
+    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null, pick: null, reason: null };
     const focused = document.activeElement;
+    if (focused && reviewList.contains(focused) && focused.matches("[data-review-reason]")) {
+      view.reason = { path: focused.closest(".review-item").dataset.path, start: focused.selectionStart, end: focused.selectionEnd };
+    }
     if (focused && reviewList.contains(focused) && focused.matches("[data-review-select]")) {
       view.pick = focused.closest(".review-item").dataset.path;
     }
@@ -863,7 +871,7 @@
     view.pres = [...li.querySelectorAll(".review-detail pre")].map((p) => p.scrollTop);
     if (focused && li.contains(focused)) {
       if (focused.closest(".review-detail")) view.inside = focused;
-      else if (!view.pick) view.button = focused.dataset.action ? `[data-action="${focused.dataset.action}"]` : "[data-review-toggle]";
+      else if (!view.pick && !view.reason) view.button = focused.dataset.action ? `[data-action="${focused.dataset.action}"]` : "[data-review-toggle]";
     }
     return view;
   }
@@ -889,14 +897,20 @@
       if (focus && focus.isConnected) focus.focus({ preventScroll: true });
     }
     if (view.pick) reviewRowFor(view.pick)?.querySelector("[data-review-select]")?.focus({ preventScroll: true });
+    const reason = view.reason && reviewRowFor(view.reason.path)?.querySelector("[data-review-reason]");
+    if (reason) {
+      reason.focus({ preventScroll: true });
+      reason.setSelectionRange(view.reason.start, view.reason.end);
+    }
     reviewList.scrollTop = view.top;
   }
 
-  async function postReview(path, action, revision) {
+  async function postReview(path, action, revision, reason) {
     return api(`${base}/api/v1/memory/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, action, expectedRevision: revision }),
+      // Only when typed: an engine before contract 0.44.0 rejects the unknown key.
+      body: JSON.stringify({ path, action, expectedRevision: revision, ...(reason && reason.trim() ? { reason: reason.trim() } : {}) }),
     });
   }
 
@@ -928,6 +942,9 @@
       `${picked.size === 1 ? "memory" : "memories"}? Each is saved as its own commit.`;
     if (flagged) question += ` Flagged or contradicting: ${flagged}.`;
     if (replacing) question += ` Superseding another memory: ${replacing}.`;
+    // A batch sends no reasons and a decided row's draft is dropped, so say so before that happens.
+    const drafts = [...picked.keys()].filter((path) => (reviewReasons.get(path) || "").trim()).length;
+    if (drafts) question += ` Typed reasons that will be discarded, not saved: ${drafts}.`;
     if (!window.confirm(question)) return;
 
     const order = reviewOrder([...picked.keys()]);
@@ -958,6 +975,7 @@
         }
         if (r.ok) {
           reviewed.set(path, { item, status: j.status, revision: j.revision });
+          reviewReasons.delete(path);
           succeeded++;
         } else if (r.status === 409) {
           changed.push(path);
@@ -991,7 +1009,7 @@
     if (document.activeElement === document.body) $("reviewRefresh").focus();
   }
 
-  async function act(path, action, revision, item) {
+  async function act(path, action, revision, item, reason) {
     const row = reviewRowFor(path);
     const buttons = row ? row.querySelectorAll(".review-actions button") : [];
     buttons.forEach((b) => { b.disabled = true; });
@@ -999,10 +1017,11 @@
     syncReviewBulk();
     reviewMsg.textContent = `${action} ${path}…`;
     try {
-      const r = await postReview(path, action, revision);
+      const r = await postReview(path, action, revision, reason);
       // Decided or changed: untick it here, so the reload keeps this action's message.
       if (r.ok || r.status === 409) reviewSelected.delete(path);
       if (r.ok) {
+        reviewReasons.delete(path);
         const j = await r.json();
         if (openReview === path) closeReviewRow();
         if (action === "reopen") reviewed.delete(path);
@@ -1046,7 +1065,12 @@
     // Keep the listed item so an acted-on row can still be drawn after it leaves the queue.
     const item = done ? done.item : reviewItems.get(path);
     const revision = openReview === path && reviewDetail ? reviewDetail.revision : li.dataset.revision;
-    act(path, btn.dataset.action, revision, item);
+    act(path, btn.dataset.action, revision, item, done ? "" : reviewReasons.get(path));
+  });
+
+  reviewList.addEventListener("input", (ev) => {
+    const input = ev.target.closest("input[data-review-reason]");
+    if (input) reviewReasons.set(input.closest(".review-item").dataset.path, input.value);
   });
 
   reviewList.addEventListener("change", (ev) => {
@@ -1669,6 +1693,7 @@
     bulkSeq++;
     bulkRunning = false;
     reviewSelected.clear();
+    reviewReasons.clear();
     syncReviewBulk();
     conflictItems.clear();
     $("reviewCount").textContent = "";

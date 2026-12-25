@@ -1247,8 +1247,11 @@ class AppApiServer(
                 val req = call.receive<MemoryReviewActionDto>()
                 val action = MemoryReview.Action.of(req.action)
                     ?: return@post call.badRequest("action must be approve, decline or reopen")
+                if ((MemoryReview.normalizeReason(req.reason)?.length ?: 0) > MemoryReview.REASON_MAX_CHARS) {
+                    return@post call.badRequest("reason must be at most ${MemoryReview.REASON_MAX_CHARS} characters")
+                }
                 val author = principal().author
-                when (val r = MemoryReview.apply(vc.engine, req.path, action, req.expectedRevision, author)) {
+                when (val r = MemoryReview.apply(vc.engine, req.path, action, req.expectedRevision, author, req.reason)) {
                     is MemoryReview.ReviewOutcome.Missing -> call.notFound(r.path)
                     is MemoryReview.ReviewOutcome.NotMemory -> call.badRequest("${r.path} is not a memory note (no status or type in its frontmatter)")
                     is MemoryReview.ReviewOutcome.Superseded -> call.respond(

@@ -135,7 +135,8 @@ example, not listed in Obsidian's community plugin directory.
   who made its latest change and how many whole days it has waited since. **Open** opens the note,
   **Show change** shows the last change as a diff, and **Approve**, **Decline** and **Reopen** act
   on the memory with the revision it loaded, so a memory that changed since is refused (409) and
-  the list reloads.
+  the list reloads. A waiting memory has an optional reason field; what you type is stored in the note
+  as `review_reason` (engines with App API contract 0.44.0 or later).
 - **Routes it calls.** `GET /api/v1/memory/review`, `POST /api/v1/memory/review`,
   `GET /api/v1/file/history` and `GET /api/v1/file/diff`.
 - **Keys.** Approve and decline need a write-capable key for the vault. No key is needed from
