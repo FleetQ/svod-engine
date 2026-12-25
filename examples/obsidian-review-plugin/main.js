@@ -62,6 +62,10 @@ class ReviewView extends ItemView {
   }
 
   async refresh() {
+    // A reason typed for one engine or vault must not be sent with a note at the same path in another.
+    const source = this.plugin.settings.engineUrl + "\n" + this.plugin.settings.vaultId;
+    if (this.reasonsSource !== source) this.reasons.clear();
+    this.reasonsSource = source;
     this.headerEl.empty();
     this.listEl.empty();
     const bar = this.headerEl.createDiv({ cls: "svod-review-buttons" });

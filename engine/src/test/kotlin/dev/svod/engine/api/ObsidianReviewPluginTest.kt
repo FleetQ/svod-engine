@@ -60,6 +60,10 @@ class ObsidianReviewPluginTest {
         }
         assertTrue("if (reason && reason.trim()) body.reason = reason.trim();" in mainJs)
         assertTrue("this.reasons.delete(item.path)" in mainJs)
+        val refresh = mainJs.substringAfter("async refresh() {").substringBefore("renderRow(item, done) {")
+        for (needle in listOf("settings.engineUrl", "settings.vaultId", "this.reasons.clear()")) {
+            assertTrue(needle in refresh, "refresh must drop reasons typed for another engine or vault: $needle")
+        }
         assertTrue(".svod-review-reason" in Files.readString(dir.resolve("styles.css")))
     }
 

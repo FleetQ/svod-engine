@@ -361,13 +361,20 @@ object MemoryReview {
 
     private val REASON_LINK = Regex("\\[{2,}([^\\[\\]]+)]{2,}")
 
+    private val REASON_PRIVATE_TAG = Regex("<(/?private)>", RegexOption.IGNORE_CASE)
+
     /**
      * A reviewer's reason as one line; null when there is nothing left. `[[x]]` becomes `[x]`: a move rewrites
      * wikilinks in the raw note, and a new name with an apostrophe would end the quoted YAML value, so the
      * frontmatter would stop parsing and a declined memory would lose its `status: revoked`.
+     * `<private>` becomes `[private]`: recall strips private spans from the raw note, and an opening tag left
+     * unclosed in the frontmatter would hide the whole body of an approved memory.
      */
     fun normalizeReason(raw: String?): String? =
-        raw?.replace(REASON_GAP, " ")?.replace(REASON_LINK) { "[${it.groupValues[1]}]" }?.trim()?.takeIf { it.isNotEmpty() }
+        raw?.replace(REASON_GAP, " ")
+            ?.replace(REASON_PRIVATE_TAG) { "[${it.groupValues[1]}]" }
+            ?.replace(REASON_LINK) { "[${it.groupValues[1]}]" }
+            ?.trim()?.takeIf { it.isNotEmpty() }
 
     data class ReviewNote(val reason: String, val by: String?, val at: String)
 

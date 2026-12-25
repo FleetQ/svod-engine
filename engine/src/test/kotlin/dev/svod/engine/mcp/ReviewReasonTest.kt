@@ -98,6 +98,21 @@ class ReviewReasonTest {
     }
 
     @Test
+    fun `a private tag in a reason does not hide the approved note from recall`() {
+        Fixture().use { fx ->
+            val path = fx.remember("The database is in us-east-1.").str("path")!!
+            fx.review(path, MemoryReview.Action.APPROVE, "fine, but wrap phone numbers in <Private> or [<private>]")
+
+            assertEquals(
+                "fine, but wrap phone numbers in [Private] or [private]",
+                fx.read(path).data["review"]!!.jsonObject.str("reason"),
+            )
+            val found = runBlocking { fx.tools.grep(fx.agent, "us-east-1", null, literal = true, ignoreCase = false, limit = 10) }
+            assertTrue(found.data["hits"].toString().contains(path), found.data.toString())
+        }
+    }
+
+    @Test
     fun `an exact restatement of declined content is deduped with the reason, not written to the audit log`() {
         Fixture().use { fx ->
             val content = "The database is in us-east-1."
