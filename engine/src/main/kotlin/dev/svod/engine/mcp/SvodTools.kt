@@ -1009,6 +1009,9 @@ class SvodTools(
                     put("memoryStatus", statusOf(existing.text) ?: st)
                     put("classification", Classification.DUPLICATE.name)
                     put("relatedNote", path); put("confidence", 1.0); putReview(existing.text)
+                    if (dev.svod.engine.memory.MemoryReview.isDeclined(dev.svod.engine.index.MarkdownChunker.parse(existing.text))) {
+                        put("declined", true); put("message", DECLINED_MESSAGE)
+                    }
                 }
             }
 
@@ -1035,6 +1038,20 @@ class SvodTools(
                     put("classification", Classification.DUPLICATE.name)
                     put("relatedNote", dup.path); put("confidence", plan.confidence)
                     put("rationale", plan.rationale)
+                }
+            }
+
+            // Every other plan, a declared supersedes too, would store what a person already declined.
+            classifier.findDeclined(content, t, subject, outcome = result, files = refs, relatedPath = plan.related?.path)?.let { match ->
+                val old = match.candidate.path
+                audit.record(agent.agentId, "remember", "deduped", old, detail = "declined")
+                return ToolResult.ok {
+                    put("status", "deduped"); put("path", old); put("type", t)
+                    put("memoryStatus", "revoked")
+                    put("classification", Classification.DUPLICATE.name)
+                    put("relatedNote", old); put("confidence", match.score)
+                    put("rationale", match.rationale)
+                    put("declined", true); put("message", DECLINED_MESSAGE)
                 }
             }
 
@@ -1546,6 +1563,10 @@ class SvodTools(
         const val SELF_CONTAINMENT_HINT =
             "Write the memory so it reads without this conversation: name the thing instead of a pronoun, use an " +
                 "absolute date, drop references to 'above' or 'this session'. Then remember the rewrite with supersedes=<path>."
+
+        const val DECLINED_MESSAGE =
+            "a person declined this memory; nothing was written. Do not store it again in other words. " +
+                "If it should be kept, ask a person to reopen the note in Memory review."
 
     }
 }

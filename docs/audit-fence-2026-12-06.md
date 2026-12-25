@@ -8,7 +8,7 @@ One premise of the idea needs correcting first: a `promote` MCP tool **already e
 (SvodMcpServer.kt:458, SvodTools.kt:831; MAINTAINER-only in GrantResolver.kt:15, but only for an agent that opts in
 to per-grant roles, GrantResolver.kt:34). It is a file move from `messy/`
 into the curated vault (SvodEngine.kt:257-261), not a status change. And `remember` already stores a `source`
-frontmatter field (SvodTools.kt:1162, read back by MemoryReview.kt:301), but that is free text, not a typed link
+frontmatter field (SvodTools.kt:1179, read back by MemoryReview.kt:301), but that is free text, not a typed link
 from a memory to its source.
 
 ## F1: what already exists
@@ -38,10 +38,10 @@ from a memory to its source.
 - On approval, a provisional procedure revokes the live procedure its `supersedes` names, setting `status: revoked`
   and `superseded_by` in the same commit (MemoryReview.kt:200-220, MemoryReview.kt:233-249).
 - `remember` classifies each new memory as NEW, DUPLICATE, UPDATE, CONTRADICTION or UNCERTAIN
-  (SvodTools.kt:853-858). A caller-declared `supersedes` is an UPDATE (SvodTools.kt:1015-1022); UPDATE links its
-  predecessor and revokes it with `superseded_by` (SvodTools.kt:1130-1136), except that a provisional procedure
+  (SvodTools.kt:853-858). A caller-declared `supersedes` is an UPDATE (SvodTools.kt:1018-1025); UPDATE links its
+  predecessor and revokes it with `superseded_by` (SvodTools.kt:1147-1153), except that a provisional procedure
   only names it until approval (SvodTools.kt:849-850), and CONTRADICTION keeps both notes linked by `contradicts`
-  (SvodTools.kt:1044-1045, SvodTools.kt:1163-1164).
+  (SvodTools.kt:1061-1062, SvodTools.kt:1180-1181).
 - Lint reports `DANGLING_CONTRADICTS` and `UNRESOLVED_CONTRADICTION` (VaultLint.kt:45-62).
 
 **(d) Recall hides retired notes.**
@@ -115,7 +115,7 @@ Repo-side counts measured on 2026-12-06:
 - **No `verify` or `synthesize` tool.** Both greps above return 0, and neither name is in the advertised tools/list
   (the test checks this).
 - **No typed memory-to-source link.** No `source_ref` or `derived_from` field exists (0 hits). The only link is the
-  free-text `source` frontmatter value that `remember` stores (SvodTools.kt:1162) and the review queue shows
+  free-text `source` frontmatter value that `remember` stores (SvodTools.kt:1179) and the review queue shows
   (MemoryReview.kt:301). Nothing checks that it names a note, a commit or a URL.
 - **`promote` is taken.** It is a file move, not a verdict (SvodEngine.kt:257-261). A Part 1 "promote" verdict needs
   another name or must extend `promote`; that is a decision for the owner.
