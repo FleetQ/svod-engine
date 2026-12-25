@@ -19,6 +19,16 @@ class FrontmatterPatchTest {
     }
 
     @Test
+    fun `quotes words YAML would read as another type`() {
+        for (word in listOf("no", "true", "null", "yes", "off")) {
+            val raw = "---\ntype: fact\n# c\ncreated: 2026-09-01T10:00:00Z\n---\nBody\n"
+            val out = patchFrontmatter(raw, mapOf("review_reason" to word), emptySet())
+            assertEquals("---\ntype: fact\n# c\ncreated: 2026-09-01T10:00:00Z\nreview_reason: '$word'\n---\nBody\n", out, word)
+            assertEquals(word, MarkdownChunker.parse(out!!).frontmatter["review_reason"])
+        }
+    }
+
+    @Test
     fun `refuses non-scalar, multi-line, repeated and missing frontmatter`() {
         assertNull(patchFrontmatter("---\nstatus:\n  - provisional\n---\nB", set, emptySet()), "block list")
         assertNull(patchFrontmatter("---\nstatus: [provisional]\n---\nB", set, emptySet()), "flow list")

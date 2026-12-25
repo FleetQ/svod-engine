@@ -105,6 +105,17 @@ curl -X POST http://127.0.0.1:7517/api/v1/memory/review \
 Approve makes the memory `active`. Decline makes it `revoked`. Ask the agent again: `context_pack` now returns
 the approved memory.
 
+You can say why, in an optional `reason` of at most 500 characters. To decline with a reason:
+
+```sh
+curl -X POST http://127.0.0.1:7517/api/v1/memory/review \
+  -H 'Content-Type: application/json' \
+  -d '{"path": "<path from the list>", "action": "decline", "reason": "Staging is reset on Sundays"}'
+```
+
+The reason is stored in the note as `review_reason`. An agent gets it back when it reads the note or remembers
+exactly the same text again.
+
 ## 7. Undo, lint and verify
 
 `undo-agent` and `lint` run with the engine stopped. Stop it first.

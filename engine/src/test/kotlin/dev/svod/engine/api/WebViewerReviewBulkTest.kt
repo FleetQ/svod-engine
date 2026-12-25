@@ -98,9 +98,10 @@ class WebViewerReviewBulkTest {
             "await postReview(path, action, revision)", "[...reviewSelected]", "reviewed.set(path",
             "await loadReview()")
         assertTrue(batch.indexOf("window.confirm(") < batch.indexOf("postReview("), "confirmed before any request")
+        assertContains(batch.substringBefore("window.confirm("), "reviewReasons.get(path)", "Typed reasons that will be discarded")
         assertTrue("Promise.all" !in batch, "one request at a time")
         assertContains(functionBody(js, "async function postReview("), "expectedRevision: revision")
-        assertContains(functionBody(js, "async function act("), "postReview(path, action, revision)")
+        assertContains(functionBody(js, "async function act("), "postReview(path, action, revision, reason)")
         assertContains(js, "reviewSelected.set(li.dataset.path, li.dataset.revision)")
     }
 

@@ -100,7 +100,7 @@ class SvodTools(
         ToolResult.ok {
             put("path", f.path); put("revision", f.revision); put("content", f.text)
             created?.let { put("author", attributionJson(it)) }
-            modified?.let { put("lastModifiedBy", attributionJson(it)) }
+            modified?.let { put("lastModifiedBy", attributionJson(it)) }; putReview(f.text)
         }
     }
 
@@ -1025,7 +1025,7 @@ class SvodTools(
                     put("status", "deduped"); put("path", path); put("type", t)
                     put("memoryStatus", statusOf(existing.text) ?: st)
                     put("classification", Classification.DUPLICATE.name)
-                    put("relatedNote", path); put("confidence", 1.0)
+                    put("relatedNote", path); put("confidence", 1.0); putReview(existing.text)
                 }
             }
 
@@ -1436,11 +1436,20 @@ class SvodTools(
             val text = engine.read(normalized)?.text ?: continue
             if (!dev.svod.engine.memory.MemoryReview.isReviewed(text)) continue
             audit.record(agent.agentId, tool, "denied", path, detail = "reviewed note")
+            val why = dev.svod.engine.memory.MemoryReview.reviewNote(text)?.let { ". Reviewer's reason: ${it.reason}" }.orEmpty()
             return ToolResult.denied(
-                "a person reviewed '$path' and agent '${agent.agentId}' may not change it; ask a person, or have them reopen it in Memory review",
+                "a person reviewed '$path' and agent '${agent.agentId}' may not change it; ask a person, or have them reopen it in Memory review$why",
             )
         }
         return null
+    }
+
+    /** `review: {reason, by, at}` when a person gave a reason for the latest review of the note [text]. */
+    private fun JsonObjectBuilder.putReview(text: String) {
+        val note = dev.svod.engine.memory.MemoryReview.reviewNote(text) ?: return
+        put("review", buildJsonObject {
+            put("reason", note.reason); note.by?.let { put("by", it) }; put("at", note.at)
+        })
     }
 
     /**

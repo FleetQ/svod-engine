@@ -52,6 +52,31 @@ class ObsidianReviewPluginTest {
         }
     }
 
+    @Test
+    fun `a waiting row has an optional reason that is sent only when not blank`() {
+        val row = mainJs.substringAfter("renderRow(item, done) {").substringBefore("openNote(path) {")
+        for (needle in listOf("svod-review-reason", "this.reasons.get(item.path)", "this.reasons.set(item.path")) {
+            assertTrue(needle in row, "renderRow must contain: $needle")
+        }
+        assertTrue("if (reason && reason.trim()) body.reason = reason.trim();" in mainJs)
+        assertTrue("this.reasons.delete(item.path)" in mainJs)
+        val refresh = mainJs.substringAfter("async refresh() {").substringBefore("renderRow(item, done) {")
+        for (needle in listOf("settings.engineUrl", "settings.vaultId", "this.reasons.clear()")) {
+            assertTrue(needle in refresh, "refresh must drop reasons typed for another engine or vault: $needle")
+        }
+        assertTrue(".svod-review-reason" in Files.readString(dir.resolve("styles.css")))
+    }
+
+    @Test
+    fun `the review route accepts a reason`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/x.md"
+            fx.engine.write(path, "---\ntype: fact\nstatus: provisional\n---\nFirst.", null, UI)
+            val r = fx.post("/api/v1/memory/review", """{"path":"$path","action":"decline","reason":"out of date"}""")
+            assertEquals(200, r.statusCode(), r.body())
+        }
+    }
+
     private fun pluginPaths(): List<String> =
         Regex("""["'](/api/v1/[a-z/]+)["']""").findAll(mainJs).map { it.groupValues[1] }.toSet().toList()
 

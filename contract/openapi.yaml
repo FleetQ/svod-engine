@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Svod App API
-  version: 0.43.0
+  version: 0.44.0
   description: >
     Local control + client API for the Svod engine. Binds to 127.0.0.1 by default; a shared
     engine may leave loopback only with TLS, personal keys (`Authorization: Bearer`) and
@@ -1687,6 +1687,8 @@ paths:
         A frontmatter rewrite committed as the calling person; the body is not changed. approve →
         `status: active`, decline → `status: revoked` (both drop `needs-review`), reopen →
         `status: provisional` (the undo of either). Every action stamps `reviewed_at` and `reviewed_by`.
+        Since 0.44.0 an optional `reason` is stored as `review_reason` in the same commit; an action without
+        one removes `review_reason`. A reason longer than 500 characters gets 400.
         Only memory notes (frontmatter `status` or `type`, not under `messy/sessions/`) are reviewable.
         The review queue has no MCP tool. That is a default for agents that follow it, not a security
         boundary: MCP `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter.
@@ -3228,6 +3230,14 @@ components:
         path: { type: string }
         action: { type: string, enum: [approve, decline, reopen] }
         expectedRevision: { type: string, nullable: true, description: "Omitted: the revision read by the engine" }
+        reason:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: >
+            Since 0.44.0. Why the person decided, stored as `review_reason` with control characters and whitespace
+            runs turned into one space, `[[x]]` into `[x]` (it is not a link) and `<private>` into `[private]` (it
+            hides nothing). Blank or omitted removes an earlier `review_reason`.
 
     MemoryReviewResult:
       type: object

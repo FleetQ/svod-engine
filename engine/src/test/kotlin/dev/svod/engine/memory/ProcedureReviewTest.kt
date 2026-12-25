@@ -147,6 +147,20 @@ class ProcedureReviewTest {
     }
 
     @Test
+    fun `an approval reason is stored on the approved version only`() {
+        Fixture().use { fx ->
+            val (v1, v2) = seed(fx)
+            val outcome = runBlocking {
+                MemoryReview.apply(fx.engine, v2, MemoryReview.Action.APPROVE, null, reviewer, "adds the restart step")
+            }
+            assertTrue(outcome is MemoryReview.ReviewOutcome.Written && outcome.outcome is WriteOutcome.Success, outcome.toString())
+            assertEquals("adds the restart step", fx.doc(v2).frontmatter["review_reason"])
+            assertEquals("revoked", fx.doc(v1).status)
+            assertNull(fx.doc(v1).frontmatter["review_reason"])
+        }
+    }
+
+    @Test
     fun `declining the new version leaves the old one active`() {
         Fixture().use { fx ->
             val (v1, v2) = seed(fx)

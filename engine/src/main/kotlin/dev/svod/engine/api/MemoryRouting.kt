@@ -117,7 +117,7 @@ data class MemoryReviewItemDto(
 data class MemoryReviewListDto(val total: Int, val items: List<MemoryReviewItemDto>)
 
 @Serializable
-data class MemoryReviewActionDto(val path: String, val action: String, val expectedRevision: String? = null)
+data class MemoryReviewActionDto(val path: String, val action: String, val expectedRevision: String? = null, val reason: String? = null)
 
 @Serializable
 data class MemoryReviewResultDto(val path: String, val revision: String, val commit: String, val status: String)

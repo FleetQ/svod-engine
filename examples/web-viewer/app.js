@@ -448,10 +448,13 @@
   const reviewItems = new Map(); // path → item, from the last list
   const reviewBusy = new Set(); // paths with a review request in flight
   const reviewSelected = new Map(); // path → the revision listed when it was ticked
+  const reviewReasons = new Map(); // path → the reason typed in its row, not yet sent
   let bulkRunning = false; // a batch is posting; list reloads wait for it
   let bulkSeq = 0; // a new engine or key abandons the running batch
   let openReview = null; // path of the expanded row
   let reviewDetail = null; // { path, revision, node, … } for the text on screen, null until loaded
+  const reviewEdits = new Map(); // path → { revision, text }, unsaved corrections; text is null until typed
+  let reviewEditView = null; // { path, focused, … } to give the editor once it is drawn
   let reviewDetailSeq = 0; // only the latest load may render
   let reviewNotice = ""; // shown in the open row after the memory changed under the reader
 
@@ -563,7 +566,8 @@
     const actions = done
       ? `<button type="button" class="ghost" data-action="reopen" aria-label="Reopen ${esc(it.path)}">Reopen</button>`
       : `<button type="button" data-action="approve" aria-label="Approve ${esc(it.path)}">Approve</button>` +
-        `<button type="button" class="ghost" data-action="decline" aria-label="Decline ${esc(it.path)}">Decline</button>`;
+        `<button type="button" class="ghost" data-action="decline" aria-label="Decline ${esc(it.path)}">Decline</button>` +
+        `<button type="button" class="ghost" data-review-edit aria-label="Edit ${esc(it.path)}">Edit</button>`;
     let toggle = "";
     if (!done) {
       const label = relatedNotes(it).length ? "Read and compare" : "Read in full";
@@ -580,12 +584,17 @@
       (meta.length ? `<div class="muted">${meta.join(" · ")}</div>` : "") +
       (it.contradicts ? `<div class="muted link">contradicts <span class="mono">${esc(it.contradicts)}</span></div>` : "") +
       (it.supersedes ? `<div class="muted link">supersedes <span class="mono">${esc(it.supersedes)}</span></div>` : "") +
+      (done ? "" : `<input type="text" class="review-reason" data-review-reason maxlength="500" ` +
+        `placeholder="Reason (optional)" aria-label="Reason for ${esc(it.path)}, optional">`) +
       `<div class="review-actions">${actions}${toggle}</div>`;
+    const reason = li.querySelector("[data-review-reason]");
+    if (reason) reason.value = reviewReasons.get(it.path) || "";
     const box = li.querySelector("[data-review-select]");
     if (box) {
       box.checked = reviewSelected.has(it.path);
       box.disabled = bulkRunning;
     }
+    if (!done) syncReviewButtons(li);
     return li;
   }
 
@@ -638,13 +647,75 @@
   }
 
   // Approve and Decline on an open row need the listed revision to be the one whose text is on screen.
+  // An unsaved correction also holds back a plain Approve, which would approve the uncorrected text.
   function syncReviewButtons(li) {
     const path = li.dataset.path;
     const shown = openReview !== path ||
       (reviewDetail !== null && reviewDetail.revision === li.dataset.revision);
+    const busy = reviewBusy.has(path) || bulkRunning;
     li.querySelectorAll(".review-actions button[data-action]").forEach((b) => {
-      b.disabled = !shown || reviewBusy.has(path) || bulkRunning;
+      const held = b.dataset.action === "approve" && reviewEdits.has(path);
+      b.disabled = !shown || busy || held;
+      b.title = held ? "Save or cancel your correction first" : "";
     });
+    li.querySelectorAll("[data-review-edit]").forEach((b) => { b.disabled = busy; });
+    const locked = !shown || busy;
+    li.querySelectorAll(".review-edit button").forEach((b) => { b.disabled = locked; });
+    li.querySelectorAll(".review-edit textarea").forEach((t) => { t.readOnly = locked; });
+  }
+
+  // A textarea holds \n line endings only.
+  const plainLines = (s) => s.replace(/\r\n?/g, "\n");
+
+  // The frontmatter block (FRONTMATTER_BLOCK in MemoryReview.kt) and what follows it. Only the body is
+  // edited: a typo in the YAML header would drop the note from the queue.
+  function splitNote(content) {
+    const m = content.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/);
+    const head = m ? m[0] : "";
+    return { head, body: content.slice(head.length) };
+  }
+
+  function placeReviewEditor(edit, view) {
+    if (view.height !== undefined) edit.style.height = view.height;
+    if (view.focused) edit.focus({ preventScroll: true });
+    if (view.start !== undefined) edit.setSelectionRange(view.start, view.end);
+    if (view.top !== undefined) edit.scrollTop = view.top;
+  }
+
+  // DOM calls and textContent only: note text is untrusted.
+  function showReviewEditor(node, proposal) {
+    const path = proposal.path;
+    let box = node.querySelector(".review-edit");
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "review-edit";
+      const edit = document.createElement("textarea");
+      edit.className = "merge-edit";
+      edit.spellcheck = false;
+      edit.setAttribute("aria-label", "Corrected text for " + path);
+      edit.value = reviewEdits.get(path).text ?? splitNote(proposal.content).body;
+      edit.addEventListener("input", () => {
+        const entry = reviewEdits.get(path);
+        if (entry) entry.text = edit.value;
+      });
+      const actions = document.createElement("div");
+      actions.className = "review-actions";
+      for (const [action, label, style] of [["save", "Save and approve", ""], ["cancel", "Cancel", "ghost"]]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = style;
+        b.dataset.editAction = action;
+        b.setAttribute("aria-label", `${label} ${path}`);
+        b.textContent = label;
+        actions.append(b);
+      }
+      box.append(edit, actions);
+      node.append(box);
+    }
+    if (reviewEditView && reviewEditView.path === path) {
+      placeReviewEditor(box.querySelector("textarea"), reviewEditView);
+      reviewEditView = null;
+    }
   }
 
   function markOpen(li) {
@@ -667,6 +738,13 @@
   function closeReviewRow() {
     const li = openReview && reviewRowFor(openReview);
     const it = openReview && reviewItems.get(openReview);
+    // Keep a real correction for the next open; drop an editor nothing was changed in.
+    const edit = openReview && reviewEdits.get(openReview);
+    if (edit && (edit.text === null ||
+        (reviewDetail && edit.text === plainLines(splitNote(reviewDetail.proposal.content).body)))) {
+      reviewEdits.delete(openReview);
+    }
+    reviewEditView = null;
     openReview = null;
     reviewDetail = null;
     reviewNotice = "";
@@ -743,6 +821,9 @@
     const panes = detail.node.querySelectorAll("pre");
     panes.forEach((p, i) => { p.scrollTop = view.pres[i] || 0; });
     if (focused >= 0) panes[focused]?.focus({ preventScroll: true });
+    const edit = detail.node.querySelector(".review-edit textarea");
+    if (edit && view.edit) placeReviewEditor(edit, view.edit);
+    if (view.inside?.isConnected) view.inside.focus({ preventScroll: true });
   }
 
   // Which lines differ, by a line LCS between the common start and end. null when too long to compare.
@@ -821,6 +902,7 @@
   }
 
   function renderReviewDetail(node, proposal, related, notice) {
+    const live = node.querySelector(".review-edit"); // a redraw of the same revision keeps the textarea
     node.textContent = "";
     const say = (text) => {
       const line = document.createElement("div");
@@ -849,21 +931,42 @@
     if (tooLong) say("Too long to mark the changed lines.");
     grid.append(proposed);
     node.append(grid);
+    const entry = reviewEdits.get(proposal.path);
+    if (proposal.status === 200 && entry) {
+      if (entry.text !== null && entry.revision !== proposal.revision) {
+        say("The memory changed since you started correcting it; your correction is kept. " +
+          "Check it against the new text before saving.");
+      }
+      entry.revision = proposal.revision;
+      if (live) node.append(live);
+      showReviewEditor(node, proposal);
+    }
   }
 
   // What a redraw of the list would lose: scroll positions and the focused control in the open row.
   function reviewView() {
-    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null, pick: null };
+    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null, pick: null, reason: null };
     const focused = document.activeElement;
+    if (focused && reviewList.contains(focused) && focused.matches("[data-review-reason]")) {
+      view.reason = { path: focused.closest(".review-item").dataset.path, start: focused.selectionStart, end: focused.selectionEnd };
+    }
     if (focused && reviewList.contains(focused) && focused.matches("[data-review-select]")) {
       view.pick = focused.closest(".review-item").dataset.path;
     }
     const li = reviewList.querySelector(".review-item.open");
     if (!li) return view;
     view.pres = [...li.querySelectorAll(".review-detail pre")].map((p) => p.scrollTop);
+    const edit = li.querySelector(".review-edit textarea");
+    if (edit) {
+      view.edit = { focused: focused === edit, start: edit.selectionStart, end: edit.selectionEnd,
+        top: edit.scrollTop, height: edit.style.height };
+    }
     if (focused && li.contains(focused)) {
       if (focused.closest(".review-detail")) view.inside = focused;
-      else if (!view.pick) view.button = focused.dataset.action ? `[data-action="${focused.dataset.action}"]` : "[data-review-toggle]";
+      else if (!view.pick && !view.reason) {
+        view.button = focused.dataset.action ? `[data-action="${focused.dataset.action}"]`
+          : focused.matches("[data-review-edit]") ? "[data-review-edit]" : "[data-review-toggle]";
+      }
     }
     return view;
   }
@@ -877,26 +980,36 @@
         li.append(reviewDetail.node);
         syncReviewButtons(li);
         li.querySelectorAll(".review-detail pre").forEach((p, i) => { p.scrollTop = view.pres[i] || 0; });
+        const edit = li.querySelector(".review-edit textarea");
+        if (edit && view.edit) placeReviewEditor(edit, view.edit);
         refreshRelatedNotes(it);
       } else {
         if (reviewDetail) {
           reviewNotice = "This memory changed while you were reading it; the new version is shown below.";
           reviewMsg.textContent = reviewNotice;
         }
+        // The editor is drawn again once the new text has loaded.
+        if (view.edit) reviewEditView = { ...view.edit, path: openReview };
         openReviewRow(li, it);
       }
       const focus = view.inside || (view.button && li.querySelector(view.button));
       if (focus && focus.isConnected) focus.focus({ preventScroll: true });
     }
     if (view.pick) reviewRowFor(view.pick)?.querySelector("[data-review-select]")?.focus({ preventScroll: true });
+    const reason = view.reason && reviewRowFor(view.reason.path)?.querySelector("[data-review-reason]");
+    if (reason) {
+      reason.focus({ preventScroll: true });
+      reason.setSelectionRange(view.reason.start, view.reason.end);
+    }
     reviewList.scrollTop = view.top;
   }
 
-  async function postReview(path, action, revision) {
+  async function postReview(path, action, revision, reason) {
     return api(`${base}/api/v1/memory/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, action, expectedRevision: revision }),
+      // Only when typed: an engine before contract 0.44.0 rejects the unknown key.
+      body: JSON.stringify({ path, action, expectedRevision: revision, ...(reason && reason.trim() ? { reason: reason.trim() } : {}) }),
     });
   }
 
@@ -921,6 +1034,13 @@
   async function actOnSelected(action) {
     if (bulkRunning || reviewBusy.size || !reviewSelected.size) return;
     const picked = new Map([...reviewSelected].map(([path, revision]) => [path, { revision, item: reviewItems.get(path) }]));
+    // Like a row's own Approve: never approve the uncorrected text while a correction is unsaved.
+    const held = action === "approve" ? [...picked.keys()].filter((path) => reviewEdits.has(path)) : [];
+    if (held.length) {
+      reviewMsg.textContent = `Nothing was approved. Save or cancel the open correction first, or untick: ` +
+        held.slice(0, 5).join(", ") + (held.length > 5 ? ` and ${held.length - 5} more.` : ".");
+      return;
+    }
     const items = [...picked.values()].map((p) => p.item);
     const flagged = items.filter((it) => !bulkEligible(it)).length;
     const replacing = action === "approve" ? items.filter((it) => it.supersedes).length : 0;
@@ -928,6 +1048,11 @@
       `${picked.size === 1 ? "memory" : "memories"}? Each is saved as its own commit.`;
     if (flagged) question += ` Flagged or contradicting: ${flagged}.`;
     if (replacing) question += ` Superseding another memory: ${replacing}.`;
+    // A batch sends no reasons and a decided row's draft is dropped, so say so before that happens.
+    const drafts = [...picked.keys()].filter((path) => (reviewReasons.get(path) || "").trim()).length;
+    if (drafts) question += ` Typed reasons that will be discarded, not saved: ${drafts}.`;
+    const corrections = [...picked.keys()].filter((path) => (reviewEdits.get(path)?.text ?? null) !== null).length;
+    if (corrections) question += ` Unsaved corrections that will be discarded: ${corrections}.`;
     if (!window.confirm(question)) return;
 
     const order = reviewOrder([...picked.keys()]);
@@ -958,6 +1083,8 @@
         }
         if (r.ok) {
           reviewed.set(path, { item, status: j.status, revision: j.revision });
+          reviewReasons.delete(path);
+          reviewEdits.delete(path);
           succeeded++;
         } else if (r.status === 409) {
           changed.push(path);
@@ -991,23 +1118,28 @@
     if (document.activeElement === document.body) $("reviewRefresh").focus();
   }
 
-  async function act(path, action, revision, item) {
+  async function act(path, action, revision, item, reason) {
     const row = reviewRowFor(path);
     const buttons = row ? row.querySelectorAll(".review-actions button") : [];
     buttons.forEach((b) => { b.disabled = true; });
     reviewBusy.add(path);
+    if (row) syncReviewButtons(row); // locks an open editor: text typed now would be lost
     syncReviewBulk();
     reviewMsg.textContent = `${action} ${path}…`;
+    let ok = false;
     try {
-      const r = await postReview(path, action, revision);
+      const r = await postReview(path, action, revision, reason);
       // Decided or changed: untick it here, so the reload keeps this action's message.
       if (r.ok || r.status === 409) reviewSelected.delete(path);
       if (r.ok) {
+        reviewReasons.delete(path);
         const j = await r.json();
         if (openReview === path) closeReviewRow();
         if (action === "reopen") reviewed.delete(path);
         else reviewed.set(path, { item: item || { path, title: path }, status: j.status, revision: j.revision });
         reviewMsg.textContent = `${path} → ${j.status}`;
+        reviewEdits.delete(path);
+        ok = true;
       } else if (r.status === 409) {
         let j = null;
         try { j = await r.json(); } catch (_) {}
@@ -1026,9 +1158,109 @@
     reviewBusy.delete(path);
     syncReviewBulk();
     await loadReview();
+    // A failed list reload redraws nothing: unlock the editor here.
+    const drawn = reviewRowFor(path);
+    if (drawn) syncReviewButtons(drawn);
+    return ok;
+  }
+
+  // Save the corrected body over the shown revision, then approve exactly the revision the save
+  // returned: a write in between makes the approval a 409.
+  async function saveAndApprove(path) {
+    const entry = reviewEdits.get(path);
+    const item = reviewItems.get(path);
+    if (!entry || !item || bulkRunning || reviewBusy.has(path)) return;
+    if (openReview !== path || !reviewDetail || reviewDetail.revision !== item.revision) return;
+    const { revision, content } = reviewDetail.proposal;
+    const { head, body } = splitNote(content);
+    const text = entry.text ?? plainLines(body);
+    if (!text.trim()) {
+      reviewMsg.textContent = "A memory cannot be saved blank. Decline it instead.";
+      return;
+    }
+    if (text === plainLines(body)) {
+      await act(path, "approve", revision, item, reviewReasons.get(path));
+      return;
+    }
+    const next = body.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text;
+    const sync = () => {
+      syncReviewBulk();
+      const row = reviewRowFor(path);
+      if (row) syncReviewButtons(row);
+    };
+    const engine = base;
+    reviewBusy.add(path);
+    sync();
+    reviewMsg.textContent = `saving ${path}…`;
+    let saved = null;
+    let failure = "";
+    try {
+      const r = await api(`${base}/api/v1/file?path=${encodeURIComponent(path)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: head + next, expectedRevision: revision }),
+      });
+      if (r.ok) {
+        saved = (await r.json()).revision;
+      } else if (r.status === 409) {
+        failure = `${path} changed since you loaded it; your correction is kept and the list is reloading`;
+      } else if (r.status === 401 || r.status === 403) {
+        failure = "This engine needs a writer or admin to review memories.";
+      } else {
+        failure = await errorText(r, "save failed");
+      }
+    } catch (err) {
+      failure = `save failed: ${err}`;
+    }
+    reviewBusy.delete(path);
+    // The engine was switched mid-request: never approve on the new one.
+    if (base !== engine) return;
+    if (saved === null) {
+      await loadReview();
+      sync();
+      reviewMsg.textContent = failure;
+      return;
+    }
+    reviewEdits.delete(path);
+    // The ticked revision is gone; untick it here, so the reload keeps the approval's message.
+    reviewSelected.delete(path);
+    // Closed first, so the reload does not report the reviewer's own save as a change under them.
+    if (openReview === path) closeReviewRow();
+    if (!await act(path, "approve", saved, item, reviewReasons.get(path))) {
+      reviewMsg.textContent = "Your correction is saved but not approved: " + reviewMsg.textContent;
+    }
   }
 
   reviewList.addEventListener("click", (ev) => {
+    const editBtn = ev.target.closest("button[data-review-edit]");
+    if (editBtn) {
+      const row = editBtn.closest(".review-item");
+      const path = row.dataset.path;
+      const it = reviewItems.get(path);
+      if (!it) return;
+      if (openReview !== path) closeReviewRow();
+      if (!reviewEdits.has(path)) reviewEdits.set(path, { revision: it.revision, text: null });
+      reviewEditView = { path, focused: true };
+      if (openReview !== path) openReviewRow(row, it);
+      else if (reviewDetail) showReviewEditor(reviewDetail.node, reviewDetail.proposal);
+      syncReviewButtons(row);
+      return;
+    }
+    const editAction = ev.target.closest("button[data-edit-action]");
+    if (editAction) {
+      const row = editAction.closest(".review-item");
+      const path = row.dataset.path;
+      if (editAction.dataset.editAction === "save") {
+        saveAndApprove(path);
+        return;
+      }
+      reviewEdits.delete(path);
+      row.querySelector(".review-edit").remove();
+      syncReviewButtons(row);
+      row.querySelector("[data-review-edit]").focus();
+      return;
+    }
+
     const toggle = ev.target.closest("button[data-review-toggle]");
     if (toggle) {
       const row = toggle.closest(".review-item");
@@ -1046,7 +1278,12 @@
     // Keep the listed item so an acted-on row can still be drawn after it leaves the queue.
     const item = done ? done.item : reviewItems.get(path);
     const revision = openReview === path && reviewDetail ? reviewDetail.revision : li.dataset.revision;
-    act(path, btn.dataset.action, revision, item);
+    act(path, btn.dataset.action, revision, item, done ? "" : reviewReasons.get(path));
+  });
+
+  reviewList.addEventListener("input", (ev) => {
+    const input = ev.target.closest("input[data-review-reason]");
+    if (input) reviewReasons.set(input.closest(".review-item").dataset.path, input.value);
   });
 
   reviewList.addEventListener("change", (ev) => {
@@ -1665,10 +1902,14 @@
     openReview = null; // its text belongs to the previous engine or key
     reviewDetail = null;
     reviewNotice = "";
+    reviewEditView = null;
+    // Typed corrections stay: a rejected key or a reconnect must not lose them. Untouched editors go.
+    for (const [path, entry] of [...reviewEdits]) if (entry.text === null) reviewEdits.delete(path);
     reviewDetailSeq++;
     bulkSeq++;
     bulkRunning = false;
     reviewSelected.clear();
+    reviewReasons.clear();
     syncReviewBulk();
     conflictItems.clear();
     $("reviewCount").textContent = "";
@@ -1747,6 +1988,7 @@
     conflictMsg.textContent = ""; // the open merge editor and its draft belong to the previous engine
     openConflict = null;
     conflictDrafts.clear();
+    reviewEdits.clear();
     trashMsg.textContent = "";
     auditMsg.textContent = "";
     // Its rows too: a resolve clicked on one would be sent to the new engine. A list request still
