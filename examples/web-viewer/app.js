@@ -297,6 +297,8 @@
   let searchSeq = 0;
   // Whether revoked, superseded, expired and provisional notes are shown; for the current search only.
   let showHidden = false;
+  // The search the status line and results describe. The form may since hold unsubmitted edits.
+  let currentSearch = null;
 
   // Replacing the status text removes a clicked button: put dropped focus back, unless the person moved it.
   function restoreSearchFocus(hadFocus) {
@@ -304,16 +306,24 @@
     (searchStatus.querySelector("button") || $("searchQuery")).focus();
   }
 
-  async function runSearch(e) {
+  // `repeat` runs the current search again instead of reading the form.
+  async function runSearch(e, repeat) {
     if (e) {
       e.preventDefault();
       showHidden = false;
     }
     const seq = ++searchSeq;
-    const q = $("searchQuery").value.trim();
-    const mode = $("searchMode").value;
-    const tags = splitTags($("searchTags").value);
-    const pathPrefix = $("searchPath").value.trim();
+    const search = repeat && currentSearch ? currentSearch : {
+      q: $("searchQuery").value.trim(),
+      mode: $("searchMode").value,
+      tags: splitTags($("searchTags").value),
+      pathPrefix: $("searchPath").value.trim(),
+    };
+    // Another query or filter is a new search, however it was started; another mode alone is not.
+    const target = (s) => JSON.stringify([s.q, s.tags, s.pathPrefix]);
+    if (currentSearch && target(search) !== target(currentSearch)) showHidden = false;
+    currentSearch = search;
+    const { q, mode, tags, pathPrefix } = search;
     if (!q && !tags.length && !pathPrefix) {
       searchStatus.textContent = "type a query or pick a tag";
       searchResults.innerHTML = "";
@@ -370,13 +380,13 @@
       const reasons = withheld.map(([reason, n]) => `${n} ${reason}`).join(", ");
       searchStatus.append(` · ${hidden} hidden (${reasons}) `, linkButton("Show hidden", () => {
         showHidden = true;
-        runSearch();
+        runSearch(null, true);
       }));
     }
     if (withHidden) {
       searchStatus.append(" · including hidden notes ", linkButton("Hide them", () => {
         showHidden = false;
-        runSearch();
+        runSearch(null, true);
       }));
     }
     searchResults.innerHTML = "";

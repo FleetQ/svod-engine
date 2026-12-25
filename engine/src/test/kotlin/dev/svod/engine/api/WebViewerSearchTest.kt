@@ -125,6 +125,25 @@ class WebViewerSearchTest {
     }
 
     @Test
+    fun `the hidden toggle repeats the shown search and does not carry over to an edited one`() {
+        serve().use { fx ->
+            val js = fx.get("/app.js").body()
+            val run = section(js, "async function runSearch", "function renderResults")
+            assertTrue(run.contains("repeat && currentSearch ? currentSearch : {"), "a repeat does not read the form")
+            assertTrue(
+                run.contains("if (currentSearch && target(search) !== target(currentSearch)) showHidden = false;"),
+                "another query or filter starts with the default view",
+            )
+
+            val render = section(js, "function renderResults", "async function openNote")
+            for (value in listOf("true", "false")) assertTrue(
+                Regex("""showHidden = $value;\s*runSearch\(null, true\);""").containsMatchIn(render),
+                "the button that sets showHidden to $value repeats the shown search",
+            )
+        }
+    }
+
+    @Test
     fun `the API answers the viewer's show-hidden search`() = runBlocking {
         serve().use { fx ->
             fx.engine.write("memory/fact/live.md", "---\ntype: fact\nstatus: active\n---\nhiddenneedle current", null, UI)
