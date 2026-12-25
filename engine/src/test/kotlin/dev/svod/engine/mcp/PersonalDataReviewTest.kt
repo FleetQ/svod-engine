@@ -97,7 +97,9 @@ class PersonalDataReviewTest {
                     fx.tools.remember(fx.agent, "The new value of item $i is four.", "fact", null, null, null, null, null, supersedes = path)
                 }
                 assertEquals("revoked", fx.status(path))
-                assertTrue("---\n$block\n---\nOld value $i." in fx.text(path), fx.text(path))
+                // A heading is a YAML comment, so the new keys go into its own block; the others stay whole below a new one.
+                val kept = if (block.startsWith("#")) "---\n$block\n" else "---\n$block\n---\nOld value $i."
+                assertTrue(kept in fx.text(path) && "Old value $i." in fx.text(path), fx.text(path))
             }
         }
     }
