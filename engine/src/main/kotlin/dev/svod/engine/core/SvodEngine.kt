@@ -196,6 +196,12 @@ class SvodEngine private constructor(
     suspend fun latestCommits(paths: Collection<String>): Map<String, CommitInfo> =
         actor.submit { git.latestCommits(paths.map { VaultPath.of(it).value }) }
 
+    /** Every path [commit] changed. See [GitRepo.changedPaths]. */
+    suspend fun changedPaths(commit: String): List<String> = actor.submit { git.changedPaths(commit) }
+
+    /** The current, or for a removed path the last, content of each of [paths]. See [GitRepo.lastContents]. */
+    suspend fun lastContents(paths: Collection<String>): Map<String, ByteArray> = actor.submit { git.lastContents(paths) }
+
     /**
      * Vault-wide change feed, newest first: commits from HEAD (or older than [before]) back to [since]
      * (a commit id/ref, or an ISO instant/date), at most [max] (1..200). Bad input is [IllegalArgumentException].

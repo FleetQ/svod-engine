@@ -1158,7 +1158,9 @@ class SvodTools(
         fm["status"] = "revoked"
         fm["superseded_by"] = newPath
         if (parsed.private) fm.putIfAbsent("private", true) // unreadable frontmatter: the map is empty
-        return frontmatterFences(fm) + parsed.body.trimStart('\n')
+        // A block without readable keys is kept below the new header, as in [markProvisional].
+        val rest = if (parsed.frontmatter.isEmpty()) oldText else parsed.body
+        return frontmatterFences(fm) + rest.trimStart('\n')
     }
 
     private fun buildMemoryNote(

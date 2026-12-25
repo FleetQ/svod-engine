@@ -29,7 +29,7 @@ import java.nio.charset.StandardCharsets.UTF_8
  *   cleanly. Duplicate headings, a section deleted on one side and changed on the other, a base
  *   section missing from both sides (e.g. its heading renamed or demoted on one side while the other
  *   side deleted it), sections reordered on theirs side (the merge keeps ours' order), and
- *   overlapping edits inside one section stay conflicts. A note whose frontmatter fails to parse on
+ *   overlapping edits inside one section stay conflicts. A note whose frontmatter is not a YAML map on
  *   any side, or one created on both sides with no common base, gets no section retry (line merge
  *   only, as before).
  *
@@ -66,8 +66,12 @@ object FrontmatterMerge {
         val head = if (mergedFm == null || mergedFm.isEmpty()) "" else serializeFrontmatter(mergedFm)
         val merged = head + mergedBody
         // An unreadable block is body text here, so a new header above it would make a private note public.
-        if ((MarkdownChunker.isPrivateByLineOnly(ours) || MarkdownChunker.isPrivateByLineOnly(theirs)) && !MarkdownChunker.isPrivateNote(merged)) {
-            return Outcome.Conflict(listOf("the frontmatter of a private note is not valid YAML"), base ?: "", ours, theirs)
+        fun privateAsBody(text: String, doc: Doc) =
+            MarkdownChunker.isPrivateByLineOnly(text) || (doc.malformedFm && MarkdownChunker.isPrivateNote(text))
+        // Each side may also drop a different spelling of the key (`private`, `Private`) and still be private itself.
+        val bothPrivate = MarkdownChunker.isPrivateNote(ours) && MarkdownChunker.isPrivateNote(theirs)
+        if ((bothPrivate || privateAsBody(ours, o) || privateAsBody(theirs, t)) && !MarkdownChunker.isPrivateNote(merged)) {
+            return Outcome.Conflict(listOf("the frontmatter of a private note cannot be merged by key"), base ?: "", ours, theirs)
         }
         return Outcome.Merged(merged)
     }
@@ -284,12 +288,16 @@ object FrontmatterMerge {
             @Suppress("UNCHECKED_CAST")
             fun parse(text: String): Doc {
                 val m = FENCE.find(text) ?: return Doc(null, text)
+                val block = m.groupValues[1]
                 val fm = try {
-                    (yaml().load<Any?>(m.groupValues[1]) as? Map<String, Any?>) ?: emptyMap()
+                    if (block.isBlank()) emptyMap<String, Any?>() else yaml().load<Any?>(block)
                 } catch (_: Exception) {
-                    return Doc(null, text, malformedFm = true) // malformed frontmatter → treat whole thing as body
+                    null
                 }
-                return Doc(fm, text.substring(m.range.last + 1))
+                // Malformed, or valid YAML that is not a map with text keys (a plain line, a list, only a heading,
+                // which YAML reads as a comment) → treat whole thing as body
+                if (fm !is Map<*, *> || fm.keys.any { it !is String }) return Doc(null, text, malformedFm = true)
+                return Doc(fm as Map<String, Any?>, text.substring(m.range.last + 1))
             }
         }
     }

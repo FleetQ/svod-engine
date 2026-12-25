@@ -79,6 +79,9 @@ class IndexService(
     private val reader = GitReader(root)
     private val metaFile = indexDir.resolve("meta.json")
 
+    // Read before anything can save the metadata: a commit synced before boot would replace the damaged file.
+    private val metaDamaged = runCatching { IndexMeta.isDamaged(metaFile) }.getOrDefault(false)
+
     // Read before anything can save the metadata, and raised only by [keywordCatchUp] after its check: a
     // commit synced before that must not record the check as done.
     @Volatile
@@ -184,6 +187,10 @@ class IndexService(
                 meta.embeddingModel, meta.embeddingDim, meta.schemaVersion,
                 emb.model, emb.knownDim(), schemaVersion, incompatibilityReason(meta, emb),
             )
+            exec.submit { index.deleteAll() }.get()
+        } else if (metaDamaged) {
+            // Vectors of an unknown model could be searched with the wrong one without any error.
+            log.warn("full re-embed: the index metadata {} is damaged, so the index is built again from git", metaFile)
             exec.submit { index.deleteAll() }.get()
         }
         keywordCatchUp()

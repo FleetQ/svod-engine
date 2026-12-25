@@ -61,11 +61,21 @@ data class IndexMeta(
         const val SCHEMA_VERSION = 1
 
         /** Raise when [MarkdownChunker.isPrivateNote] starts to hide notes it did not hide before. */
-        const val PRIVACY_RULE = 2
+        const val PRIVACY_RULE = 3
         private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
-        fun load(file: Path): IndexMeta? =
-            if (Files.isRegularFile(file)) json.decodeFromString(serializer(), Files.readString(file)) else null
+        /** Null when [file] is missing or its content is not index metadata (see [isDamaged]). */
+        fun load(file: Path): IndexMeta? {
+            if (!Files.isRegularFile(file)) return null
+            return try {
+                json.decodeFromString(serializer(), String(Files.readAllBytes(file), Charsets.UTF_8))
+            } catch (_: IllegalArgumentException) { // SerializationException included
+                null
+            }
+        }
+
+        /** The file is there but says nothing about which model and prefix built the vectors beside it. */
+        fun isDamaged(file: Path): Boolean = Files.isRegularFile(file) && load(file) == null
 
         // Atomic (temp file + rename): the background embedder swap rewrites this file while API requests read
         // it (indexedDim), and a truncate-then-write let a reader see an empty file (JsonDecodingException).
