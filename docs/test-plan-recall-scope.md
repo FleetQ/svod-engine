@@ -1,5 +1,7 @@
 # Test plan: finding notes in a growing vault
 
+Result: PASS 2026-12-25
+
 | # | Case | Test |
 |---|---|---|
 | S1 | A subject close by name or by text is named; an unrelated or already used one is not, also when the note using it is not among the nearest; private text neither matches nor shows | `MemoryClassificationTest` |
