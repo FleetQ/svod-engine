@@ -3,7 +3,9 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.45.0, unchanged)
+## v1.39.1 — 2026-12-25 (App API contract 0.45.0, unchanged)
+
+Two fixes that keep `private: true` notes out of places where they could still show up.
 
 ### Fixed
 
