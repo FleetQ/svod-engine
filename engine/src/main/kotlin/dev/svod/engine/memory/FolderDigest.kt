@@ -25,6 +25,7 @@ object FolderDigest {
     private const val INDEX = "index.md"
     private const val LOG = "log.md"
     private const val MESSAGE_PREFIX = "digest: "
+    private const val HIDDEN_SUBJECT = "changes that include a private note"
     private val DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC)
     private val MINUTE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneOffset.UTC)
 
@@ -129,6 +130,8 @@ object FolderDigest {
      *
      * [CommitInfo] carries no file list, so "touched only the digest files" means: in the history of index.md or
      * log.md and in the history of no other file now in the folder ([others]).
+     *
+     * The rest goes through [hidePrivate], inside the same window.
      */
     private suspend fun logCommits(
         engine: SvodEngine,
@@ -139,6 +142,7 @@ object FolderDigest {
         maxLog: Int,
     ): List<CommitInfo> {
         var fetch = maxLog
+        val private = HashMap<String, Boolean>()
         while (true) {
             val commits = engine.history(folder, fetch)
             // Every commit inside this window that touched a path is inside that path's newest `fetch` commits.
@@ -150,9 +154,36 @@ object FolderDigest {
                 if (digestOnly.isEmpty()) break
                 engine.history(p, fetch).forEach { digestOnly.remove(it.commit) }
             }
-            val kept = commits.filter { !isDigestCommit(it) && it.commit !in digestOnly }
+            val kept = hidePrivate(engine, folder, commits.filter { !isDigestCommit(it) && it.commit !in digestOnly }, setOf(indexPath, logPath), private)
             if (kept.size >= maxLog || commits.size < fetch) return kept.take(maxLog)
             fetch = if (fetch > Int.MAX_VALUE / 2) Int.MAX_VALUE else fetch * 2
+        }
+    }
+
+    /**
+     * A commit subject names the paths it touched ("write: proj/x.md"), and log.md is an ordinary note that search
+     * returns. So a commit whose only notes in [folder] are private is left out, and one that also changed other
+     * files there keeps its line without the subject. A removed note counts by its last content, and one whose
+     * last content cannot be read counts as private. A name a note had only while it was public stays.
+     */
+    private suspend fun hidePrivate(
+        engine: SvodEngine,
+        folder: String,
+        commits: List<CommitInfo>,
+        digestFiles: Set<String>,
+        known: MutableMap<String, Boolean>,
+    ): List<CommitInfo> {
+        val touched = commits.associate { it.commit to engine.changedPaths(it.commit) }
+        val unknown = touched.values.flatten().filterTo(HashSet()) { it.endsWith(".md") && it !in known }
+        val contents = engine.lastContents(unknown)
+        for (p in unknown) known[p] = contents[p]?.let { MarkdownChunker.isPrivateNote(String(it, Charsets.UTF_8)) } ?: true
+        return commits.mapNotNull { c ->
+            val paths = touched.getValue(c.commit)
+            when {
+                paths.none { known[it] == true } -> c
+                paths.all { known[it] == true || it in digestFiles || !it.startsWith("$folder/") } -> null
+                else -> c.copy(message = HIDDEN_SUBJECT)
+            }
         }
     }
 

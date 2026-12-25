@@ -149,6 +149,31 @@ class RecallExclusionTest {
     }
 
     @Test
+    fun `damaged index metadata rebuilds the index instead of stopping the start`() {
+        IndexFixture.create().use { fx ->
+            runBlocking { fx.seed("notes/pub.md", "# Pub\ncommon visible") }
+            val meta = fx.indexDir.resolve("meta.json")
+            val embedder = FakeEmbedder("f")
+            fun boot() = fx.newIndex(embedder).use { idx ->
+                assertTrue(idx.keywordReady())
+                paths(idx.search(SearchQuery("common", limit = 50)))
+            }
+            assertEquals(setOf("notes/pub.md"), boot())
+            val good = Files.readAllBytes(meta)
+            val embedded = embedder.passageCalls.get()
+            boot()
+            assertEquals(embedded, embedder.passageCalls.get(), "a readable file keeps the vectors")
+            for (bad in listOf(ByteArray(0), good.copyOf(good.size / 2), "[]".toByteArray(), "{}".toByteArray(), ByteArray(64), byteArrayOf(-1, -2, -3))) {
+                Files.write(meta, bad)
+                val before = embedder.passageCalls.get()
+                assertEquals(setOf("notes/pub.md"), boot())
+                assertEquals(String(good), Files.readString(meta))
+                assertTrue(embedder.passageCalls.get() > before, "vectors of an unknown model are not reused")
+            }
+        }
+    }
+
+    @Test
     fun `a git object that cannot be read does not stop the one-time privacy check`() {
         IndexFixture.create().use { fx ->
             runBlocking {

@@ -189,6 +189,18 @@ class FrontmatterMergeTest {
     }
 
     @Test
+    fun `a block that is valid YAML without keys survives a two-sided merge`() {
+        for (block in listOf("---\njust a line\n---\n", "---\n- a\n- b\n---\n")) {
+            val base = block + "one\ntwo\nthree\nfour\nfive\n"
+            val both = merged(FrontmatterMerge.merge(base, base.replace("one", "ONE"), base.replace("five", "FIVE")))
+            kotlin.test.assertEquals(block + "ONE\ntwo\nthree\nfour\nFIVE\n", both)
+            val tagged = "---\ntags: [n]\n---\n"
+            val headed = merged(FrontmatterMerge.merge(base, tagged + base, base.replace("five", "FIVE")))
+            assertTrue(block in headed && "FIVE" in headed && MarkdownChunker.parse(headed).tags == listOf("n"), headed)
+        }
+    }
+
+    @Test
     fun `duplicate headings fall back to the line-merge conflict`() {
         val base = "## A\nx\n## A\ny\n"
         val ours = base + "## B\nb\n"

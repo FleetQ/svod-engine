@@ -29,7 +29,7 @@ import java.nio.charset.StandardCharsets.UTF_8
  *   cleanly. Duplicate headings, a section deleted on one side and changed on the other, a base
  *   section missing from both sides (e.g. its heading renamed or demoted on one side while the other
  *   side deleted it), sections reordered on theirs side (the merge keeps ours' order), and
- *   overlapping edits inside one section stay conflicts. A note whose frontmatter fails to parse on
+ *   overlapping edits inside one section stay conflicts. A note whose frontmatter is not a YAML map on
  *   any side, or one created on both sides with no common base, gets no section retry (line merge
  *   only, as before).
  *
@@ -285,11 +285,13 @@ object FrontmatterMerge {
             fun parse(text: String): Doc {
                 val m = FENCE.find(text) ?: return Doc(null, text)
                 val fm = try {
-                    (yaml().load<Any?>(m.groupValues[1]) as? Map<String, Any?>) ?: emptyMap()
+                    yaml().load<Any?>(m.groupValues[1]) ?: emptyMap<String, Any?>()
                 } catch (_: Exception) {
-                    return Doc(null, text, malformedFm = true) // malformed frontmatter → treat whole thing as body
+                    null
                 }
-                return Doc(fm, text.substring(m.range.last + 1))
+                // Malformed, or valid YAML without keys (a plain line, a list) → treat whole thing as body
+                if (fm !is Map<*, *>) return Doc(null, text, malformedFm = true)
+                return Doc(fm as Map<String, Any?>, text.substring(m.range.last + 1))
             }
         }
     }

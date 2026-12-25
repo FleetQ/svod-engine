@@ -54,7 +54,7 @@ data class Chunk(
 object MarkdownChunker {
 
     private val PRIVATE_LINE =
-        Regex("""^[ \t]*["']?private["']?[ \t]*:[ \t]*["']?(?i:true|yes|1|on)["']?[ \t]*(?:#.*)?$""", RegexOption.MULTILINE)
+        Regex("""^[ \t]*["']?(?i:private)["']?[ \t]*:[ \t]*["']?(?i:true|yes|1|on)["']?[ \t]*(?:#.*)?$""", RegexOption.MULTILINE)
     private val FRONTMATTER = Regex("^\\uFEFF?---\\r?\\n(.*?)\\r?\\n---\\r?\\n?", RegexOption.DOT_MATCHES_ALL)
     private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 
@@ -103,9 +103,12 @@ object MarkdownChunker {
     /**
      * One typo anywhere in the block makes the whole YAML unreadable, so then a `private: true` line
      * decides: a note its author marked private must not become searchable because of the typo.
+     * The key counts in any letter case, for the same reason.
      */
     private fun isPrivate(fmText: String, fm: Map<String, Any?>?): Boolean =
-        if (fm != null) isTrue(fm["private"]) else PRIVATE_LINE.containsMatchIn(fmText)
+        if (fm == null) PRIVATE_LINE.containsMatchIn(fmText)
+        // Map<*, *>: a YAML key can be a number or null, and a typed read of it throws.
+        else (fm as Map<*, *>).any { it.key.toString().equals("private", ignoreCase = true) && isTrue(it.value) }
 
     private fun isTrue(v: Any?): Boolean = when (v) {
         is Boolean -> v

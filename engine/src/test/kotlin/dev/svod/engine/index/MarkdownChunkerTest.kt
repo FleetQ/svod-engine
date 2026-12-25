@@ -96,7 +96,7 @@ class MarkdownChunkerTest {
     fun `a private line still counts when the rest of the frontmatter is not valid YAML`() {
         fun note(vararg lines: String, eol: String = "\n") = (listOf("---") + lines + listOf("---", "# T", "body")).joinToString(eol)
         val broken = "title: a: b"
-        for (line in listOf("private: true", "private: True", "private: 'yes'", "\"private\": on", "private: true # why", "private:true", "\tprivate: true")) {
+        for (line in listOf("private: true", "private: True", "private: 'yes'", "\"private\": on", "private: true # why", "private:true", "\tprivate: true", "Private: true", "PRIVATE: yes")) {
             for (eol in listOf("\n", "\r\n")) for (raw in listOf(note(broken, line, eol = eol), note(line, broken, eol = eol))) {
                 assertTrue(MarkdownChunker.isPrivateNote(raw), raw)
                 val doc = MarkdownChunker.parse(raw)
@@ -111,6 +111,17 @@ class MarkdownChunkerTest {
         }
         assertTrue(!MarkdownChunker.isPrivateNote("---\ntitle: a: b\n---\nprivate: true\n"), "a line in the body does not count")
         assertTrue(!MarkdownChunker.isPrivateNote("---\ntitle: ok\ndescription: |\n  private: true\n---\nbody"), "valid YAML decides by its own key")
+    }
+
+    @Test
+    fun `the private key counts in any letter case`() {
+        for (key in listOf("private", "Private", "PRIVATE")) {
+            assertTrue(MarkdownChunker.isPrivateNote("---\ntitle: ok\n$key: true\n---\nbody"), key)
+            assertTrue(MarkdownChunker.parse("---\n$key: 'yes'\n---\nbody").chunks.isEmpty(), key)
+            assertTrue(!MarkdownChunker.isPrivateNote("---\n$key: false\n---\nbody"), key)
+        }
+        assertTrue(MarkdownChunker.isPrivateNote("---\nprivate: false\nPrivate: true\n---\nbody"), "in doubt it is private")
+        assertTrue(!MarkdownChunker.isPrivateNote("---\n1: a\nnull: b\nprivately: true\n---\nbody"), "keys that are no text")
     }
 
     @Test
