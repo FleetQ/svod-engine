@@ -1,6 +1,7 @@
 package dev.svod.engine
 
 import dev.svod.engine.core.Author
+import dev.svod.engine.core.GitCli
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.WriteOutcome
 import dev.svod.engine.lifecycle.ApiCompatibility
@@ -101,6 +102,65 @@ class MainCliTest {
             parseCommand(arrayOf("review-digest", "c.json", "--since", "2026-01-01", "--json")),
         )
         assertTrue("svod-engine review-digest <config.json> [--since <date|instant>] [--json]" in usageText(), usageText())
+        val lines = usageText().lines()
+        val start = lines.indexOfFirst { "svod-engine review-digest " in it }
+        val block = lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("svod-engine ") }.joinToString("\n")
+        assertTrue("works with the engine running" in block, block)
+        assertFalse("engine stopped" in block, block)
+    }
+
+    /** A vault config for review-digest tests; `bot` is its only agent. */
+    private fun digestConfig(vault: java.nio.file.Path) = SvodConfig(
+        vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())),
+        agents = listOf(SvodConfig.AgentSettings(token = "t", agentId = "bot", role = "writer")),
+    )
+
+    private suspend fun SvodEngine.propose(path: String) {
+        val out = write(path, "---\nstatus: provisional\ntype: fact\n---\nbody\n", null, Author("bot", "bot@agents.svod.local"))
+        assertTrue(out is WriteOutcome.Success, "$out")
+    }
+
+    @Test
+    fun `reviewDigestReport works while an engine holds the vault`(): Unit = runBlocking {
+        val vault = Files.createTempDirectory("svod-cli-rd-live-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            engine.propose("one.md")
+            val (lines, code) = reviewDigestReport(digestConfig(vault), null)
+            assertEquals(0, code)
+            assertTrue(lines.any { it.endsWith("one.md") }, lines.joinToString("\n"))
+            val (json, _) = reviewDigestReport(digestConfig(vault), null, json = true)
+            val item = Json.parseToJsonElement(json.single()).jsonObject["items"]!!.jsonArray.single().jsonObject
+            assertEquals("one.md", item["path"]!!.jsonPrimitive.content)
+
+            engine.propose("two.md")
+            val (again, _) = reviewDigestReport(digestConfig(vault), null)
+            assertTrue(again.first().startsWith("review-digest: 2 pending"), again.joinToString("\n"))
+        }
+    }
+
+    @Test
+    fun `reviewDigestReport writes nothing to a closed vault`() {
+        val vault = Files.createTempDirectory("svod-cli-rd-closed-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking { engine.propose("one.md") }
+        }
+        val note = vault.resolve("one.md")
+        Files.writeString(note, "edited by hand, not committed\n")
+        val gitConfig = vault.resolve(".git/config")
+        Files.writeString(gitConfig, Files.readString(gitConfig) + "# kept as written\n")
+        val configBytes = Files.readAllBytes(gitConfig)
+        Files.deleteIfExists(vault.resolve(".svod/lock"))
+        val head = GitCli.run(vault, "rev-parse", "HEAD").second
+        val commits = GitCli.commitCount(vault)
+
+        val (lines, _) = reviewDigestReport(digestConfig(vault), null)
+
+        assertTrue(lines.first().startsWith("review-digest: 1 pending"), lines.joinToString("\n"))
+        assertEquals(head, GitCli.run(vault, "rev-parse", "HEAD").second)
+        assertEquals(commits, GitCli.commitCount(vault))
+        assertTrue(configBytes.contentEquals(Files.readAllBytes(gitConfig)), Files.readString(gitConfig))
+        assertEquals("edited by hand, not committed\n", Files.readString(note))
+        assertFalse(Files.exists(vault.resolve(".svod/lock")))
     }
 
     @Test

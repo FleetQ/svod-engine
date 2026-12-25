@@ -19,6 +19,12 @@ independently of the engine; each entry notes the contract version it ships.
   setup as `init`. Other entries and unknown keys are kept. Printed client setup now honours `publicMcpUrl` and
   `mcpTls`.
 
+### Changed
+
+- `svod-engine review-digest` no longer needs the engine stopped. It takes no vault lock, writes nothing and reports
+  the last committed state only, so an edit not committed yet appears after the engine commits it. The App API
+  contract is unchanged by this.
+
 ## v1.38.0 — 2026-12-24 (App API contract 0.43.0, additive)
 
 Agents can record a failed or successful attempt and recall it by file path before they change that file. MCP refuses

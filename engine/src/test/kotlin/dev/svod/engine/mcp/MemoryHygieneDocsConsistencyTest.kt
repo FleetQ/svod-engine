@@ -159,15 +159,18 @@ class MemoryHygieneDocsConsistencyTest {
     }
 
     @Test
-    fun `the review digest is documented with its flags and the engine-stopped caveat`() {
+    fun `the review digest is documented with its flags and as working beside a running engine`() {
         val digest = section(page, "Review digest", PAGE)
         assertTrue("svod-engine review-digest" in digest, "$PAGE must quote svod-engine review-digest")
         assertTrue("--since" in digest && "--json" in digest, "the review digest section must name --since and --json")
         val lower = digest.lowercase()
-        assertTrue("engine stopped" in lower || "clone" in lower, "the review digest section must say it runs engine stopped or on a clone")
+        assertTrue("works with the engine running" in lower, "the review digest section must say it works with the engine running")
+        assertTrue("runs with the engine stopped" !in lower, "the review digest section must not say it needs the engine stopped")
         val runbook = section(read("docs/runbook-central-instance.md"), "7a", "docs/runbook-central-instance.md")
         assertTrue("review-digest" in runbook, "runbook section 7a must name review-digest")
         assertTrue("memory-hygiene.md#review-digest" in runbook, "runbook section 7a must link memory-hygiene.md#review-digest")
+        assertTrue("clone" !in runbook && "holds the vault lock" !in runbook,
+            "runbook section 7a must no longer send readers to a clone because of the vault lock")
         assertTrue("review-digest" in anchorsOf(page), "the page must have a #review-digest anchor")
     }
 

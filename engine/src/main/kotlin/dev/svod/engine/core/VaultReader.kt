@@ -1,0 +1,36 @@
+package dev.svod.engine.core
+
+import java.nio.file.Path
+
+/**
+ * Read-only view of a vault at the commit HEAD pointed to when it was opened.
+ *
+ * It sees committed state only: an edit in the working tree that is not committed yet is not visible. It takes no
+ * vault lock and writes nothing, so it is safe beside a running engine: it holds its own repository handle, and git
+ * allows many concurrent readers alongside the single writer (the same reasoning as `index/GitReader`).
+ */
+class VaultReader private constructor(private val git: GitRepo, private val head: String?) : AutoCloseable {
+
+    /** Every committed `.md` note outside dot-directories and dot-files, one at a time. */
+    fun forEachNote(action: (path: String, text: String) -> Unit) {
+        head?.let { git.forEachMarkdown(it, action) }
+    }
+
+    /** The latest commit that touched [path], or null when there is none. */
+    fun lastCommit(path: String): CommitInfo? = head?.let { git.log(path, 1, it).firstOrNull() }
+
+    override fun close() = git.close()
+
+    companion object {
+        /** Throws [IllegalArgumentException] when [root] has no `.git` directory. */
+        fun open(root: Path): VaultReader {
+            val git = GitRepo.openExisting(root)
+            return try {
+                VaultReader(git, git.headId())
+            } catch (t: Throwable) {
+                git.close()
+                throw t
+            }
+        }
+    }
+}

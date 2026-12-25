@@ -477,9 +477,9 @@ An agent that opts in has its fact, policy and procedure memories wait as `provi
 `editor` access or an admin lists them with `GET /api/v1/memory/review` and approves, declines or
 reopens them with `POST /api/v1/memory/review` (or in the viewer's Memory review pane).
 
-To be told about waiting items, the running engine holds the vault lock, so schedule
-`svod-engine review-digest` against a clone pulled from the vault's backup remote, or poll
-`GET /api/v1/memory/review` with an editor key. See [Review digest](memory-hygiene.md#review-digest).
+To be told about waiting items, schedule `svod-engine review-digest` on the engine host against its
+config (it works while the engine runs), or poll `GET /api/v1/memory/review` with an editor key. See
+[Review digest](memory-hygiene.md#review-digest).
 
 ## 8. What the colleague pastes (onboarding)
 

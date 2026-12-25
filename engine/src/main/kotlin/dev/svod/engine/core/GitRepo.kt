@@ -33,8 +33,9 @@ import java.util.concurrent.TimeUnit
  * Thin durability layer over jgit. The working tree is the live state; git is the
  * append-only history that guarantees a "lost" file is always recoverable.
  *
- * Not thread-safe by design: every method is invoked exclusively from the single
- * write-actor thread, which serializes all access.
+ * Not thread-safe by design: the writing instance is invoked exclusively from the single
+ * write-actor thread, which serializes all access. A separate read-only instance
+ * ([openExisting], see [VaultReader]) may be used beside the writer.
  */
 /** Commit trailer naming the agent that acted for a person (ADR-0020). */
 private const val AGENT_TRAILER = "Svod-Agent:"
@@ -316,12 +317,34 @@ class GitRepo private constructor(
         return out
     }
 
-    fun log(path: String?, max: Int): List<CommitInfo> {
+    /** History from [start] (a commit id; null = HEAD). */
+    fun log(path: String?, max: Int, start: String? = null): List<CommitInfo> {
         if (headId() == null) return emptyList()
         return try {
-            nativeLog(path, max)
+            nativeLog(path, max, listOfNotNull(start))
         } catch (_: Exception) {
-            jgitLog(path, max)
+            jgitLog(path, max, start)
+        }
+    }
+
+    /**
+     * Every regular `.md` file in the tree of [commit], handed to [action] one at a time as path and UTF-8 text.
+     * A path with a segment starting with `.` is skipped, as in [SvodEngine]'s working-tree walk; so are symlinks
+     * and gitlinks.
+     */
+    fun forEachMarkdown(commit: String, action: (path: String, text: String) -> Unit) {
+        val tree = RevWalk(repo).use { it.parseCommit(ObjectId.fromString(commit)).tree }
+        TreeWalk(repo).use { tw ->
+            tw.addTree(tree)
+            tw.isRecursive = false
+            while (tw.next()) {
+                if (tw.nameString.startsWith(".")) continue
+                if (tw.isSubtree) {
+                    tw.enterSubtree()
+                } else if (tw.nameString.endsWith(".md") && (tw.getRawMode(0) and FileMode.TYPE_MASK) == FileMode.TYPE_FILE) {
+                    action(tw.pathString, String(repo.open(tw.getObjectId(0)).bytes, StandardCharsets.UTF_8))
+                }
+            }
         }
     }
 
@@ -500,8 +523,9 @@ class GitRepo private constructor(
             .toList()
     }
 
-    private fun jgitLog(path: String?, max: Int): List<CommitInfo> {
+    private fun jgitLog(path: String?, max: Int, start: String? = null): List<CommitInfo> {
         val cmd = git.log().setMaxCount(max)
+        if (start != null) cmd.add(ObjectId.fromString(start))
         if (path != null) cmd.addPath(path)
         return cmd.call().map(::commitInfo)
     }
@@ -721,6 +745,17 @@ class GitRepo private constructor(
         /** Changed paths listed per commit in [changes]; the rest is counted, not listed. */
         private const val CHANGES_MAX_PATHS = 200
         private const val TRASH_PREFIX = ".trash/"
+
+        /** Opens the repository at [root] as it is: nothing is created and the config is neither changed nor saved. */
+        fun openExisting(root: Path): GitRepo {
+            val gitDir = root.resolve(".git").toFile()
+            require(gitDir.isDirectory) { "not a vault (no .git directory): $root" }
+            val repo = FileRepositoryBuilder()
+                .setGitDir(gitDir)
+                .setWorkTree(root.toFile())
+                .build()
+            return GitRepo(repo, Git(repo))
+        }
 
         fun openOrInit(root: Path, committer: Author? = null): GitRepo {
             val gitDir = root.resolve(".git").toFile()

@@ -1,0 +1,96 @@
+package dev.svod.engine.core
+
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class VaultReaderTest {
+
+    private val helper = Author("Pat", "pat@example.com", agent = "helper")
+
+    private suspend fun SvodEngine.put(path: String, content: String) {
+        val out = write(path, content, read(path)?.revision, helper)
+        assertTrue(out is WriteOutcome.Success, "write $path: $out")
+    }
+
+    private fun notes(reader: VaultReader): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        reader.forEachNote { path, text -> out[path] = text }
+        return out
+    }
+
+    @Test
+    fun `reads committed markdown beside a live engine and skips dot paths and other files`(): Unit = runBlocking {
+        VaultFixture.create().use { fx ->
+            val engine = fx.open()
+            engine.put("a.md", "one\n")
+            engine.put("бележки/заявка.md", "здравей\n")
+            // Committed by hand: the engine itself never writes these.
+            for (p in listOf(".trash/t.md", "x/.hidden/h.md", "x/.dot.md", "x/data.txt", ".svod/forced.md")) {
+                Files.createDirectories(fx.root.resolve(p).parent)
+                Files.writeString(fx.root.resolve(p), "hidden\n")
+                assertEquals(0, GitCli.run(fx.root, "add", "-f", "--", p).first)
+            }
+            val commit = GitCli.run(fx.root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "hand")
+            assertEquals(0, commit.first, commit.second)
+            Files.writeString(fx.root.resolve("uncommitted.md"), "not yet\n")
+
+            VaultReader.open(fx.root).use { reader ->
+                val all = notes(reader)
+                assertEquals("one\n", all["a.md"])
+                assertEquals("здравей\n", all["бележки/заявка.md"])
+                assertTrue(all.keys.none { path -> path.split('/').any { it.startsWith(".") } }, "${all.keys}")
+                assertTrue(all.keys.all { it.endsWith(".md") }, "${all.keys}")
+                assertTrue("uncommitted.md" !in all)
+                assertEquals(engine.history("бележки/заявка.md", 1).first(), reader.lastCommit("бележки/заявка.md"))
+            }
+        }
+    }
+
+    @Test
+    fun `stays at the commit it was opened on`(): Unit = runBlocking {
+        VaultFixture.create().use { fx ->
+            val engine = fx.open()
+            engine.put("a.md", "old\n")
+            VaultReader.open(fx.root).use { before ->
+                val first = engine.history("a.md", 1).first()
+                engine.put("a.md", "new\n")
+                val second = engine.history("a.md", 1).first()
+                assertNotEquals(first.commit, second.commit)
+
+                assertEquals("old\n", notes(before)["a.md"])
+                assertEquals(first, before.lastCommit("a.md"))
+                assertEquals("helper", before.lastCommit("a.md")!!.agent)
+                assertEquals("pat@example.com", before.lastCommit("a.md")!!.authorEmail)
+                assertEquals(first.epochSeconds, before.lastCommit("a.md")!!.epochSeconds)
+                VaultReader.open(fx.root).use { after ->
+                    assertEquals("new\n", notes(after)["a.md"])
+                    assertEquals(second, after.lastCommit("a.md"))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a folder without git is refused and left alone`() {
+        val dir = Files.createTempDirectory("svod-reader-plain-")
+        assertFailsWith<IllegalArgumentException> { VaultReader.open(dir) }
+        assertEquals(0, Files.list(dir).use { it.count() })
+    }
+
+    @Test
+    fun `a repository with no commit gives no notes`() {
+        val dir = Files.createTempDirectory("svod-reader-empty-")
+        assertEquals(0, GitCli.run(dir, "init", "-q").first)
+        Files.writeString(dir.resolve("a.md"), "x\n")
+        VaultReader.open(dir).use { reader ->
+            assertTrue(notes(reader).isEmpty())
+            assertNull(reader.lastCommit("a.md"))
+        }
+    }
+}
