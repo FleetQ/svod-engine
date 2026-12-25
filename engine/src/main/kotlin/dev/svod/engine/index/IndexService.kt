@@ -255,20 +255,22 @@ class IndexService(
      */
     private fun dropPrivate(indexed: Map<String, String>, desired: Map<String, String>): Boolean {
         var hidden = 0
-        var unreadable = 0
+        val unreadable = ArrayList<String>()
         for ((path, blob) in indexed) {
             if (desired[path] != blob) continue
             val text = try {
                 String(reader.readBlobById(blob), Charsets.UTF_8)
             } catch (_: Exception) {
-                unreadable++
+                unreadable += path
                 continue
             }
             if (MarkdownChunker.isPrivateNote(text)) { index.deletePath(path); hidden++ }
         }
         if (hidden > 0) log.info("removed {} private note(s) from the index; rebuild the thematic graph if this vault has one", hidden)
-        if (unreadable > 0) log.warn("privacy check: {} indexed note(s) could not be read from git, checking again at the next start", unreadable)
-        return unreadable == 0
+        if (unreadable.isNotEmpty()) {
+            log.warn("privacy check: {} indexed note(s) could not be read from git, checking again at the next start: {}", unreadable.size, unreadable.take(5))
+        }
+        return unreadable.isEmpty()
     }
 
     /** Embed every file still missing vectors (resumable backlog). Throttled + checkpointed. */
