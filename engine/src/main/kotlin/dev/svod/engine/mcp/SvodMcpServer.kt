@@ -554,7 +554,6 @@ class SvodMcpServer(
         tool("graph_query", "1-hop link neighborhood (outlinks + backlinks).", mapOf("path" to "string"), listOf("path")) { req ->
             val (t, d) = routed(req, "graph_query"); d ?: t!!.graphQuery(agent, req.str("path")!!).toCallToolResult()
         }
-        // Registered here, not next to `delete`, so the line citations in docs/audit-fence-2026-12-06.md stay true.
         tool("restore", "Bring a soft-deleted note back from .trash/ (the path `delete` returned). Restores to its original path, or to `to` when that path is taken now; a taken target is a conflict.", mapOf("trashPath" to "string", "to" to "string"), listOf("trashPath")) { req ->
             val (t, d) = routed(req, "restore"); d ?: t!!.restore(agent, req.str("trashPath")!!, req.str("to")).toCallToolResult()
         }
