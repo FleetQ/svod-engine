@@ -16,7 +16,9 @@ colorized `git diff` of that write.
 A **Memory review** pane lists the review queue (`GET /api/v1/memory/review`) and approves, declines
 or reopens a memory through `POST /api/v1/memory/review` with its `expectedRevision`. A waiting row
 opens to the full note beside the one it supersedes or contradicts, with changed lines marked for
-supersedes; approval applies to the version shown. A waiting row also says who made the note's latest
+supersedes; approval applies to the version shown. **Edit** corrects a waiting memory's text (not its
+frontmatter), and **Save and approve** writes it through `PUT /api/v1/file` and then approves the saved
+revision, as two commits. A waiting row also says who made the note's latest
 change and how many whole days it has waited since. It has an optional reason field, sent as `reason`
 with that row's Approve or Decline and stored in the note as `review_reason` (App API contract 0.44.0).
 Ticked rows (or **Select all shown**, which skips needs-review and contradicting ones) can be approved

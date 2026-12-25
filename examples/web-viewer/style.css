@@ -295,6 +295,8 @@ button {
 .review-item.open .excerpt { display: none; }
 .review-detail { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .review-notice { color: var(--accent); font-size: 12px; }
+.review-edit { display: flex; flex-direction: column; gap: 6px; }
+.review-edit textarea { min-height: 16em; }
 .review-compare { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 .review-compare > div { min-width: 0; overflow-wrap: anywhere; }
 .review-compare pre {
