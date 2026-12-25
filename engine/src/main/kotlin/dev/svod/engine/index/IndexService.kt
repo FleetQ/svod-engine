@@ -78,6 +78,11 @@ class IndexService(
     private val index = LuceneIndex(indexDir)
     private val reader = GitReader(root)
     private val metaFile = indexDir.resolve("meta.json")
+
+    // Read before anything can save the metadata, and raised only by [keywordCatchUp] after its check: a
+    // commit synced before that must not record the check as done.
+    @Volatile
+    private var privacyRule = runCatching { IndexMeta.load(metaFile)?.privacyRule }.getOrNull() ?: 0
     private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "svod-indexer").apply { isDaemon = true } }
 
     // ---- background embedding state (surfaced via index/status + index.progress) ----
@@ -224,6 +229,11 @@ class IndexService(
             val desired = reader.listMarkdown(head)
             val indexed = index.pathBlobMap()
             for (gone in indexed.keys - desired.keys) index.deletePath(gone)
+            if (privacyRule < IndexMeta.PRIVACY_RULE) {
+                dropPrivate(indexed, desired)
+                index.commit()
+                privacyRule = IndexMeta.PRIVACY_RULE
+            }
             var n = 0
             for ((path, blob) in desired) {
                 if (closing.get()) break
@@ -236,6 +246,15 @@ class IndexService(
             keywordReadyFlag.set(true)
             onSynced?.invoke(head)
         }.get()
+    }
+
+    /** Remove indexed notes that are private under the current rule although their file did not change. */
+    private fun dropPrivate(indexed: Map<String, String>, desired: Map<String, String>) {
+        val hidden = indexed.filter { (path, blob) ->
+            desired[path] == blob && MarkdownChunker.isPrivateNote(String(reader.readBlobById(blob), Charsets.UTF_8))
+        }.keys
+        hidden.forEach(index::deletePath)
+        if (hidden.isNotEmpty()) log.info("removed {} private note(s) from the index", hidden.size)
     }
 
     /** Embed every file still missing vectors (resumable backlog). Throttled + checkpointed. */
@@ -927,7 +946,7 @@ class IndexService(
         Files.createDirectories(indexDir)
         // knownDim() (not dim) so the keyword-first pass never triggers a remote probe; it is 0 until
         // the first successful embed, then the post-embed saveMeta records the real dimension.
-        IndexMeta.save(metaFile, IndexMeta(schemaVersion, embedder.model, embedder.knownDim(), head, embedder.passagePrefix))
+        IndexMeta.save(metaFile, IndexMeta(schemaVersion, embedder.model, embedder.knownDim(), head, embedder.passagePrefix, privacyRule))
     }
 
     private fun saveMetaCurrent() = saveMeta(IndexMeta.load(metaFile)?.headCommit)
