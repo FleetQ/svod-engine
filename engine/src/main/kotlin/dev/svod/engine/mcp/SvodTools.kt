@@ -1099,6 +1099,12 @@ class SvodTools(
                             put("message", "kept both memories; neither was overwritten")
                         }
                         if (plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty()) put("needsReview", true)
+                        if (plan.similarSubjects.isNotEmpty()) {
+                            putJsonArray("similarSubjects") {
+                                plan.similarSubjects.forEach { c -> addJsonObject { put("subject", c.subject); put("path", c.path) } }
+                            }
+                            put("subjectHint", SIMILAR_SUBJECTS_HINT.replace("<path>", path))
+                        }
                         if (personal.isNotEmpty()) putJsonArray("personalData") { personal.forEach { add(it.report()) } }
                         if (rules.isNotEmpty()) {
                             if (plan.classification != Classification.CONTRADICTION) put("message", CONTENT_RULE_MESSAGE)
@@ -1559,6 +1565,10 @@ class SvodTools(
         val TRASH_COPY_SUFFIX = Regex("""\.\d+$""")
 
         const val CONTENT_RULE_MESSAGE = "the note matched a content rule and waits for a person's review in the Memory review queue"
+
+        const val SIMILAR_SUBJECTS_HINT =
+            "Close memories are filed under other subjects. If one of them is the same subject, set that subject in " +
+                "the frontmatter of <path> with edit, so later memories about it are compared and replaced together."
 
         const val SELF_CONTAINMENT_HINT =
             "Write the memory so it reads without this conversation: name the thing instead of a pronoun, use an " +

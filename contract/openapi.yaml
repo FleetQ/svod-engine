@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Svod App API
-  version: 0.44.0
+  version: 0.45.0
   description: >
     Local control + client API for the Svod engine. Binds to 127.0.0.1 by default; a shared
     engine may leave loopback only with TLS, personal keys (`Authorization: Bearer`) and
@@ -1732,8 +1732,8 @@ paths:
       operationId: memoryRulebook
       description: >
         One line per default-visible memory of the requested types (active: not provisional, revoked,
-        superseded or expired; not under `messy/`; not `private: true`), sorted by type then title. Not
-        ranked. `summary` is the first non-heading body line with `<private>` spans removed
+        superseded or expired; not under `messy/`; not `private: true`), sorted by type then title unless
+        `project` is given. `summary` is the first non-heading body line with `<private>` spans removed
         (≤ 160 characters). Meant for a session-start hook: the model reads a note on demand.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
@@ -1747,12 +1747,45 @@ paths:
           required: false
           description: Maximum items returned (default 40, capped at 200).
           schema: { type: integer }
+        - name: project
+          in: query
+          required: false
+          description: >
+            A project name, e.g. the working folder's (0.45.0). Rules that name it in their subject, tags or
+            title come first, then those whose text mentions it, then the rest, each group newest first.
+          schema: { type: string }
       responses:
         "200":
           description: The rule-book index
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MemoryRulebook" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/memory/clusters:
+    get:
+      tags: [memory]
+      summary: Active memories that say nearly the same thing (0.45.0)
+      operationId: memoryClusters
+      description: >
+        A read-only report of what could be consolidated. Compares active, non-private notes with a
+        `type` under `memory/`, within one type, by the vectors already in the index, or by word overlap
+        (at least 0.5) where a note has none. Every member is close to the first one. Writes nothing and
+        calls no model. At most the 2000 newest memories are compared.
+      parameters:
+        - $ref: "#/components/parameters/VaultQuery"
+        - name: minSimilarity
+          in: query
+          required: false
+          description: Lowest cosine similarity that counts as close, above 0 and at most 1.
+          schema: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 1, default: 0.85 }
+      responses:
+        "200":
+          description: Clusters, largest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryClusters" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
 
 components:
@@ -3264,3 +3297,29 @@ components:
       properties:
         awaitingReview: { type: integer }
         items: { type: array, items: { $ref: "#/components/schemas/MemoryRulebookItem" } }
+        total: { type: integer, description: "Rules that match; more than `items` when the list was cut at the limit (0.45.0)." }
+
+    MemoryClusterMember:
+      type: object
+      required: [path, title]
+      properties:
+        path: { type: string }
+        title: { type: string }
+        subject: { type: string, nullable: true }
+
+    MemoryCluster:
+      type: object
+      required: [type, similarity, contradiction, members]
+      properties:
+        type: { type: string }
+        similarity: { type: number, description: "Lowest similarity between the first member and any other." }
+        contradiction: { type: boolean, description: "A member has a `contradicts` link to another member." }
+        members: { type: array, items: { $ref: "#/components/schemas/MemoryClusterMember" } }
+
+    MemoryClusters:
+      type: object
+      required: [scanned, minSimilarity, clusters]
+      properties:
+        scanned: { type: integer, description: "Memories compared." }
+        minSimilarity: { type: number }
+        clusters: { type: array, items: { $ref: "#/components/schemas/MemoryCluster" } }
