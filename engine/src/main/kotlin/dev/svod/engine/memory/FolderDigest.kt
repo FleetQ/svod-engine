@@ -96,8 +96,10 @@ object FolderDigest {
 
     private suspend fun renderIndex(engine: SvodEngine, folder: String, notes: List<String>): String {
         val sb = StringBuilder(header("Notes in $folder/"))
+        // `private: true` notes are left out: index.md is an ordinary note that search and context_pack return.
         // A subfolder's own generated index.md / log.md (from `digest proj/sub`) is not a note to list.
-        val texts = notes.sorted().associateWith { engine.read(it)?.text.orEmpty() }.filterValues { !hasMarker(it) }
+        val texts = notes.sorted().associateWith { engine.read(it)?.text.orEmpty() }
+            .filterValues { !hasMarker(it) && !MarkdownChunker.isPrivateNote(it) }
         val groups = texts.keys.groupBy { it.removePrefix("$folder/").substringBeforeLast('/', "") }
         for ((sub, paths) in groups.toSortedMap()) {
             sb.append('\n')
@@ -115,8 +117,8 @@ object FolderDigest {
 
     private fun titleOf(text: String): String? {
         val parsed = MarkdownChunker.parse(text)
-        parsed.title?.takeIf { it.isNotBlank() }?.let { return it }
-        return parsed.body.lineSequence().firstOrNull { it.startsWith("# ") }?.removePrefix("# ")?.trim()?.takeIf { it.isNotEmpty() }
+        parsed.title?.let(MarkdownChunker::stripPrivateSpans)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        return MarkdownChunker.stripPrivateSpans(parsed.body).lineSequence().firstOrNull { it.startsWith("# ") }?.removePrefix("# ")?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     /**

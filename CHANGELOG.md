@@ -3,6 +3,13 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased (App API contract 0.45.0, unchanged)
+
+### Fixed
+
+- `svod-engine digest` no longer writes the title of a `private: true` note, or `<private>` text of a title, into the
+  generated `index.md`. Run it again to rewrite an existing one; the old text stays in the vault's git history.
+
 ## v1.39.0 — 2026-12-25 (App API contract 0.45.0, additive)
 
 A reviewer can correct a waiting memory and say why it was approved or declined, and an agent cannot store a declined

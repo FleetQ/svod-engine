@@ -68,6 +68,19 @@ class FolderDigestTest {
     }
 
     @Test
+    fun `private notes and private title text stay out of the index`() = runBlocking {
+        write("proj/open.md", "---\ntitle: \"Plan <private>HIDDEN</private>\"\n---\nbody", alice)
+        write("proj/heading.md", "<private>\n# HIDDEN\n</private>\n# Launch <private>HIDDEN</private>\ntext", alice)
+        write("proj/secret.md", "---\ntitle: HIDDEN\nprivate: true\n---\nbody", alice)
+
+        assertEquals(listOf("proj"), FolderDigest.run(engine, listOf("proj")).written)
+        val index = assertNotNull(engine.read("proj/index.md")).text
+        assertTrue("[[proj/open|Plan]]" in index, index)
+        assertTrue("[[proj/heading|Launch]]" in index, index)
+        assertTrue("HIDDEN" !in index && "proj/secret" !in index, index)
+    }
+
+    @Test
     fun `second run without changes is a no-op and the digest commit is not logged`() = runBlocking {
         write("proj/a.md", "# A\n", alice)
         FolderDigest.run(engine, listOf("proj"))
