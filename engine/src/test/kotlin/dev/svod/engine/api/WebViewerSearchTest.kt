@@ -77,6 +77,75 @@ class WebViewerSearchTest {
         }
     }
 
+    /** The served script between two declarations, so matches elsewhere in app.js do not count. */
+    private fun section(js: String, from: String, to: String): String {
+        val start = js.indexOf(from)
+        val end = js.indexOf(to)
+        assertTrue(start >= 0 && end > start, "app.js must declare '$from' before '$to'")
+        return js.substring(start, end)
+    }
+
+    @Test
+    fun `the search script reports hidden matches and can show them`() {
+        serve().use { fx ->
+            val js = fx.get("/app.js").body()
+            val run = section(js, "async function runSearch", "function renderResults")
+            assertTrue(run.contains("const withHidden = showHidden;"), "the flag is copied per request")
+            assertTrue(run.contains("if (withHidden) parts.push(\"includeAll=true\");"), "includeAll only behind the flag")
+            assertEquals(1, run.split("includeAll").size - 1, "includeAll is sent from one place")
+            assertTrue(run.contains("renderResults(j, withHidden)"), "the rendered text follows the response's request")
+
+            val render = section(js, "function renderResults", "async function openNote")
+            for (needle in listOf(
+                "j.withheld || {}", "hidden (", "linkButton(\"Show hidden\"", "showHidden = true;",
+                "including hidden notes", "linkButton(\"Hide them\"", "No current notes match.", "No notes match.",
+            )) assertTrue(render.contains(needle), "renderResults must contain '$needle'")
+            assertTrue(!render.contains("searchStatus.innerHTML"), "the status line is written as text")
+        }
+    }
+
+    @Test
+    fun `a new search hides hidden notes again and the toggle keeps keyboard focus`() {
+        serve().use { fx ->
+            val js = fx.get("/app.js").body()
+            val run = section(js, "async function runSearch", "function renderResults")
+            assertTrue(
+                Regex("""if \(e\) \{\s*e\.preventDefault\(\);\s*showHidden = false;""").containsMatchIn(run),
+                "a form submit starts with the default view",
+            )
+            assertTrue(run.contains("searchStatus.contains(document.activeElement)"), "focus is recorded before the status changes")
+            assertEquals(3, run.split("restoreSearchFocus(hadFocus)").size - 1, "success, HTTP error and network error restore focus")
+
+            val render = section(js, "function renderResults", "async function openNote")
+            assertTrue(
+                Regex("""\${'$'}\("searchTags"\)\.value = chip\.dataset\.tag;\s*showHidden = false;\s*runSearch\(\);""").containsMatchIn(render),
+                "picking a tag starts a new search",
+            )
+        }
+    }
+
+    @Test
+    fun `the API answers the viewer's show-hidden search`() = runBlocking {
+        serve().use { fx ->
+            fx.engine.write("memory/fact/live.md", "---\ntype: fact\nstatus: active\n---\nhiddenneedle current", null, UI)
+            fx.engine.write("memory/fact/gone.md", "---\ntype: fact\nstatus: revoked\n---\nhiddenneedle revoked", null, UI)
+            fx.engine.write("memory/fact/old.md", "---\ntype: fact\nstatus: active\nsuperseded_by: memory/fact/live.md\n---\nhiddenneedle old", null, UI)
+            fx.index.waitIdle()
+            fun paths(j: JsonObject) = j["hits"]!!.jsonArray.map { it.jsonObject["path"]!!.jsonPrimitive.content }.toSet()
+
+            val hidden = json(fx.get("/api/v1/search?q=hiddenneedle&mode=keyword&limit=20").body())
+            assertEquals(setOf("memory/fact/live.md"), paths(hidden))
+            assertEquals(
+                mapOf("revoked" to "1", "superseded" to "1"),
+                hidden["withheld"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content },
+            )
+
+            val all = json(fx.get("/api/v1/search?q=hiddenneedle&mode=keyword&limit=20&includeAll=true").body())
+            assertEquals(setOf("memory/fact/live.md", "memory/fact/gone.md", "memory/fact/old.md"), paths(all))
+            assertTrue(!all.containsKey("withheld"), "nothing is withheld with includeAll: $all")
+        }
+    }
+
     @Test
     fun `the API answers the viewer's search and open-note calls with the fields the viewer reads`() = runBlocking {
         serve().use { fx ->

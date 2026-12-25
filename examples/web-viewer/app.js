@@ -295,8 +295,20 @@
 
   // Only the latest search may render, so a slow earlier response can't overwrite newer results.
   let searchSeq = 0;
+  // Whether revoked, superseded, expired and provisional notes are shown; for the current search only.
+  let showHidden = false;
+
+  // Replacing the status text removes a clicked button: put dropped focus back, unless the person moved it.
+  function restoreSearchFocus(hadFocus) {
+    if (!hadFocus || document.activeElement !== document.body) return;
+    (searchStatus.querySelector("button") || $("searchQuery")).focus();
+  }
+
   async function runSearch(e) {
-    if (e) e.preventDefault();
+    if (e) {
+      e.preventDefault();
+      showHidden = false;
+    }
     const seq = ++searchSeq;
     const q = $("searchQuery").value.trim();
     const mode = $("searchMode").value;
@@ -313,6 +325,9 @@
     parts.push("mode=" + encodeURIComponent(mode), "limit=20");
     tags.forEach((t) => parts.push("tags=" + encodeURIComponent(t)));
     if (pathPrefix) parts.push("pathPrefix=" + encodeURIComponent(pathPrefix));
+    const withHidden = showHidden;
+    if (withHidden) parts.push("includeAll=true");
+    const hadFocus = searchStatus.contains(document.activeElement);
     searchStatus.textContent = "searching…";
     try {
       const r = await api(`${base}/api/v1/search?${parts.join("&")}`);
@@ -322,20 +337,24 @@
         if (seq !== searchSeq) return;
         searchStatus.textContent = msg;
         searchResults.innerHTML = "";
+        restoreSearchFocus(hadFocus);
         return;
       }
       const j = await r.json();
-      if (seq === searchSeq) renderResults(j);
+      if (seq !== searchSeq) return;
+      renderResults(j, withHidden);
+      restoreSearchFocus(hadFocus);
     } catch (err) {
       if (seq !== searchSeq) return;
       console.error("search failed", err);
       searchStatus.textContent = "Search could not reach the engine. ";
       searchStatus.append(retryButton(() => runSearch()));
       searchResults.innerHTML = "";
+      restoreSearchFocus(hadFocus);
     }
   }
 
-  function renderResults(j) {
+  function renderResults(j, withHidden) {
     const hits = j.hits || [];
     const mode = String(j.mode || "").toLowerCase();
     let status = `${hits.length} result${hits.length === 1 ? "" : "s"} · ${mode}`;
@@ -343,12 +362,28 @@
     // keyword results when there are some.
     if ((j.degraded || []).includes("semantic"))
       status += " · semantic unavailable" + (hits.length ? " — showing keyword results" : "");
+    // `withheld` (reason → count) is left out when nothing was hidden.
+    const withheld = Object.entries(j.withheld || {});
+    const hidden = withheld.reduce((sum, [, n]) => sum + n, 0);
     searchStatus.textContent = status;
+    if (hidden > 0) {
+      const reasons = withheld.map(([reason, n]) => `${n} ${reason}`).join(", ");
+      searchStatus.append(` · ${hidden} hidden (${reasons}) `, linkButton("Show hidden", () => {
+        showHidden = true;
+        runSearch();
+      }));
+    }
+    if (withHidden) {
+      searchStatus.append(" · including hidden notes ", linkButton("Hide them", () => {
+        showHidden = false;
+        runSearch();
+      }));
+    }
     searchResults.innerHTML = "";
     if (!hits.length) {
       const li = document.createElement("li");
       li.className = "empty";
-      li.textContent = "No notes match.";
+      li.textContent = hidden > 0 ? "No current notes match." : "No notes match.";
       searchResults.append(li);
       return;
     }
@@ -371,6 +406,7 @@
         if (chip) {
           ev.stopPropagation();
           $("searchTags").value = chip.dataset.tag;
+          showHidden = false;
           runSearch();
           return;
         }
