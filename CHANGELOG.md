@@ -7,6 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- In the web viewer's Memory review pane a person can correct a waiting memory's text and press **Save and approve**.
+  Only the text is editable, not the frontmatter; the save and the approval are two commits. **Approve** and
+  **Approve selected** are held back while a correction is unsaved.
 - A person can give an optional reason when approving, declining or reopening a memory (`reason` in
   `POST /api/v1/memory/review`, at most 500 characters; also in the web viewer and the example Obsidian plugin). It is
   stored as `review_reason` in the review commit. MCP `read`, an exact restatement through `remember` and the
