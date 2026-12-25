@@ -502,6 +502,110 @@ class ConfigInitTest {
         assertEquals("Bearer tok-123", s["headers"]!!.jsonObject["Authorization"]!!.jsonPrimitive.content)
     }
 
+    private fun tempLauncher(name: String): java.nio.file.Path =
+        Files.createFile(Files.createTempDirectory("svod-launcher").resolve(name))
+
+    private fun absolute(path: java.nio.file.Path): String = path.toAbsolutePath().normalize().toString()
+
+    private val native = mapOf("org.graalvm.nativeimage.imagecode" to "runtime")
+
+    @Test
+    fun `resolveLauncher prefers an existing jpackage app-path over the process command`() {
+        val app = tempLauncher("SvodEngine")
+        val other = tempLauncher("other")
+        val properties = native + ("jpackage.app-path" to app.toString())
+        assertEquals(absolute(app), ConfigInit.resolveLauncher(properties::get) { other.toString() })
+    }
+
+    @Test
+    fun `resolveLauncher returns the absolute normalized process command of a native binary`() {
+        val binary = tempLauncher("svod-engine-linux-x64")
+        assertEquals(absolute(binary), ConfigInit.resolveLauncher(native::get) { binary.toString() })
+
+        val relative = java.nio.file.Path.of("").toAbsolutePath().relativize(binary).toString()
+        assertEquals(absolute(binary), ConfigInit.resolveLauncher(native::get) { "./$relative" })
+    }
+
+    @Test
+    fun `resolveLauncher falls back to svod-engine`() {
+        val java = tempLauncher("java")
+        val none = emptyMap<String, String>()
+        assertEquals("svod-engine", ConfigInit.resolveLauncher(none::get) { java.toString() })
+
+        val missing = java.resolveSibling("missing").toString()
+        for (appPath in listOf(" ", missing)) {
+            val properties = mapOf("jpackage.app-path" to appPath)
+            assertEquals("svod-engine", ConfigInit.resolveLauncher(properties::get) { java.toString() }, appPath)
+        }
+
+        assertEquals("svod-engine", ConfigInit.resolveLauncher(native::get) { null })
+        assertEquals("svod-engine", ConfigInit.resolveLauncher(native::get) { missing })
+        assertEquals("svod-engine", ConfigInit.resolveLauncher(native::get) { throw UnsupportedOperationException("no") })
+    }
+
+    @Test
+    fun `client config carries the raw launcher path in command`() {
+        val config = sample()
+        for (launcher in listOf("/opt/Svod Engine/bin/SvodEngine", "C:\\Program Files\\SvodEngine\\SvodEngine.exe")) {
+            val json = ConfigInit.claudeDesktopJson(config, "tok-123", launcher)
+            val s = server(json, "mcpServers")
+            assertEquals(launcher, s["command"]!!.jsonPrimitive.content)
+            assertEquals(listOf("stdio"), s["args"]!!.jsonArray.map { it.jsonPrimitive.content })
+            val snippets = ConfigInit.clientSnippets(config, "tok-123", launcher)
+            assertEquals(json, snippets.single { it.client == "Claude Desktop" }.body)
+            assertTrue(json in ConfigInit.clientSetup(config, "tok-123", launcher))
+        }
+    }
+
+    @Test
+    fun `next steps use the launcher in every command`() {
+        val config = java.nio.file.Paths.get("/tmp/svod/config.json")
+        val p = config.toAbsolutePath().toString()
+        for ((launcher, word) in listOf("/opt/svod/SvodEngine" to "/opt/svod/SvodEngine", "/opt/my apps/SvodEngine" to "\"/opt/my apps/SvodEngine\"")) {
+            val plain = ConfigInit.nextSteps(config, demo = false, launcher = launcher, windows = false)
+            val demo = ConfigInit.nextSteps(config, demo = true, launcher = launcher, windows = false)
+            assertTrue("$word doctor $p" in plain, plain)
+            assertTrue("start the engine: $word $p" in plain, plain)
+            assertTrue("$word init ~/svod-demo --demo" in plain, plain)
+            assertTrue("$word lint $p" in demo, demo)
+            assertFalse("svod-engine " in plain + demo, plain + demo)
+            assertFalse("PowerShell" in plain + demo, plain + demo)
+        }
+    }
+
+    @Test
+    fun `next steps quote paths so that a POSIX shell takes them literally`() {
+        if (java.io.File.separatorChar != '/') return
+        val cases = listOf(
+            "/o/a\$b/x" to "'/o/a\$b/x'",
+            "/o/a`b/x" to "'/o/a`b/x'",
+            "/o/a\"b/x" to "'/o/a\"b/x'",
+            "/o/a\\b/x" to "'/o/a\\b/x'",
+            "/o/a!b/x" to "'/o/a!b/x'",
+            "/o/a'b/x" to "\"/o/a'b/x\"",
+            "/o/a'\$b/x" to "'/o/a'\\''\$b/x'",
+        )
+        for ((raw, quoted) in cases) {
+            val text = ConfigInit.nextSteps(java.nio.file.Paths.get(raw), demo = false, launcher = raw, windows = false)
+            assertTrue("start the engine: $quoted $quoted\n" in text, "$raw: $text")
+        }
+    }
+
+    @Test
+    fun `next steps on Windows keep backslashes and add the PowerShell hint only for a quoted launcher`() {
+        val config = java.nio.file.Paths.get("/tmp/svod/config.json")
+
+        val bare = "C:\\Tools\\SvodEngine.exe"
+        val unquoted = ConfigInit.nextSteps(config, demo = false, launcher = bare, windows = true)
+        assertTrue("start the engine: $bare " in unquoted, unquoted)
+        assertFalse("PowerShell" in unquoted, unquoted)
+
+        val spaced = "C:\\Program Files\\SvodEngine\\SvodEngine.exe"
+        val quoted = ConfigInit.nextSteps(config, demo = false, launcher = spaced, windows = true)
+        assertTrue("start the engine: \"$spaced\" " in quoted, quoted)
+        assertTrue("PowerShell" in quoted && "`& `" in quoted, quoted)
+    }
+
     @Test
     fun `gemini snippet uses httpUrl`() {
         val s = server(ConfigInit.geminiJson(sample(), "tok-123"), "mcpServers")

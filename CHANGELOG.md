@@ -9,6 +9,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 - `svod-engine digest` no longer writes the title of a `private: true` note, or `<private>` text of a title, into the
   generated `index.md`. Run it again to rewrite an existing one; the old text stays in the vault's git history.
+- `svod-engine init` run from a release download (app-image or native binary) prints next-step commands and a Claude
+  Desktop entry with the absolute path of the launcher, so they work as pasted. Paths in printed commands are quoted
+  so that a POSIX shell takes them literally.
 
 ## v1.39.0 — 2026-12-25 (App API contract 0.45.0, additive)
 
