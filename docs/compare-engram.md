@@ -28,8 +28,9 @@ claims about Engram.
 
 ## Where Engram fits better
 
-- ⚠️ **Google sign-in** is reported for Engram (2026-12-11). Svod has no SSO: people use personal
-  API keys and agents use bearer tokens.
+- ⚠️ **Google sign-in** is reported for Engram (2026-12-11). Svod has no built-in
+  Google sign-in button; people on the App API can use an OIDC ID token from a configured identity
+  provider or a personal API key, there is no SAML or SCIM, and MCP agents use bearer tokens.
 - ⚠️ **One-click Railway or Render deploy** is reported for Engram (2026-12-11). Svod has no hosted
   tier, so you run the JVM yourself.
 - ⚠️ **Contradiction checks on every write** are reported for Engram (2026-12-11). Svod checks only

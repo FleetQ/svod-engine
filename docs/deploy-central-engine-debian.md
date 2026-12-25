@@ -226,7 +226,9 @@ curl -s -o /dev/null -w '%{http_code}\n' $H/health              # 404 от Caddy
 
 - **Offline**: няма. Падне ли VPS-ът, фирмените vault-ове са `unreachable` в app-а, личните
   продължават. Репликата с credential на човека е следващата тема.
-- **SSO**: няма; само лични ключове, admin ги ротира от Members.
+- **SSO**: само OIDC за хора през App API, когато `oidc` е зададен в config-а (ID token, съпоставен по
+  потвърден имейл със съществуващ човек); без SAML и без SCIM. MCP агентите ползват bearer токени.
+  Личните ключове продължават да работят, admin ги ротира от Members.
 - **Backup на самия сървър**: vault-овете са в GitHub (org репо), но `config.json` и `secrets/`
   не са никъде. Сложи ги в offsite backup (GPG към FleetQ backup-а) — иначе загубата на VPS-а
   значи нови ключове за всички.
