@@ -1,6 +1,6 @@
 {
   "name": "svod",
-  "version": "1.39.1",
+  "version": "1.39.2",
   "description": "Auditable git-backed memory for AI agents: plain Markdown, every write an attributed git commit",
   "homepage": "https://github.com/FleetQ/svod-engine",
   "repository": "https://github.com/FleetQ/svod-engine",

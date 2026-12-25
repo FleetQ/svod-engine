@@ -3,13 +3,16 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.45.0, unchanged)
+## v1.39.2 — 2026-12-25 (App API contract 0.45.0, unchanged)
+
+Private note names stay out of generated logs, and three small defects are fixed.
 
 ### Fixed
 
 - `digest` no longer names `private: true` notes in `log.md`. A commit that changed only private notes of the folder is
   left out; one that also changed other files keeps its line without the commit subject. A deleted note counts by its
-  last content; a name a note had only while it was public stays. Run `digest` again to replace a `log.md` that already names one; git history keeps the old version.
+  last content; a name a note had only while it was public stays. Run `digest` again to replace a `log.md` that already
+  names one; git history keeps the old version.
 - `Private: true` (any letter case) hides a note like `private: true` does, in valid and in unreadable frontmatter.
   Notes already in the index are checked once at the first start after the update. A thematic graph built before must be
   built again (it is off by default).
@@ -17,6 +20,7 @@ independently of the engine; each entry notes the contract version it ships.
   index again from git, embeddings included, because the file is what says which model the vectors belong to.
 - A sync merge no longer drops a `---` block that holds text but no keys (a plain line, a list, a heading) when both
   sides changed the note. `remember` with `supersedes` keeps such a block in the old note too.
+- A sync merge that would make a private note public is now a conflict, also when the two sides spell the key differently.
 
 ## v1.39.1 — 2026-12-25 (App API contract 0.45.0, unchanged)
 
