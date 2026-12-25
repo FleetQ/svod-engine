@@ -262,6 +262,22 @@ class SvodConfigTest {
     }
 
     @Test
+    fun `webViewer is optional and bundledViewerEnabled follows localAdmin unless set`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        fun decode(s: String) = json.decodeFromString(SvodConfig.serializer(), s)
+        assertEquals(null, decode("""{"vaultPath":"/tmp/v"}""").webViewer)
+        assertTrue("\"webViewer\"" !in SvodConfig.toJson(base()))
+        for (value in listOf(true, false)) {
+            val written = SvodConfig.toJson(base().copy(webViewer = value))
+            assertEquals(value, decode(written).webViewer)
+        }
+        assertEquals(true, base().bundledViewerEnabled())
+        assertEquals(false, base().copy(localAdmin = false).bundledViewerEnabled())
+        assertEquals(true, base().copy(localAdmin = false, webViewer = true).bundledViewerEnabled())
+        assertEquals(false, base().copy(webViewer = false).bundledViewerEnabled())
+    }
+
+    @Test
     fun `startup refuses an invalid content rule`() {
         val file = Files.createTempFile("svod-config-bad-rule", ".json")
         Files.writeString(file, SvodConfig.toJson(base().copy(contentRules = listOf(SvodConfig.ContentRuleSettings("broken", "([a-z", "reject")))))

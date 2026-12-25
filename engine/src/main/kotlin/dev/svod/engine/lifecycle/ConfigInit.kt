@@ -354,20 +354,24 @@ object ConfigInit {
     /** Absolute path for a shell command line, quoted like [shellWord]. */
     internal fun shellPath(path: Path): String = shellWord(path.toAbsolutePath().toString())
 
+    /** Where the web viewer of a local engine answers. */
+    fun viewerUrl(config: SvodConfig): String = "http://${config.host}:${config.appApiPort}/"
+
     /**
      * The short "Next steps" block `init` prints after the client snippets. Plain text; never contacts an engine.
      * Commands that need the engine stopped (doctor, lint) come before the start step, as in docs/solo-local-quickstart.md.
      */
-    fun nextSteps(configPath: Path, demo: Boolean): String {
+    fun nextSteps(configPath: Path, demo: Boolean, config: SvodConfig = SvodConfig()): String {
         val p = shellPath(configPath)
         return buildString {
             appendLine("Next steps:")
             appendLine("  1. check the setup: svod-engine doctor $p  (read-only; exits 1 on a failure; fixes in docs/troubleshooting.md)")
             if (demo) appendLine("     try the demo first: svod-engine lint $p  (runs with the engine stopped)")
             appendLine("  2. start the engine: svod-engine $p")
+            appendLine("     then the web viewer is at ${viewerUrl(config)}")
             appendLine("  3. paste ONE client entry from above into your agent (all clients: docs/connect-clients.md)")
             if (demo) {
-                appendLine("  then open Memory review: one demo note awaits your approval")
+                appendLine("  then open ${viewerUrl(config)} and approve the waiting demo note in Memory review")
             } else {
                 appendLine("  try sample notes in a separate folder: svod-engine init ~/svod-demo --demo")
             }
