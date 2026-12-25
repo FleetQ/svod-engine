@@ -92,6 +92,9 @@ object MemoryReview {
 
     data class RulebookItem(val path: String, val title: String, val type: String, val subject: String?, val summary: String)
 
+    /** [items] is cut at the requested limit; [total] is how many rules there are. */
+    data class Rulebook(val items: List<RulebookItem>, val total: Int, val awaitingReview: Int)
+
     enum class Action(val wire: String, val status: String) {
         APPROVE("approve", "active"),
         DECLINE("decline", "revoked"),
@@ -127,6 +130,7 @@ object MemoryReview {
     private val FENCE = Regex("^(`{3,}|~{3,})")
     private val BOLD_LINE = Regex("^(\\*\\*|__)(.+)\\1$")
     private val WHITESPACE = Regex("\\s+")
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
 
     /** Up to [limit] queue items in review order (design D4), plus the full count. */
     suspend fun list(
@@ -251,8 +255,14 @@ object MemoryReview {
     /**
      * The confirmed rule book: default-visible notes of [types] as one line each, sorted by type then
      * title. An index for a session start, not the notes themselves — the model reads one on demand.
+     *
+     * With [project] the rules about it (named in subject, tags or title) come first, then those whose
+     * text mentions it, then the rest, each group newest first, so a cut-off list keeps what the session needs.
      */
-    suspend fun rulebook(engine: SvodEngine, index: IndexService, types: List<String>, limit: Int): Pair<List<RulebookItem>, Int> {
+    suspend fun rulebook(engine: SvodEngine, index: IndexService, types: List<String>, limit: Int, project: String? = null): Rulebook {
+        val name = project?.let(::words)?.takeIf { it.isNotBlank() }
+        val created = HashMap<String, Long>()
+        val relevance = HashMap<String, Int>()
         val now = System.currentTimeMillis() / 1000
         val cache = NoteCache(engine)
         val items = ArrayList<RulebookItem>()
@@ -268,18 +278,34 @@ object MemoryReview {
                     .firstOrNull { it != title }
                     .orEmpty().take(SUMMARY_CHARS)
                 items += RulebookItem(path, title, type, stringOf(doc, "subject"), summary)
+                if (name != null) {
+                    created[path] = doc.created ?: 0L
+                    val about = listOfNotNull(stringOf(doc, "subject"), title) + doc.tags
+                    relevance[path] = when {
+                        about.any { name in words(it) } -> 2
+                        lines.any { name in words(it) } -> 1
+                        else -> 0
+                    }
+                }
             }
         }
-        items.sortWith(compareBy<RulebookItem> { it.type }.thenBy { it.title.lowercase() }.thenBy { it.path })
-        return items.take(limit.coerceIn(0, RULEBOOK_MAX_LIMIT)) to queue(cache, index).size
+        items.sortWith(
+            if (name == null) compareBy<RulebookItem> { it.type }.thenBy { it.title.lowercase() }.thenBy { it.path }
+            else compareByDescending<RulebookItem> { relevance[it.path] }.thenByDescending { created[it.path] }.thenBy { it.path },
+        )
+        return Rulebook(items.take(limit.coerceIn(0, RULEBOOK_MAX_LIMIT)), items.size, queue(cache, index).size)
     }
+
+    /** Lower-case words of [s] with single spaces and one at each end, so a name matches whole words only. */
+    private fun words(s: String): String =
+        s.lowercase().replace(NON_WORD, " ").trim().let { if (it.isEmpty()) "" else " $it " }
 
     private fun awaitsReview(path: String, doc: ParsedDoc, now: Long): Boolean =
         !path.startsWith(SESSIONS_PREFIX) && !doc.private &&
             (doc.status == "provisional" || doc.needsReview) &&
             doc.status != "revoked" && doc.supersededBy == null && !expired(doc, now)
 
-    private fun recallVisible(doc: ParsedDoc, now: Long): Boolean =
+    internal fun recallVisible(doc: ParsedDoc, now: Long): Boolean =
         doc.status != "provisional" && doc.status != "revoked" && doc.supersededBy == null && !expired(doc, now)
 
     private fun expired(doc: ParsedDoc, now: Long): Boolean = doc.expiresAt != null && doc.expiresAt <= now
@@ -312,7 +338,9 @@ object MemoryReview {
      * markers otherwise — else the file name. Only the FIRST line can be a heading title: a heading
      * further down names a section, not the note.
      */
-    private fun titleOf(path: String, doc: ParsedDoc, lines: List<String>): String {
+    internal fun titleOf(
+        path: String, doc: ParsedDoc, lines: List<String> = proseLines(MarkdownChunker.stripPrivateSpans(doc.body)),
+    ): String {
         doc.title?.takeIf { it.isNotEmpty() }?.let { return it }
         val first = lines.firstOrNull() ?: return path.substringAfterLast('/').removeSuffix(".md")
         HEADING.find(first)?.groupValues?.get(1)?.trim()?.takeIf(String::isNotEmpty)?.let { return it }

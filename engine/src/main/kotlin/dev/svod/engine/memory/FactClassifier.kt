@@ -52,6 +52,8 @@ data class ClassificationPlan(
     val confidence: Double,
     val rationale: String,
     val guards: Map<String, Revision>,
+    /** For a [Classification.NEW] memory whose subject no candidate has: close memories filed under another subject. */
+    val similarSubjects: List<MemoryCandidate> = emptyList(),
 )
 
 /**
@@ -98,10 +100,14 @@ class FactClassifier(
         content: String, type: String, subject: String?, targetPath: String, provisional: Boolean = false,
         outcome: String? = null, files: List<String> = emptyList(),
     ): ClassificationPlan {
-        val candidates = retrieve(content, type, subject, targetPath, outcome, files)
+        val otherSubjects = ArrayList<MemoryCandidate>()
+        val candidates = retrieve(content, type, subject, targetPath, outcome, files, otherSubjects)
         val guards = candidates.associate { it.path to it.revision }
         if (candidates.isEmpty()) {
-            return ClassificationPlan(Classification.NEW, null, 1.0, "no comparable memory of this type/subject", guards)
+            return ClassificationPlan(
+                Classification.NEW, null, 1.0, "no comparable memory of this type/subject", guards,
+                similarSubjects(content, subject, otherSubjects),
+            )
         }
 
         // 1. Deterministic: an exact restatement (modulo whitespace/case/punctuation) is a duplicate.
@@ -191,6 +197,8 @@ class FactClassifier(
      */
     private suspend fun retrieve(
         content: String, type: String, subject: String?, targetPath: String, outcome: String?, files: List<String>,
+        /** Receives the retrieved memories that were left out only because their subject differs. */
+        otherSubjects: MutableList<MemoryCandidate>,
     ): List<MemoryCandidate> {
         val hits = index.search(
             SearchQuery(
@@ -206,7 +214,12 @@ class FactClassifier(
             val parsed = MarkdownChunker.parse(file.text)
             if (parsed.status == "revoked" || parsed.supersededBy != null) continue
             val candidateSubject = parsed.frontmatter["subject"]?.toString()
-            if (subject != null && !candidateSubject.equals(subject, ignoreCase = true)) continue
+            if (subject != null && !candidateSubject.equals(subject, ignoreCase = true)) {
+                if (candidateSubject != null && !parsed.private) {
+                    otherSubjects += MemoryCandidate(path, file.revision, parsed.body.trim(), candidateSubject, parsed.status)
+                }
+                continue
+            }
             if ((outcome != null || files.isNotEmpty()) &&
                 (parsed.frontmatter["outcome"]?.toString() != outcome || !parsed.files.containsAll(files))
             ) continue
@@ -215,7 +228,25 @@ class FactClassifier(
         return out.values.toList()
     }
 
+    /**
+     * One memory per subject among [others], in retrieval order, whose subject shares at least half of its
+     * words with [subject] or whose text overlaps [content] in the ambiguous band. Only a hint for the
+     * caller: whether two subjects are the same thing is never decided here (ADR-0018).
+     */
+    private fun similarSubjects(content: String, subject: String?, others: List<MemoryCandidate>): List<MemoryCandidate> {
+        if (subject == null) return emptyList()
+        val words = tokenize(subject)
+        val text = tokenize(content)
+        return others.filter { c ->
+            val theirs = tokenize(c.subject!!)
+            val shared = words.count { it in theirs }
+            (shared > 0 && shared * 2 >= minOf(words.size, theirs.size)) || jaccard(text, tokenize(c.body)) >= AMBIGUOUS_OVERLAP
+        }.distinctBy { it.subject!!.lowercase() }.take(MAX_SIMILAR_SUBJECTS)
+    }
+
     companion object {
+        private const val MAX_SIMILAR_SUBJECTS = 3
+
         /** Ordered how-to steps; a new version for a subject replaces the previous one. */
         const val PROCEDURE_TYPE = "procedure"
 

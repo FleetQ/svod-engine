@@ -8,20 +8,20 @@ One premise of the idea needs correcting first: a `promote` MCP tool **already e
 (SvodMcpServer.kt:458, SvodTools.kt:831; MAINTAINER-only in GrantResolver.kt:15, but only for an agent that opts in
 to per-grant roles, GrantResolver.kt:34). It is a file move from `messy/`
 into the curated vault (SvodEngine.kt:257-261), not a status change. And `remember` already stores a `source`
-frontmatter field (SvodTools.kt:1162, read back by MemoryReview.kt:301), but that is free text, not a typed link
+frontmatter field (SvodTools.kt:1168, read back by MemoryReview.kt:327), but that is free text, not a typed link
 from a memory to its source.
 
 ## F1: what already exists
 
 **(a) Review queue and `needs-review`.**
 
-- `MemoryReview.list` (MemoryReview.kt:132) lists every note that awaits review; `awaitsReview`
-  (MemoryReview.kt:277-280) takes any non-session, non-private note whose status is `provisional` or that has
+- `MemoryReview.list` (MemoryReview.kt:136) lists every note that awaits review; `awaitsReview`
+  (MemoryReview.kt:303-306) takes any non-session, non-private note whose status is `provisional` or that has
   `needs-review`, unless it is revoked, superseded or expired.
-- `MemoryReview.apply` (MemoryReview.kt:180) approves (`active`), declines (`revoked`) or reopens (`provisional`)
-  (MemoryReview.kt:95-98). Approve and decline drop `needs-review` (MemoryReview.kt:194); every review writes
-  `reviewed_at` and `reviewed_by` (MemoryReview.kt:193). A note that already has `superseded_by` is refused with
-  `ReviewOutcome.Superseded` (MemoryReview.kt:110, MemoryReview.kt:191).
+- `MemoryReview.apply` (MemoryReview.kt:184) approves (`active`), declines (`revoked`) or reopens (`provisional`)
+  (MemoryReview.kt:98-101). Approve and decline drop `needs-review` (MemoryReview.kt:198); every review writes
+  `reviewed_at` and `reviewed_by` (MemoryReview.kt:197). A note that already has `superseded_by` is refused with
+  `ReviewOutcome.Superseded` (MemoryReview.kt:113, MemoryReview.kt:195).
 - Approval has no MCP tool; it happens in the App API and the Svod app (MemoryReview.kt:65-69). That is not a
   security boundary: `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter
   (MemoryReview.kt:67-68).
@@ -29,19 +29,19 @@ from a memory to its source.
 **(b) Expiry.**
 
 - `remember` takes `expiresAt` and stores it as `expires_at` (SvodMcpServer.kt:475, SvodTools.kt:864).
-- Recall visibility hides an expired note (MemoryReview.kt:282-285); lint uses the same rule (VaultLint.kt:179-182).
+- Recall visibility hides an expired note (MemoryReview.kt:308-311); lint uses the same rule (VaultLint.kt:179-182).
 - `svod-engine lint` reports an `EXPIRED` finding for an expired note that is not already revoked or superseded
   (VaultLint.kt:40-41).
 
 **(c) Supersede chains and contradictions.**
 
 - On approval, a provisional procedure revokes the live procedure its `supersedes` names, setting `status: revoked`
-  and `superseded_by` in the same commit (MemoryReview.kt:200-220, MemoryReview.kt:233-249).
+  and `superseded_by` in the same commit (MemoryReview.kt:204-224, MemoryReview.kt:237-253).
 - `remember` classifies each new memory as NEW, DUPLICATE, UPDATE, CONTRADICTION or UNCERTAIN
   (SvodTools.kt:853-858). A caller-declared `supersedes` is an UPDATE (SvodTools.kt:1015-1022); UPDATE links its
-  predecessor and revokes it with `superseded_by` (SvodTools.kt:1130-1136), except that a provisional procedure
+  predecessor and revokes it with `superseded_by` (SvodTools.kt:1136-1142), except that a provisional procedure
   only names it until approval (SvodTools.kt:849-850), and CONTRADICTION keeps both notes linked by `contradicts`
-  (SvodTools.kt:1044-1045, SvodTools.kt:1163-1164).
+  (SvodTools.kt:1044-1045, SvodTools.kt:1169-1170).
 - Lint reports `DANGLING_CONTRADICTS` and `UNRESOLVED_CONTRADICTION` (VaultLint.kt:45-62).
 
 **(d) Recall hides retired notes.**
@@ -100,7 +100,7 @@ The grep rows read frontmatter lines only roughly (a body line can match, a quot
 `status: "provisional"` does not) and count every folder, `messy/` included; lint and the review queue parse the
 frontmatter properly. Lint skips `messy/` and dot-folders and does not report an expired note that is already
 revoked or superseded (VaultLint.kt:35, VaultLint.kt:40), so its `EXPIRED` count is not on the same base as the grep
-rows. The review queue total saturates at 10,000 notes (MemoryReview.kt:123-124).
+rows. The review queue total saturates at 10,000 notes (MemoryReview.kt:126-127).
 
 Repo-side counts measured on 2026-12-06:
 
@@ -115,16 +115,16 @@ Repo-side counts measured on 2026-12-06:
 - **No `verify` or `synthesize` tool.** Both greps above return 0, and neither name is in the advertised tools/list
   (the test checks this).
 - **No typed memory-to-source link.** No `source_ref` or `derived_from` field exists (0 hits). The only link is the
-  free-text `source` frontmatter value that `remember` stores (SvodTools.kt:1162) and the review queue shows
-  (MemoryReview.kt:301). Nothing checks that it names a note, a commit or a URL.
+  free-text `source` frontmatter value that `remember` stores (SvodTools.kt:1168) and the review queue shows
+  (MemoryReview.kt:327). Nothing checks that it names a note, a commit or a URL.
 - **`promote` is taken.** It is a file move, not a verdict (SvodEngine.kt:257-261). A Part 1 "promote" verdict needs
   another name or must extend `promote`; that is a decision for the owner.
 
 What Part 1 can reuse:
 
 - the `status`, `needs-review`, `expires_at`, `superseded_by` and `contradicts` frontmatter and their recall rule
-  (MemoryReview.kt:282-285);
-- the review queue and its approve, decline and reopen actions (MemoryReview.kt:180);
+  (MemoryReview.kt:308-311);
+- the review queue and its approve, decline and reopen actions (MemoryReview.kt:184);
 - `VaultLint` as a read-only report to extend with new kinds (VaultLint.kt:19);
 - the `withheld` counts in search and context_pack (IndexService.kt:662-665).
 

@@ -1,0 +1,79 @@
+package dev.svod.engine.memory
+
+import dev.svod.engine.core.Author
+import dev.svod.engine.api.ApiFixture
+import dev.svod.engine.index.BagOfWordsEmbedder
+import dev.svod.engine.index.Embedder
+import dev.svod.engine.index.NoneEmbedder
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** `GET /api/v1/memory/clusters`: which active memories say nearly the same thing. */
+class MemoryClustersTest {
+
+    private val ui = Author("ui", "ui@svod.local")
+
+    private suspend fun seed(fx: ApiFixture, path: String, frontmatter: String, body: String) {
+        fx.engine.write(path, "---\n$frontmatter\n---\n$body", null, ui)
+    }
+
+    private fun find(embedder: Embedder, min: Double = 0.85, seed: suspend (ApiFixture) -> Unit): MemoryClusters.Report = runBlocking {
+        ApiFixture(embedder).use { fx ->
+            seed(fx)
+            fx.index.waitIdle()
+            MemoryClusters.find(fx.engine, fx.index, min)
+        }
+    }
+
+    private val a = "The production database runs on the Frankfurt host with nightly backups."
+    private val b = "The production database runs on the Frankfurt host with hourly backups."
+
+    @Test
+    fun `close memories of one type form a cluster, with vectors and without`() {
+        for (embedder in listOf(BagOfWordsEmbedder(), NoneEmbedder)) {
+            val report = find(embedder) { fx ->
+                seed(fx, "memory/fact/a.md", "type: fact\nstatus: active\nsubject: db", a)
+                seed(fx, "memory/fact/b.md", "type: fact\nstatus: active\nsubject: database\ncontradicts: memory/fact/a.md", b)
+                seed(fx, "memory/fact/c.md", "type: fact\nstatus: active", "Invoices are sent on Mondays by email.")
+            }
+            assertEquals(3, report.scanned)
+            val cluster = report.clusters.single()
+            assertEquals(setOf("memory/fact/a.md", "memory/fact/b.md"), cluster.members.map { it.path }.toSet())
+            assertEquals(setOf("db", "database"), cluster.members.map { it.subject }.toSet())
+            assertTrue(cluster.contradiction)
+        }
+    }
+
+    @Test
+    fun `other types, hidden and private memories and notes outside memory are left out`() {
+        val report = find(NoneEmbedder) { fx ->
+            seed(fx, "memory/fact/a.md", "type: fact\nstatus: active", a)
+            seed(fx, "memory/policy/b.md", "type: policy\nstatus: active", b)
+            seed(fx, "memory/fact/revoked.md", "type: fact\nstatus: revoked", b)
+            seed(fx, "memory/fact/waiting.md", "type: fact\nstatus: provisional", b)
+            seed(fx, "memory/fact/private.md", "type: fact\nstatus: active\nprivate: true", b)
+            seed(fx, "projects/copy.md", "type: fact\nstatus: active", b)
+        }
+        assertEquals(2, report.scanned)
+        assertEquals(emptyList(), report.clusters)
+    }
+
+    @Test
+    fun `a chain of neighbours is not one cluster`() {
+        // x~y and y~z are close, x and z are not.
+        val report = find(NoneEmbedder) { fx ->
+            seed(fx, "memory/fact/x.md", "type: fact\nstatus: active", "one two three four")
+            seed(fx, "memory/fact/y.md", "type: fact\nstatus: active", "two three four five")
+            seed(fx, "memory/fact/z.md", "type: fact\nstatus: active", "three four five six")
+            seed(fx, "memory/fact/w.md", "type: fact\nstatus: active", "four five six seven")
+        }
+        // The first member is close to every other one, so x and w can never share a cluster.
+        for (c in report.clusters) {
+            val paths = c.members.map { it.path }.toSet()
+            assertTrue(!(paths.contains("memory/fact/x.md") && paths.contains("memory/fact/w.md")), "$paths")
+        }
+        assertEquals(1, report.clusters.count { it.members.size == 3 })
+    }
+}

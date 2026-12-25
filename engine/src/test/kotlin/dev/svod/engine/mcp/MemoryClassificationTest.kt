@@ -254,6 +254,31 @@ class MemoryClassificationTest {
     }
 
     @Test
+    fun `a new subject close to an existing one names it, an unrelated one does not`() = runBlocking {
+        ClassifyFixture().use { fx ->
+            val first = fx.tools.remember(fx.write, US, "fact", "prod database", null, null, null, null, null)
+            assertNull(first.data["similarSubjects"], "nothing stored yet")
+            fx.index.waitIdle()
+
+            val close = fx.tools.remember(fx.write, EU, "fact", "database", null, null, null, null, null)
+            assertEquals("NEW", str(close, "classification"))
+            val similar = close.data["similarSubjects"]!!.jsonArray.single().jsonObject
+            assertEquals("prod database", similar["subject"]!!.jsonPrimitive.content)
+            assertEquals(str(first, "path"), similar["path"]!!.jsonPrimitive.content)
+            assertTrue(str(close, "path")!! in str(close, "subjectHint")!!)
+            fx.index.waitIdle()
+
+            val far = fx.tools.remember(fx.write, "Invoices go out on Mondays.", "fact", "billing", null, null, null, null, null)
+            assertNull(far.data["similarSubjects"])
+            fx.index.waitIdle()
+
+            // The subject is already in use: nothing to suggest.
+            val same = fx.tools.remember(fx.write, "Prod DB has 64 GB of memory.", "fact", "prod database", null, null, null, null, null)
+            assertNull(same.data["similarSubjects"])
+        }
+    }
+
+    @Test
     fun `secret content is refused before classification can embed it`() = runBlocking {
         // A remote embedder/LLM would otherwise see the secret before the write-time scan refused it.
         val root = Files.createTempDirectory("svod-classify-secret-")

@@ -3,10 +3,15 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.44.0, additive)
+## Unreleased (App API contract 0.45.0, additive)
 
 ### Added
 
+- `GET /api/v1/memory/clusters` reports active memories of one type that say nearly the same thing, compared by the
+  vectors already in the index or by word overlap. Read-only; no model call.
+- `GET /api/v1/memory/rulebook` takes `project`: rules about the project come first, then those that mention it, then
+  the rest, each newest first. The response has `total`, so a client can say how many rules it did not show.
+- `remember` returns `similarSubjects` when a memory is stored under a new subject while close memories use another one.
 - In the web viewer's Memory review pane a person can correct a waiting memory's text and press **Save and approve**.
   Only the text is editable, not the frontmatter; the save and the approval are two commits. **Approve** and
   **Approve selected** are held back while a correction is unsaved.
