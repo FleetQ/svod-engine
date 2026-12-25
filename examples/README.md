@@ -22,7 +22,8 @@ revision, as two commits. A waiting row also says who made the note's latest
 change and how many whole days it has waited since. It has an optional reason field, sent as `reason`
 with that row's Approve or Decline and stored in the note as `review_reason` (App API contract 0.44.0).
 Ticked rows (or **Select all shown**, which skips needs-review and contradicting ones) can be approved
-or declined together after one confirmation; each is still its own request and commit.
+or declined together after one confirmation; each is still its own request and commit. A memory with an
+unsaved correction cannot be approved, alone or in a batch, until the correction is saved or cancelled.
 
 ### Run it
 

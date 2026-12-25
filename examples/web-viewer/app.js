@@ -652,12 +652,14 @@
     const path = li.dataset.path;
     const shown = openReview !== path ||
       (reviewDetail !== null && reviewDetail.revision === li.dataset.revision);
+    const busy = reviewBusy.has(path) || bulkRunning;
     li.querySelectorAll(".review-actions button[data-action]").forEach((b) => {
       const held = b.dataset.action === "approve" && reviewEdits.has(path);
-      b.disabled = !shown || reviewBusy.has(path) || bulkRunning || held;
+      b.disabled = !shown || busy || held;
       b.title = held ? "Save or cancel your correction first" : "";
     });
-    const locked = !shown || reviewBusy.has(path);
+    li.querySelectorAll("[data-review-edit]").forEach((b) => { b.disabled = busy; });
+    const locked = !shown || busy;
     li.querySelectorAll(".review-edit button").forEach((b) => { b.disabled = locked; });
     li.querySelectorAll(".review-edit textarea").forEach((t) => { t.readOnly = locked; });
   }
@@ -1032,6 +1034,13 @@
   async function actOnSelected(action) {
     if (bulkRunning || reviewBusy.size || !reviewSelected.size) return;
     const picked = new Map([...reviewSelected].map(([path, revision]) => [path, { revision, item: reviewItems.get(path) }]));
+    // Like a row's own Approve: never approve the uncorrected text while a correction is unsaved.
+    const held = action === "approve" ? [...picked.keys()].filter((path) => reviewEdits.has(path)) : [];
+    if (held.length) {
+      reviewMsg.textContent = `Nothing was approved. Save or cancel the open correction first, or untick: ` +
+        held.slice(0, 5).join(", ") + (held.length > 5 ? ` and ${held.length - 5} more.` : ".");
+      return;
+    }
     const items = [...picked.values()].map((p) => p.item);
     const flagged = items.filter((it) => !bulkEligible(it)).length;
     const replacing = action === "approve" ? items.filter((it) => it.supersedes).length : 0;
@@ -1042,6 +1051,8 @@
     // A batch sends no reasons and a decided row's draft is dropped, so say so before that happens.
     const drafts = [...picked.keys()].filter((path) => (reviewReasons.get(path) || "").trim()).length;
     if (drafts) question += ` Typed reasons that will be discarded, not saved: ${drafts}.`;
+    const corrections = [...picked.keys()].filter((path) => (reviewEdits.get(path)?.text ?? null) !== null).length;
+    if (corrections) question += ` Unsaved corrections that will be discarded: ${corrections}.`;
     if (!window.confirm(question)) return;
 
     const order = reviewOrder([...picked.keys()]);
@@ -1073,6 +1084,7 @@
         if (r.ok) {
           reviewed.set(path, { item, status: j.status, revision: j.revision });
           reviewReasons.delete(path);
+          reviewEdits.delete(path);
           succeeded++;
         } else if (r.status === 409) {
           changed.push(path);
@@ -1111,6 +1123,7 @@
     const buttons = row ? row.querySelectorAll(".review-actions button") : [];
     buttons.forEach((b) => { b.disabled = true; });
     reviewBusy.add(path);
+    if (row) syncReviewButtons(row); // locks an open editor: text typed now would be lost
     syncReviewBulk();
     reviewMsg.textContent = `${action} ${path}…`;
     let ok = false;
@@ -1145,6 +1158,9 @@
     reviewBusy.delete(path);
     syncReviewBulk();
     await loadReview();
+    // A failed list reload redraws nothing: unlock the editor here.
+    const drawn = reviewRowFor(path);
+    if (drawn) syncReviewButtons(drawn);
     return ok;
   }
 
@@ -1206,6 +1222,8 @@
       return;
     }
     reviewEdits.delete(path);
+    // The ticked revision is gone; untick it here, so the reload keeps the approval's message.
+    reviewSelected.delete(path);
     // Closed first, so the reload does not report the reviewer's own save as a change under them.
     if (openReview === path) closeReviewRow();
     if (!await act(path, "approve", saved, item, reviewReasons.get(path))) {
@@ -1884,7 +1902,9 @@
     openReview = null; // its text belongs to the previous engine or key
     reviewDetail = null;
     reviewNotice = "";
-    reviewEditView = null; // reviewEdits stays: a rejected key or a reconnect must not lose typed text
+    reviewEditView = null;
+    // Typed corrections stay: a rejected key or a reconnect must not lose them. Untouched editors go.
+    for (const [path, entry] of [...reviewEdits]) if (entry.text === null) reviewEdits.delete(path);
     reviewDetailSeq++;
     bulkSeq++;
     bulkRunning = false;

@@ -100,6 +100,34 @@ class WebViewerReviewEditTest {
         assertContains(functionBody(js, "async function refreshRelatedNotes("), "placeReviewEditor(")
     }
 
+    @Test
+    fun `a batch approve is refused while a ticked memory has an unsaved correction`() {
+        val js = served("/app.js")
+        val batch = functionBody(js, "async function actOnSelected(")
+        val guard = batch.substringBefore("window.confirm(")
+        assertContains(guard, "action === \"approve\" ? [...picked.keys()].filter((path) => reviewEdits.has(path))",
+            "if (held.length) {", "Save or cancel", "Unsaved corrections that will be discarded")
+        assertContains(guard.substringAfter("if (held.length) {").substringBefore("\n    }"), "return;")
+        assertContains(batch.substringAfter("if (r.ok) {"), "reviewEdits.delete(path)")
+        // No correction can be started or typed while the batch runs.
+        assertContains(functionBody(js, "function syncReviewButtons("),
+            "const busy = reviewBusy.has(path) || bulkRunning;", "[data-review-edit]", "const locked = !shown || busy;")
+    }
+
+    @Test
+    fun `the editor is locked during a decision and an untouched one does not outlive a reset`() {
+        val js = served("/app.js")
+        val act = functionBody(js, "async function act(")
+        val beforeRequest = act.substringBefore("await postReview(")
+        assertTrue(beforeRequest.indexOf("reviewBusy.add(path)") in 0 until beforeRequest.indexOf("syncReviewButtons(row)"),
+            "the textarea is read-only before the request is sent")
+        assertContains(act.substringAfter("await loadReview()"), "syncReviewButtons(")
+        assertContains(functionBody(js, "function resetLists("), "if (entry.text === null) reviewEdits.delete(path);")
+        val save = functionBody(js, "async function saveAndApprove(")
+        assertContains(save.substringAfter("reviewEdits.delete(path);").substringBefore("await act("),
+            "reviewSelected.delete(path)")
+    }
+
     private fun obj(body: String) = Json.parseToJsonElement(body).jsonObject
     private fun JsonObject.s(k: String) = this[k]!!.jsonPrimitive.content
 
