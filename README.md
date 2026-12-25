@@ -606,7 +606,8 @@ audit log cannot be read is named in a warning (`summary.unreadableVaults` with 
 
 `digest` writes a generated `index.md` (each note's title, last change and author/agent, without `private: true` notes
 and `<private>` text) and `log.md` (the
-folder's commits, newest first, without the names of `private: true` notes) into each named folder, or every top-level folder when none is given, in one
+folder's commits, newest first, leaving out commits that changed only
+`private: true` notes) into each named folder, or every top-level folder when none is given, in one
 commit per folder; a re-run with nothing new makes no commit, and a file without the
 `generated: svod-folder-digest` frontmatter marker is never overwritten.
 

@@ -114,6 +114,33 @@ class FolderDigestTest {
     }
 
     @Test
+    fun `a generated log is cleaned after the last note is gone`() = runBlocking {
+        write("proj/HIDDEN.md", "# Was public\n", alice)
+        FolderDigest.run(engine, listOf("proj"))
+        assertTrue("HIDDEN" in engine.read("proj/log.md")!!.text)
+        engine.write("proj/HIDDEN.md", "---\nprivate: true\n---\n", engine.read("proj/HIDDEN.md")!!.revision, alice)
+        engine.delete("proj/HIDDEN.md", engine.read("proj/HIDDEN.md")!!.revision, alice)
+        assertEquals(listOf("proj"), FolderDigest.run(engine).written)
+        assertTrue("HIDDEN" !in engine.read("proj/log.md")!!.text + engine.read("proj/index.md")!!.text)
+        assertEquals(listOf("proj"), FolderDigest.run(engine).unchanged)
+    }
+
+    @Test
+    fun `a second trash copy of a private note is not named`() = runBlocking {
+        val secret = "---\nprivate: true\n---\nbody"
+        repeat(2) {
+            write("proj/HIDDEN.md", secret, alice)
+            engine.delete("proj/HIDDEN.md", engine.read("proj/HIDDEN.md")!!.revision, alice)
+        }
+        val copy = engine.listTrash().map { it.path }.single { !it.endsWith(".md") }
+        engine.restore(copy, "proj/open.md", alice)
+        engine.write("proj/open.md", "# Open\n", engine.read("proj/open.md")!!.revision, alice)
+        FolderDigest.run(engine, listOf("proj"))
+        val log = engine.read("proj/log.md")!!.text
+        assertTrue("HIDDEN" !in log && "proj/open.md" in log, log)
+    }
+
+    @Test
     fun `second run without changes is a no-op and the digest commit is not logged`() = runBlocking {
         write("proj/a.md", "# A\n", alice)
         FolderDigest.run(engine, listOf("proj"))

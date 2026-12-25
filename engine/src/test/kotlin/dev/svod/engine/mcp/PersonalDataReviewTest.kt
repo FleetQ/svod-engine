@@ -88,6 +88,21 @@ class PersonalDataReviewTest {
     }
 
     @Test
+    fun `superseding a note keeps a block at its top that has no readable keys`() {
+        Fixture().use { fx ->
+            for ((i, block) in listOf("just a line", "- a", "title: a: b", "# Heading").withIndex()) {
+                val path = "memory/fact/old$i.md"
+                runBlocking {
+                    fx.engine.write(path, "---\n$block\n---\nOld value $i.\n", null, Author("me", "me@x"))
+                    fx.tools.remember(fx.agent, "The new value of item $i is four.", "fact", null, null, null, null, null, supersedes = path)
+                }
+                assertEquals("revoked", fx.status(path))
+                assertTrue("---\n$block\n---\nOld value $i." in fx.text(path), fx.text(path))
+            }
+        }
+    }
+
+    @Test
     fun `a write without frontmatter that adds an email is provisional and queued`() {
         Fixture().use { fx ->
             val r = runBlocking { fx.tools.write(fx.agent, "notes/contact.md", "# Contact\nMail $email.\n", null) }

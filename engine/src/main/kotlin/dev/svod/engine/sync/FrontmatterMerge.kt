@@ -284,13 +284,15 @@ object FrontmatterMerge {
             @Suppress("UNCHECKED_CAST")
             fun parse(text: String): Doc {
                 val m = FENCE.find(text) ?: return Doc(null, text)
+                val block = m.groupValues[1]
                 val fm = try {
-                    yaml().load<Any?>(m.groupValues[1]) ?: emptyMap<String, Any?>()
+                    if (block.isBlank()) emptyMap<String, Any?>() else yaml().load<Any?>(block)
                 } catch (_: Exception) {
                     null
                 }
-                // Malformed, or valid YAML without keys (a plain line, a list) → treat whole thing as body
-                if (fm !is Map<*, *>) return Doc(null, text, malformedFm = true)
+                // Malformed, or valid YAML that is not a map with text keys (a plain line, a list, only a heading,
+                // which YAML reads as a comment) → treat whole thing as body
+                if (fm !is Map<*, *> || fm.keys.any { it !is String }) return Doc(null, text, malformedFm = true)
                 return Doc(fm as Map<String, Any?>, text.substring(m.range.last + 1))
             }
         }

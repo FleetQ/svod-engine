@@ -190,7 +190,7 @@ class FrontmatterMergeTest {
 
     @Test
     fun `a block that is valid YAML without keys survives a two-sided merge`() {
-        for (block in listOf("---\njust a line\n---\n", "---\n- a\n- b\n---\n")) {
+        for (block in listOf("---\njust a line\n---\n", "---\n- a\n- b\n---\n", "---\n# My heading\n---\n", "---\n1: a\n---\n")) {
             val base = block + "one\ntwo\nthree\nfour\nfive\n"
             val both = merged(FrontmatterMerge.merge(base, base.replace("one", "ONE"), base.replace("five", "FIVE")))
             kotlin.test.assertEquals(block + "ONE\ntwo\nthree\nfour\nFIVE\n", both)

@@ -56,7 +56,8 @@ object FolderDigest {
                 continue
             }
             val notes = all.filter { it.startsWith("$folder/") && it.endsWith(".md") && it != indexPath && it != logPath }
-            if (notes.isEmpty()) {
+            // Generated files of a folder whose notes are all gone are still written: the old log names those notes.
+            if (notes.isEmpty() && currentIndex == null && currentLog == null) {
                 skipped[folder] = "no notes"
                 continue
             }
@@ -174,7 +175,7 @@ object FolderDigest {
         known: MutableMap<String, Boolean>,
     ): List<CommitInfo> {
         val touched = commits.associate { it.commit to engine.changedPaths(it.commit) }
-        val unknown = touched.values.flatten().filterTo(HashSet()) { it.endsWith(".md") && it !in known }
+        val unknown = touched.values.flatten().filterTo(HashSet()) { isNote(it) && it !in known }
         val contents = engine.lastContents(unknown)
         for (p in unknown) known[p] = contents[p]?.let { MarkdownChunker.isPrivateNote(String(it, Charsets.UTF_8)) } ?: true
         return commits.mapNotNull { c ->
@@ -186,6 +187,9 @@ object FolderDigest {
             }
         }
     }
+
+    /** A second copy of one note in the trash is named `x.md.1`. */
+    private fun isNote(path: String) = path.endsWith(".md", ignoreCase = true) || path.startsWith(".trash/")
 
     /** A commit made by this digest: by [Author.SYSTEM] with the `digest: ` message, not any commit so worded. */
     private fun isDigestCommit(c: CommitInfo) =
