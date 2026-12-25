@@ -388,11 +388,12 @@ object ConfigInit {
     private fun isWindows(): Boolean = System.getProperty("os.name").startsWith("windows", ignoreCase = true)
 
     /**
-     * [path] as one word of a command line. Windows keeps backslashes and uses double quotes. A POSIX shell
-     * gets single quotes when double quotes would not keep the path literal.
+     * [path] as one word of a command line. Windows keeps backslashes and uses double quotes, also for `,` and
+     * `=`: cmd ends an unquoted command name there. A POSIX shell gets single quotes when double quotes would
+     * not keep the path literal.
      */
     private fun quotePath(path: String, windows: Boolean): String = when {
-        SHELL_SAFE.matches(path) && (windows || '\\' !in path) -> path
+        SHELL_SAFE.matches(path) && path.none { if (windows) it == ',' || it == '=' else it == '\\' } -> path
         windows || path.indexOfAny(POSIX_DOUBLE_QUOTE_UNSAFE) < 0 -> "\"$path\""
         else -> "'${path.replace("'", "'\\''")}'"
     }
@@ -414,9 +415,14 @@ object ConfigInit {
     ): String {
         val p = shellPath(configPath, windows)
         val run = quotePath(launcher, windows)
+        // cmd and older PowerShell versions pass `~` on as it is, and init would create a folder with that name.
+        val demoDir = if (windows) shellPath(Path.of(System.getProperty("user.home")).resolve("svod-demo"), windows) else "~/svod-demo"
         return buildString {
             appendLine("Next steps:")
             if (windows && run != launcher) appendLine("  (in PowerShell, put `& ` in front of the quoted launcher path)")
+            if (windows && (run + p + demoDir).any { it == '$' || it == '`' }) {
+                appendLine("  (in PowerShell, use single quotes instead of double quotes: a path here holds a dollar sign or a backtick)")
+            }
             appendLine("  1. check the setup: $run doctor $p  (read-only; exits 1 on a failure; fixes in docs/troubleshooting.md)")
             if (demo) appendLine("     try the demo first: $run lint $p  (runs with the engine stopped)")
             appendLine("  2. start the engine: $run $p")
@@ -424,7 +430,7 @@ object ConfigInit {
             if (demo) {
                 appendLine("  then open Memory review: one demo note awaits your approval")
             } else {
-                appendLine("  try sample notes in a separate folder: $run init ~/svod-demo --demo")
+                appendLine("  try sample notes in a separate folder: $run init $demoDir --demo")
             }
         }
     }

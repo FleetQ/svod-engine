@@ -600,10 +600,33 @@ class ConfigInitTest {
         assertTrue("start the engine: $bare " in unquoted, unquoted)
         assertFalse("PowerShell" in unquoted, unquoted)
 
-        val spaced = "C:\\Program Files\\SvodEngine\\SvodEngine.exe"
-        val quoted = ConfigInit.nextSteps(config, demo = false, launcher = spaced, windows = true)
-        assertTrue("start the engine: \"$spaced\" " in quoted, quoted)
-        assertTrue("PowerShell" in quoted && "`& `" in quoted, quoted)
+        // cmd ends an unquoted command name at `,` and `=` as well as at a space.
+        for (dir in listOf("Program Files", "a,b", "a=b")) {
+            val launcher = "C:\\$dir\\SvodEngine\\SvodEngine.exe"
+            val quoted = ConfigInit.nextSteps(config, demo = false, launcher = launcher, windows = true)
+            assertTrue("start the engine: \"$launcher\" " in quoted, quoted)
+            assertTrue("PowerShell" in quoted && "`& `" in quoted, quoted)
+            assertFalse("single quotes" in quoted, quoted)
+        }
+    }
+
+    @Test
+    fun `next steps on Windows name single quotes for a path PowerShell would expand`() {
+        val config = java.nio.file.Paths.get("/tmp/svod/config.json")
+        for (launcher in listOf("C:\\a\$b\\SvodEngine.exe", "C:\\a`b\\SvodEngine.exe")) {
+            val text = ConfigInit.nextSteps(config, demo = false, launcher = launcher, windows = true)
+            assertTrue("start the engine: \"$launcher\" " in text, text)
+            assertTrue("in PowerShell, use single quotes" in text, text)
+        }
+    }
+
+    @Test
+    fun `next steps on Windows give the demo folder as an absolute path`() {
+        val config = java.nio.file.Paths.get("/tmp/svod/config.json")
+        val text = ConfigInit.nextSteps(config, demo = false, launcher = "C:\\Tools\\SvodEngine.exe", windows = true)
+        val hint = text.lines().single { "--demo" in it }
+        assertFalse("~/svod-demo" in hint, hint)
+        assertTrue(java.nio.file.Paths.get(System.getProperty("user.home"), "svod-demo").toAbsolutePath().toString() in hint, hint)
     }
 
     @Test
