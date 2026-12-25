@@ -66,8 +66,10 @@ object FrontmatterMerge {
         val head = if (mergedFm == null || mergedFm.isEmpty()) "" else serializeFrontmatter(mergedFm)
         val merged = head + mergedBody
         // An unreadable block is body text here, so a new header above it would make a private note public.
-        if ((MarkdownChunker.isPrivateByLineOnly(ours) || MarkdownChunker.isPrivateByLineOnly(theirs)) && !MarkdownChunker.isPrivateNote(merged)) {
-            return Outcome.Conflict(listOf("the frontmatter of a private note is not valid YAML"), base ?: "", ours, theirs)
+        fun privateAsBody(text: String, doc: Doc) =
+            MarkdownChunker.isPrivateByLineOnly(text) || (doc.malformedFm && MarkdownChunker.isPrivateNote(text))
+        if ((privateAsBody(ours, o) || privateAsBody(theirs, t)) && !MarkdownChunker.isPrivateNote(merged)) {
+            return Outcome.Conflict(listOf("the frontmatter of a private note cannot be merged by key"), base ?: "", ours, theirs)
         }
         return Outcome.Merged(merged)
     }

@@ -201,6 +201,22 @@ class FrontmatterMergeTest {
     }
 
     @Test
+    fun `a merge never makes a private note with a key that is not text public`() {
+        val body = "one\ntwo\nthree\nfour\nfive\n"
+        for (key in listOf("1: a", "~: a", "on: a", "Private: yes\n1: a")) {
+            val private = "---\nprivate: true\n---\n$body"
+            val odd = "---\n$key\nprivate: true\n---\n$body"
+            for ((base, ours, theirs) in listOf(
+                Triple(private, odd, "---\nprivate: true\ntitle: x\n---\n$body"),
+                Triple("---\nstatus: active\n---\n$body", odd, "---\nstatus: active\ntags: [n]\n---\n$body"),
+                Triple(odd, odd.replace("one", "ONE"), "---\ntags: [n]\n---\n$odd"),
+            )) for (o in listOf(FrontmatterMerge.merge(base, ours, theirs), FrontmatterMerge.merge(base, theirs, ours))) {
+                assertTrue(o !is FrontmatterMerge.Outcome.Merged || MarkdownChunker.isPrivateNote(o.content), "$key: $o")
+            }
+        }
+    }
+
+    @Test
     fun `duplicate headings fall back to the line-merge conflict`() {
         val base = "## A\nx\n## A\ny\n"
         val ours = base + "## B\nb\n"
