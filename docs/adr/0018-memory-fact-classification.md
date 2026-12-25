@@ -86,15 +86,20 @@ guesses a confident class to fill the gap, and it never fails the write.
 
 The declined check runs for every outcome that would write, a caller-declared `supersedes` included. It has its own
 search (same `type`, `status: revoked`, up to 20 hits) and skips a note only when both sides declare a subject and they
-differ. Equal normalized text always matches. A `procedure` matches on nothing else, so a revised version goes through.
-Other types must also have the same digit-containing tokens and the same negation words (`no`, `not`, `never`,
-`without`, `не`, `без`), and then reach 0.90 token overlap or, with an active embedder, 0.97 cosine. No LLM is asked.
+differ. An incoming memory with an `outcome` or `files` is compared only with declined notes that have the same outcome
+and list all of those files: the same text with the other outcome, or about other files, is another memory.
+
+Within that scope, equal normalized text always matches. A `procedure` matches on nothing else, so a revised version
+goes through. Other types must also have the same digit-containing tokens and the same negations, and then reach 0.90
+token overlap or, with an active embedder, 0.97 cosine. Negations are a fixed list of English and Bulgarian words
+(`NEGATIONS` in `FactClassifier`), counted with repeats; `cannot` and contractions such as `don't` count as `not`.
+No LLM is asked.
 
 Its limits:
 
 - Paraphrases below those thresholds are still stored.
-- A correction that changes a word, not a number or a negation, can be refused. The message tells the agent to ask a
-  person to reopen the note.
+- A correction that changes a word, not a number or a listed negation, or that only moves a negation to another place,
+  can be refused. The message tells the agent to ask a person to reopen the note.
 - It does not cover `write`, `edit`, `move`, `promote`, imports, sync or the App API, nor a memory stored under another
   type or another declared subject. It is not a security boundary.
 - A retry sent before the index has caught up with the decline can be missed, and so can a decline that lands while

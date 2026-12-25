@@ -1042,7 +1042,7 @@ class SvodTools(
             }
 
             // Every other plan, a declared supersedes too, would store what a person already declined.
-            classifier.findDeclined(content, t, subject)?.let { match ->
+            classifier.findDeclined(content, t, subject, outcome = result, files = refs)?.let { match ->
                 val old = match.candidate.path
                 audit.record(agent.agentId, "remember", "deduped", old, detail = "declined")
                 return ToolResult.ok {

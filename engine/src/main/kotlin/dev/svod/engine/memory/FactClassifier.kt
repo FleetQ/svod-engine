@@ -168,9 +168,13 @@ class FactClassifier(
     /**
      * A memory a person declined that [content] restates or nearly copies, else null. Stricter than [plan]'s
      * duplicate bands, so a correction still goes through: unless the normalized text is equal, a procedure never
-     * matches, and other types need the same numbers and negation words. No LLM is consulted.
+     * matches, and other types need the same numbers and negations. An incoming [outcome] or [files] scopes the
+     * check as in [retrieve]: the same text with the other outcome, or about other files, is another memory.
+     * No LLM is consulted.
      */
-    suspend fun findDeclined(content: String, type: String, subject: String?): DeclinedMatch? {
+    suspend fun findDeclined(
+        content: String, type: String, subject: String?, outcome: String? = null, files: List<String> = emptyList(),
+    ): DeclinedMatch? {
         val declared = subject?.takeIf { it.isNotBlank() }
         val hits = index.search(
             SearchQuery(
@@ -186,6 +190,9 @@ class FactClassifier(
             if (!MemoryReview.isDeclined(doc) || doc.type != type) return@mapNotNull null
             val other = doc.frontmatter["subject"]?.toString()?.takeIf { it.isNotBlank() }
             if (declared != null && other != null && !other.equals(declared, ignoreCase = true)) return@mapNotNull null
+            if ((outcome != null || files.isNotEmpty()) &&
+                (doc.frontmatter["outcome"]?.toString() != outcome || !doc.files.containsAll(files))
+            ) return@mapNotNull null
             MemoryCandidate(path, file.revision, doc.body.trim(), other, doc.status)
         }
 
@@ -196,9 +203,10 @@ class FactClassifier(
         if (type == PROCEDURE_TYPE) return null
 
         val tokens = tokenize(content)
+        val negated = negations(content)
         val comparable = candidates
             .map { it to tokenize(it.body) }
-            .filter { (_, other) -> numbers(other) == numbers(tokens) && negations(other) == negations(tokens) }
+            .filter { (c, other) -> numbers(other) == numbers(tokens) && negations(c.body) == negated }
         comparable.map { (c, other) -> c to jaccard(tokens, other) }.maxByOrNull { it.second }
             ?.takeIf { it.second >= DUPLICATE_OVERLAP }
             ?.let { (c, score) ->
@@ -287,11 +295,27 @@ class FactClassifier(
         /** How many declined memories [findDeclined] compares; its own search, so live notes cannot crowd them out. */
         private const val DECLINED_LIMIT = 20
 
-        private val NEGATIONS = setOf("no", "not", "never", "without", "не", "без")
+        private val NEGATIONS = setOf(
+            "no", "not", "never", "without", "none", "nothing", "neither", "nor",
+            "не", "без", "няма", "нито", "никога",
+        )
+
+        /** `don't`, `can't`, … with a straight or a typographic apostrophe; [normalize] would split them. */
+        private val CONTRACTED_NOT = Regex("(?<=\\p{L})n['’‘ʼ]t(?!\\p{L})")
+
+        /** One-word spellings of a negated verb, counted as `not`. */
+        private val NOT_FORMS = setOf(
+            "cannot", "cant", "dont", "doesnt", "didnt", "wont", "isnt", "arent", "wasnt", "werent",
+            "hasnt", "havent", "hadnt", "shouldnt", "couldnt", "wouldnt", "mustnt",
+        )
 
         private fun numbers(tokens: Set<String>) = tokens.filter { t -> t.any { it.isDigit() } }.toSet()
 
-        private fun negations(tokens: Set<String>) = tokens.filter { it in NEGATIONS }.toSet()
+        /** The negations in [text], repeats kept: `not A and B` and `not A and not B` differ, `don't` and `do not` do not. */
+        private fun negations(text: String): List<String> =
+            normalize(text.lowercase().replace(CONTRACTED_NOT, " not")).split(' ')
+                .map { if (it in NOT_FORMS) "not" else it }
+                .filter { it in NEGATIONS }.sorted()
 
         /** Case-folded, punctuation-stripped, whitespace-collapsed form used for exact-duplicate equality. */
         internal fun normalize(text: String): String =

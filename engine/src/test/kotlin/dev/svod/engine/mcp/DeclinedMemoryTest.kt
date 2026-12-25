@@ -40,9 +40,11 @@ class DeclinedMemoryTest {
 
         suspend fun remember(
             content: String, type: String = "fact", subject: String? = null,
-            into: String? = null, supersedes: String? = null,
+            into: String? = null, supersedes: String? = null, outcome: String? = null, files: List<String>? = null,
         ): ToolResult {
-            val r = tools.remember(write, content, type, subject, null, null, null, into, supersedes)
+            val r = tools.remember(
+                write, content, type, subject, null, null, null, into, supersedes, outcome = outcome, files = files,
+            )
             index.waitIdle()
             return r
         }
@@ -185,6 +187,77 @@ class DeclinedMemoryTest {
         Fixture(embedder).use { fx ->
             val path = fx.declined(kept, subject = "backups")
             assertRefused(fx.remember(reworded, subject = "backups"), path)
+        }
+    }
+
+    @Test
+    fun `cannot, contractions and other negations count as a changed negation`(): Unit = runBlocking {
+        // 21 distinct words, so one swapped or added word still reaches the 0.90 overlap.
+        val can = "Release managers can deploy hotfix builds from laptops during weekend maintenance windows " +
+            "after checking dashboards alerts logs backups quotas and certificates"
+        val corrections = listOf(
+            can.replace(" can ", " cannot "),
+            can.replace(" can ", " can't "),
+            can.replace(" can ", " can’t "),
+            can.replace(" can ", " cant "),
+            can.replace(" can ", " can never "),
+            can.replace("during", "but nothing during"),
+        )
+        for (text in corrections) {
+            Fixture().use { fx ->
+                fx.declined(can)
+                assertWritten(fx.remember(text))
+            }
+        }
+        // Removing the negation is a correction too.
+        Fixture().use { fx ->
+            fx.declined(can.replace(" can ", " cannot "))
+            assertWritten(fx.remember(can))
+        }
+        // The same negation spelled another way is not.
+        Fixture().use { fx ->
+            val path = fx.declined(can.replace(" can ", " can't "))
+            assertRefused(fx.remember(can.replace(" can ", " can not ")), path)
+        }
+    }
+
+    @Test
+    fun `short texts with a contraction or a second negation go through at a high cosine`(): Unit = runBlocking {
+        val declined = "Agents do not push to main and they force push to forks."
+        val second = "Agents do not push to main and they do not force push to forks."
+        val plain = "We deploy on Fridays."
+        val contracted = "We don't deploy on Fridays."
+        val embedder = ScriptedEmbedder(mapOf(declined to same, second to close, plain to same, contracted to close))
+        for ((old, new) in listOf(declined to second, plain to contracted)) {
+            Fixture(embedder).use { fx ->
+                fx.declined(old)
+                assertWritten(fx.remember(new))
+            }
+        }
+    }
+
+    @Test
+    fun `another outcome or other files is another memory`(): Unit = runBlocking {
+        val file = listOf("src/backup.sh")
+        suspend fun Fixture.declinedAttempt(): String {
+            val r = remember(base, "episode", outcome = "failed", files = file)
+            return str(r, "path")!!.also { review(it, MemoryReview.Action.DECLINE) }
+        }
+        for (text in listOf(base, near)) {
+            Fixture().use { fx ->
+                fx.declinedAttempt()
+                assertWritten(fx.remember(text, "episode", outcome = "succeeded", files = file))
+            }
+            Fixture().use { fx ->
+                fx.declinedAttempt()
+                assertWritten(fx.remember(text, "episode", outcome = "failed", files = listOf("src/restore.sh")))
+            }
+            Fixture().use { fx ->
+                val path = fx.declinedAttempt()
+                assertRefused(fx.remember(text, "episode", outcome = "failed", files = file), path)
+                // Leaving the fields out does not get it back in, as with a subject.
+                assertRefused(fx.remember(text, "episode"), path)
+            }
         }
     }
 
