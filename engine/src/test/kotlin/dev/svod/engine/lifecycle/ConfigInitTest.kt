@@ -248,6 +248,22 @@ class ConfigInitTest {
     }
 
     @Test
+    fun `next steps print the viewer URL after the start command`() {
+        val result = ConfigInit.write(Files.createTempDirectory("svod-init"))
+        val p = result.configPath.toAbsolutePath().toString()
+        for (demo in listOf(false, true)) {
+            val lines = ConfigInit.nextSteps(result.configPath, demo, result.config).lines()
+            val start = lines.indexOfFirst { "start the engine: svod-engine $p" in it }
+            val url = lines.indexOfFirst { "http://127.0.0.1:7517/" in it }
+            assertTrue(start >= 0 && url > start, lines.joinToString("\n"))
+            val other = ConfigInit.nextSteps(result.configPath, demo, result.config.copy(appApiPort = 9123))
+            assertTrue("http://127.0.0.1:9123/" in other && "7517" !in other, other)
+        }
+        val last = ConfigInit.nextSteps(result.configPath, demo = true, result.config).trimEnd().lines().last()
+        assertTrue("http://127.0.0.1:7517/" in last && "Memory review" in last, last)
+    }
+
+    @Test
     fun `next steps link docs that exist and name real subcommands`() {
         val text = listOf(false, true).joinToString("\n") { ConfigInit.nextSteps(java.nio.file.Paths.get("/tmp/svod/config.json"), demo = it) }
         val engineDir = java.nio.file.Paths.get(System.getProperty("svod.projectDir") ?: System.getProperty("user.dir"))

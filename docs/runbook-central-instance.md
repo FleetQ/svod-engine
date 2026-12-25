@@ -337,7 +337,7 @@ Which one do you need?
 | Port | Paths |
 |---|---|
 | MCP (7518) | `/mcp` only (POST for JSON-RPC, GET for the SSE stream, DELETE to end a session). Nothing else: no `/health`, no `/ready`. |
-| App API (7517) | `/health`, `/ready` (no auth), `/metrics` (admin key on a shared engine), `/api/v1/**` (bearer key; includes the WebSocket `/api/v1/events`), and `/` only when `webViewerPath` is set |
+| App API (7517) | `/health`, `/ready` (no auth), `/metrics` (admin key on a shared engine), `/api/v1/**` (bearer key; includes the WebSocket `/api/v1/events`), and `/` (the web viewer): a shared engine serves it only with `webViewer: true` or a `webViewerPath` |
 
 So the proxy needs exactly two routes: `/mcp` to the MCP port, everything else to the App API port. The
 App API rejects non-canonical paths (`//api/v1/x`, `%xx` segments) with 400, so the proxy must pass the

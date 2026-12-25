@@ -514,7 +514,11 @@ Expand-Archive SvodEngine-windows-x64.zip -DestinationPath .   # → SvodEngine\
 ```
 
 Verify it's up (any OS): `curl http://127.0.0.1:7517/ready` → `{"ready":true,...}`, and open
-`http://127.0.0.1:7517/` for the bundled reference viewer.
+`http://127.0.0.1:7517/` for the web viewer, which is built into the engine.
+
+The viewer is on when `localAdmin` is `true` (the default). A shared engine (`localAdmin: false`) serves it only with
+`"webViewer": true` or a `webViewerPath`. `"webViewer": false` turns it off. `webViewerPath` serves your own folder
+instead of the built-in files.
 
 #### Run it as a background service (always-on)
 
@@ -562,7 +566,7 @@ Want agent writes to wait for a person first? Follow [Agent memory with human re
 
 Just you, on one machine? Follow [Svod for one developer in 5 minutes](docs/solo-local-quickstart.md).
 
-Fastest start: let the engine write the config for you, then run with it. `init` ends with a "Next steps" summary: the start command, `svod-engine doctor` with your config path, a link to docs/connect-clients.md and a `--demo` hint.
+Fastest start: let the engine write the config for you, then run with it. The web viewer is built into the engine and opens at `http://127.0.0.1:7517/`. `init` ends with a "Next steps" summary: the start command, the viewer URL, `svod-engine doctor` with your config path, a link to docs/connect-clients.md and a `--demo` hint.
 
 ```sh
 svod-engine init ~/svod                    # writes ~/svod/config.json (never overwrites); add --embedder onnx-local for semantic search
@@ -677,8 +681,7 @@ cat > /tmp/svod.json <<'JSON'
     { "token": "friday-write-token", "agentId": "friday", "role": "WRITE", "name": "Friday" },
     { "token": "reader-token",        "agentId": "reader", "role": "READ_ONLY" }
   ],
-  "secretScanning": true,
-  "webViewerPath": "examples/web-viewer"
+  "secretScanning": true
 }
 JSON
 
@@ -688,7 +691,7 @@ JAVA_HOME=$(/usr/libexec/java_home -v 20) ./gradlew run --args=/tmp/svod.json
 
 # 3. it's up
 curl -s http://127.0.0.1:7517/ready                 # {"ready":true,...}
-open  http://127.0.0.1:7517/                         # the reference web viewer
+open  http://127.0.0.1:7517/                         # the built-in web viewer
 ```
 
 Write a note through the loopback API (agents do the same over MCP):

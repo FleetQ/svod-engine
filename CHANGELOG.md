@@ -28,6 +28,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Changed
 
+- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
+  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
+  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
+  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `remember` and `extract_memories` no longer store a near-identical copy of a memory a person declined, with or
   without `requireReview`: nothing is written and the result says `declined: true`. A correction that changes or
   swaps numbers, or adds or removes a negation, and a revised procedure, are still written. Paraphrases below the

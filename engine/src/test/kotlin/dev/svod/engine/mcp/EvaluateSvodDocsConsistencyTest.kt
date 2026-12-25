@@ -177,6 +177,14 @@ class EvaluateSvodDocsConsistencyTest {
     }
 
     @Test
+    fun `the viewer is built in and needs no checkout`() {
+        assertTrue("webViewerPath" !in page, "$PAGE must not set webViewerPath: the viewer is built in")
+        // localhost, not the IP: `the page states no version` reads 127.0.0 as a version number.
+        assertTrue("<http://localhost:7517/>" in page, "$PAGE must name the viewer URL")
+        assertTrue("checkout of" !in page && "your checkout" !in page, "$PAGE must not ask for a checkout")
+    }
+
+    @Test
     fun `the review step posts an approve action`() {
         val review = section(page, "3. Write and review a memory", PAGE)
         assertTrue("\"action\": \"approve\"" in review, "$PAGE step 3 must post \"action\": \"approve\" to the review queue")
