@@ -85,21 +85,23 @@ guesses a confident class to fill the gap, and it never fails the write.
 | declined | No write. Returns `deduped` with `declined: true` and a reference to the declined note. |
 
 The declined check runs for every outcome that would write, a caller-declared `supersedes` included. It has its own
-search (same `type`, `status: revoked`, up to 20 hits) and skips a note only when both sides declare a subject and they
+search (the first 256 words, lowercased and without punctuation, so `NOT` or `-flag` is not read as query syntax; same
+`type`, `status: revoked`, up to 20 hits) and skips a note only when both sides declare a subject and they
 differ. An incoming memory with an `outcome` or `files` is compared only with declined notes that have the same outcome
 and list all of those files: the same text with the other outcome, or about other files, is another memory.
 
-Within that scope, equal normalized text always matches. A `procedure` matches on nothing else, so a revised version
-goes through. Other types must also have the same digit-containing tokens and the same negations, and then reach 0.90
-token overlap or, with an active embedder, 0.97 cosine. Negations are a fixed list of English and Bulgarian words
+Among the notes found, equal normalized text always matches. A `procedure` matches on nothing else, so a revised version
+goes through. Other types must also have the same digit-containing tokens in the same order and the same negations,
+and then reach 0.90 token overlap or, with an active embedder, 0.97 cosine. Negations are a fixed list of English and Bulgarian words
 (`NEGATIONS` in `FactClassifier`), counted with repeats; `cannot` and contractions such as `don't` count as `not`.
 No LLM is asked.
 
 Its limits:
 
 - Paraphrases below those thresholds are still stored.
-- A correction that changes a word, not a number or a listed negation, or that only moves a negation to another place,
-  can be refused. The message tells the agent to ask a person to reopen the note.
+- A correction that changes a word, not a number or a listed negation, or that only moves words (a negation too) to
+  another place, can be refused. So can one that changes only punctuation or a symbol, such as `-5` to `5`. The message
+  tells the agent to ask a person to reopen the note.
 - It does not cover `write`, `edit`, `move`, `promote`, imports, sync or the App API, nor a memory stored under another
   type or another declared subject. It is not a security boundary.
 - A retry sent before the index has caught up with the decline can be missed, and so can a decline that lands while

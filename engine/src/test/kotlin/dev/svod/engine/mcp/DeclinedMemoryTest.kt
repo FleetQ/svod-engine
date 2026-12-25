@@ -72,7 +72,7 @@ class DeclinedMemoryTest {
         override fun close() { index.close(); engine.close() }
     }
 
-    /** Hand-scripted vectors; [failing] makes passage embedding throw once the notes are indexed. */
+    /** Hand-scripted vectors; [failing] makes passage and query embedding throw once the notes are indexed. */
     private class ScriptedEmbedder(private val vectors: Map<String, FloatArray>) : Embedder {
         var failing = false
         override val model = "scripted-test"
@@ -82,7 +82,10 @@ class DeclinedMemoryTest {
             check(!failing) { "embedder is down" }
             return texts.map(::vector)
         }
-        override fun embedQuery(text: String): FloatArray = vector(text)
+        override fun embedQuery(text: String): FloatArray {
+            check(!failing) { "embedder is down" }
+            return vector(text)
+        }
     }
 
     private fun str(r: ToolResult, k: String) = r.data[k]?.jsonPrimitive?.content
@@ -230,6 +233,50 @@ class DeclinedMemoryTest {
         val embedder = ScriptedEmbedder(mapOf(declined to same, second to close, plain to same, contracted to close))
         for ((old, new) in listOf(declined to second, plain to contracted)) {
             Fixture(embedder).use { fx ->
+                fx.declined(old)
+                assertWritten(fx.remember(new))
+            }
+        }
+    }
+
+    @Test
+    fun `query operators in the text do not hide the declined memory`(): Unit = runBlocking {
+        val tail = "release branches directly to the shared main repository during quarterly infrastructure freeze windows"
+        for (text in listOf("Agents must NOT push $tail", "Agents may -force push $tail", "Agents should !push $tail")) {
+            Fixture().use { fx ->
+                val path = fx.declined(text)
+                assertRefused(fx.remember("$text again"), path)
+                assertRefused(fx.remember("$text!"), path)
+                assertEquals(listOf(path), fx.notes())
+            }
+        }
+    }
+
+    @Test
+    fun `a long text with a declared supersedes is checked too`(): Unit = runBlocking {
+        // More words than one index query may hold; a declared supersedes skips the classification search.
+        val long = (1..700).joinToString(" ") { "word$it" }
+        val live = "memory/fact/live.md"
+        Fixture().use { fx ->
+            fx.put(live, "type: fact\nstatus: active", "The office opens early on Fridays.")
+            assertWritten(fx.remember("$long unrelated", supersedes = live))
+        }
+        Fixture().use { fx ->
+            val path = "memory/fact/declined.md"
+            fx.put(path, "type: fact\nstatus: revoked\nreviewed_at: '2026-01-01T00:00:00Z'", long)
+            fx.put(live, "type: fact\nstatus: active", "The office opens early on Fridays.")
+            assertRefused(fx.remember("$long again", supersedes = live), path)
+        }
+    }
+
+    @Test
+    fun `swapped numbers are a correction`(): Unit = runBlocking {
+        val corrections = listOf(
+            "Staging runs 2 replicas and production runs 3 replicas" to "Staging runs 3 replicas and production runs 2 replicas",
+            "The request timeout is 1.5 seconds" to "The request timeout is 5.1 seconds",
+        )
+        for ((old, new) in corrections) {
+            Fixture().use { fx ->
                 fx.declined(old)
                 assertWritten(fx.remember(new))
             }

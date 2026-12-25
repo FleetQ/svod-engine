@@ -19,8 +19,9 @@ independently of the engine; each entry notes the contract version it ships.
 ### Changed
 
 - `remember` and `extract_memories` no longer store a near-identical copy of a memory a person declined, with or
-  without `requireReview`: nothing is written and the result says `declined: true`. A correction that changes a number
-  or a negation, and a revised procedure, are still written. Paraphrases below the duplicate thresholds are still stored.
+  without `requireReview`: nothing is written and the result says `declined: true`. A correction that changes or
+  swaps numbers, or adds or removes a negation, and a revised procedure, are still written. Paraphrases below the
+  duplicate thresholds are still stored. ADR-0018 lists the limits.
 
 ## v1.38.0 — 2026-12-24 (App API contract 0.43.0, additive)
 

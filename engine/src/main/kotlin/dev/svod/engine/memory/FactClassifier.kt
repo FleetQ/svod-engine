@@ -176,9 +176,12 @@ class FactClassifier(
         content: String, type: String, subject: String?, outcome: String? = null, files: List<String> = emptyList(),
     ): DeclinedMatch? {
         val declared = subject?.takeIf { it.isNotBlank() }
+        val incomingNorm = normalize(content)
         val hits = index.search(
             SearchQuery(
-                text = content,
+                // Not the raw text: the index parses it as query syntax, where `NOT push` or `-force` excludes the very
+                // note it restates. Capped, because a query with too many words throws.
+                text = incomingNorm.split(' ').take(DECLINED_QUERY_WORDS).joinToString(" "),
                 filters = SearchFilters(type = type, status = "revoked", includeAll = true),
                 limit = DECLINED_LIMIT,
             ),
@@ -196,17 +199,17 @@ class FactClassifier(
             MemoryCandidate(path, file.revision, doc.body.trim(), other, doc.status)
         }
 
-        val incomingNorm = normalize(content)
         candidates.firstOrNull { normalize(it.body) == incomingNorm }?.let {
             return DeclinedMatch(it, 1.0, "normalized text is identical to a declined memory")
         }
         if (type == PROCEDURE_TYPE) return null
 
         val tokens = tokenize(content)
+        val numbers = numbers(content)
         val negated = negations(content)
         val comparable = candidates
+            .filter { numbers(it.body) == numbers && negations(it.body) == negated }
             .map { it to tokenize(it.body) }
-            .filter { (c, other) -> numbers(other) == numbers(tokens) && negations(c.body) == negated }
         comparable.map { (c, other) -> c to jaccard(tokens, other) }.maxByOrNull { it.second }
             ?.takeIf { it.second >= DUPLICATE_OVERLAP }
             ?.let { (c, score) ->
@@ -295,6 +298,9 @@ class FactClassifier(
         /** How many declined memories [findDeclined] compares; its own search, so live notes cannot crowd them out. */
         private const val DECLINED_LIMIT = 20
 
+        /** Words of the incoming text [findDeclined] searches with; two fields each, well under Lucene's 1024 clauses. */
+        private const val DECLINED_QUERY_WORDS = 256
+
         private val NEGATIONS = setOf(
             "no", "not", "never", "without", "none", "nothing", "neither", "nor",
             "не", "без", "няма", "нито", "никога",
@@ -309,7 +315,8 @@ class FactClassifier(
             "hasnt", "havent", "hadnt", "shouldnt", "couldnt", "wouldnt", "mustnt",
         )
 
-        private fun numbers(tokens: Set<String>) = tokens.filter { t -> t.any { it.isDigit() } }.toSet()
+        /** The words of [text] that hold a digit, in order: swapping two numbers is a correction too. */
+        private fun numbers(text: String): List<String> = normalize(text).split(' ').filter { t -> t.any { it.isDigit() } }
 
         /** The negations in [text], repeats kept: `not A and B` and `not A and not B` differ, `don't` and `do not` do not. */
         private fun negations(text: String): List<String> =
