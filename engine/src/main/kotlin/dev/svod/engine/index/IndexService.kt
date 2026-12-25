@@ -78,6 +78,14 @@ class IndexService(
     private val index = LuceneIndex(indexDir)
     private val reader = GitReader(root)
     private val metaFile = indexDir.resolve("meta.json")
+
+    // Read before anything can save the metadata: a commit synced before boot would replace the damaged file.
+    private val metaDamaged = runCatching { IndexMeta.isDamaged(metaFile) }.getOrDefault(false)
+
+    // Read before anything can save the metadata, and raised only by [keywordCatchUp] after its check: a
+    // commit synced before that must not record the check as done.
+    @Volatile
+    private var privacyRule = runCatching { IndexMeta.load(metaFile)?.privacyRule }.getOrNull() ?: 0
     private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "svod-indexer").apply { isDaemon = true } }
 
     // ---- background embedding state (surfaced via index/status + index.progress) ----
@@ -180,6 +188,10 @@ class IndexService(
                 emb.model, emb.knownDim(), schemaVersion, incompatibilityReason(meta, emb),
             )
             exec.submit { index.deleteAll() }.get()
+        } else if (metaDamaged) {
+            // Vectors of an unknown model could be searched with the wrong one without any error.
+            log.warn("full re-embed: the index metadata {} is damaged, so the index is built again from git", metaFile)
+            exec.submit { index.deleteAll() }.get()
         }
         keywordCatchUp()
         if (!emb.isActive || closing.get()) return
@@ -224,6 +236,11 @@ class IndexService(
             val desired = reader.listMarkdown(head)
             val indexed = index.pathBlobMap()
             for (gone in indexed.keys - desired.keys) index.deletePath(gone)
+            if (privacyRule < IndexMeta.PRIVACY_RULE) {
+                val complete = dropPrivate(indexed, desired)
+                index.commit()
+                if (complete) privacyRule = IndexMeta.PRIVACY_RULE
+            }
             var n = 0
             for ((path, blob) in desired) {
                 if (closing.get()) break
@@ -236,6 +253,31 @@ class IndexService(
             keywordReadyFlag.set(true)
             onSynced?.invoke(head)
         }.get()
+    }
+
+    /**
+     * Remove indexed notes that are private under the current rule although their file did not change.
+     * False when a note could not be read (a damaged git object): it stays as indexed, boot goes on, and
+     * the next start checks again.
+     */
+    private fun dropPrivate(indexed: Map<String, String>, desired: Map<String, String>): Boolean {
+        var hidden = 0
+        val unreadable = ArrayList<String>()
+        for ((path, blob) in indexed) {
+            if (desired[path] != blob) continue
+            val text = try {
+                String(reader.readBlobById(blob), Charsets.UTF_8)
+            } catch (_: Exception) {
+                unreadable += path
+                continue
+            }
+            if (MarkdownChunker.isPrivateNote(text)) { index.deletePath(path); hidden++ }
+        }
+        if (hidden > 0) log.info("removed {} private note(s) from the index; rebuild the thematic graph if this vault has one", hidden)
+        if (unreadable.isNotEmpty()) {
+            log.warn("privacy check: {} indexed note(s) could not be read from git, checking again at the next start: {}", unreadable.size, unreadable.take(5))
+        }
+        return unreadable.isEmpty()
     }
 
     /** Embed every file still missing vectors (resumable backlog). Throttled + checkpointed. */
@@ -927,7 +969,7 @@ class IndexService(
         Files.createDirectories(indexDir)
         // knownDim() (not dim) so the keyword-first pass never triggers a remote probe; it is 0 until
         // the first successful embed, then the post-embed saveMeta records the real dimension.
-        IndexMeta.save(metaFile, IndexMeta(schemaVersion, embedder.model, embedder.knownDim(), head, embedder.passagePrefix))
+        IndexMeta.save(metaFile, IndexMeta(schemaVersion, embedder.model, embedder.knownDim(), head, embedder.passagePrefix, privacyRule))
     }
 
     private fun saveMetaCurrent() = saveMeta(IndexMeta.load(metaFile)?.headCommit)

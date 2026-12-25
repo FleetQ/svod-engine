@@ -1,5 +1,6 @@
 package dev.svod.engine.sync
 
+import dev.svod.engine.index.MarkdownChunker
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -172,6 +173,53 @@ class FrontmatterMergeTest {
         val theirs = "---\nx: 1\ny: 2\n---\n# N\n## A\na\n## C\nc\n"
         assertConflict(FrontmatterMerge.merge(base, ours, theirs))
         assertConflict(FrontmatterMerge.merge(base, theirs, ours))
+    }
+
+    @Test
+    fun `a merge never makes a private note with unreadable frontmatter public`() {
+        val base = "---\ntitle: a: b\nprivate: true\n---\nbody\n"
+        val tagged = "---\ntags: [n]\n---\n" + base
+        val body = base.replace("body", "other body")
+        assertConflict(FrontmatterMerge.merge(base, tagged, body))
+        assertConflict(FrontmatterMerge.merge(base, body, tagged))
+        // An edit that leaves the block on top, and a repaired block, still merge.
+        assertTrue(MarkdownChunker.isPrivateNote(merged(FrontmatterMerge.merge(base, base, body))))
+        val repaired = "---\ntitle: ab\nprivate: true\n---\nbody\n"
+        assertTrue(MarkdownChunker.isPrivateNote(merged(FrontmatterMerge.merge(base, repaired, repaired))))
+    }
+
+    @Test
+    fun `a block that is valid YAML without keys survives a two-sided merge`() {
+        for (block in listOf("---\njust a line\n---\n", "---\n- a\n- b\n---\n", "---\n# My heading\n---\n", "---\n1: a\n---\n")) {
+            val base = block + "one\ntwo\nthree\nfour\nfive\n"
+            val both = merged(FrontmatterMerge.merge(base, base.replace("one", "ONE"), base.replace("five", "FIVE")))
+            kotlin.test.assertEquals(block + "ONE\ntwo\nthree\nfour\nFIVE\n", both)
+            val tagged = "---\ntags: [n]\n---\n"
+            val headed = merged(FrontmatterMerge.merge(base, tagged + base, base.replace("five", "FIVE")))
+            assertTrue(block in headed && "FIVE" in headed && MarkdownChunker.parse(headed).tags == listOf("n"), headed)
+        }
+    }
+
+    @Test
+    fun `a merge never makes a private note with a key that is not text public`() {
+        val body = "one\ntwo\nthree\nfour\nfive\n"
+        for (key in listOf("1: a", "~: a", "on: a", "Private: yes\n1: a")) {
+            val private = "---\nprivate: true\n---\n$body"
+            val odd = "---\n$key\nprivate: true\n---\n$body"
+            for ((base, ours, theirs) in listOf(
+                Triple(private, odd, "---\nprivate: true\ntitle: x\n---\n$body"),
+                Triple("---\nstatus: active\n---\n$body", odd, "---\nstatus: active\ntags: [n]\n---\n$body"),
+                Triple(odd, odd.replace("one", "ONE"), "---\ntags: [n]\n---\n$odd"),
+            )) for (o in listOf(FrontmatterMerge.merge(base, ours, theirs), FrontmatterMerge.merge(base, theirs, ours))) {
+                assertTrue(o !is FrontmatterMerge.Outcome.Merged || MarkdownChunker.isPrivateNote(o.content), "$key: $o")
+            }
+        }
+    }
+
+    @Test
+    fun `two private sides that each drop another spelling of the key conflict`() {
+        fun note(keys: String) = "---\n$keys\n---\nbody\n"
+        assertConflict(FrontmatterMerge.merge(note("PRIVATE: yes\nPrivate: true"), note("Private: true"), note("PRIVATE: yes")))
     }
 
     @Test

@@ -713,7 +713,7 @@ class SvodTools(
     private fun markProvisional(text: String): String {
         dev.svod.engine.memory.patchFrontmatter(text, mapOf("status" to "provisional"), emptySet())?.let { return it }
         val parsed = dev.svod.engine.index.MarkdownChunker.parse(text)
-        if (parsed.frontmatter.isEmpty()) return "---\nstatus: provisional\n---\n$text"
+        if (parsed.frontmatter.isEmpty()) return "---\nstatus: provisional\n${if (parsed.private) "private: true\n" else ""}---\n$text"
         val fm = LinkedHashMap<String, Any?>(parsed.frontmatter)
         fm["status"] = "provisional"
         return frontmatterFences(fm) + parsed.body
@@ -1157,7 +1157,10 @@ class SvodTools(
         val fm = LinkedHashMap<String, Any?>(parsed.frontmatter)
         fm["status"] = "revoked"
         fm["superseded_by"] = newPath
-        return frontmatterFences(fm) + parsed.body.trimStart('\n')
+        if (parsed.private) fm.putIfAbsent("private", true) // unreadable frontmatter: the map is empty
+        // A block without readable keys is kept below the new header, as in [markProvisional].
+        val rest = if (parsed.frontmatter.isEmpty()) oldText else parsed.body
+        return frontmatterFences(fm) + rest.trimStart('\n')
     }
 
     private fun buildMemoryNote(
