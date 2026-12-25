@@ -68,7 +68,9 @@ object FrontmatterMerge {
         // An unreadable block is body text here, so a new header above it would make a private note public.
         fun privateAsBody(text: String, doc: Doc) =
             MarkdownChunker.isPrivateByLineOnly(text) || (doc.malformedFm && MarkdownChunker.isPrivateNote(text))
-        if ((privateAsBody(ours, o) || privateAsBody(theirs, t)) && !MarkdownChunker.isPrivateNote(merged)) {
+        // Each side may also drop a different spelling of the key (`private`, `Private`) and still be private itself.
+        val bothPrivate = MarkdownChunker.isPrivateNote(ours) && MarkdownChunker.isPrivateNote(theirs)
+        if ((bothPrivate || privateAsBody(ours, o) || privateAsBody(theirs, t)) && !MarkdownChunker.isPrivateNote(merged)) {
             return Outcome.Conflict(listOf("the frontmatter of a private note cannot be merged by key"), base ?: "", ours, theirs)
         }
         return Outcome.Merged(merged)

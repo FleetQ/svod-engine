@@ -217,6 +217,12 @@ class FrontmatterMergeTest {
     }
 
     @Test
+    fun `two private sides that each drop another spelling of the key conflict`() {
+        fun note(keys: String) = "---\n$keys\n---\nbody\n"
+        assertConflict(FrontmatterMerge.merge(note("PRIVATE: yes\nPrivate: true"), note("Private: true"), note("PRIVATE: yes")))
+    }
+
+    @Test
     fun `duplicate headings fall back to the line-merge conflict`() {
         val base = "## A\nx\n## A\ny\n"
         val ours = base + "## B\nb\n"
