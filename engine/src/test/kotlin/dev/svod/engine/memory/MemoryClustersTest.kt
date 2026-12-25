@@ -85,6 +85,17 @@ class MemoryClustersTest {
     }
 
     @Test
+    fun `private text in a title or subject is not shown`() {
+        val report = find(NoneEmbedder) { fx ->
+            for (n in listOf("a", "b")) seed(
+                fx, "memory/fact/$n.md",
+                "type: fact\nstatus: active\ntitle: \"Plan <private>HIDDEN</private>\"\nsubject: \"db <private>HIDDEN</private>\"", "$a $n",
+            )
+        }
+        assertEquals(listOf("Plan" to "db", "Plan" to "db"), report.clusters.single().members.map { it.title to it.subject })
+    }
+
+    @Test
     fun `private spans and empty notes make nothing close`() {
         val secret = "<private>one two three four five six seven eight nine ten</private>"
         val report = find(NoneEmbedder) { fx ->

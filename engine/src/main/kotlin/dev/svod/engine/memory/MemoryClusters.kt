@@ -82,7 +82,7 @@ object MemoryClusters {
                 type,
                 members.values.min(),
                 all.any { i -> VaultLint.contradictsTargets(notes[i].doc).any { it in paths } },
-                all.map { i -> notes[i].let { Member(it.path, MemoryReview.titleOf(it.path, it.doc), it.doc.frontmatter["subject"]?.toString()) } },
+                all.map { i -> notes[i].let { Member(it.path, MemoryReview.titleOf(it.path, it.doc), MemoryReview.subjectOf(it.doc)) } },
             )
         }
         return out

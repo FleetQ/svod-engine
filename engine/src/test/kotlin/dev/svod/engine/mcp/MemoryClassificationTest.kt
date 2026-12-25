@@ -1,5 +1,6 @@
 package dev.svod.engine.mcp
 
+import dev.svod.engine.core.Author
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.events.EventBus
 import dev.svod.engine.index.Embedder
@@ -291,6 +292,39 @@ class MemoryClassificationTest {
             assertNull(attempt.data["similarSubjects"])
             val same = fx.tools.remember(fx.write, "Prod DB has 64 GB of memory.", "fact", "prod database", null, null, null, null, null)
             assertNull(same.data["similarSubjects"])
+        }
+    }
+
+    @Test
+    fun `a subject in use further down the results gets no hint`() = runBlocking {
+        ClassifyFixture().use { fx ->
+            suspend fun seed(name: String, subject: String, body: String) =
+                fx.engine.write("memory/fact/$name.md", "---\ntype: fact\nstatus: active\nsubject: $subject\n---\n$body", null, Author("ui", "ui@svod.local"))
+            repeat(6) { seed("n$it", "database node$it", "$US Node $it.") }
+            fx.index.waitIdle()
+            val fresh = fx.tools.remember(fx.write, "$US Fresh.", "fact", "database", null, null, null, null, null)
+            assertEquals(3, fresh.data["similarSubjects"]!!.jsonArray.size)
+            fx.engine.write(str(fresh, "path")!!, "---\ntype: fact\nstatus: active\nsubject: database\n---\nVacuum runs weekly.", fx.engine.read(str(fresh, "path")!!)!!.revision, Author("ui", "ui@svod.local"))
+            fx.index.waitIdle()
+            val used = fx.tools.remember(fx.write, "$US Again.", "fact", "database", null, null, null, null, null)
+            assertEquals("NEW", str(used, "classification"))
+            assertNull(used.data["similarSubjects"], used.data.toString())
+        }
+    }
+
+    @Test
+    fun `private text of another memory neither makes it close nor is shown`() = runBlocking {
+        ClassifyFixture().use { fx ->
+            fx.engine.write(
+                "memory/fact/p.md",
+                "---\ntype: fact\nstatus: active\nsubject: \"billing <private>HIDDEN</private>\"\n---\nInvoices leave monthly. <private>$US</private>",
+                null, Author("ui", "ui@svod.local"),
+            )
+            fx.index.waitIdle()
+            val far = fx.tools.remember(fx.write, "$US Invoices.", "fact", "hosting", null, null, null, null, null)
+            assertNull(far.data["similarSubjects"], far.data.toString())
+            val close = fx.tools.remember(fx.write, "Invoices are blue.", "fact", "billing colours", null, null, null, null, null)
+            assertEquals("billing", close.data["similarSubjects"]!!.jsonArray.single().jsonObject["subject"]!!.jsonPrimitive.content)
         }
     }
 

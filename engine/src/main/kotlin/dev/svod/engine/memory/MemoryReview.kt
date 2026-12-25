@@ -277,10 +277,10 @@ object MemoryReview {
                 val summary = lines.filterNot { HEADING.matches(it) }.map(::plain)
                     .firstOrNull { it != title }
                     .orEmpty().take(SUMMARY_CHARS)
-                items += RulebookItem(path, title, type, stringOf(doc, "subject"), summary)
+                items += RulebookItem(path, title, type, subjectOf(doc), summary)
                 if (name != null) {
                     created[path] = doc.created ?: 0L
-                    val about = listOfNotNull(stringOf(doc, "subject"), title) + doc.tags
+                    val about = listOfNotNull(subjectOf(doc), title) + doc.tags
                     relevance[path] = when {
                         about.any { name in words(it) } -> 2
                         lines.any { name in words(it) } -> 1
@@ -318,7 +318,7 @@ object MemoryReview {
             excerpt = masked.replace(WHITESPACE, " ").trim().take(EXCERPT_CHARS),
             type = doc.type,
             status = doc.status,
-            subject = stringOf(doc, "subject"),
+            subject = subjectOf(doc),
             confidence = when (val c = doc.frontmatter["confidence"]) {
                 is Number -> c.toDouble()
                 is String -> c.trim().toDoubleOrNull()
@@ -341,11 +341,14 @@ object MemoryReview {
     internal fun titleOf(
         path: String, doc: ParsedDoc, lines: List<String> = proseLines(MarkdownChunker.stripPrivateSpans(doc.body)),
     ): String {
-        doc.title?.takeIf { it.isNotEmpty() }?.let { return it }
+        doc.title?.let(MarkdownChunker::stripPrivateSpans)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         val first = lines.firstOrNull() ?: return path.substringAfterLast('/').removeSuffix(".md")
         HEADING.find(first)?.groupValues?.get(1)?.trim()?.takeIf(String::isNotEmpty)?.let { return it }
         return plain(first).take(TITLE_CHARS)
     }
+
+    internal fun subjectOf(doc: ParsedDoc): String? =
+        doc.frontmatter["subject"]?.toString()?.let(MarkdownChunker::stripPrivateSpans)?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * Trimmed non-empty lines outside fenced code blocks. A `# comment` in a shell sample is not a

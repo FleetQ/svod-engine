@@ -5,7 +5,7 @@ Design: [design-recall-scope.md](design-recall-scope.md). Tests: [test-plan-reca
 ## Similar subjects
 
 `FactClassifier.retrieve` already reads the nearest memories and drops those with another subject. The dropped ones
-are kept aside. When the memory is `NEW` and none of the nearest has its subject, up to three are returned as
+are kept aside. When the memory is `NEW` and no live memory of its type has its subject, up to three are returned as
 `similarSubjects`: at least half of the shorter subject's words are shared, or the text overlap is in the ambiguous
 band. No extra search, embedding or model call.
 

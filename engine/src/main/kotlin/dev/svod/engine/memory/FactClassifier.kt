@@ -52,7 +52,7 @@ data class ClassificationPlan(
     val confidence: Double,
     val rationale: String,
     val guards: Map<String, Revision>,
-    /** For a [Classification.NEW] memory whose subject none of the closest memories has: those close under another one. */
+    /** For a [Classification.NEW] memory whose subject no live memory of its type has: close memories under another one. */
     val similarSubjects: List<MemoryCandidate> = emptyList(),
 )
 
@@ -105,7 +105,8 @@ class FactClassifier(
         if (candidates.isEmpty()) {
             return ClassificationPlan(
                 Classification.NEW, null, 1.0, "no comparable memory of this type/subject", guards,
-                similarSubjects(content, subject, otherSubjects),
+                similarSubjects(content, subject, otherSubjects)
+                    .takeUnless { it.isNotEmpty() && subjectInUse(type, subject!!, targetPath) }.orEmpty(),
             )
         }
 
@@ -206,7 +207,6 @@ class FactClassifier(
         ).hits
         val out = LinkedHashMap<String, MemoryCandidate>()
         val others = ArrayList<MemoryCandidate>()
-        var subjectInUse = false
         for (path in hits.map { it.path }.distinct()) {
             if (path == targetPath || out.size >= topK) continue
             val file = engine.read(path) ?: continue
@@ -214,22 +214,31 @@ class FactClassifier(
             if (parsed.status == "revoked" || parsed.supersededBy != null) continue
             val candidateSubject = parsed.frontmatter["subject"]?.toString()
             if (subject != null && !candidateSubject.equals(subject, ignoreCase = true)) {
-                if (candidateSubject != null && !parsed.private) {
-                    others += MemoryCandidate(path, file.revision, MarkdownChunker.stripPrivateSpans(parsed.body).trim(), candidateSubject, parsed.status)
+                val shown = MemoryReview.subjectOf(parsed)
+                if (shown != null && !parsed.private) {
+                    others += MemoryCandidate(path, file.revision, MarkdownChunker.stripPrivateSpans(parsed.body).trim(), shown, parsed.status)
                 }
                 continue
             }
-            subjectInUse = true
             if ((outcome != null || files.isNotEmpty()) &&
                 (parsed.frontmatter["outcome"]?.toString() != outcome || !parsed.files.containsAll(files))
             ) continue
             out[path] = MemoryCandidate(path, file.revision, parsed.body.trim(), candidateSubject, parsed.status)
         }
-        return Retrieved(out.values.toList(), if (subjectInUse) emptyList() else others)
+        return Retrieved(out.values.toList(), others)
     }
 
-    /** [otherSubjects]: left out of [candidates] for their subject alone; empty when the incoming subject is in use. */
+    /** [otherSubjects]: left out of [candidates] for their subject alone. */
     private data class Retrieved(val candidates: List<MemoryCandidate>, val otherSubjects: List<MemoryCandidate>)
+
+    /** Reads the memories of [type] one by one (`subject` is not indexed), so call it only before showing a hint. */
+    private suspend fun subjectInUse(type: String, subject: String, targetPath: String): Boolean =
+        index.enumerate(SearchFilters(type = type, includeAll = true), ENUMERATE_CAP).any { path ->
+            if (path == targetPath) return@any false
+            val doc = MarkdownChunker.parse(engine.read(path)?.text ?: return@any false)
+            doc.status != "revoked" && doc.supersededBy == null &&
+                doc.frontmatter["subject"]?.toString().equals(subject, ignoreCase = true)
+        }
 
     /**
      * One memory per subject among [others], in retrieval order, whose subject shares at least half of its
@@ -249,6 +258,7 @@ class FactClassifier(
 
     companion object {
         private const val MAX_SIMILAR_SUBJECTS = 3
+        private const val ENUMERATE_CAP = 10_000
 
         /** Ordered how-to steps; a new version for a subject replaces the previous one. */
         const val PROCEDURE_TYPE = "procedure"

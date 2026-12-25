@@ -8,7 +8,7 @@ Notes pile up and agents find the right one less often. Measured on one real vau
 notes, 500 of them typed memories:
 
 - Near-duplicate memories are rare, so merging notes would not help much today.
-- Bulk project documents were 63% of search results but 23% of the notes agents opened from a search. Agents open
+- Bulk project documents were 63% of search results (672 of 1,068) but 23% of the notes agents opened from a search (19 of 82). Agents open
   those documents mostly by a path they already know.
 - 316 different subjects over 348 memories with a subject, so `remember` rarely finds what to compare with.
 - The session-start rule book showed 21 of 135 active policies, cut alphabetically.
@@ -35,11 +35,11 @@ not fall. A golden set of 71 real agent queries, hybrid search with `bge-m3`, we
 | 0.7 | 0.261 | 0.634 | 0.267 | 0.844 |
 | 0.5 | 0.261 | 0.620 | 0.200 | 0.844 |
 
-The other 11 questions had an answer outside the current results; their R@5 rose from 0.091 to 0.273 at 0.8 and
-below. It trades one kind of question for the other. Capping the folder's share of the results did the same, and one result
-per note left R@5 unchanged. The set favours the current ranking, because most answers in it were opened from the
-current results, so it can show harm better than gain. The code was removed. A caller that wants curated memories only
-can already pass `type` to `search`.
+The other 11 questions had an answer outside the current results; their R@5 rose from 0.091 to 0.273 at 0.8 and below.
+It trades one kind of question for the other. In an offline replay of the saved result lists, capping the folder's
+share did the same, and one result per note left R@5 unchanged (0.636). The set favours the current ranking, because
+most answers in it were opened from the current results, so it can show harm better than gain. The code was removed. A
+caller that wants curated memories only can already pass `type` to `search`.
 
 ## Out of scope
 

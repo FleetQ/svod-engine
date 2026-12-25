@@ -620,6 +620,19 @@ class MemoryReviewApiTest {
     }
 
     @Test
+    fun `B2 private text in a title or subject is not shown`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            for (status in listOf("active", "provisional")) {
+                note(fx, "memory/policy/$status.md", "type: policy\nstatus: $status\ntitle: \"Plan <private>HIDDEN</private>\"\nsubject: \"db <private>HIDDEN</private>\"", "Text.")
+            }
+            fx.index.waitIdle()
+            for (row in listOf(items(rulebook(fx)).single(), items(review(fx)).single())) {
+                assertEquals("Plan" to "db", row.s("title") to row.s("subject"))
+            }
+        }
+    }
+
+    @Test
     fun `B2 the summary is the first non-heading line, masked and bounded, and private notes are excluded`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->
             note(fx, "memory/policy/s.md", "type: policy\nstatus: active", "# Heading\n\nKeep <private>token abc</private> it short.\nSecond line.")

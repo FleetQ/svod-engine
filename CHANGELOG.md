@@ -11,7 +11,9 @@ independently of the engine; each entry notes the contract version it ships.
   vectors already in the index or by word overlap. Read-only; no model call.
 - `GET /api/v1/memory/rulebook` takes `project`: rules about the project come first, then those that mention it, then
   the rest, each newest first. The response has `total`, so a client can say how many rules it did not show.
-- `remember` returns `similarSubjects` when a memory is stored under a new subject while close memories use another one.
+- `remember` returns `similarSubjects` when a memory is stored under a subject no other memory of its type
+  has, while close memories use another one.
+- Titles and subjects in the rule book and the review queue no longer show `<private>` text from frontmatter.
 - In the web viewer's Memory review pane a person can correct a waiting memory's text and press **Save and approve**.
   Only the text is editable, not the frontmatter; the save and the approval are two commits. **Approve** and
   **Approve selected** are held back while a correction is unsaved.
