@@ -1,9 +1,13 @@
 package dev.svod.engine.lifecycle
 
+import dev.svod.engine.core.VaultLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -29,6 +33,9 @@ object ConfigInit {
 
     private val random = SecureRandom()
     private val prettyJson = Json { prettyPrint = true }
+
+    /** Reads a config like [SvodConfig.load] does. */
+    private val configJson = Json { ignoreUnknownKeys = true }
     private val OWNER_RW = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
 
     data class Result(val configPath: Path, val config: SvodConfig, val token: String)
@@ -99,7 +106,86 @@ object ConfigInit {
         return Result(path, config, token)
     }
 
-    fun mcpUrl(config: SvodConfig): String = "http://${config.host}:${config.mcpPort}/mcp"
+    /**
+     * Appends one agent with a fresh token to the existing config at [configPath], with the engine stopped:
+     * every vault that has a lock file is locked while the file is read and written. The edit is made on the raw
+     * JSON, so other entries and keys the engine does not know are kept. A refusal leaves the file untouched.
+     */
+    fun addAgent(
+        configPath: Path,
+        agentId: String,
+        role: String = "WRITE",
+        name: String? = null,
+        vaults: List<String> = emptyList(),
+        writePaths: List<String> = emptyList(),
+    ): Result {
+        val locks = mutableListOf<VaultLock>()
+        try {
+            for (vault in SvodConfig.loadOrThrowValidated(configPath).resolvedVaults()) {
+                val dir = Path.of(vault.path)
+                // An engine running on the vault always has a lock file. Without one, acquire would leave a new
+                // `.svod/lock` behind: `clone` then refuses the folder, and run as root it shuts the engine user out.
+                // `notExists` is false when the folder cannot be read, so that case still fails in acquire.
+                if (!Files.notExists(dir.resolve(".svod").resolve("lock"))) locks += VaultLock.acquire(dir)
+            }
+            val original = Files.readAllBytes(configPath)
+            val source = original.toString(StandardCharsets.UTF_8)
+            val current = configJson.decodeFromString(SvodConfig.serializer(), source)
+            val raw = configJson.parseToJsonElement(source).jsonObject
+
+            val idPattern = AgentController.ID_PATTERN
+            require(idPattern.matches(agentId)) { "invalid agentId '$agentId' (must match ${idPattern.pattern})" }
+            require(current.agents.none { it.agentId == agentId }) { "agent id already exists: $agentId" }
+            val storedRole = role.uppercase()
+            require(storedRole != "READ_ONLY" || writePaths.isEmpty()) { "a READ_ONLY agent cannot have write paths" }
+
+            val token = newToken()
+            val agent = SvodConfig.AgentSettings(
+                token = token,
+                agentId = agentId,
+                role = storedRole,
+                name = name,
+                vaults = vaults,
+                writePaths = writePaths.ifEmpty { null },
+            )
+            // Only errors the new agent introduces refuse it, so an old stale grant stays tolerated.
+            val known = current.validate().toSet()
+            fun check(config: SvodConfig) {
+                val errors = config.validate().filterNot { it in known }
+                require(errors.isEmpty()) { "cannot add the agent:\n - " + errors.joinToString("\n - ") }
+            }
+            check(current.copy(agents = current.agents + agent))
+
+            val entry = configJson.parseToJsonElement(SvodConfig.toJson(SvodConfig(agents = listOf(agent))))
+                .jsonObject.getValue("agents").jsonArray.single()
+            val agents = JsonArray(raw["agents"]?.jsonArray.orEmpty() + entry)
+            val text = prettyJson.encodeToString(JsonObject.serializer(), JsonObject(raw + ("agents" to agents)))
+            val updated = configJson.decodeFromString(SvodConfig.serializer(), text)
+            check(updated)
+            // Written in place so mode, owner and symlinks are kept. No backup copy: it would also hold tokens.
+            try {
+                Files.writeString(configPath, text)
+            } catch (e: Exception) {
+                runCatching { Files.write(configPath, original) }
+                throw e
+            }
+            return Result(configPath, updated, token)
+        } finally {
+            locks.forEach { it.close() }
+        }
+    }
+
+    /** True when the POSIX mode lets the group or anyone else read the file; false when the mode cannot be read (Windows). */
+    internal fun readableByOthers(path: Path): Boolean = runCatching {
+        Files.getPosixFilePermissions(path).any { it == PosixFilePermission.GROUP_READ || it == PosixFilePermission.OTHERS_READ }
+    }.getOrDefault(false)
+
+    /** `publicMcpUrl` when set, else the bind address (IPv6 in brackets), over https when `mcpTls` is set. */
+    fun mcpUrl(config: SvodConfig): String {
+        config.publicMcpUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val host = if (':' in config.host && !config.host.startsWith("[")) "[${config.host}]" else config.host
+        return "${if (config.mcpTls != null) "https" else "http"}://$host:${config.mcpPort}/mcp"
+    }
 
     /**
      * A JSON MCP client entry: `{ <root>: { svod-memory: { [type], <urlKey>: url, headers: { Authorization } } } }`.
@@ -221,7 +307,7 @@ object ConfigInit {
 
     /** The Claude Code CLI line. */
     fun claudeCodeLine(config: SvodConfig, token: String): String =
-        "claude mcp add --transport http $SERVER_NAME ${mcpUrl(config)} --header \"Authorization: Bearer $token\""
+        "claude mcp add --transport http $SERVER_NAME ${shellWord(mcpUrl(config))} --header \"Authorization: Bearer $token\""
 
     /** Every supported client's setup, in the order `init` prints them and the README shows them. */
     fun clientSnippets(config: SvodConfig, token: String): List<ClientSnippet> = listOf(
@@ -259,14 +345,14 @@ object ConfigInit {
         appendLine(SYSTEM_PROMPT)
     }
 
-    /** Characters a shell (sh, cmd, PowerShell) takes literally in an unquoted path. */
-    private val SHELL_SAFE_PATH = Regex("""[\p{L}\p{N}_./\\:@%+=,~-]+""")
+    /** Characters a shell (sh, cmd, PowerShell) takes literally in an unquoted path or URL. */
+    private val SHELL_SAFE = Regex("""[\p{L}\p{N}_./\\:@%+=,~-]+""")
 
-    /** Absolute path for a shell command line, in double quotes when it holds whitespace or shell metacharacters. */
-    private fun shellPath(path: Path): String {
-        val p = path.toAbsolutePath().toString()
-        return if (SHELL_SAFE_PATH.matches(p)) p else "\"$p\""
-    }
+    /** [s] for a shell command line, in double quotes when it holds whitespace or shell metacharacters. */
+    private fun shellWord(s: String): String = if (SHELL_SAFE.matches(s)) s else "\"$s\""
+
+    /** Absolute path for a shell command line, quoted like [shellWord]. */
+    internal fun shellPath(path: Path): String = shellWord(path.toAbsolutePath().toString())
 
     /**
      * The short "Next steps" block `init` prints after the client snippets. Plain text; never contacts an engine.

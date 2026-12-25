@@ -4,6 +4,7 @@ import dev.svod.engine.core.Author
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.WriteOutcome
 import dev.svod.engine.lifecycle.ApiCompatibility
+import dev.svod.engine.lifecycle.ConfigInit
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditLog
@@ -150,6 +151,93 @@ class MainCliTest {
         val vault = seedVault()
         val ok = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())))
         assertFailsWith<IllegalArgumentException> { agentReportReport(ok, "yesterday") }
+    }
+
+    @Test
+    fun `add-agent is parsed and listed in the usage`() {
+        assertEquals(Command.AddAgent(listOf("c.json", "bot")), parseCommand(arrayOf("add-agent", "c.json", "bot")))
+        val line = "svod-engine add-agent <config.json> <agentId> [--role WRITE|READ_ONLY] [--name NAME] " +
+            "[--vault ID]... [--write-path FOLDER]..."
+        assertTrue(line in usageText(), usageText())
+    }
+
+    @Test
+    fun `parseAddAgentArgs accepts options anywhere and rejects bad usage`() {
+        val parsed = parseAddAgentArgs(
+            listOf("--vault", "a", "c.json", "--role", "READ_ONLY", "bot", "--vault", "b", "--name", "My bot", "--write-path", "x", "--write-path", "y"),
+        )
+        assertEquals(
+            AddAgentArgs("c.json", "bot", role = "READ_ONLY", name = "My bot", vaults = listOf("a", "b"), writePaths = listOf("x", "y")),
+            parsed,
+        )
+        assertEquals(AddAgentArgs("c.json", "bot"), parseAddAgentArgs(listOf("c.json", "bot")))
+        val bad = listOf(
+            listOf("c.json", "bot", "--force"),
+            listOf("c.json", "bot", "--role=WRITE"),
+            listOf("c.json", "bot", "--name"),
+            listOf("c.json", "bot", "--vault", "--name", "n"),
+            listOf("c.json", "bot", "--role", "WRITE", "--role", "WRITE"),
+            listOf("c.json", "bot", "--name", "a", "--name", "b"),
+            listOf("c.json"),
+            listOf("c.json", "bot", "extra"),
+        )
+        for (argv in bad) assertNull(parseAddAgentArgs(argv), argv.toString())
+    }
+
+    @Test
+    fun `addAgentReport prints the client setup for the new token only`() {
+        val first = ConfigInit.write(Files.createTempDirectory("svod-add"))
+        val (lines, code) = addAgentReport(AddAgentArgs(first.configPath.toString(), "second"))
+        val out = lines.joinToString("\n")
+
+        assertEquals(0, code, out)
+        val config = SvodConfig.loadOrThrowValidated(first.configPath)
+        val token = config.agents.single { it.agentId == "second" }.token
+        assertTrue(ConfigInit.clientSetup(config, token) in out, out)
+        assertFalse(first.token in out, "the first agent's token must not be printed")
+        assertFalse("replace the host" in out, out)
+        assertFalse("chmod 600" in out, out)
+    }
+
+    @Test
+    fun `addAgentReport says when a missing vault folder hides a running engine`() {
+        val first = ConfigInit.write(Files.createTempDirectory("svod-add"))
+        val vault = Paths.get(SvodConfig.load(first.configPath).vaultPath!!)
+        val path = first.configPath.toString()
+        val missing = addAgentReport(AddAgentArgs(path, "second")).first.joinToString("\n")
+        assertTrue("vault folder $vault does not exist here" in missing, missing)
+        Files.createDirectories(vault)
+        val present = addAgentReport(AddAgentArgs(path, "third")).first.joinToString("\n")
+        assertFalse("does not exist here" in present, present)
+    }
+
+    @Test
+    fun `addAgentReport warns when other users can read the config`() {
+        val path = ConfigInit.write(Files.createTempDirectory("svod-add")).configPath
+        if (Files.getFileAttributeView(path, java.nio.file.attribute.PosixFileAttributeView::class.java) == null) return
+        Files.setPosixFilePermissions(path, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"))
+        val (lines, code) = addAgentReport(AddAgentArgs(path.toString(), "second"))
+        assertEquals(0, code)
+        assertTrue(lines.any { "warning" in it && "chmod 600" in it }, lines.joinToString("\n"))
+    }
+
+    @Test
+    fun `addAgentReport says to stop the engine and never echoes a broken config`() {
+        val first = ConfigInit.write(Files.createTempDirectory("svod-add"))
+        val vault = Files.createDirectories(Paths.get(SvodConfig.load(first.configPath).vaultPath!!))
+        val path = first.configPath.toString()
+        dev.svod.engine.core.VaultLock.acquire(vault).use {
+            val (lines, code) = addAgentReport(AddAgentArgs(path, "second"))
+            assertEquals(2, code)
+            assertTrue(lines.any { "stop the engine" in it }, lines.joinToString("\n"))
+        }
+
+        Files.writeString(first.configPath, """{"agents":[{"token":"$plantedToken" """)
+        val (lines, code) = addAgentReport(AddAgentArgs(path, "second"))
+        val out = lines.joinToString("\n")
+        assertEquals(2, code, out)
+        assertTrue("svod-engine doctor" in out, out)
+        assertFalse(plantedToken in out, out)
     }
 
     @Test

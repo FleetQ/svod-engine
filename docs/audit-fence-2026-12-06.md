@@ -139,3 +139,4 @@ What Part 1 must build:
 - Date: 2026-12-06. Base: commit ce733f7 on main (the plan named 7a17791; the cited lines were read at ce733f7).
 - Read-only only: the source files cited above were read; the counts come from the `grep` commands listed in F2.
   No engine was started against a vault, and nothing was written to one.
+- The `MemoryReview.kt` and `SvodEngine.kt` line numbers were updated on 2026-12-24, after later changes moved them.
