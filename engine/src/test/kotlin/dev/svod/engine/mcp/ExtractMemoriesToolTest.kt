@@ -139,6 +139,28 @@ class ExtractMemoriesToolTest {
     }
 
     @Test
+    fun `an extracted near copy of a declined memory is not written`(): Unit = runBlocking {
+        val declined = "The nightly backup job on the storage cluster writes its archive to the cold tier"
+        val copy = "The nightly backup job on the storage cluster writes its encrypted archive to the cold tier"
+        val fake = FakeExtractor(listOf(ExtractedMemory(copy, "fact")))
+        Fixture(fake).use { fx ->
+            val first = fx.tools.remember(fx.write, declined, "fact", null, null, null, null, null, null)
+            val path = str(first, "path")!!
+            fx.index.waitIdle()
+            dev.svod.engine.memory.MemoryReview.apply(
+                fx.engine, path, dev.svod.engine.memory.MemoryReview.Action.DECLINE, null, fx.write.author,
+            )
+            fx.index.waitIdle()
+
+            val r = fx.tools.extractMemories(fx.write, transcript, null)
+            val m = r.data["memories"]!!.jsonArray.single().jsonObject
+            assertEquals("true", m["declined"]?.jsonPrimitive?.content, m.toString())
+            assertEquals("deduped", m["status"]!!.jsonPrimitive.content)
+            assertEquals(listOf(path), fx.memoryNotes())
+        }
+    }
+
+    @Test
     fun `not configured is an error and writes nothing`(): Unit = runBlocking {
         Fixture(dev.svod.engine.memory.NoneMemoryExtractor).use { fx ->
             val r = fx.tools.extractMemories(fx.write, transcript, null)

@@ -32,7 +32,9 @@ Subject scoping is applied **after** retrieval, in the classifier, by reading ea
 `subject` frontmatter. `subject` is not an indexed field and we deliberately did not make it one —
 "no new index" was a constraint, and top-k is small enough that post-filtering costs nothing.
 Candidates that are already retired (`status: revoked`, or carrying `superseded_by`) are dropped:
-a retired memory cannot be contradicted.
+a retired memory cannot be contradicted. Declined ones (`status: revoked` with `reviewed_at` and no
+`superseded_by`) are not classification candidates either, but they are checked separately so that a
+person's refusal is not undone by sending the text again (section 4).
 
 ### 2. Deterministic rules first; the LLM only in the middle band
 
@@ -80,6 +82,23 @@ guesses a confident class to fill the gap, and it never fails the write.
 | `UPDATE` | New note written with `supersedes:`; predecessor gets `status: revoked` + `superseded_by:` in the **same commit**. jgit keeps the predecessor's earlier content reachable. |
 | `CONTRADICTION` | **Both** memories persist. The new note carries `contradicts: <path>`; the predecessor is left byte-for-byte untouched, and the disagreement is surfaced in the tool response. Never a silent overwrite. |
 | `UNCERTAIN` | Persisted with `needs-review: true`. |
+| declined | No write. Returns `deduped` with `declined: true` and a reference to the declined note. |
+
+The declined check runs for every outcome that would write, a caller-declared `supersedes` included. It has its own
+search (same `type`, `status: revoked`, up to 20 hits) and skips a note only when both sides declare a subject and they
+differ. Equal normalized text always matches. A `procedure` matches on nothing else, so a revised version goes through.
+Other types must also have the same digit-containing tokens and the same negation words (`no`, `not`, `never`,
+`without`, `не`, `без`), and then reach 0.90 token overlap or, with an active embedder, 0.97 cosine. No LLM is asked.
+
+Its limits:
+
+- Paraphrases below those thresholds are still stored.
+- A correction that changes a word, not a number or a negation, can be refused. The message tells the agent to ask a
+  person to reopen the note.
+- It does not cover `write`, `edit`, `move`, `promote`, imports, sync or the App API, nor a memory stored under another
+  type or another declared subject. It is not a security boundary.
+- A retry sent before the index has caught up with the decline can be missed, and so can a decline that lands while
+  `remember` is running.
 
 `needs-review` is kebab-case while the older reserved keys are snake_case (`superseded_by`,
 `expires_at`). That inconsistency is deliberate only in the sense that it was specified that way;

@@ -39,6 +39,9 @@ data class MemoryCandidate(
     val status: String? = null,
 )
 
+/** A declined memory that an incoming one restates or nearly copies. */
+data class DeclinedMatch(val candidate: MemoryCandidate, val score: Double, val rationale: String)
+
 /**
  * A classification decision plus everything needed to apply it safely later.
  *
@@ -162,6 +165,58 @@ class FactClassifier(
         }
     }
 
+    /**
+     * A memory a person declined that [content] restates or nearly copies, else null. Stricter than [plan]'s
+     * duplicate bands, so a correction still goes through: unless the normalized text is equal, a procedure never
+     * matches, and other types need the same numbers and negation words. No LLM is consulted.
+     */
+    suspend fun findDeclined(content: String, type: String, subject: String?): DeclinedMatch? {
+        val declared = subject?.takeIf { it.isNotBlank() }
+        val hits = index.search(
+            SearchQuery(
+                text = content,
+                filters = SearchFilters(type = type, status = "revoked", includeAll = true),
+                limit = DECLINED_LIMIT,
+            ),
+        ).hits
+        val candidates = hits.map { it.path }.distinct().mapNotNull { path ->
+            val file = engine.read(path) ?: return@mapNotNull null
+            // The index can lag a file that was just written; the file decides.
+            val doc = MarkdownChunker.parse(file.text)
+            if (!MemoryReview.isDeclined(doc) || doc.type != type) return@mapNotNull null
+            val other = doc.frontmatter["subject"]?.toString()?.takeIf { it.isNotBlank() }
+            if (declared != null && other != null && !other.equals(declared, ignoreCase = true)) return@mapNotNull null
+            MemoryCandidate(path, file.revision, doc.body.trim(), other, doc.status)
+        }
+
+        val incomingNorm = normalize(content)
+        candidates.firstOrNull { normalize(it.body) == incomingNorm }?.let {
+            return DeclinedMatch(it, 1.0, "normalized text is identical to a declined memory")
+        }
+        if (type == PROCEDURE_TYPE) return null
+
+        val tokens = tokenize(content)
+        val comparable = candidates
+            .map { it to tokenize(it.body) }
+            .filter { (_, other) -> numbers(other) == numbers(tokens) && negations(other) == negations(tokens) }
+        comparable.map { (c, other) -> c to jaccard(tokens, other) }.maxByOrNull { it.second }
+            ?.takeIf { it.second >= DUPLICATE_OVERLAP }
+            ?.let { (c, score) ->
+                return DeclinedMatch(c, score, "token overlap %.2f ≥ %.2f with a declined memory".format(score, DUPLICATE_OVERLAP))
+            }
+
+        val embedder = index.activeEmbedder()
+        if (!embedder.isActive || comparable.isEmpty()) return null
+        val (candidate, score) = runCatching {
+            val vectors = embedder.embedPassages(listOf(content) + comparable.map { it.first.body })
+            comparable.map { it.first }.zip(vectors.drop(1))
+                .map { (c, v) -> c to cosine(vectors.first(), v) }
+                .maxByOrNull { it.second }
+        }.getOrNull() ?: return null
+        if (score < DUPLICATE_COSINE) return null
+        return DeclinedMatch(candidate, score, "embedding cosine %.3f ≥ %.2f with a declined memory".format(score, DUPLICATE_COSINE))
+    }
+
     /** The ambiguous band: ask the LLM if there is one, otherwise say so honestly. */
     private fun adjudicated(
         content: String,
@@ -228,6 +283,15 @@ class FactClassifier(
         /** Lexical equivalents of the cosine bands, used when no embedder is active. */
         const val DUPLICATE_OVERLAP = 0.90
         const val AMBIGUOUS_OVERLAP = 0.35
+
+        /** How many declined memories [findDeclined] compares; its own search, so live notes cannot crowd them out. */
+        private const val DECLINED_LIMIT = 20
+
+        private val NEGATIONS = setOf("no", "not", "never", "without", "не", "без")
+
+        private fun numbers(tokens: Set<String>) = tokens.filter { t -> t.any { it.isDigit() } }.toSet()
+
+        private fun negations(tokens: Set<String>) = tokens.filter { it in NEGATIONS }.toSet()
 
         /** Case-folded, punctuation-stripped, whitespace-collapsed form used for exact-duplicate equality. */
         internal fun normalize(text: String): String =
