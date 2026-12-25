@@ -4,6 +4,7 @@ import org.eclipse.jgit.diff.RawText
 import org.eclipse.jgit.diff.RawTextComparator
 import org.eclipse.jgit.merge.MergeAlgorithm
 import org.eclipse.jgit.merge.MergeFormatter
+import dev.svod.engine.index.MarkdownChunker
 import org.yaml.snakeyaml.DumperOptions
 import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
@@ -63,7 +64,12 @@ object FrontmatterMerge {
             return Outcome.Conflict(reasons.ifEmpty { listOf("body conflict") }, base ?: "", ours, theirs)
         }
         val head = if (mergedFm == null || mergedFm.isEmpty()) "" else serializeFrontmatter(mergedFm)
-        return Outcome.Merged(head + mergedBody)
+        val merged = head + mergedBody
+        // An unreadable block is body text here, so a new header above it would make a private note public.
+        if ((MarkdownChunker.isPrivateByLineOnly(ours) || MarkdownChunker.isPrivateByLineOnly(theirs)) && !MarkdownChunker.isPrivateNote(merged)) {
+            return Outcome.Conflict(listOf("the frontmatter of a private note is not valid YAML"), base ?: "", ours, theirs)
+        }
+        return Outcome.Merged(merged)
     }
 
     // ---- frontmatter (key-level) ----

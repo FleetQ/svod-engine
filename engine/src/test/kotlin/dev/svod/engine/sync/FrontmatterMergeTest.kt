@@ -1,5 +1,6 @@
 package dev.svod.engine.sync
 
+import dev.svod.engine.index.MarkdownChunker
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -172,6 +173,19 @@ class FrontmatterMergeTest {
         val theirs = "---\nx: 1\ny: 2\n---\n# N\n## A\na\n## C\nc\n"
         assertConflict(FrontmatterMerge.merge(base, ours, theirs))
         assertConflict(FrontmatterMerge.merge(base, theirs, ours))
+    }
+
+    @Test
+    fun `a merge never makes a private note with unreadable frontmatter public`() {
+        val base = "---\ntitle: a: b\nprivate: true\n---\nbody\n"
+        val tagged = "---\ntags: [n]\n---\n" + base
+        val body = base.replace("body", "other body")
+        assertConflict(FrontmatterMerge.merge(base, tagged, body))
+        assertConflict(FrontmatterMerge.merge(base, body, tagged))
+        // An edit that leaves the block on top, and a repaired block, still merge.
+        assertTrue(MarkdownChunker.isPrivateNote(merged(FrontmatterMerge.merge(base, base, body))))
+        val repaired = "---\ntitle: ab\nprivate: true\n---\nbody\n"
+        assertTrue(MarkdownChunker.isPrivateNote(merged(FrontmatterMerge.merge(base, repaired, repaired))))
     }
 
     @Test

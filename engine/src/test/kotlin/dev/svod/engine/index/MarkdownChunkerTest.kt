@@ -93,6 +93,27 @@ class MarkdownChunkerTest {
     }
 
     @Test
+    fun `a private line still counts when the rest of the frontmatter is not valid YAML`() {
+        fun note(vararg lines: String, eol: String = "\n") = (listOf("---") + lines + listOf("---", "# T", "body")).joinToString(eol)
+        val broken = "title: a: b"
+        for (line in listOf("private: true", "private: True", "private: 'yes'", "\"private\": on", "private: true # why", "private:true", "\tprivate: true")) {
+            for (eol in listOf("\n", "\r\n")) for (raw in listOf(note(broken, line, eol = eol), note(line, broken, eol = eol))) {
+                assertTrue(MarkdownChunker.isPrivateNote(raw), raw)
+                val doc = MarkdownChunker.parse(raw)
+                assertTrue(doc.private && doc.chunks.isEmpty(), raw)
+            }
+        }
+        assertTrue(MarkdownChunker.isPrivateNote(note("private:true")), "a block that is YAML but not a map")
+        // Not marked private: the note must stay searchable.
+        for (line in listOf("private: false", "private:", "# private: true", "not-private: true", "private: true story", "status: active")) {
+            val doc = MarkdownChunker.parse(note(broken, line))
+            assertTrue(!doc.private && doc.chunks.isNotEmpty(), line)
+        }
+        assertTrue(!MarkdownChunker.isPrivateNote("---\ntitle: a: b\n---\nprivate: true\n"), "a line in the body does not count")
+        assertTrue(!MarkdownChunker.isPrivateNote("---\ntitle: ok\ndescription: |\n  private: true\n---\nbody"), "valid YAML decides by its own key")
+    }
+
+    @Test
     fun `private spans are stripped from chunks but not from the raw body`() {
         val doc = MarkdownChunker.parse("# H\nvisible before <private>SECRET_SPAN</private> visible after")
         assertTrue(doc.chunks.none { it.text.contains("SECRET_SPAN") }, "span content never enters a chunk")

@@ -53,6 +53,8 @@ data class Chunk(
  */
 object MarkdownChunker {
 
+    private val PRIVATE_LINE =
+        Regex("""^[ \t]*["']?private["']?[ \t]*:[ \t]*["']?(?i:true|yes|1|on)["']?[ \t]*(?:#.*)?$""", RegexOption.MULTILINE)
     private val FRONTMATTER = Regex("^\\uFEFF?---\\r?\\n(.*?)\\r?\\n---\\r?\\n?", RegexOption.DOT_MATCHES_ALL)
     private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 
@@ -92,9 +94,18 @@ object MarkdownChunker {
         if (hasPrivateTag(text)) PRIVATE_SPAN.replace(text) { m -> "\n".repeat(m.value.count { it == '\n' }) } else text
 
     /** `private: true` in [raw]'s frontmatter, without chunking the body the way [parse] does. */
-    fun isPrivateNote(raw: String): Boolean = splitFrontmatter(raw).first?.let { isPrivate(parseYaml(it)) } ?: false
+    fun isPrivateNote(raw: String): Boolean = splitFrontmatter(raw).first?.let { isPrivate(it, parseYaml(it)) } ?: false
 
-    private fun isPrivate(fm: Map<String, Any?>): Boolean = isTrue(fm["private"])
+    /** A private note whose frontmatter is unreadable: a new block written above it must repeat `private: true`. */
+    fun isPrivateByLineOnly(raw: String): Boolean =
+        splitFrontmatter(raw).first?.let { parseYaml(it) == null && PRIVATE_LINE.containsMatchIn(it) } ?: false
+
+    /**
+     * One typo anywhere in the block makes the whole YAML unreadable, so then a `private: true` line
+     * decides: a note its author marked private must not become searchable because of the typo.
+     */
+    private fun isPrivate(fmText: String, fm: Map<String, Any?>?): Boolean =
+        if (fm != null) isTrue(fm["private"]) else PRIVATE_LINE.containsMatchIn(fmText)
 
     private fun isTrue(v: Any?): Boolean = when (v) {
         is Boolean -> v
@@ -114,7 +125,8 @@ object MarkdownChunker {
 
     fun parse(raw: String): ParsedDoc {
         val (fmText, body) = splitFrontmatter(raw)
-        val fm: Map<String, Any?> = fmText?.let { parseYaml(it) } ?: emptyMap()
+        val parsed = fmText?.let { parseYaml(it) }
+        val fm: Map<String, Any?> = parsed ?: emptyMap()
 
         val tags = extractTags(fm)
         val title = (fm["title"] as? String)?.trim()
@@ -125,7 +137,7 @@ object MarkdownChunker {
         val supersededBy = (fm["superseded_by"] ?: fm["supersededBy"])?.toString()?.trim()?.takeIf { it.isNotEmpty() }
         val expiresAt = firstEpoch(fm, "expires_at", "expiresAt", "expires")
         val needsReview = isTrue(fm["needs-review"] ?: fm["needsReview"])
-        val private = isPrivate(fm)
+        val private = fmText != null && isPrivate(fmText, parsed)
 
         // `.body` stays RAW (private spans intact) so re-serialization/dedup never mutate stored bytes;
         // chunks are built from a private-stripped body and dropped entirely for a `private: true` note.
@@ -147,11 +159,12 @@ object MarkdownChunker {
         return m.groupValues[1] to raw.substring(m.range.last + 1)
     }
 
+    /** Null when [text] is not a YAML map: malformed frontmatter must not break indexing. */
     @Suppress("UNCHECKED_CAST")
-    private fun parseYaml(text: String): Map<String, Any?> = try {
-        (Yaml().load(text) as? Map<String, Any?>) ?: emptyMap()
+    private fun parseYaml(text: String): Map<String, Any?>? = try {
+        Yaml().load(text) as? Map<String, Any?>
     } catch (_: Exception) {
-        emptyMap() // malformed frontmatter must not break indexing
+        null
     }
 
     private fun extractTags(fm: Map<String, Any?>): List<String> {

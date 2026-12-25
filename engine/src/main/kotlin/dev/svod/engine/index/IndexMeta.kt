@@ -30,6 +30,12 @@ data class IndexMeta(
      * re-embeds.
      */
     val passagePrefix: String = ModelPrefixes.E5_PASSAGE,
+    /**
+     * [PRIVACY_RULE] the index was last checked against. An unchanged file is never read again, so a
+     * note that a newer rule calls private would stay searchable; an older value makes boot check
+     * every indexed note once. Not part of [compatibleWith]: no vector becomes wrong.
+     */
+    val privacyRule: Int = 1,
 ) {
     /**
      * True if the index is compatible (no reindex needed) with the active embedder. A [dim] of 0 is
@@ -53,6 +59,9 @@ data class IndexMeta(
 
     companion object {
         const val SCHEMA_VERSION = 1
+
+        /** Raise when [MarkdownChunker.isPrivateNote] starts to hide notes it did not hide before. */
+        const val PRIVACY_RULE = 2
         private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
         fun load(file: Path): IndexMeta? =

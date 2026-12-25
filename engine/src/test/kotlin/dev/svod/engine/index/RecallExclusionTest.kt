@@ -1,6 +1,7 @@
 package dev.svod.engine.index
 
 import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -110,6 +111,68 @@ class RecallExclusionTest {
                     assertTrue(!it.snippet.contains("LEAK"), "no snippet leaks private content")
                 }
             }
+        }
+    }
+
+    @Test
+    fun `an unchanged note already in the index is removed once when the privacy rule is newer`() {
+        IndexFixture.create().use { fx ->
+            runBlocking {
+                fx.seed("notes/pub.md", "# Pub\ncommon visible")
+                fx.seed("notes/typo.md", "---\ntitle: a: b\nprivate: true\n---\n# Typo\ncommon LEAK_TYPO")
+            }
+            val meta = fx.indexDir.resolve("meta.json")
+            val embedder = FakeEmbedder("f")
+            fun found() = fx.newIndex(embedder).use { paths(it.search(SearchQuery("common", limit = 50))) }
+            fun leak() {
+                val blob = GitReader(fx.root).use { it.blobId(it.headCommit()!!, "notes/typo.md")!! }
+                // With a vector, as in a finished index: a note without one is read again by the embedding pass.
+                val vector = embedder.embedPassages(listOf("common")).single()
+                LuceneIndex(fx.indexDir).use {
+                    it.upsertFile("notes/typo.md", blob, emptyList(), null, listOf(LuceneIndex.ChunkDoc(Chunk(0, "Typo", "common LEAK_TYPO"), vector)))
+                    it.commit()
+                }
+            }
+            assertEquals(setOf("notes/pub.md"), found())
+
+            // The index an older engine left behind: the note is in it, and the metadata has no rule.
+            leak()
+            assertEquals(setOf("notes/pub.md", "notes/typo.md"), found(), "the check runs only for an older rule")
+            val old = Files.readString(meta).replace(Regex(""",\s*"privacyRule": \d+"""), "")
+            assertTrue("privacyRule" !in old)
+            Files.writeString(meta, old)
+            val embedded = embedder.passageCalls.get()
+            assertEquals(setOf("notes/pub.md"), found())
+            assertEquals(IndexMeta.PRIVACY_RULE, IndexMeta.load(meta)!!.privacyRule)
+            assertEquals(embedded, embedder.passageCalls.get(), "no vector is computed again")
+        }
+    }
+
+    @Test
+    fun `a git object that cannot be read does not stop the one-time privacy check`() {
+        IndexFixture.create().use { fx ->
+            runBlocking {
+                fx.seed("notes/pub.md", "# Pub\ncommon visible")
+                fx.seed("notes/lost.md", "# Lost\ncommon lost")
+            }
+            val meta = fx.indexDir.resolve("meta.json")
+            fun boot() = fx.newIndex(FakeEmbedder("f")).use { idx ->
+                idx.keywordReady() to paths(idx.search(SearchQuery("common", limit = 50)))
+            }
+            boot()
+            val current = Files.readString(meta)
+            Files.writeString(meta, current.replace("\"privacyRule\": ${IndexMeta.PRIVACY_RULE}", "\"privacyRule\": 1"))
+            assertTrue(Files.readString(meta) != current)
+            val blob = GitReader(fx.root).use { it.blobId(it.headCommit()!!, "notes/lost.md")!! }
+            val file = fx.root.resolve(".git/objects").resolve(blob.take(2)).resolve(blob.drop(2))
+            val bytes = Files.readAllBytes(file)
+            Files.delete(file)
+
+            assertEquals(true to setOf("notes/pub.md", "notes/lost.md"), boot())
+            assertEquals(1, IndexMeta.load(meta)!!.privacyRule, "the check is not recorded as done")
+            Files.write(file, bytes)
+            boot()
+            assertEquals(IndexMeta.PRIVACY_RULE, IndexMeta.load(meta)!!.privacyRule)
         }
     }
 }
