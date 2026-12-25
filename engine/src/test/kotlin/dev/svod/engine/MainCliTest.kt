@@ -138,6 +138,49 @@ class MainCliTest {
         }
     }
 
+    /** Runs the CLI in its own JVM; the exit code, stdout and stderr. */
+    private fun runCli(dir: java.nio.file.Path, vararg args: String): Triple<Int, String, String> {
+        val out = dir.resolve("stdout.txt")
+        val err = dir.resolve("stderr.txt")
+        val java = java.nio.file.Paths.get(System.getProperty("java.home"), "bin", "java").toString()
+        val proc = ProcessBuilder(listOf(java, "dev.svod.engine.MainKt") + args)
+            .redirectOutput(out.toFile())
+            .redirectError(err.toFile())
+            .apply {
+                environment()["CLASSPATH"] = System.getProperty("java.class.path")
+                environment()["SVOD_LOG_DIR"] = dir.resolve("logs").toString()
+            }
+            .start()
+        val code = proc.waitFor()
+        return Triple(code, Files.readString(out), Files.readString(err))
+    }
+
+    @Test
+    fun `review-digest keeps log lines off stdout and config text out of a parse error`() {
+        val dir = Files.createTempDirectory("svod-cli-rd-out-")
+        val vault = dir.resolve("vault")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking { engine.propose("one.md") }
+        }
+        // A grant to a vault that is gone is only a logged warning on a loopback engine.
+        val stale = dir.resolve("stale.json")
+        Files.writeString(
+            stale,
+            """{"vaults":[{"id":"main","path":"$vault"}],"agents":[{"token":"t","agentId":"bot","role":"WRITE","vaults":["main","gone"]}]}""",
+        )
+        val (code, out, err) = runCli(dir, "review-digest", stale.toString(), "--json")
+        assertEquals(0, code, err)
+        assertTrue("no longer exist" in err, err)
+        assertEquals("review-digest", Json.parseToJsonElement(out).jsonObject["command"]!!.jsonPrimitive.content)
+
+        val broken = dir.resolve("broken.json")
+        Files.writeString(broken, """{"agents":[{"token":"sva_do-not-print" "agentId":"bot"}]}""")
+        val (brokenCode, brokenOut, brokenErr) = runCli(dir, "review-digest", broken.toString())
+        assertEquals(2, brokenCode, brokenErr)
+        assertTrue("cannot parse" in brokenErr, brokenErr)
+        assertFalse("sva_do-not-print" in brokenOut + brokenErr, brokenErr)
+    }
+
     @Test
     fun `reviewDigestReport writes nothing to a closed vault`() {
         val vault = Files.createTempDirectory("svod-cli-rd-closed-")

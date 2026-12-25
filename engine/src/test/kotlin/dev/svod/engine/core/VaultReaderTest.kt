@@ -77,6 +77,26 @@ class VaultReaderTest {
     }
 
     @Test
+    fun `a note above jgit's streaming threshold is still read`() {
+        val dir = Files.createTempDirectory("svod-reader-large-")
+        assertEquals(0, GitCli.run(dir, "init", "-q").first)
+        val size = 51 * 1024 * 1024
+        Files.write(dir.resolve("big.md"), ByteArray(size) { 'x'.code.toByte() })
+        assertEquals(0, GitCli.run(dir, "add", "big.md").first)
+        val commit = GitCli.run(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "big")
+        assertEquals(0, commit.first, commit.second)
+        // The plain accessor refuses this blob, so the note really is above the threshold.
+        GitRepo.openExisting(dir).use { git ->
+            assertFailsWith<org.eclipse.jgit.errors.LargeObjectException> { git.readAtRevision("big.md", "HEAD") }
+        }
+        VaultReader.open(dir).use { reader ->
+            var length = -1
+            reader.forEachNote { _, text -> length = text.length }
+            assertEquals(size, length)
+        }
+    }
+
+    @Test
     fun `a folder without git is refused and left alone`() {
         val dir = Files.createTempDirectory("svod-reader-plain-")
         assertFailsWith<IllegalArgumentException> { VaultReader.open(dir) }

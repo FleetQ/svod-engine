@@ -478,8 +478,9 @@ An agent that opts in has its fact, policy and procedure memories wait as `provi
 reopens them with `POST /api/v1/memory/review` (or in the viewer's Memory review pane).
 
 To be told about waiting items, schedule `svod-engine review-digest` on the engine host against its
-config (it works while the engine runs), or poll `GET /api/v1/memory/review` with an editor key. See
-[Review digest](memory-hygiene.md#review-digest).
+config (it works while the engine runs), or poll `GET /api/v1/memory/review` with an editor key. Both
+cover only the default vault: give each other vault its own digest run, or add `?vault=‹id›` to the
+request. See [Review digest](memory-hygiene.md#review-digest).
 
 ## 8. What the colleague pastes (onboarding)
 

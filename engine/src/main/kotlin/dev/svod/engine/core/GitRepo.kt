@@ -342,7 +342,9 @@ class GitRepo private constructor(
                 if (tw.isSubtree) {
                     tw.enterSubtree()
                 } else if (tw.nameString.endsWith(".md") && (tw.getRawMode(0) and FileMode.TYPE_MASK) == FileMode.TYPE_FILE) {
-                    action(tw.pathString, String(repo.open(tw.getObjectId(0)).bytes, StandardCharsets.UTF_8))
+                    // Not `.bytes`: that throws LargeObjectException from jgit's 50 MB streaming threshold on.
+                    val bytes = repo.open(tw.getObjectId(0)).getBytes(Int.MAX_VALUE)
+                    action(tw.pathString, String(bytes, StandardCharsets.UTF_8))
                 }
             }
         }

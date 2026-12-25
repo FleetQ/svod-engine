@@ -58,6 +58,8 @@ Run lint on every push and `audit-verify` from cron; [Vault CI](vault-ci.md) has
 
 To get the review queue pushed to you instead of opening the viewer, run `svod-engine review-digest ‹config› --since ‹date› --json`. It lists every note waiting in the Memory review queue with the agent (or person) who made its latest commit, when, how long it has waited, and the oldest wait. It prints only the path, the note type and the needs-review flag, never note text. It never writes and takes no vault lock, so it works with the engine running or stopped. It reads the last committed state: an edit that is not committed yet appears after the engine commits it. Run it as a user that can read the config and the vault, for example the engine's service user. Without a since date it lists the whole queue; the pending count and the oldest wait always cover the whole queue.
 
+It covers only the config's default vault. For each other vault of the same engine, add a run with the minimal config from [Vault CI](vault-ci.md) whose `vaultPath` is that vault's folder.
+
 A cron line that mails the text output, using the engine's own config (here `/srv/svod/config.json`):
 
 ```
