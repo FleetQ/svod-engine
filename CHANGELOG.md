@@ -3,7 +3,11 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.45.0, additive)
+## v1.39.0 — 2026-12-25 (App API contract 0.45.0, additive)
+
+A reviewer can correct a waiting memory and say why it was approved or declined, and an agent cannot store a declined
+memory again in nearly the same words. A read-only report shows active memories that say nearly the same thing, and the
+rule book can put one project's rules first.
 
 ### Added
 
@@ -13,7 +17,6 @@ independently of the engine; each entry notes the contract version it ships.
   the rest, each newest first. The response has `total`, so a client can say how many rules it did not show.
 - `remember` returns `similarSubjects` when a memory is stored under a subject no other memory of its type
   has, while close memories use another one.
-- Titles and subjects in the rule book and the review queue no longer show `<private>` text from frontmatter.
 - In the web viewer's Memory review pane a person can correct a waiting memory's text and press **Save and approve**.
   Only the text is editable, not the frontmatter; the save and the approval are two commits. **Approve** and
   **Approve selected** are held back while a correction is unsaved.
@@ -32,6 +35,10 @@ independently of the engine; each entry notes the contract version it ships.
   without `requireReview`: nothing is written and the result says `declined: true`. A correction that changes or
   swaps numbers, or adds or removes a negation, and a revised procedure, are still written. Paraphrases below the
   duplicate thresholds are still stored. ADR-0018 lists the limits.
+
+### Fixed
+
+- Titles and subjects in the rule book and the review queue no longer show `<private>` text from frontmatter.
 
 ## v1.38.0 — 2026-12-24 (App API contract 0.43.0, additive)
 
