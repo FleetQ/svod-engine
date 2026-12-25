@@ -70,6 +70,24 @@ class PersonalDataReviewTest {
     }
 
     @Test
+    fun `a private note with unreadable frontmatter stays private when the engine writes a new header`() {
+        Fixture().use { fx ->
+            val note = "---\ntitle: a: b\nprivate: true\n---\n# Contact\nMail $email.\n"
+            runBlocking { fx.tools.write(fx.agent, "notes/contact.md", note, null) }
+            assertEquals("provisional", fx.status("notes/contact.md"))
+            assertTrue(MarkdownChunker.isPrivateNote(fx.text("notes/contact.md")), fx.text("notes/contact.md"))
+            assertTrue("notes/contact.md" !in fx.queued())
+
+            runBlocking {
+                fx.engine.write("memory/fact/old.md", "---\ntitle: a: b\nprivate: true\n---\nOld secret.\n", null, Author("me", "me@x"))
+                fx.tools.remember(fx.agent, "The new value is four.", "fact", null, null, null, null, null, supersedes = "memory/fact/old.md")
+            }
+            assertEquals("revoked", fx.status("memory/fact/old.md"))
+            assertTrue(MarkdownChunker.isPrivateNote(fx.text("memory/fact/old.md")), fx.text("memory/fact/old.md"))
+        }
+    }
+
+    @Test
     fun `a write without frontmatter that adds an email is provisional and queued`() {
         Fixture().use { fx ->
             val r = runBlocking { fx.tools.write(fx.agent, "notes/contact.md", "# Contact\nMail $email.\n", null) }

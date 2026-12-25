@@ -147,4 +147,32 @@ class RecallExclusionTest {
             assertEquals(embedded, embedder.passageCalls.get(), "no vector is computed again")
         }
     }
+
+    @Test
+    fun `a git object that cannot be read does not stop the one-time privacy check`() {
+        IndexFixture.create().use { fx ->
+            runBlocking {
+                fx.seed("notes/pub.md", "# Pub\ncommon visible")
+                fx.seed("notes/lost.md", "# Lost\ncommon lost")
+            }
+            val meta = fx.indexDir.resolve("meta.json")
+            fun boot() = fx.newIndex(FakeEmbedder("f")).use { idx ->
+                idx.keywordReady() to paths(idx.search(SearchQuery("common", limit = 50)))
+            }
+            boot()
+            val current = Files.readString(meta)
+            Files.writeString(meta, current.replace("\"privacyRule\": ${IndexMeta.PRIVACY_RULE}", "\"privacyRule\": 1"))
+            assertTrue(Files.readString(meta) != current)
+            val blob = GitReader(fx.root).use { it.blobId(it.headCommit()!!, "notes/lost.md")!! }
+            val file = fx.root.resolve(".git/objects").resolve(blob.take(2)).resolve(blob.drop(2))
+            val bytes = Files.readAllBytes(file)
+            Files.delete(file)
+
+            assertEquals(true to setOf("notes/pub.md", "notes/lost.md"), boot())
+            assertEquals(1, IndexMeta.load(meta)!!.privacyRule, "the check is not recorded as done")
+            Files.write(file, bytes)
+            boot()
+            assertEquals(IndexMeta.PRIVACY_RULE, IndexMeta.load(meta)!!.privacyRule)
+        }
+    }
 }

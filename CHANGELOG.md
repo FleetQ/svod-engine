@@ -11,7 +11,10 @@ independently of the engine; each entry notes the contract version it ships.
   generated `index.md`. Run it again to rewrite an existing one; the old text stays in the vault's git history.
 - A note with `private: true` stays private when its frontmatter is not valid YAML. Before, one typo such as
   `title: a: b` made the engine ignore the whole block, so the note was searchable. On the first start each vault's index
-  is checked once and such notes are removed from it; nothing is embedded again.
+  is checked once and such notes are removed from it; nothing is embedded again. If the log says notes were removed
+  and the vault has a thematic graph, rebuild it: its groups and summaries can still name them. Sync, the personal-data
+  and content-rule gates, superseding a memory and `import-claude-memory` no longer write a new header that drops the
+  flag of such a note; a sync merge that would is reported as a conflict.
 
 ## v1.39.0 — 2026-12-25 (App API contract 0.45.0, additive)
 

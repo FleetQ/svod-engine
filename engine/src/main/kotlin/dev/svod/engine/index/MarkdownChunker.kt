@@ -96,6 +96,10 @@ object MarkdownChunker {
     /** `private: true` in [raw]'s frontmatter, without chunking the body the way [parse] does. */
     fun isPrivateNote(raw: String): Boolean = splitFrontmatter(raw).first?.let { isPrivate(it, parseYaml(it)) } ?: false
 
+    /** A private note whose frontmatter is unreadable: a new block written above it must repeat `private: true`. */
+    fun isPrivateByLineOnly(raw: String): Boolean =
+        splitFrontmatter(raw).first?.let { parseYaml(it) == null && PRIVATE_LINE.containsMatchIn(it) } ?: false
+
     /**
      * One typo anywhere in the block makes the whole YAML unreadable, so then a `private: true` line
      * decides: a note its author marked private must not become searchable because of the typo.

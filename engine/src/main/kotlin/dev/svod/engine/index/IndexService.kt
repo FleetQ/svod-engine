@@ -230,9 +230,9 @@ class IndexService(
             val indexed = index.pathBlobMap()
             for (gone in indexed.keys - desired.keys) index.deletePath(gone)
             if (privacyRule < IndexMeta.PRIVACY_RULE) {
-                dropPrivate(indexed, desired)
+                val complete = dropPrivate(indexed, desired)
                 index.commit()
-                privacyRule = IndexMeta.PRIVACY_RULE
+                if (complete) privacyRule = IndexMeta.PRIVACY_RULE
             }
             var n = 0
             for ((path, blob) in desired) {
@@ -248,13 +248,27 @@ class IndexService(
         }.get()
     }
 
-    /** Remove indexed notes that are private under the current rule although their file did not change. */
-    private fun dropPrivate(indexed: Map<String, String>, desired: Map<String, String>) {
-        val hidden = indexed.filter { (path, blob) ->
-            desired[path] == blob && MarkdownChunker.isPrivateNote(String(reader.readBlobById(blob), Charsets.UTF_8))
-        }.keys
-        hidden.forEach(index::deletePath)
-        if (hidden.isNotEmpty()) log.info("removed {} private note(s) from the index", hidden.size)
+    /**
+     * Remove indexed notes that are private under the current rule although their file did not change.
+     * False when a note could not be read (a damaged git object): it stays as indexed, boot goes on, and
+     * the next start checks again.
+     */
+    private fun dropPrivate(indexed: Map<String, String>, desired: Map<String, String>): Boolean {
+        var hidden = 0
+        var unreadable = 0
+        for ((path, blob) in indexed) {
+            if (desired[path] != blob) continue
+            val text = try {
+                String(reader.readBlobById(blob), Charsets.UTF_8)
+            } catch (_: Exception) {
+                unreadable++
+                continue
+            }
+            if (MarkdownChunker.isPrivateNote(text)) { index.deletePath(path); hidden++ }
+        }
+        if (hidden > 0) log.info("removed {} private note(s) from the index; rebuild the thematic graph if this vault has one", hidden)
+        if (unreadable > 0) log.warn("privacy check: {} indexed note(s) could not be read from git, checking again at the next start", unreadable)
+        return unreadable == 0
     }
 
     /** Embed every file still missing vectors (resumable backlog). Throttled + checkpointed. */
