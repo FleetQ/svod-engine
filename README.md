@@ -209,8 +209,8 @@ enforced *before* the engine is touched.
   `POST /api/v1/memory/review`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
   `false`). Each agent's MCP instructions and tool descriptions say what applies to it, and
   `GET /api/v1/settings` reports the engine-wide default as `memory.requireReview`.
-- **Subjects.** When `remember` stores a memory under a subject nothing else uses, and close memories are filed under
-  another one, it returns them as `similarSubjects` with a `subjectHint`. The agent decides; nothing is merged.
+- **Subjects.** When `remember` stores a memory under a subject none of the closest memories has, and some of them are
+  close under another one, it returns them as `similarSubjects` with a `subjectHint`. The agent decides; nothing is merged.
 - **Close memories.** `GET /api/v1/memory/clusters` lists active memories of one type that say nearly the same thing,
   as a starting point for consolidating them by hand. It writes nothing and calls no model.
 - `"memory": { "selfContainmentCheck": true }` (default `false`) stores a remembered memory that only makes

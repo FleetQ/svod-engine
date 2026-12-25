@@ -272,7 +272,23 @@ class MemoryClassificationTest {
             assertNull(far.data["similarSubjects"])
             fx.index.waitIdle()
 
-            // The subject is already in use: nothing to suggest.
+            // Found by one shared word, but neither the subject nor the text is close.
+            val weak = fx.tools.remember(fx.write, "The office printer runs out of toner every month.", "fact", "printer", null, null, null, null, null)
+            assertNull(weak.data["similarSubjects"])
+            // Close by subject only, then by text only.
+            val bySubject = fx.tools.remember(fx.write, "Backups of every table are kept for thirty days in cold storage.", "fact", "prod database backups", null, null, null, null, null)
+            assertTrue("prod database" in bySubject.data["similarSubjects"].toString(), bySubject.data.toString())
+            val byText = fx.tools.remember(fx.write, "$US Really.", "fact", "hosting", null, null, null, null, null)
+            assertTrue("prod database" in byText.data["similarSubjects"].toString(), byText.data.toString())
+            fx.index.waitIdle()
+
+            // The subject is already in use: nothing to suggest, also when the memory that has it records no outcome.
+            fx.tools.remember(fx.write, "$US Tried once.", "episode", "prod database", null, null, null, null, null)
+            fx.tools.remember(fx.write, "$US Tried twice.", "episode", "database", null, null, null, null, null)
+            fx.index.waitIdle()
+            val attempt = fx.tools.remember(fx.write, "$US It broke.", "episode", "prod database", null, null, null, null, null, outcome = "failed")
+            assertEquals("NEW", str(attempt, "classification"))
+            assertNull(attempt.data["similarSubjects"])
             val same = fx.tools.remember(fx.write, "Prod DB has 64 GB of memory.", "fact", "prod database", null, null, null, null, null)
             assertNull(same.data["similarSubjects"])
         }

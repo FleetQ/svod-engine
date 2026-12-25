@@ -52,7 +52,7 @@ data class ClassificationPlan(
     val confidence: Double,
     val rationale: String,
     val guards: Map<String, Revision>,
-    /** For a [Classification.NEW] memory whose subject no candidate has: close memories filed under another subject. */
+    /** For a [Classification.NEW] memory whose subject none of the closest memories has: those close under another one. */
     val similarSubjects: List<MemoryCandidate> = emptyList(),
 )
 
@@ -100,8 +100,7 @@ class FactClassifier(
         content: String, type: String, subject: String?, targetPath: String, provisional: Boolean = false,
         outcome: String? = null, files: List<String> = emptyList(),
     ): ClassificationPlan {
-        val otherSubjects = ArrayList<MemoryCandidate>()
-        val candidates = retrieve(content, type, subject, targetPath, outcome, files, otherSubjects)
+        val (candidates, otherSubjects) = retrieve(content, type, subject, targetPath, outcome, files)
         val guards = candidates.associate { it.path to it.revision }
         if (candidates.isEmpty()) {
             return ClassificationPlan(
@@ -197,9 +196,7 @@ class FactClassifier(
      */
     private suspend fun retrieve(
         content: String, type: String, subject: String?, targetPath: String, outcome: String?, files: List<String>,
-        /** Receives the retrieved memories that were left out only because their subject differs. */
-        otherSubjects: MutableList<MemoryCandidate>,
-    ): List<MemoryCandidate> {
+    ): Retrieved {
         val hits = index.search(
             SearchQuery(
                 text = content,
@@ -208,6 +205,8 @@ class FactClassifier(
             ),
         ).hits
         val out = LinkedHashMap<String, MemoryCandidate>()
+        val others = ArrayList<MemoryCandidate>()
+        var subjectInUse = false
         for (path in hits.map { it.path }.distinct()) {
             if (path == targetPath || out.size >= topK) continue
             val file = engine.read(path) ?: continue
@@ -216,17 +215,21 @@ class FactClassifier(
             val candidateSubject = parsed.frontmatter["subject"]?.toString()
             if (subject != null && !candidateSubject.equals(subject, ignoreCase = true)) {
                 if (candidateSubject != null && !parsed.private) {
-                    otherSubjects += MemoryCandidate(path, file.revision, parsed.body.trim(), candidateSubject, parsed.status)
+                    others += MemoryCandidate(path, file.revision, MarkdownChunker.stripPrivateSpans(parsed.body).trim(), candidateSubject, parsed.status)
                 }
                 continue
             }
+            subjectInUse = true
             if ((outcome != null || files.isNotEmpty()) &&
                 (parsed.frontmatter["outcome"]?.toString() != outcome || !parsed.files.containsAll(files))
             ) continue
             out[path] = MemoryCandidate(path, file.revision, parsed.body.trim(), candidateSubject, parsed.status)
         }
-        return out.values.toList()
+        return Retrieved(out.values.toList(), if (subjectInUse) emptyList() else others)
     }
+
+    /** [otherSubjects]: left out of [candidates] for their subject alone; empty when the incoming subject is in use. */
+    private data class Retrieved(val candidates: List<MemoryCandidate>, val otherSubjects: List<MemoryCandidate>)
 
     /**
      * One memory per subject among [others], in retrieval order, whose subject shares at least half of its

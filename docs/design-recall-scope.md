@@ -35,7 +35,8 @@ not fall. A golden set of 71 real agent queries, hybrid search with `bge-m3`, we
 | 0.7 | 0.261 | 0.634 | 0.267 | 0.844 |
 | 0.5 | 0.261 | 0.620 | 0.200 | 0.844 |
 
-It trades one kind of question for the other. Capping the folder's share of the results did the same, and one result
+The other 11 questions had an answer outside the current results; their R@5 rose from 0.091 to 0.273 at 0.8 and
+below. It trades one kind of question for the other. Capping the folder's share of the results did the same, and one result
 per note left R@5 unchanged. The set favours the current ranking, because most answers in it were opened from the
 current results, so it can show harm better than gain. The code was removed. A caller that wants curated memories only
 can already pass `type` to `search`.

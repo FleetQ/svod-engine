@@ -60,6 +60,43 @@ class MemoryClustersTest {
         assertEquals(emptyList(), report.clusters)
     }
 
+    /** Fixed vectors by first word, so wording and vector similarity can disagree. */
+    private class ByFirstWord : Embedder by BagOfWordsEmbedder(2) {
+        override fun embedPassages(texts: List<String>) = texts.map { t ->
+            when {
+                "alpha" in t -> floatArrayOf(1f, 0f)
+                "beta" in t -> floatArrayOf(0.9f, 0.43589f)
+                else -> floatArrayOf(0f, 1f)
+            }
+        }
+    }
+
+    @Test
+    fun `vectors decide when both notes have one, at the asked threshold`() {
+        val notes: suspend (ApiFixture) -> Unit = { fx ->
+            seed(fx, "memory/fact/a.md", "type: fact\nstatus: active", "alpha the server is in Frankfurt with backups")
+            seed(fx, "memory/fact/b.md", "type: fact\nstatus: active", "beta entirely different wording here")
+            seed(fx, "memory/fact/c.md", "type: fact\nstatus: active", "gamma the server is in Frankfurt with backups")
+        }
+        val report = find(ByFirstWord(), 0.85, notes)
+        assertEquals(setOf("memory/fact/a.md", "memory/fact/b.md"), report.clusters.single().members.map { it.path }.toSet())
+        assertEquals(0.9, report.clusters.single().similarity, 0.001)
+        assertEquals(emptyList(), find(ByFirstWord(), 0.95, notes).clusters)
+    }
+
+    @Test
+    fun `private spans and empty notes make nothing close`() {
+        val secret = "<private>one two three four five six seven eight nine ten</private>"
+        val report = find(NoneEmbedder) { fx ->
+            seed(fx, "memory/fact/a.md", "type: fact\nstatus: active", "Invoices on Mondays. $secret")
+            seed(fx, "memory/fact/b.md", "type: fact\nstatus: active", "Printer toner. $secret")
+            seed(fx, "memory/fact/c.md", "type: fact\nstatus: active", "Visible title $secret")
+            seed(fx, "memory/fact/d.md", "type: fact\nstatus: active", "...")
+            seed(fx, "memory/fact/e.md", "type: fact\nstatus: active", "!!!")
+        }
+        assertEquals(emptyList(), report.clusters)
+    }
+
     @Test
     fun `a chain of neighbours is not one cluster`() {
         // x~y and y~z are close, x and z are not.

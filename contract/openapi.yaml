@@ -1732,8 +1732,8 @@ paths:
       operationId: memoryRulebook
       description: >
         One line per default-visible memory of the requested types (active: not provisional, revoked,
-        superseded or expired; not under `messy/`; not `private: true`), sorted by type then title. Not
-        ranked. `summary` is the first non-heading body line with `<private>` spans removed
+        superseded or expired; not under `messy/`; not `private: true`), sorted by type then title unless
+        `project` is given. `summary` is the first non-heading body line with `<private>` spans removed
         (≤ 160 characters). Meant for a session-start hook: the model reads a note on demand.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
@@ -1771,14 +1771,14 @@ paths:
         A read-only report of what could be consolidated. Compares active, non-private notes with a
         `type` under `memory/`, within one type, by the vectors already in the index, or by word overlap
         (at least 0.5) where a note has none. Every member is close to the first one. Writes nothing and
-        calls no model. At most the 3000 newest memories are compared.
+        calls no model. At most the 2000 newest memories are compared.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
         - name: minSimilarity
           in: query
           required: false
           description: Lowest cosine similarity that counts as close, above 0 and at most 1.
-          schema: { type: number }
+          schema: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 1, default: 0.85 }
       responses:
         "200":
           description: Clusters, largest first
