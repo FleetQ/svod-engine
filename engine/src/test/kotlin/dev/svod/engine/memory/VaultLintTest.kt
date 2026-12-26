@@ -519,6 +519,74 @@ class VaultLintTest {
         )
     }
 
+    private val restoredByOther = "approval had ended and was restored, not by a person"
+
+    /** Approves a new note at [path] and returns its approved text. */
+    private suspend fun approvedText(path: String): String {
+        provisional(path, "text of $path")
+        review(path)
+        return engine.read(path)!!.text
+    }
+
+    @Test
+    fun `an agent writing the approved version back after a person ended the approval is reported`() = runBlocking {
+        val declined = approvedText("rules/declined.md")
+        review("rules/declined.md", MemoryReview.Action.DECLINE)
+        val reopened = approvedText("rules/reopened.md")
+        review("rules/reopened.md", MemoryReview.Action.REOPEN)
+        // Revoked by hand: reviewed_at stays as it was.
+        val revoked = approvedText("rules/revoked.md")
+        edit(person, "rules/revoked.md", status = "revoked")
+        val removed = approvedText("rules/removed.md")
+        assertTrue(engine.delete("rules/removed.md", engine.read("rules/removed.md")!!.revision, person) is WriteOutcome.Success)
+        // A newer review of a newer text, rolled back to the older one.
+        val rolledBack = approvedText("rules/rolled-back.md")
+        edit(person, "rules/rolled-back.md", body = "newer text")
+        review("rules/rolled-back.md")
+        assertEquals(emptyList(), unapproved())
+
+        val old = mapOf(
+            "rules/declined.md" to declined, "rules/removed.md" to removed, "rules/reopened.md" to reopened,
+            "rules/revoked.md" to revoked, "rules/rolled-back.md" to rolledBack,
+        )
+        for ((path, text) in old) writeAs(helper, path, text)
+        val flagged = old.keys.map { Finding(Kind.UNAPPROVED, it, restoredByOther) }
+        assertEquals(flagged, unapproved())
+        // A person touching other frontmatter later does not clear it; approving again does.
+        for (path in old.keys) edit(person, path, extra = "title: T\n")
+        assertEquals(flagged, unapproved())
+        for (path in old.keys) review(path)
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `an agent reviving a superseded note is reported, a person making it active again is not`() = runBlocking {
+        writeAs(bot, "rules/v1.md", note("type: procedure\nstatus: provisional\n", "version one"))
+        review("rules/v1.md")
+        val v1 = engine.read("rules/v1.md")!!.text
+        writeAs(bot, "rules/v2.md", note("type: procedure\nstatus: provisional\nsupersedes: rules/v1.md\n", "version two"))
+        review("rules/v2.md")
+        val retired = engine.read("rules/v1.md")!!.text
+        assertTrue("superseded_by" in retired, retired)
+        assertEquals(emptyList(), unapproved())
+
+        writeAs(bot, "rules/v1.md", v1)
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/v1.md", restoredByOther)), unapproved())
+        writeAs(person, "rules/v1.md", retired)
+        writeAs(person, "rules/v1.md", v1)
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `an agent renewing an expired approved note is reported`() = runBlocking {
+        writeAs(bot, "rules/e.md", note("type: policy\nstatus: provisional\nexpires_at: ${now - 5}\n", "expiring text"))
+        review("rules/e.md")
+        assertEquals(emptyList(), unapproved())
+        val renewed = engine.read("rules/e.md")!!.text.replace("expires_at: ${now - 5}", "expires_at: ${now + 86_400}")
+        writeAs(bot, "rules/e.md", renewed)
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/e.md", restoredByOther)), unapproved())
+    }
+
     @Test
     fun `moved notes and notes created with review fields cannot be traced`() = runBlocking {
         provisional("rules/old.md", "moved text")

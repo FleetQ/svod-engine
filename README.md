@@ -673,8 +673,11 @@ by a person. It covers every active note under `FOLDER` that is not `private: tr
 `Svod-Agent` trailer whose author email is not an agent's or the engine's own. A note that fails is an `unapproved`
 finding (level `fail`) with its path and one of these reasons, never note text or names: there is no approval record;
 the approval was not made by a person, or the last review did not approve the note; the approval cannot be traced,
-because the note was moved or created with the review fields; or the text changed after approval, not by a person.
-A moved note, and a sync merge that changes the text, need a new approval. Opt-in `memory.protectReviewed` stops
+because the note was moved or created with the review fields; the approval had ended and was restored, not by a person
+(the note was declined, reopened, revoked, superseded, removed, expired or reviewed again, and then something other than
+a person put the approved state back); or the text changed after approval, not by a person.
+A moved note, and a sync merge that changes the text, need a new approval. An agent putting back an earlier text that a
+person approved or wrote under the same approval is not reported. Opt-in `memory.protectReviewed` stops
 agents from editing reviewed notes in the first place. A folder that is not in the vault, `messy/`, a dot-folder or a
 shallow vault clone exits 2, so a mistyped folder never passes as clean. With `--json` the summary adds `unapproved`
 and `requireApproved`.

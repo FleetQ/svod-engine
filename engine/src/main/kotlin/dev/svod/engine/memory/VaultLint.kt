@@ -170,7 +170,7 @@ object VaultLint {
             for ((path, doc) in docs) {
                 if (!path.startsWith("$requireApproved/") || doc.private || !active(doc, nowEpoch)) continue
                 if (isDigest(doc) && engine.history(path, 1).firstOrNull()?.authorEmail == Author.SYSTEM.email) continue
-                unapprovedReason(engine, path, doc, agentEmails)?.let { out += Finding(Kind.UNAPPROVED, path, it) }
+                unapprovedReason(engine, path, doc, agentEmails, nowEpoch)?.let { out += Finding(Kind.UNAPPROVED, path, it) }
             }
         }
 
@@ -178,21 +178,30 @@ object VaultLint {
     }
 
     /** Why git history does not show a person approving [doc]'s current text; null when it does. No names or text. */
-    private suspend fun unapprovedReason(engine: SvodEngine, path: String, doc: ParsedDoc, agentEmails: Set<String>): String? {
+    private suspend fun unapprovedReason(
+        engine: SvodEngine, path: String, doc: ParsedDoc, agentEmails: Set<String>, now: Long,
+    ): String? {
         val reviewedAt = doc.frontmatter["reviewed_at"] ?: return "no approval record"
         val untraceable = "approval cannot be traced (note moved or created with it)"
         // history() splits git output on bytes a path may hold, which can drop the Svod-Agent trailer, so who made
         // a commit is read through contributors().
         val commits = engine.contributors(path).associateBy { it.commit }
-        val versions = engine.history(path, Int.MAX_VALUE).asReversed().mapNotNull { c ->
-            engine.getRevision(path, c.commit)?.let { c.commit to MarkdownChunker.parse(it.text) }
+        // Oldest first; a commit that removed the note has no version.
+        val versions = engine.history(path, Int.MAX_VALUE).asReversed().map { c ->
+            c.commit to engine.getRevision(path, c.commit)?.let { MarkdownChunker.parse(it.text) }
         }
-        val since = versions.dropWhile { it.second.frontmatter["reviewed_at"] != reviewedAt }
+        val since = versions.dropWhile { it.second?.frontmatter?.get("reviewed_at") != reviewedAt }
         val (approval, approved) = since.firstOrNull() ?: return untraceable
         if (!byPerson(commits[approval], agentEmails)) return "approval was not made by a person"
-        if (approved.status != "active") return "the last review did not approve it"
+        if (approved?.status != "active") return "the last review did not approve it"
         if (engine.getRevision(path, "$approval^") == null) return untraceable
-        val textCommit = since.firstOrNull { it.second.body == doc.body }?.first
+        // A later decline, reopen, revoke, supersede, removal, expiry or newer review ends this approval, so the commit
+        // that started the current unbroken run of active versions with this reviewed_at must be a person's as well.
+        val restored = since.takeLastWhile { (_, v) ->
+            v != null && active(v, now) && v.frontmatter["reviewed_at"] == reviewedAt
+        }.firstOrNull()?.first
+        if (!byPerson(commits[restored], agentEmails)) return "approval had ended and was restored, not by a person"
+        val textCommit = since.firstOrNull { it.second?.body == doc.body }?.first
         if (!byPerson(commits[textCommit], agentEmails)) return "text changed after approval, not by a person"
         return null
     }
