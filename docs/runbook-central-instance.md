@@ -337,7 +337,7 @@ Which one do you need?
 | Port | Paths |
 |---|---|
 | MCP (7518) | `/mcp` only (POST for JSON-RPC, GET for the SSE stream, DELETE to end a session). Nothing else: no `/health`, no `/ready`. |
-| App API (7517) | `/health`, `/ready` (no auth), `/metrics` (admin key on a shared engine), `/api/v1/**` (bearer key; includes the WebSocket `/api/v1/events`), and `/` only when `webViewerPath` is set |
+| App API (7517) | `/health`, `/ready` (no auth), `/metrics` (admin key on a shared engine), `/api/v1/**` (bearer key; includes the WebSocket `/api/v1/events`), and `/` (the web viewer): a shared engine serves it only with `webViewer: true` or a `webViewerPath` |
 
 So the proxy needs exactly two routes: `/mcp` to the MCP port, everything else to the App API port. The
 App API rejects non-canonical paths (`//api/v1/x`, `%xx` segments) with 400, so the proxy must pass the
@@ -477,9 +477,10 @@ An agent that opts in has its fact, policy and procedure memories wait as `provi
 `editor` access or an admin lists them with `GET /api/v1/memory/review` and approves, declines or
 reopens them with `POST /api/v1/memory/review` (or in the viewer's Memory review pane).
 
-To be told about waiting items, the running engine holds the vault lock, so schedule
-`svod-engine review-digest` against a clone pulled from the vault's backup remote, or poll
-`GET /api/v1/memory/review` with an editor key. See [Review digest](memory-hygiene.md#review-digest).
+To be told about waiting items, schedule `svod-engine review-digest` on the engine host against its
+config (it works while the engine runs), or poll `GET /api/v1/memory/review` with an editor key. Both
+cover only the default vault: give each other vault its own digest run, or add `?vault=‹id›` to the
+request. See [Review digest](memory-hygiene.md#review-digest).
 
 ## 8. What the colleague pastes (onboarding)
 

@@ -402,6 +402,9 @@ object ConfigInit {
     internal fun shellPath(path: Path, windows: Boolean = isWindows()): String =
         quotePath(path.toAbsolutePath().toString(), windows)
 
+    /** Where the web viewer of a local engine answers. */
+    fun viewerUrl(config: SvodConfig): String = "http://${config.host}:${config.appApiPort}/"
+
     /**
      * The short "Next steps" block `init` prints after the client snippets. Plain text; never contacts an engine.
      * Commands that need the engine stopped (doctor, lint) come before the start step, as in docs/solo-local-quickstart.md.
@@ -410,6 +413,7 @@ object ConfigInit {
     fun nextSteps(
         configPath: Path,
         demo: Boolean,
+        config: SvodConfig = SvodConfig(),
         launcher: String = DEFAULT_LAUNCHER,
         windows: Boolean = isWindows(),
     ): String {
@@ -426,9 +430,10 @@ object ConfigInit {
             appendLine("  1. check the setup: $run doctor $p  (read-only; exits 1 on a failure; fixes in docs/troubleshooting.md)")
             if (demo) appendLine("     try the demo first: $run lint $p  (runs with the engine stopped)")
             appendLine("  2. start the engine: $run $p")
+            appendLine("     then the web viewer is at ${viewerUrl(config)}")
             appendLine("  3. paste ONE client entry from above into your agent (all clients: docs/connect-clients.md)")
             if (demo) {
-                appendLine("  then open Memory review: one demo note awaits your approval")
+                appendLine("  then open ${viewerUrl(config)} and approve the waiting demo note in Memory review")
             } else {
                 appendLine("  try sample notes in a separate folder: $run init $demoDir --demo")
             }

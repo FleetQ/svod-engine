@@ -33,8 +33,9 @@ import java.util.concurrent.TimeUnit
  * Thin durability layer over jgit. The working tree is the live state; git is the
  * append-only history that guarantees a "lost" file is always recoverable.
  *
- * Not thread-safe by design: every method is invoked exclusively from the single
- * write-actor thread, which serializes all access.
+ * Not thread-safe by design: the writing instance is invoked exclusively from the single
+ * write-actor thread, which serializes all access. A separate read-only instance
+ * ([openExisting], see [VaultReader]) may be used beside the writer.
  */
 /** Commit trailer naming the agent that acted for a person (ADR-0020). */
 private const val AGENT_TRAILER = "Svod-Agent:"
@@ -316,12 +317,54 @@ class GitRepo private constructor(
         return out
     }
 
+    /** History from HEAD. */
     fun log(path: String?, max: Int): List<CommitInfo> {
         if (headId() == null) return emptyList()
         return try {
             nativeLog(path, max)
         } catch (_: Exception) {
             jgitLog(path, max)
+        }
+    }
+
+    /**
+     * The latest commit touching [path], a path in the tree of [start], from that commit back. Without a UTF-8
+     * locale (cron) the JVM cannot pass a non-ASCII path to the git subprocess, which then finds nothing and still
+     * exits 0; such a path has a commit, so an empty native answer is asked again through jgit. Only the id is taken
+     * from the native output: a separator byte in a client's path ("write: <path>") would cut the message off before
+     * the `Svod-Agent` trailer and hide whose agent wrote the note.
+     */
+    fun latestCommitFrom(start: String, path: String): CommitInfo? {
+        val native = try {
+            nativeLog(path, 1, listOf(start)).firstOrNull()?.let { found ->
+                RevWalk(repo).use { commitInfo(it.parseCommit(ObjectId.fromString(found.commit))) }
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return native ?: jgitLog(path, 1, start).firstOrNull()
+    }
+
+    /**
+     * Every regular `.md` file in the tree of [commit], handed to [action] one at a time as path and UTF-8 text.
+     * A path with a segment starting with `.` is skipped, as in [SvodEngine]'s working-tree walk; so are symlinks
+     * and gitlinks.
+     */
+    fun forEachMarkdown(commit: String, action: (path: String, text: String) -> Unit) {
+        val tree = RevWalk(repo).use { it.parseCommit(ObjectId.fromString(commit)).tree }
+        TreeWalk(repo).use { tw ->
+            tw.addTree(tree)
+            tw.isRecursive = false
+            while (tw.next()) {
+                if (tw.nameString.startsWith(".")) continue
+                if (tw.isSubtree) {
+                    tw.enterSubtree()
+                } else if (tw.nameString.endsWith(".md") && (tw.getRawMode(0) and FileMode.TYPE_MASK) == FileMode.TYPE_FILE) {
+                    // Not `.bytes`: that throws LargeObjectException from jgit's 50 MB streaming threshold on.
+                    val bytes = repo.open(tw.getObjectId(0)).getBytes(Int.MAX_VALUE)
+                    action(tw.pathString, String(bytes, StandardCharsets.UTF_8))
+                }
+            }
         }
     }
 
@@ -345,6 +388,31 @@ class GitRepo private constructor(
             null
         }
         return followHistory(head, wanted, touching)
+    }
+
+    /** Every path [commit] changed against its first parent (all its paths for a root commit), renames as two paths. */
+    fun changedPaths(commit: String): List<String> = RevWalk(repo).use { rw ->
+        val c = rw.parseCommit(ObjectId.fromString(commit))
+        TreeWalk(rw.objectReader).use { tw ->
+            if (c.parentCount > 0) tw.addTree(rw.parseCommit(c.getParent(0)).tree) else tw.addTree(org.eclipse.jgit.treewalk.EmptyTreeIterator())
+            tw.addTree(c.tree)
+            tw.isRecursive = true
+            tw.filter = TreeFilter.ANY_DIFF
+            buildList { while (tw.next()) add(tw.pathString) }
+        }
+    }
+
+    /**
+     * The content of each of [paths] at HEAD, or for a path that is gone the content it had right before the
+     * commit that removed it. A path whose last content cannot be found is absent.
+     */
+    fun lastContents(paths: Collection<String>): Map<String, ByteArray> {
+        val out = HashMap<String, ByteArray>()
+        for (p in paths) readAtRevision(p, Constants.HEAD)?.let { out[p] = it }
+        for ((p, c) in latestCommits(paths.filter { it !in out })) {
+            runCatching { readAtRevision(p, "${c.commit}^") }.getOrNull()?.let { out[p] = it }
+        }
+        return out
     }
 
     /**
@@ -500,8 +568,9 @@ class GitRepo private constructor(
             .toList()
     }
 
-    private fun jgitLog(path: String?, max: Int): List<CommitInfo> {
+    private fun jgitLog(path: String?, max: Int, start: String? = null): List<CommitInfo> {
         val cmd = git.log().setMaxCount(max)
+        if (start != null) cmd.add(ObjectId.fromString(start))
         if (path != null) cmd.addPath(path)
         return cmd.call().map(::commitInfo)
     }
@@ -721,6 +790,21 @@ class GitRepo private constructor(
         /** Changed paths listed per commit in [changes]; the rest is counted, not listed. */
         private const val CHANGES_MAX_PATHS = 200
         private const val TRASH_PREFIX = ".trash/"
+
+        /** Opens the repository at [root] as it is: nothing is created and the config is neither changed nor saved. */
+        fun openExisting(root: Path): GitRepo {
+            val gitDir = root.resolve(".git").toFile()
+            require(gitDir.isDirectory) { "not a vault (no .git directory): $root" }
+            // jgit reports a missing or unreachable HEAD as a repository without commits, which would read as an empty vault.
+            require(Files.isReadable(gitDir.toPath().resolve(Constants.HEAD))) {
+                "cannot read the git repository of $root (no readable .git/HEAD): check that this user may read it"
+            }
+            val repo = FileRepositoryBuilder()
+                .setGitDir(gitDir)
+                .setWorkTree(root.toFile())
+                .build()
+            return GitRepo(repo, Git(repo))
+        }
 
         fun openOrInit(root: Path, committer: Author? = null): GitRepo {
             val gitDir = root.resolve(".git").toFile()

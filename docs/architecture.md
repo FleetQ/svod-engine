@@ -147,7 +147,9 @@ kickstart rather than fd socket activation (JVM limitation). See [ADR-0007](adr/
 
 A dependency-free static viewer (HTML/CSS/JS) for the product story — *watch agents write,
 then `git diff` their memory*. It consumes only the App API + WebSocket, and the App API
-serves it **same-origin** at `/` when `webViewerPath` is configured (off by default, no CORS).
+serves it **same-origin** at `/` (no CORS). Its files are packed into the engine and served by default when
+`localAdmin` is true; a shared engine (`localAdmin: false`) serves it only with `webViewer: true` or a
+`webViewerPath`. `webViewerPath` serves a folder instead of the built-in files; `webViewer: false` turns it off.
 Verified end-to-end in a browser; see [ADR-0008](adr/0008-reference-web-viewer.md).
 
 ## Engine internals: multi-host sync (`dev.svod.engine.sync`)

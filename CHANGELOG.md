@@ -3,15 +3,58 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.45.0, unchanged)
+## Unreleased
+
+### Added
+
+- The web viewer's search says how many matching notes are hidden (revoked, superseded, expired or provisional) and
+  why, with a "Show hidden" button that repeats the search with them included.
+
+### Changed
+
+- `svod-engine review-digest` no longer needs the engine stopped. It takes no vault lock, writes nothing and reports
+  the last committed state only, so an edit not committed yet appears after the engine commits it. The App API
+  contract is unchanged by this.
+
+### Fixed
+
+- `svod-engine init` run from a release download (app-image or native binary) prints next-step commands and a Claude
+  Desktop entry with the absolute path of the launcher, so they work as pasted. Paths in printed commands are quoted
+  so that a POSIX shell takes them literally.
+
+## v1.39.2 — 2026-12-25 (App API contract 0.45.0, unchanged)
+
+Private note names stay out of generated logs, and three small defects are fixed.
+
+### Fixed
+
+- `digest` no longer names `private: true` notes in `log.md`. A commit that changed only private notes of the folder is
+  left out; one that also changed other files keeps its line without the commit subject. A deleted note counts by its
+  last content; a name a note had only while it was public stays. Run `digest` again to replace a `log.md` that already
+  names one; git history keeps the old version.
+- `Private: true` (any letter case) hides a note like `private: true` does, in valid and in unreadable frontmatter.
+  Notes already in the index are checked once at the first start after the update. A thematic graph built before must be
+  built again (it is off by default).
+- A damaged `.svod/index/meta.json` no longer keeps the index from starting. The engine logs a warning and builds the
+  index again from git, embeddings included, because the file is what says which model the vectors belong to.
+- A sync merge no longer drops a `---` block that holds text but no keys (a plain line, a list, a heading) when both
+  sides changed the note. `remember` with `supersedes` keeps such a block in the old note too.
+- A sync merge that would make a private note public is now a conflict, also when the two sides spell the key differently.
+
+## v1.39.1 — 2026-12-25 (App API contract 0.45.0, unchanged)
+
+Two fixes that keep `private: true` notes out of places where they could still show up.
 
 ### Fixed
 
 - `svod-engine digest` no longer writes the title of a `private: true` note, or `<private>` text of a title, into the
   generated `index.md`. Run it again to rewrite an existing one; the old text stays in the vault's git history.
-- `svod-engine init` run from a release download (app-image or native binary) prints next-step commands and a Claude
-  Desktop entry with the absolute path of the launcher, so they work as pasted. Paths in printed commands are quoted
-  so that a POSIX shell takes them literally.
+- A note with `private: true` stays private when its frontmatter is not valid YAML. Before, one typo such as
+  `title: a: b` made the engine ignore the whole block, so the note was searchable. On the first start each vault's index
+  is checked once and such notes are removed from it; nothing is embedded again. If a vault had such
+  notes and has a thematic graph, rebuild the graph: its groups and summaries can still name them. Sync, the personal-data
+  and content-rule gates, superseding a memory and `import-claude-memory` no longer write a new header that drops the
+  flag of such a note; a sync merge that would is reported as a conflict.
 
 ## v1.39.0 — 2026-12-25 (App API contract 0.45.0, additive)
 
@@ -41,6 +84,10 @@ rule book can put one project's rules first.
 
 ### Changed
 
+- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
+  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
+  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
+  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `remember` and `extract_memories` no longer store a near-identical copy of a memory a person declined, with or
   without `requireReview`: nothing is written and the result says `declined: true`. A correction that changes or
   swaps numbers, or adds or removes a negation, and a revised procedure, are still written. Paraphrases below the

@@ -30,6 +30,12 @@ data class IndexMeta(
      * re-embeds.
      */
     val passagePrefix: String = ModelPrefixes.E5_PASSAGE,
+    /**
+     * [PRIVACY_RULE] the index was last checked against. An unchanged file is never read again, so a
+     * note that a newer rule calls private would stay searchable; an older value makes boot check
+     * every indexed note once. Not part of [compatibleWith]: no vector becomes wrong.
+     */
+    val privacyRule: Int = 1,
 ) {
     /**
      * True if the index is compatible (no reindex needed) with the active embedder. A [dim] of 0 is
@@ -53,10 +59,23 @@ data class IndexMeta(
 
     companion object {
         const val SCHEMA_VERSION = 1
+
+        /** Raise when [MarkdownChunker.isPrivateNote] starts to hide notes it did not hide before. */
+        const val PRIVACY_RULE = 3
         private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
-        fun load(file: Path): IndexMeta? =
-            if (Files.isRegularFile(file)) json.decodeFromString(serializer(), Files.readString(file)) else null
+        /** Null when [file] is missing or its content is not index metadata (see [isDamaged]). */
+        fun load(file: Path): IndexMeta? {
+            if (!Files.isRegularFile(file)) return null
+            return try {
+                json.decodeFromString(serializer(), String(Files.readAllBytes(file), Charsets.UTF_8))
+            } catch (_: IllegalArgumentException) { // SerializationException included
+                null
+            }
+        }
+
+        /** The file is there but says nothing about which model and prefix built the vectors beside it. */
+        fun isDamaged(file: Path): Boolean = Files.isRegularFile(file) && load(file) == null
 
         // Atomic (temp file + rename): the background embedder swap rewrites this file while API requests read
         // it (indexedDim), and a truncate-then-write let a reader see an empty file (JsonDecodingException).
