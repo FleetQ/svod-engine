@@ -10,6 +10,12 @@ independently of the engine; each entry notes the contract version it ships.
 - The web viewer's search says how many matching notes are hidden (revoked, superseded, expired or provisional) and
   why, with a "Show hidden" button that repeats the search with them included.
 
+### Changed
+
+- `svod-engine review-digest` no longer needs the engine stopped. It takes no vault lock, writes nothing and reports
+  the last committed state only, so an edit not committed yet appears after the engine commits it. The App API
+  contract is unchanged by this.
+
 ## v1.39.2 — 2026-12-25 (App API contract 0.45.0, unchanged)
 
 Private note names stay out of generated logs, and three small defects are fixed.

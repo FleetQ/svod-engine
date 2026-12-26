@@ -117,8 +117,8 @@ If the agent does not call the tool, approve `demo/memory/cache-ttl.md` from the
 for "cache lifetime" in step 3.
 
 For teams that want the queue in a cron job or chat message, there is
-`svod-engine review-digest ~/svod-demo/config.json`. It needs the engine stopped, so run it in step 5. It lists
-what still waits, including `demo/memory/cache-ttl.md` if you did not approve it.
+`svod-engine review-digest ~/svod-demo/config.json`. It works while the engine runs; the demo shows it in step 5.
+It lists what still waits, including `demo/memory/cache-ttl.md` if you did not approve it.
 
 Objection: "Who checks what agents store?" A person does, for facts, policies and procedures that an agent with review on stores through `remember`. Plain `write` notes are not held, and an agent that passes an explicit `status` skips the review. See [Reviewed memory in 10 minutes](quickstart-reviewed-memory.md) and the limits in [Memory poisoning defense](memory-poisoning-defense.md).
 
@@ -146,7 +146,7 @@ Objection: "Can a misbehaving agent overwrite everything?" `writePaths` limits w
 
 ## 5. Audit and undo
 
-Stop the engine with Ctrl-C: `undo-agent` and `review-digest` run with the engine stopped.
+Stop the engine with Ctrl-C: only `undo-agent` here needs the engine stopped.
 
 ```sh
 svod-engine review-digest ~/svod-demo/config.json

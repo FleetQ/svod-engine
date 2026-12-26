@@ -242,7 +242,8 @@ class MemoryReviewApiTest {
                 val (rows, total) = MemoryReview.list(fx.engine, fx.index, 1, nowEpoch)
                 assertEquals(2, total)
                 assertEquals(listOf("memory/fact/b.md"), rows.map { it.path })
-                val digest = ReviewDigest.build(fx.engine, { it.agent }, null, nowEpoch).items.associateBy { it.path }
+                val digest = dev.svod.engine.core.VaultReader.open(fx.engine.root)
+                    .use { ReviewDigest.build(it, { c -> c.agent }, null, nowEpoch) }.items.associateBy { it.path }
                 val row = rows.single()
                 assertEquals(if (nowEpoch > now) 5L else 0L, row.waitDays)
                 assertEquals(digest[row.path]!!.waitDays, row.waitDays)

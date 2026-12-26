@@ -58,15 +58,17 @@ Run lint on every push and `audit-verify` from cron; [Vault CI](vault-ci.md) has
 
 ## Review digest
 
-To get the review queue pushed to you instead of opening the viewer, run `svod-engine review-digest ‹config› --since ‹date› --json`. It lists every note waiting in the Memory review queue with the agent (or person) who made its latest commit, when, how long it has waited, and the oldest wait. It prints only the path, the note type and the needs-review flag, never note text. It never writes, and like lint it runs with the engine stopped. On a host whose engine is running, run it on a `git clone` of the vault remote with the minimal config from [Vault CI](vault-ci.md), and pull that clone before each run or the digest keeps reporting the queue as it was when you cloned. Without a since date it lists the whole queue; the pending count and the oldest wait always cover the whole queue.
+To get the review queue pushed to you instead of opening the viewer, run `svod-engine review-digest ‹config› --since ‹date› --json`. It lists every note waiting in the Memory review queue with the agent (or person) who made its latest commit, when, how long it has waited, and the oldest wait. It prints only the path, the note type and the needs-review flag, never note text. It never writes and takes no vault lock, so it works with the engine running or stopped. It reads the last committed state: an edit that is not committed yet appears after the engine commits it. Run it as a user that can read the config and the vault, for example the engine's service user. Without a since date it lists the whole queue; the pending count and the oldest wait always cover the whole queue.
 
-A cron line that pulls the clone at `/srv/svod-digest/vault` and mails the text output:
+It covers only the config's default vault. For each other vault of the same engine, add a run with the minimal config from [Vault CI](vault-ci.md) whose `vaultPath` is that vault's folder.
+
+A cron line that mails the text output, using the engine's own config (here `/srv/svod/config.json`); cron often runs without a UTF-8 locale, and note names that are not ASCII need one:
 
 ```
-0 8 * * 1-5  git -C /srv/svod-digest/vault pull -q --ff-only && svod-engine review-digest /srv/svod-digest/config.json | mail -s 'svod review queue' team@example.com
+0 8 * * 1-5  LC_ALL=C.UTF-8 svod-engine review-digest /srv/svod/config.json | mail -s 'svod review queue' team@example.com
 ```
 
-The JSON output can be posted to a chat webhook by the same cron line. To query a running engine instead, use `GET /api/v1/memory/review`.
+The JSON output can be posted to a chat webhook by the same cron line. To run it on a different host, use a `git clone` of the vault remote with the minimal config from [Vault CI](vault-ci.md), and pull that clone before each run or the digest keeps reporting the queue as it was when you cloned. To query a running engine over HTTP instead, use `GET /api/v1/memory/review`.
 
 ## What lint does not do
 
