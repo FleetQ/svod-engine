@@ -407,6 +407,368 @@ class VaultLintTest {
         assertEquals(listOf("live.md", "viaMessy.md", "viaPrivate.md", "viaSpan.md"), orphans().map { it.path })
     }
 
+    private val person = Author("Pat", "pat@example.com")
+    private val bot = Author("bot", "bot@agents.svod.local")
+    private val helper = Author("Pat", "pat@example.com", agent = "helper")
+
+    private suspend fun writeAs(author: Author, path: String, content: String) {
+        val out = engine.write(path, content, engine.read(path)?.revision, author)
+        assertTrue(out is WriteOutcome.Success, "write $path: $out")
+    }
+
+    private suspend fun review(path: String, action: MemoryReview.Action = MemoryReview.Action.APPROVE) {
+        val out = MemoryReview.apply(engine, path, action, null, person)
+        assertTrue(out is MemoryReview.ReviewOutcome.Written && out.outcome is WriteOutcome.Success, "review $path: $out")
+    }
+
+    private fun unapproved(folder: String = "rules", agentEmails: Set<String> = emptySet()) = runBlocking {
+        VaultLint.run(engine, 180, now, requireApproved = folder, agentEmails = agentEmails)
+    }.filter { it.kind == Kind.UNAPPROVED }
+
+    private suspend fun provisional(path: String, body: String, author: Author = bot) =
+        writeAs(author, path, note("type: policy\nstatus: provisional\n", body))
+
+    /** The note's current frontmatter with [body], or with [status] replaced, as a hand or agent edit would write it. */
+    private suspend fun edit(author: Author, path: String, body: String? = null, status: String? = null, extra: String = "") {
+        var text = engine.read(path)!!.text
+        if (body != null) text = text.substring(0, text.indexOf("\n---\n") + 5) + body + "\n"
+        if (status != null) text = text.replace(Regex("(?m)^status: .*$"), "status: $status")
+        writeAs(author, path, text.replaceFirst("---\n", "---\n$extra"))
+    }
+
+    private val notByPerson = "approval was not made by a person"
+    private val notApproved = "the last review did not approve it"
+    private val untraceable = "approval cannot be traced (note moved or created with it)"
+    private val changedAfter = "text changed after approval, not by a person"
+
+    @Test
+    fun `unapproved is opt-in and covers only active notes under the folder, whatever their type`() = runBlocking {
+        write("rules/typed.md", note("type: policy\n", "typed"))
+        write("rules/plain.md", "plain text, no frontmatter\n")
+        write("rules/sub/deep.md", note("status: active\n", "deep"))
+        write("rulesother/x.md", note("type: policy\n", "other folder"))
+        write("outside.md", note("type: policy\n", "outside"))
+
+        assertTrue(lint().none { it.kind == Kind.UNAPPROVED })
+        assertEquals(
+            listOf("rules/plain.md", "rules/sub/deep.md", "rules/typed.md").map { Finding(Kind.UNAPPROVED, it, "no approval record") },
+            unapproved(),
+        )
+        assertEquals("fail", VaultLint.level(Kind.UNAPPROVED))
+        assertEquals("unapproved", VaultLint.label(Kind.UNAPPROVED))
+    }
+
+    @Test
+    fun `an agent note a person approved in Memory review is not reported`() = runBlocking {
+        provisional("rules/a.md", "from an unbound agent")
+        provisional("rules/b.md", "from a bound agent", helper)
+        review("rules/a.md")
+        review("rules/b.md")
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `review fields written by anything but a person are reported`() = runBlocking {
+        val authors = mapOf(
+            "rules/unbound.md" to bot,
+            "rules/bound.md" to helper,
+            "rules/custom.md" to Author("c", "Custom@corp.example"),
+            "rules/system.md" to Author.SYSTEM,
+            "rules/external.md" to Author.EXTERNAL,
+            // A byte native git log output is split on must not hide the Svod-Agent trailer.
+            "rules/sep\u001f.md" to helper,
+        )
+        for ((path, author) in authors) {
+            writeAs(author, path, note("type: policy\n", "first $path"))
+            writeAs(author, path, note("type: policy\nstatus: active\nreviewed_at: 2026-01-01T00:00:00Z\nreviewed_by: Pat\n", "text $path"))
+        }
+        assertEquals(
+            authors.keys.sorted().map { Finding(Kind.UNAPPROVED, it, notByPerson) },
+            unapproved(agentEmails = setOf("custom@CORP.example")),
+        )
+    }
+
+    @Test
+    fun `an agent changing the body after approval is reported until approved again`() = runBlocking {
+        provisional("rules/a.md", "approved text")
+        review("rules/a.md")
+        edit(bot, "rules/a.md", body = "agent text")
+        val flagged = listOf(Finding(Kind.UNAPPROVED, "rules/a.md", changedAfter))
+        assertEquals(flagged, unapproved())
+        // A person touching only the frontmatter does not approve the text.
+        edit(person, "rules/a.md", extra = "title: T\n")
+        assertEquals(flagged, unapproved())
+        review("rules/a.md")
+        assertEquals(emptyList(), unapproved())
+        edit(person, "rules/a.md", body = "a person's text")
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `a declined or reopened note an agent set to active is reported`() = runBlocking {
+        provisional("rules/declined.md", "declined text")
+        review("rules/declined.md", MemoryReview.Action.DECLINE)
+        provisional("rules/reopened.md", "reopened text")
+        review("rules/reopened.md")
+        review("rules/reopened.md", MemoryReview.Action.REOPEN)
+        edit(bot, "rules/declined.md", status = "active")
+        edit(bot, "rules/reopened.md", status = "active")
+        assertEquals(
+            listOf("rules/declined.md", "rules/reopened.md").map { Finding(Kind.UNAPPROVED, it, notApproved) },
+            unapproved(),
+        )
+    }
+
+    private val restoredByOther = "approval had ended and was restored, not by a person"
+
+    /** Approves a new note at [path] and returns its approved text. */
+    private suspend fun approvedText(path: String): String {
+        provisional(path, "text of $path")
+        review(path)
+        return engine.read(path)!!.text
+    }
+
+    @Test
+    fun `an agent writing the approved version back after a person ended the approval is reported`() = runBlocking {
+        val declined = approvedText("rules/declined.md")
+        review("rules/declined.md", MemoryReview.Action.DECLINE)
+        val reopened = approvedText("rules/reopened.md")
+        review("rules/reopened.md", MemoryReview.Action.REOPEN)
+        // Revoked by hand: reviewed_at stays as it was.
+        val revoked = approvedText("rules/revoked.md")
+        edit(person, "rules/revoked.md", status = "revoked")
+        val removed = approvedText("rules/removed.md")
+        assertTrue(engine.delete("rules/removed.md", engine.read("rules/removed.md")!!.revision, person) is WriteOutcome.Success)
+        // A newer review of a newer text, rolled back to the older one.
+        val rolledBack = approvedText("rules/rolled-back.md")
+        edit(person, "rules/rolled-back.md", body = "newer text")
+        review("rules/rolled-back.md")
+        assertEquals(emptyList(), unapproved())
+
+        val old = mapOf(
+            "rules/declined.md" to declined, "rules/removed.md" to removed, "rules/reopened.md" to reopened,
+            "rules/revoked.md" to revoked, "rules/rolled-back.md" to rolledBack,
+        )
+        for ((path, text) in old) writeAs(helper, path, text)
+        val flagged = old.keys.map { Finding(Kind.UNAPPROVED, it, restoredByOther) }
+        assertEquals(flagged, unapproved())
+        // A person touching other frontmatter later does not clear it; approving again does.
+        for (path in old.keys) edit(person, path, extra = "title: T\n")
+        assertEquals(flagged, unapproved())
+        for (path in old.keys) review(path)
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `an agent reviving a superseded note is reported, a person making it active again is not`() = runBlocking {
+        writeAs(bot, "rules/v1.md", note("type: procedure\nstatus: provisional\n", "version one"))
+        review("rules/v1.md")
+        val v1 = engine.read("rules/v1.md")!!.text
+        writeAs(bot, "rules/v2.md", note("type: procedure\nstatus: provisional\nsupersedes: rules/v1.md\n", "version two"))
+        review("rules/v2.md")
+        val retired = engine.read("rules/v1.md")!!.text
+        assertTrue("superseded_by" in retired, retired)
+        assertEquals(emptyList(), unapproved())
+
+        writeAs(bot, "rules/v1.md", v1)
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/v1.md", restoredByOther)), unapproved())
+        writeAs(person, "rules/v1.md", retired)
+        writeAs(person, "rules/v1.md", v1)
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `an agent renewing an expired approved note is reported`() = runBlocking {
+        writeAs(bot, "rules/e.md", note("type: policy\nstatus: provisional\nexpires_at: ${now - 5}\n", "expiring text"))
+        review("rules/e.md")
+        assertEquals(emptyList(), unapproved())
+        val renewed = engine.read("rules/e.md")!!.text.replace("expires_at: ${now - 5}", "expires_at: ${now + 86_400}")
+        writeAs(bot, "rules/e.md", renewed)
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/e.md", restoredByOther)), unapproved())
+    }
+
+    @Test
+    fun `moved notes and notes created with review fields cannot be traced`() = runBlocking {
+        provisional("rules/old.md", "moved text")
+        review("rules/old.md")
+        val moved = engine.move("rules/old.md", "rules/new.md", engine.read("rules/old.md")!!.revision, person)
+        assertTrue(moved is WriteOutcome.Success, "$moved")
+        writeAs(person, "rules/born.md", note("status: active\nreviewed_at: 2026-01-01T00:00:00Z\n", "born text"))
+        assertEquals(
+            listOf("rules/born.md", "rules/new.md").map { Finding(Kind.UNAPPROVED, it, untraceable) },
+            unapproved(),
+        )
+        review("rules/new.md")
+        assertEquals(listOf("rules/born.md"), unapproved().map { it.path })
+    }
+
+    @Test
+    fun `an agent putting in text a person wrote only while the note was revoked is reported`() = runBlocking {
+        val approved = approvedText("rules/a.md")
+        edit(person, "rules/a.md", body = "rejected draft", status = "revoked")
+        writeAs(person, "rules/a.md", approved)
+        assertEquals(emptyList(), unapproved())
+        edit(bot, "rules/a.md", body = "rejected draft")
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", changedAfter)), unapproved())
+    }
+
+    @Test
+    fun `agent text that came in when a person moved the note away and back is reported`() = runBlocking {
+        approvedText("rules/a.md")
+        suspend fun move(from: String, to: String) {
+            val out = engine.move(from, to, engine.read(from)!!.revision, person)
+            assertTrue(out is WriteOutcome.Success, "$out")
+        }
+        move("rules/a.md", "drafts/a.md")
+        edit(bot, "drafts/a.md", body = "agent text")
+        move("drafts/a.md", "rules/a.md")
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", untraceable)), unapproved())
+        review("rules/a.md")
+        assertEquals(emptyList(), unapproved())
+    }
+
+    private suspend fun rename(from: String, to: String, author: Author) {
+        val out = engine.moveWithLinks(from, to, engine.read(from)!!.revision, author).outcome
+        assertTrue(out is WriteOutcome.Success, "$out")
+    }
+
+    @Test
+    fun `a person renaming a linked note does not approve the agent text the link is in`() = runBlocking {
+        write("foo.md", note("type: fact\n", "linked"))
+        approvedText("rules/a.md")
+        edit(bot, "rules/a.md", body = "agent text, see [[foo#Setup|the setup]]")
+        val flagged = listOf(Finding(Kind.UNAPPROVED, "rules/a.md", changedAfter))
+        assertEquals(flagged, unapproved())
+
+        rename("foo.md", "bar.md", person)
+        assertTrue("[[bar#Setup|the setup]]" in engine.read("rules/a.md")!!.text)
+        assertEquals(flagged, unapproved())
+        rename("bar.md", "docs/baz.md", person)
+        assertTrue("[[docs/baz#Setup|the setup]]" in engine.read("rules/a.md")!!.text)
+        assertEquals(flagged, unapproved())
+        val out = engine.moveOut("docs/baz.md", engine.read("docs/baz.md")!!.revision, "other", "baz.md", person).outcome
+        assertTrue(out is WriteOutcome.Success, "$out")
+        assertTrue("[[other:baz#Setup|the setup]]" in engine.read("rules/a.md")!!.text)
+        assertEquals(flagged, unapproved())
+
+        review("rules/a.md")
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `a rename to any name the engine accepts does not approve agent text`() = runBlocking {
+        val names = listOf("C# notes", "a|b", "x [draft]", "y]] z", "[[w", "two\nlines")
+        for ((i, name) in names.withIndex()) {
+            write("foo$i.md", note("type: fact\n", "linked $i"))
+            approvedText("rules/a$i.md")
+            edit(bot, "rules/a$i.md", body = "agent text $i, see [[foo$i#Setup|the setup]] and [[foo$i]], then stop")
+            rename("foo$i.md", "$name.md", person)
+            val text = engine.read("rules/a$i.md")!!.text
+            assertTrue("see [[$name#Setup|the setup]] and [[$name]], then stop" in text, text)
+        }
+        val flagged = names.indices.map { Finding(Kind.UNAPPROVED, "rules/a$it.md", changedAfter) }
+        assertEquals(flagged, unapproved())
+    }
+
+    @Test
+    fun `a person editing the text around a link counts, changing only a link target does not`() = runBlocking {
+        approvedText("rules/a.md")
+        edit(bot, "rules/a.md", body = "agent text, see [[foo]] first")
+        val flagged = listOf(Finding(Kind.UNAPPROVED, "rules/a.md", changedAfter))
+        edit(person, "rules/a.md", body = "agent text, see [[bar]] first")
+        assertEquals(flagged, unapproved())
+        edit(person, "rules/a.md", body = "corrected text, see [[bar]] first")
+        assertEquals(emptyList(), unapproved())
+
+        // A person approving by hand and changing a link in the same commit is still an approval.
+        provisional("rules/b.md", "other text, see [[foo]]")
+        val byHand = engine.read("rules/b.md")!!.text.replace("[[foo]]", "[[bar]]")
+            .replace("status: provisional", "status: active\nreviewed_at: 2026-01-01T00:00:00Z")
+        writeAs(person, "rules/b.md", byHand)
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `a person renaming a linked note keeps an approval, an agent renaming it does not`() = runBlocking {
+        write("foo.md", note("type: fact\n", "linked"))
+        provisional("rules/a.md", "approved text, see [[foo]]")
+        review("rules/a.md")
+        rename("foo.md", "bar.md", person)
+        rename("bar.md", "baz.md", person)
+        assertTrue("[[baz]]" in engine.read("rules/a.md")!!.text)
+        assertEquals(emptyList(), unapproved())
+        rename("baz.md", "qux.md", bot)
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", changedAfter)), unapproved())
+    }
+
+    private val sync = Author("svod-sync", "sync@svod.localhost")
+
+    private fun git(vararg args: String) {
+        val (code, out) = dev.svod.engine.core.GitCli.run(engine.root, *args)
+        assertEquals(0, code, out)
+    }
+
+    @Test
+    fun `a decline an agent undid on another machine is reported after a sync merge`() = runBlocking {
+        val approved = approvedText("rules/a.md")
+        git("branch", "peer")
+        review("rules/a.md", MemoryReview.Action.DECLINE)
+        writeAs(bot, "rules/a.md", approved)
+        val theirs = engine.head()!!
+        // The peer never touched the note, so the merge has the same file as both parents and git log hides one side.
+        git("checkout", "-q", "peer")
+        write("other.md", note("type: fact\n", "other"))
+        assertTrue(engine.applyMerge(emptyMap(), emptyList(), theirs, "sync: merge", sync) != null)
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", restoredByOther)), unapproved())
+        review("rules/a.md")
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `a sync merge that keeps the approved text does not end the approval`() = runBlocking {
+        provisional("rules/a.md", "approved text")
+        git("branch", "peer")
+        review("rules/a.md")
+        val approved = engine.read("rules/a.md")!!.text
+        val theirs = engine.head()!!
+        git("checkout", "-q", "peer")
+        Thread.sleep(1100) // commit times are whole seconds; the peer's edit must be the later one
+        edit(bot, "rules/a.md", extra = "title: T\n")
+        val merged = approved.replaceFirst("---\n", "---\ntitle: T\n").toByteArray()
+        assertTrue(engine.applyMerge(mapOf("rules/a.md" to merged), emptyList(), theirs, "sync: merge", sync) != null)
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `a crafted source path cannot add a person's commit to the history`() = runBlocking {
+        val approved = approvedText("rules/a.md")
+        val approval = engine.history("rules/a.md", 1).single().commit
+        review("rules/a.md", MemoryReview.Action.DECLINE)
+        assertTrue(engine.delete("rules/a.md", engine.read("rules/a.md")!!.revision, bot) is WriteOutcome.Success)
+        // The move's commit message holds this path; split on these bytes it reads as one more commit, the approval.
+        val crafted = "x\u001e$approval\u001fn\u001fe\u001f0\u001f.md"
+        writeAs(bot, crafted, approved)
+        val moved = engine.move(crafted, "rules/a.md", engine.read(crafted)!!.revision, bot)
+        assertTrue(moved is WriteOutcome.Success, "$moved")
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", restoredByOther)), unapproved())
+    }
+
+    @Test
+    fun `inactive, private and engine digest files are not reported and findings hold no text or names`() = runBlocking {
+        provisional("rules/prov.md", "prov text")
+        writeAs(bot, "rules/rev.md", note("status: revoked\n", "rev text"))
+        writeAs(bot, "rules/sup.md", note("superseded_by: rules/x.md\n", "sup text"))
+        writeAs(bot, "rules/exp.md", note("expires_at: ${now - 5}\n", "exp text"))
+        writeAs(bot, "rules/priv.md", note("private: true\n", "priv text"))
+        writeAs(Author.SYSTEM, "rules/index.md", "---\ngenerated: svod-folder-digest\n---\n\ndigest\n")
+        writeAs(bot, "rules/fake.md", "---\ngenerated: svod-folder-digest\n---\n\nsecret words\n")
+
+        val findings = unapproved()
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/fake.md", "no approval record")), findings)
+        val text = findings.joinToString("\n") { "${it.path} ${it.detail}" }
+        assertFalse("secret" in text || "bot" in text, text)
+    }
+
     @Test
     fun `findings are sorted by kind then path`() = runBlocking {
         write("z.md", note("expires_at: ${now - 5}\n", "[[nowhere]]"))

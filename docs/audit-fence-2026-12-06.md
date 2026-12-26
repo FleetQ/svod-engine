@@ -65,9 +65,9 @@ free text, not a typed link from a memory to its source.
   commit at that point without filtering. An `asOf` search reports no `withheld` counts
   (IndexService.kt: `SearchResult(hits, SearchMode.KEYWORD`).
 
-**(e) Lint.** `VaultLint` is read-only and has eleven finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
+**(e) Lint.** `VaultLint` is read-only and has twelve finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
 `UNRESOLVED_CONTRADICTION`, `STALE`, `PENDING_REVIEW`, `BROKEN_LINK`, `DUPLICATE`, `MISSING_CODE_REF`,
-`CHANGED_CODE_REF`, `SECRET` and `ORPHAN` (VaultLint.kt: `enum class Kind`). `STALE` flags an `active` note with no
+`CHANGED_CODE_REF`, `SECRET`, `ORPHAN` and `UNAPPROVED` (VaultLint.kt: `enum class Kind`). `STALE` flags an `active` note with no
 commit for a number of days (VaultLint.kt: `staleDays.toLong()`). `PENDING_REVIEW` was added after the audit date: it
 flags a note still awaiting review (provisional or needs-review) with no commit for `--review-days` days
 (VaultLint.kt: `reviewDays.toLong()`). `DUPLICATE`, also added later, groups active, non-private notes whose body is
@@ -81,7 +81,10 @@ that is missing under that directory, and prints only the note path and the name
 the raw text of every linted note whatever the `secretScanning` setting is, and reports only the rule id and line
 number, never the matched value (VaultLint.kt: `Finding(Kind.SECRET`). It runs only from the CLI (`scanSecrets`); the
 `GET /api/v1/lint` route does not scan for secrets. `ORPHAN` was added after the audit date, is opt-in (`--orphans`,
-CLI only) and prints only paths (VaultLint.kt: `if (orphans)`).
+CLI only) and prints only paths (VaultLint.kt: `if (orphans)`). `UNAPPROVED`, also added after the audit date, is
+opt-in (`--require-approved`, CLI only): it flags an active, non-private note under one folder whose approval or current
+text git history does not trace to a person, and prints only the path and a fixed reason
+(VaultLint.kt: `if (requireApproved != null)`).
 
 **(f) Rules export.** `svod-engine export-rules` writes active `policy`, `preference` and `procedure` notes into a
 managed section of an instructions file outside the vault
@@ -120,8 +123,8 @@ count is not on the same base as the grep rows. The review queue total saturates
 
 Repo-side counts measured on 2026-12-06:
 
-- VaultLint finding kinds: 11 (VaultLint.kt: `enum class Kind`; 5 on the audit date, `PENDING_REVIEW`, `DUPLICATE`,
-  `MISSING_CODE_REF`, `CHANGED_CODE_REF`, `SECRET` and `ORPHAN` were added later).
+- VaultLint finding kinds: 12 (VaultLint.kt: `enum class Kind`; 5 on the audit date, `PENDING_REVIEW`, `DUPLICATE`,
+  `MISSING_CODE_REF`, `CHANGED_CODE_REF`, `SECRET`, `ORPHAN` and `UNAPPROVED` were added later).
 - `grep -rlE "source_ref|sourceRef|derived_from|derivedFrom" engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE 'tool\("(verify|synthesize)' engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE '"(verify|synthesize)"' engine/src/main/kotlin | wc -l` → 0.

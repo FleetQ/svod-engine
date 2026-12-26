@@ -37,6 +37,10 @@ A pre-commit hook is deliberately not offered, for the same two reasons.
 
 Both print the others (`stale`, `pending-review`, `expired`, `contradiction`, `duplicate`) as warnings: the workflow as `::warning::` annotations, the hook as `warning` lines. Both fail closed: any other exit code (2, or a crash), or a report they cannot read, fails the check. To change the list, edit `FAIL_CHECKS` at the top of the workflow or of the hook. The check names are the `check` values in the JSON report; see [Troubleshooting](../README.md#troubleshooting) for the report shape.
 
+## Require a person's approval in one folder
+
+A team that wants every note in a folder approved by a person changes its own copy of the workflow or hook: add `--require-approved ‹folder›` to the `svod-engine lint` command and `unapproved` to `FAIL_CHECKS`. The check reads git history, so it needs a full clone (the workflow already checks out the full history); on a shallow clone lint exits 2. It recognises an agent with a custom email only when that agent is in the config lint runs with, so list such agents there. See [what these commands do not prove](compliance-controls.md#what-these-commands-do-not-prove).
+
 ## Audit chain on the engine host
 
 `svod-engine audit-verify` checks the hash chain of the audit log. The log lives in `.svod/audit/`, and `.svod/` is gitignored by the vault, so it never reaches the remote. A CI job on a pushed clone would always report that there is no audit log. Run it on the engine host instead, from cron or a systemd timer, and alert on exit 1 or 2:

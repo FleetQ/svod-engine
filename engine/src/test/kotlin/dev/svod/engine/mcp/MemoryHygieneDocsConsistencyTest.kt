@@ -137,9 +137,9 @@ class MemoryHygieneDocsConsistencyTest {
         assertTrue("engine stopped" in lower, "$PAGE must say CLI lint runs with the engine stopped")
         // GET /api/v1/lint runs VaultLint without scanSecrets, codeRoot or orphans.
         assertTrue(page.lines().any { line ->
-            listOf("`secret`", "`missing-code-ref`", "`changed-code-ref`", "`orphan`").all { it in line } &&
+            listOf("`secret`", "`missing-code-ref`", "`changed-code-ref`", "`orphan`", "`unapproved`").all { it in line } &&
                 "CLI-only" in line && "GET /api/v1/lint" in line
-        }, "$PAGE must say the `secret`, `missing-code-ref`, `changed-code-ref` and `orphan` checks are CLI-only and not in GET /api/v1/lint")
+        }, "$PAGE must say the `secret`, `missing-code-ref`, `changed-code-ref`, `orphan` and `unapproved` checks are CLI-only and not in GET /api/v1/lint")
     }
 
     @Test

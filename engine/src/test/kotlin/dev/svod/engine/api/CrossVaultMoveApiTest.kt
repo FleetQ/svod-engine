@@ -99,6 +99,32 @@ class CrossVaultMoveApiTest {
     }
 
     @Test
+    fun `renaming a note linked from another vault does not approve agent text there`() = run(AppApiServer.Config(), null) {
+        val a = engines.getValue("a")
+        val b = engines.getValue("b")
+        val bot = Author("bot", "bot@agents.svod.local")
+        suspend fun put(e: SvodEngine, path: String, text: String, by: Author) =
+            assertTrue(e.write(path, text, e.read(path)?.revision, by) is WriteOutcome.Success, path)
+        suspend fun unapproved() = dev.svod.engine.memory.VaultLint.run(a, 180, requireApproved = "rules")
+            .filter { it.kind == dev.svod.engine.memory.VaultLint.Kind.UNAPPROVED }.map { it.path to it.detail }
+
+        put(b, "foo.md", "linked", ui)
+        put(a, "rules/a.md", "---\ntype: policy\nstatus: provisional\n---\napproved text\n", bot)
+        dev.svod.engine.memory.MemoryReview.apply(a, "rules/a.md", dev.svod.engine.memory.MemoryReview.Action.APPROVE, null, ui)
+        assertEquals(emptyList(), unapproved())
+        put(a, "rules/a.md", a.read("rules/a.md")!!.text.replace("approved text", "agent text, see [[b:foo#H|it]]"), bot)
+        val flagged = listOf("rules/a.md" to "text changed after approval, not by a person")
+        assertEquals(flagged, unapproved())
+
+        // A person's rename in vault b: vault a's note is rewritten in that person's name, as a plain write.
+        val renamed = send("POST", "/api/v1/file/move?vault=b", """{"from":"foo.md","to":"C# bar.md","expectedRevision":"${b.read("foo.md")!!.revision}"}""")
+        assertEquals(200, renamed.statusCode(), renamed.body())
+        assertTrue("agent text, see [[b:C# bar#H|it]]" in a.read("rules/a.md")!!.text, a.read("rules/a.md")!!.text)
+        assertEquals("ui@svod.local", a.history("rules/a.md", 1).single().authorEmail)
+        assertEquals(flagged, unapproved())
+    }
+
+    @Test
     fun `a binary attachment arrives byte for byte`() = run(AppApiServer.Config(), null) {
         val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x00, 0xFF.toByte(), 0x80.toByte())
         val a = engines.getValue("a")
