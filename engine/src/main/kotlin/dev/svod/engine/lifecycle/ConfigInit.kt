@@ -249,17 +249,45 @@ object ConfigInit {
     /** The Cursor `mcpServers` entry. */
     fun mcpServersJson(config: SvodConfig, token: String): String = serverJson("mcpServers", "url", config, token)
 
+    /** The launcher name printed when the running one cannot be named by a path (plain JVM, installDist). */
+    const val DEFAULT_LAUNCHER = "svod-engine"
+
     /**
-     * The Claude Desktop `claude_desktop_config.json` entry: it starts `svod-engine stdio`, which forwards to
-     * the running engine; the token goes in `env`, not on the command line.
+     * The absolute path of the launcher that is running: the jpackage app-image launcher, else the native
+     * binary, else [DEFAULT_LAUNCHER]. Never throws. Symlinks are not resolved explicitly.
      */
-    fun claudeDesktopJson(config: SvodConfig, token: String): String =
+    fun resolveLauncher(
+        property: (String) -> String? = System::getProperty,
+        processCommand: () -> String? = { ProcessHandle.current().info().command().orElse(null) },
+    ): String {
+        // Absolute, because the command may be reported as it was typed (./svod-engine-macos-arm64).
+        fun existingFile(lookup: () -> String?): String? = runCatching {
+            lookup()?.takeIf { it.isNotBlank() }
+                ?.let { Path.of(it).toAbsolutePath().normalize() }
+                ?.takeIf { Files.isRegularFile(it) }
+                ?.toString()
+        }.getOrNull()
+
+        return existingFile { property("jpackage.app-path") }
+            // Only a native binary is its own launcher; on a JVM the process command is `java`.
+            ?: existingFile {
+                if (property("org.graalvm.nativeimage.imagecode") == "runtime") processCommand() else null
+            }
+            ?: DEFAULT_LAUNCHER
+    }
+
+    /**
+     * The Claude Desktop `claude_desktop_config.json` entry: it starts `[launcher] stdio`, which forwards to
+     * the running engine; the token goes in `env`, not on the command line. [launcher] is a raw path, not
+     * shell-quoted: the JSON serializer does the escaping.
+     */
+    fun claudeDesktopJson(config: SvodConfig, token: String, launcher: String = DEFAULT_LAUNCHER): String =
         prettyJson.encodeToString(
             JsonObject.serializer(),
             buildJsonObject {
                 putJsonObject("mcpServers") {
                     putJsonObject(SERVER_NAME) {
-                        put("command", "svod-engine")
+                        put("command", launcher)
                         putJsonArray("args") { add("stdio") }
                         putJsonObject("env") {
                             put("SVOD_TOKEN", token)
@@ -309,9 +337,12 @@ object ConfigInit {
     fun claudeCodeLine(config: SvodConfig, token: String): String =
         "claude mcp add --transport http $SERVER_NAME ${shellWord(mcpUrl(config))} --header \"Authorization: Bearer $token\""
 
-    /** Every supported client's setup, in the order `init` prints them and the README shows them. */
-    fun clientSnippets(config: SvodConfig, token: String): List<ClientSnippet> = listOf(
-        ClientSnippet("Claude Desktop", "add to claude_desktop_config.json", "json", claudeDesktopJson(config, token)),
+    /**
+     * Every supported client's setup, in the order `init` prints them and the README shows them.
+     * [launcher] is the command of the Claude Desktop entry.
+     */
+    fun clientSnippets(config: SvodConfig, token: String, launcher: String = DEFAULT_LAUNCHER): List<ClientSnippet> = listOf(
+        ClientSnippet("Claude Desktop", "add to claude_desktop_config.json", "json", claudeDesktopJson(config, token, launcher)),
         ClientSnippet("Cursor", "add to ~/.cursor/mcp.json", "json", mcpServersJson(config, token)),
         ClientSnippet("Claude Code", "run", "sh", claudeCodeLine(config, token)),
         ClientSnippet("Codex CLI", "add to ~/.codex/config.toml", "toml", codexToml(config, token)),
@@ -327,10 +358,10 @@ object ConfigInit {
 
     /**
      * Everything a new user pastes to connect an agent: client configs, CLI line, the Cursor and
-     * VS Code one-click install links ([installLinksText]), system prompt.
+     * VS Code one-click install links ([installLinksText]), system prompt. [launcher] as in [clientSnippets].
      */
-    fun clientSetup(config: SvodConfig, token: String): String = buildString {
-        for (s in clientSnippets(config, token)) {
+    fun clientSetup(config: SvodConfig, token: String, launcher: String = DEFAULT_LAUNCHER): String = buildString {
+        for (s in clientSnippets(config, token, launcher)) {
             appendLine("${s.client} — ${s.where}:")
             appendLine()
             appendLine(if (s.lang == "sh") s.body.lines().joinToString("\n") { "  $it" } else s.body)
@@ -351,8 +382,25 @@ object ConfigInit {
     /** [s] for a shell command line, in double quotes when it holds whitespace or shell metacharacters. */
     private fun shellWord(s: String): String = if (SHELL_SAFE.matches(s)) s else "\"$s\""
 
-    /** Absolute path for a shell command line, quoted like [shellWord]. */
-    internal fun shellPath(path: Path): String = shellWord(path.toAbsolutePath().toString())
+    /** Characters a POSIX shell still interprets inside double quotes. */
+    private val POSIX_DOUBLE_QUOTE_UNSAFE = charArrayOf('$', '`', '"', '\\', '!')
+
+    private fun isWindows(): Boolean = System.getProperty("os.name").startsWith("windows", ignoreCase = true)
+
+    /**
+     * [path] as one word of a command line. Windows keeps backslashes and uses double quotes, also for `,` and
+     * `=`: cmd ends an unquoted command name there. A POSIX shell gets single quotes when double quotes would
+     * not keep the path literal.
+     */
+    private fun quotePath(path: String, windows: Boolean): String = when {
+        SHELL_SAFE.matches(path) && path.none { if (windows) it == ',' || it == '=' else it == '\\' } -> path
+        windows || path.indexOfAny(POSIX_DOUBLE_QUOTE_UNSAFE) < 0 -> "\"$path\""
+        else -> "'${path.replace("'", "'\\''")}'"
+    }
+
+    /** Absolute path for a shell command line, quoted by [quotePath]. */
+    internal fun shellPath(path: Path, windows: Boolean = isWindows()): String =
+        quotePath(path.toAbsolutePath().toString(), windows)
 
     /** Where the web viewer of a local engine answers. */
     fun viewerUrl(config: SvodConfig): String = "http://${config.host}:${config.appApiPort}/"
@@ -360,20 +408,34 @@ object ConfigInit {
     /**
      * The short "Next steps" block `init` prints after the client snippets. Plain text; never contacts an engine.
      * Commands that need the engine stopped (doctor, lint) come before the start step, as in docs/solo-local-quickstart.md.
+     * Every command runs [launcher], quoted for the shell of the platform ([windows]).
      */
-    fun nextSteps(configPath: Path, demo: Boolean, config: SvodConfig = SvodConfig()): String {
-        val p = shellPath(configPath)
+    fun nextSteps(
+        configPath: Path,
+        demo: Boolean,
+        config: SvodConfig = SvodConfig(),
+        launcher: String = DEFAULT_LAUNCHER,
+        windows: Boolean = isWindows(),
+    ): String {
+        val p = shellPath(configPath, windows)
+        val run = quotePath(launcher, windows)
+        // cmd and older PowerShell versions pass `~` on as it is, and init would create a folder with that name.
+        val demoDir = if (windows) shellPath(Path.of(System.getProperty("user.home")).resolve("svod-demo"), windows) else "~/svod-demo"
         return buildString {
             appendLine("Next steps:")
-            appendLine("  1. check the setup: svod-engine doctor $p  (read-only; exits 1 on a failure; fixes in docs/troubleshooting.md)")
-            if (demo) appendLine("     try the demo first: svod-engine lint $p  (runs with the engine stopped)")
-            appendLine("  2. start the engine: svod-engine $p")
+            if (windows && run != launcher) appendLine("  (in PowerShell, put `& ` in front of the quoted launcher path)")
+            if (windows && (run + p + demoDir).any { it == '$' || it == '`' }) {
+                appendLine("  (in PowerShell, use single quotes instead of double quotes: a path here holds a dollar sign or a backtick)")
+            }
+            appendLine("  1. check the setup: $run doctor $p  (read-only; exits 1 on a failure; fixes in docs/troubleshooting.md)")
+            if (demo) appendLine("     try the demo first: $run lint $p  (runs with the engine stopped)")
+            appendLine("  2. start the engine: $run $p")
             appendLine("     then the web viewer is at ${viewerUrl(config)}")
             appendLine("  3. paste ONE client entry from above into your agent (all clients: docs/connect-clients.md)")
             if (demo) {
                 appendLine("  then open ${viewerUrl(config)} and approve the waiting demo note in Memory review")
             } else {
-                appendLine("  try sample notes in a separate folder: svod-engine init ~/svod-demo --demo")
+                appendLine("  try sample notes in a separate folder: $run init $demoDir --demo")
             }
         }
     }

@@ -417,8 +417,9 @@ private fun runInit(allArgs: List<String>) {
     }
     println("  the agent token below is a secret; it is kept in that file (owner-only where supported)")
     println()
-    println(ConfigInit.clientSetup(result.config, result.token))
-    print(ConfigInit.nextSteps(result.configPath, demo, result.config))
+    val launcher = ConfigInit.resolveLauncher()
+    println(ConfigInit.clientSetup(result.config, result.token, launcher))
+    print(ConfigInit.nextSteps(result.configPath, demo, result.config, launcher))
 }
 
 /** The parsed arguments of `add-agent`. */

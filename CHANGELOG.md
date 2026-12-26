@@ -16,6 +16,12 @@ independently of the engine; each entry notes the contract version it ships.
   the last committed state only, so an edit not committed yet appears after the engine commits it. The App API
   contract is unchanged by this.
 
+### Fixed
+
+- `svod-engine init` run from a release download (app-image or native binary) prints next-step commands and a Claude
+  Desktop entry with the absolute path of the launcher, so they work as pasted. Paths in printed commands are quoted
+  so that a POSIX shell takes them literally.
+
 ## v1.39.2 — 2026-12-25 (App API contract 0.45.0, unchanged)
 
 Private note names stay out of generated logs, and three small defects are fixed.
