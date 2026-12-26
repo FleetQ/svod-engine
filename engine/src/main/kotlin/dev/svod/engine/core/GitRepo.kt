@@ -1,6 +1,7 @@
 package dev.svod.engine.core
 
 import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.diff.DiffConfig
 import org.eclipse.jgit.diff.DiffFormatter
 import org.eclipse.jgit.dircache.DirCache
 import org.eclipse.jgit.dircache.DirCacheEditor
@@ -12,6 +13,7 @@ import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.RefUpdate
 import org.eclipse.jgit.lib.Repository
+import org.eclipse.jgit.revwalk.FollowFilter
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder
 import org.eclipse.jgit.treewalk.CanonicalTreeParser
@@ -325,6 +327,23 @@ class GitRepo private constructor(
         } catch (_: Exception) {
             jgitLog(path, max)
         }
+    }
+
+    /**
+     * Every commit that changed [path], uncapped, renames followed. The plain path log is included so that
+     * following can never return less than it. jgit only: [nativeLog] splits fields on a byte a path may hold,
+     * which would cut off the `Svod-Agent` trailer. A read error propagates.
+     */
+    fun contributors(path: String): List<CommitInfo> {
+        val head = repo.resolve(Constants.HEAD) ?: return emptyList()
+        val out = LinkedHashMap<String, CommitInfo>()
+        jgitLog(path, Int.MAX_VALUE).forEach { out[it.commit] = it }
+        RevWalk(repo).use { rw ->
+            rw.markStart(rw.parseCommit(head))
+            rw.treeFilter = FollowFilter.create(path, repo.config.get(DiffConfig.KEY))
+            for (c in rw) out[c.name] = commitInfo(c)
+        }
+        return out.values.toList()
     }
 
     /**

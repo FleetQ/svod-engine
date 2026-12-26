@@ -86,7 +86,7 @@ object Doctor {
 
     fun run(config: SvodConfig, env: Env = Env()): List<Check> {
         val engine = runningEngine(env)
-        return validation(config) + agents(config) + grants(config) + expiry(config, env.now) + secrets(config, env) + vaults(config) + obsidian(config) +
+        return validation(config) + agents(config) + grants(config) + separateReviewer(config) + expiry(config, env.now) + secrets(config, env) + vaults(config) + obsidian(config) +
             listOfNotNull(engine?.let { engineCheck(it) }) + ports(config, env, engine) + embedder(config, env)
     }
 
@@ -266,6 +266,37 @@ object Doctor {
                 }
             }
         }
+    }
+
+    // (b4) memory.separateReviewer needs a second person who can approve: warnings only, never a FAIL.
+    internal fun separateReviewer(config: SvodConfig): List<Check> {
+        if (!config.memory.separateReviewer) return emptyList()
+        val name = "separateReviewer"
+        val warnings = buildList {
+            if (config.localAdmin) {
+                add(
+                    Check(
+                        Status.WARN, name, "localAdmin is on: a keyless local approval is not tied to a person, so it is not checked",
+                        "set localAdmin to false and approve with personal keys",
+                    ),
+                )
+            }
+            for (v in config.resolvedVaults().filter { !it.readOnly }) {
+                val writers = config.users
+                    .filter { u -> u.admin || u.grants.any { it.vault == v.id && it.role.equals("EDITOR", ignoreCase = true) } }
+                    .map { (it.email ?: "${it.userId}@users.svod.local").lowercase() }
+                    .toSet()
+                if (writers.size < 2) {
+                    add(
+                        Check(
+                            Status.WARN, name, "vault '${v.id}' has fewer than two people who can approve a memory",
+                            "add a second user with their own email, as an admin or with an EDITOR grant on '${v.id}'",
+                        ),
+                    )
+                }
+            }
+        }
+        return warnings.ifEmpty { listOf(Check(Status.OK, name, "every writable vault has at least two people who can approve")) }
     }
 
     // (c) secret refs: only env:/file:/keychain: values are resolved; literal values are never printed.

@@ -192,6 +192,10 @@ class SvodEngine private constructor(
     suspend fun history(path: String, max: Int = 100): List<CommitInfo> =
         actor.submit { git.log(VaultPath.of(path).value, max) }
 
+    /** Every commit that changed [path], uncapped, renames followed. See [GitRepo.contributors]. */
+    suspend fun contributors(path: String): List<CommitInfo> =
+        actor.submit { git.contributors(VaultPath.of(path).value) }
+
     /** The latest commit of each of [paths] in one git call, keyed by normalised path. See [GitRepo.latestCommits]. */
     suspend fun latestCommits(paths: Collection<String>): Map<String, CommitInfo> =
         actor.submit { git.latestCommits(paths.map { VaultPath.of(it).value }) }

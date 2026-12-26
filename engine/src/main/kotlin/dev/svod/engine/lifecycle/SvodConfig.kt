@@ -238,6 +238,12 @@ data class SvodConfig(
          * or retire a note a person approved or declined; the call is `denied`. People are not limited.
          */
         val protectReviewed: Boolean = false,
+        /**
+         * Opt-in: a person cannot approve a memory that an agent bound to them wrote or changed
+         * (POST /api/v1/memory/review answers 403 `own_agent_proposal`). Declining and reopening are
+         * not limited. Not a security boundary.
+         */
+        val separateReviewer: Boolean = false,
     )
     /**
      * [sessionIdleMinutes]: a 2025-11-25 (session-based) MCP session with no request for this long is

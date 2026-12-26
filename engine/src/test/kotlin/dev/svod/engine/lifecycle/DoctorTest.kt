@@ -85,6 +85,57 @@ class DoctorTest {
         assertEquals(Status.WARN, expiryChecks(null, host = "0.0.0.0").single().status)
     }
 
+    private fun person(id: String, vararg grants: Pair<String, String>, email: String? = null, admin: Boolean = false) =
+        SvodConfig.UserSettings(id, id, email, "env:K_$id", admin, grants.map { SvodConfig.VaultGrant(it.first, it.second) })
+
+    private fun reviewerChecks(
+        users: List<SvodConfig.UserSettings>,
+        on: Boolean = true,
+        localAdmin: Boolean = false,
+        vaults: List<SvodConfig.VaultSettings> = emptyList(),
+    ) = Doctor.run(
+        validConfig().copy(
+            users = users, localAdmin = localAdmin, vaults = vaults,
+            memory = SvodConfig.MemorySettings(separateReviewer = on),
+        ),
+        env(),
+    ).filter { it.name == "separateReviewer" }
+
+    @Test
+    fun `separateReviewer is silent when off and ok with two writers`() {
+        val two = listOf(person("a", "default" to "EDITOR"), person("boss", admin = true))
+        assertTrue(reviewerChecks(emptyList(), on = false, localAdmin = true).isEmpty())
+        assertEquals(Status.OK, reviewerChecks(two).single().status)
+    }
+
+    @Test
+    fun `separateReviewer warns about the keyless local admin`() {
+        val two = listOf(person("a", "default" to "EDITOR"), person("b", "default" to "editor"))
+        val c = reviewerChecks(two, localAdmin = true).single()
+        assertEquals(Status.WARN, c.status)
+        assertTrue("localAdmin" in c.message && c.fix != null, "$c")
+    }
+
+    @Test
+    fun `separateReviewer warns per vault with fewer than two distinct writers`() {
+        val vaults = listOf("a", "b", "ro").map {
+            SvodConfig.VaultSettings(it, tmp.resolve("v-$it").toString(), readOnly = it == "ro")
+        }
+        val users = listOf(
+            person("one", "a" to "EDITOR", "b" to "EDITOR"),
+            person("two", "a" to "EDITOR", "b" to "READER"),
+        )
+        val warns = reviewerChecks(users, vaults = vaults).warns()
+        assertEquals(1, warns.size, warns.text())
+        assertTrue("'b'" in warns.single().message && warns.single().fix != null, warns.text())
+
+        val sameEmail = listOf(
+            person("one", "default" to "EDITOR", email = "M@co"),
+            person("two", "default" to "EDITOR", email = "m@co"),
+        )
+        assertEquals(Status.WARN, reviewerChecks(sameEmail).single().status)
+    }
+
     @Test
     fun `an Obsidian vault warns that its settings changes are committed as external`() {
         val config = validConfig()
