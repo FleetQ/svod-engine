@@ -1,5 +1,7 @@
 package dev.svod.engine.memory
 
+import dev.svod.engine.core.Author
+import dev.svod.engine.core.ChangeEntry
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.graph.LinkGraph
 import dev.svod.engine.index.MarkdownChunker
@@ -11,12 +13,13 @@ import java.time.Instant
  * links whose target is missing or both active, approved notes with no commit for some days, notes awaiting review
  * longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes, `scanSecrets` (CLI only) leaked secrets,
  * `codeRoot` (`--code-root`) missing repo-relative files (`codeHistory`: or committed over a day after the note, warn)
- * and `orphans` notes (warn). Admins also get it from `GET /api/v1/lint`, without secrets. Writes nothing; findings
+ * and `orphans` notes (warn), and `requireApproved` (CLI only) notes under a folder that no person's approval covers.
+ * Admins also get it from `GET /api/v1/lint`, without secrets. Writes nothing; findings
  * hold paths, link targets, dates, rule ids, never note text, so no `<private>` span leaks. Skips messy/, dot-folders.
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, CHANGED_CODE_REF, SECRET, ORPHAN }
+    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, CHANGED_CODE_REF, SECRET, ORPHAN, UNAPPROVED }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -30,6 +33,7 @@ object VaultLint {
         reviewDays: Int = DEFAULT_REVIEW_DAYS,
         codeRoot: java.nio.file.Path? = null, scanSecrets: Boolean = false, orphans: Boolean = false,
         codeHistory: CodeHistory? = null,
+        requireApproved: String? = null, agentEmails: Set<String> = emptySet(),
     ): List<Finding> {
         val all = engine.readAllNotes()
         val notes = all.filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
@@ -160,7 +164,126 @@ object VaultLint {
             }
         }
 
+        // Opt-in: every active, non-private note under the folder, whatever its type, needs a person's approval of its
+        // current text. An agent can type the digest marker, so only a digest the engine itself last wrote is skipped.
+        if (requireApproved != null) {
+            val required = docs.filter { (path, doc) ->
+                path.startsWith("$requireApproved/") && !doc.private && active(doc, nowEpoch) &&
+                    !(isDigest(doc) && engine.history(path, 1).firstOrNull()?.authorEmail == Author.SYSTEM.email)
+            }
+            val commits = commitsByPath(engine, required.filterValues { it.frontmatter["reviewed_at"] != null }.keys)
+            for ((path, doc) in required) {
+                unapprovedReason(engine, path, doc, commits[path].orEmpty(), agentEmails, nowEpoch)
+                    ?.let { out += Finding(Kind.UNAPPROVED, path, it) }
+            }
+        }
+
         return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))
+    }
+
+    /**
+     * Every commit that changed each of [paths], oldest first, from one walk of the whole history. Not history() or
+     * contributors(): git log leaves out one side of a merge when the note is the same on both, which would hide a
+     * decline undone on another machine. history() also splits git output on bytes a path may hold, so a crafted path
+     * in a commit message could drop the Svod-Agent trailer or add a made-up entry.
+     */
+    private suspend fun commitsByPath(engine: SvodEngine, paths: Set<String>): Map<String, List<ChangeEntry>> {
+        if (paths.isEmpty()) return emptyMap()
+        val out = HashMap<String, MutableList<ChangeEntry>>()
+        for (c in engine.undoWindow("1970-01-01").commits) {
+            for (p in c.paths.flatMap { listOfNotNull(it.path, it.oldPath) }.toSet()) {
+                if (p in paths) out.getOrPut(p) { ArrayList() } += c
+            }
+        }
+        return out
+    }
+
+    /** Why git history does not show a person approving [doc]'s current text; null when it does. No names or text. */
+    private suspend fun unapprovedReason(
+        engine: SvodEngine, path: String, doc: ParsedDoc, touching: List<ChangeEntry>, agentEmails: Set<String>, now: Long,
+    ): String? {
+        val reviewedAt = doc.frontmatter["reviewed_at"] ?: return "no approval record"
+        val untraceable = "approval cannot be traced (note moved or created with it)"
+        fun approvedNow(v: ParsedDoc?) = v != null && active(v, now) && v.frontmatter["reviewed_at"] == reviewedAt
+        val commits = touching.associateBy { it.commit }
+        // Oldest first; a commit that removed the note has no version.
+        val versions = touching.map { c ->
+            c.commit to engine.getRevision(path, c.commit)?.let { MarkdownChunker.parse(it.text) }
+        }
+        val since = versions.dropWhile { it.second?.frontmatter?.get("reviewed_at") != reviewedAt }
+        val (approval, approved) = since.firstOrNull() ?: return untraceable
+        if (!byPerson(commits[approval], agentEmails)) return "approval was not made by a person"
+        if (approved?.status != "active") return "the last review did not approve it"
+        if (engine.getRevision(path, "$approval^") == null) return untraceable
+        // A later decline, reopen, revoke, supersede, removal, expiry or newer review ends this approval, so the commit
+        // that last made the note active with this reviewed_at must be a person's as well. Each commit is compared with
+        // its own parents (both, for a merge), not with the commit before it in time, which can be on another machine.
+        val restored = since.lastOrNull { (commit, v) ->
+            approvedNow(v) && (1..2).none { n ->
+                approvedNow(engine.getRevision(path, "$commit^$n")?.let { MarkdownChunker.parse(it.text) })
+            }
+        }?.first
+        if (!byPerson(commits[restored], agentEmails)) return "approval had ended and was restored, not by a person"
+        // A person must have written the text and made it active under this approval: text a person wrote while the note
+        // was revoked, or under a review that declined it, is not approved.
+        // The oldest commit with the current body. When a person's commit changed only link targets in it, as moving
+        // another note does (here or in another vault, where the commit reads like any write), that person need not
+        // have read the text, so the search goes on with the body before it. The approval itself always counts.
+        suspend fun source(accept: (ParsedDoc?) -> Boolean): String? {
+            var body = doc.body
+            var candidates = since
+            while (true) {
+                val i = candidates.indexOfFirst { (_, v) -> v?.body == body && accept(v) }
+                val commit = candidates.getOrNull(i)?.first ?: return null
+                if (commit == approval || !byPerson(commits[commit], agentEmails)) return commit
+                val before = engine.getRevision(path, "$commit^")?.let { MarkdownChunker.parse(it.text).body }
+                if (before == null || before == body || !onlyLinkTargetsDiffer(before, body)) return commit
+                body = before
+                candidates = candidates.take(i)
+            }
+        }
+        val live = source(::approvedNow)
+        if (!byPerson(commits[source { true }], agentEmails) || !byPerson(commits[live], agentEmails)) {
+            return "text changed after approval, not by a person"
+        }
+        // The text came in with a move onto this path, so who wrote it is not in this path's history.
+        if (engine.getRevision(path, "$live^") == null) return untraceable
+        return null
+    }
+
+    private val LINK_TARGET = Regex("""\[\[([^\[\]#|]+)[^\[\]]*]]""")
+
+    /**
+     * Whether [after] is [before] with other wikilink targets: the text between the targets, `#heading` and `|alias`
+     * included, is all there in order. The links of [after] are not parsed, because a new note name may hold `#`, `|`,
+     * `[` or `]`; so an edit that reads like such a name counts as a link change too, the side that reports more.
+     */
+    private fun onlyLinkTargetsDiffer(before: String, after: String): Boolean {
+        val between = ArrayList<String>()
+        var end = 0
+        for (m in LINK_TARGET.findAll(before)) {
+            val target = m.groups[1]!!.range
+            between += before.substring(end, target.first)
+            end = target.last + 1
+        }
+        val tail = before.substring(end)
+        if (between.isEmpty()) return before == after
+        if (!after.startsWith(between.first())) return false
+        var at = between.first().length
+        for (text in between.drop(1)) {
+            val i = after.indexOf(text, at)
+            if (i < 0) return false
+            at = i + text.length
+        }
+        return after.length - tail.length >= at && after.endsWith(tail)
+    }
+
+    /** No `Svod-Agent` trailer and an author email that is neither an agent's nor the engine's own. */
+    private fun byPerson(c: ChangeEntry?, agentEmails: Set<String>): Boolean {
+        if (c == null || c.agent != null) return false
+        val email = c.authorEmail.trim().lowercase()
+        return email != Author.SYSTEM.email && !email.endsWith("@agents.svod.local") && !email.endsWith("@svod.localhost") &&
+            agentEmails.none { it.trim().equals(email, ignoreCase = true) }
     }
 
     private fun utcDate(epoch: Long): String =
@@ -202,6 +325,7 @@ object VaultLint {
         Kind.CHANGED_CODE_REF -> "changed-code-ref"
         Kind.SECRET -> "secret"
         Kind.ORPHAN -> "orphan"
+        Kind.UNAPPROVED -> "unapproved"
     }
 
     /** `warn` findings alone do not fail a lint run; every other kind is `fail`. */
@@ -220,6 +344,7 @@ object VaultLint {
         Kind.CHANGED_CODE_REF -> "check the note against the current file, then update it (any commit to the note clears this) or retire it"
         Kind.SECRET -> "rotate the credential, then remove it from the note; it stays in git history"
         Kind.ORPHAN -> "link the note from a related note or a folder index, or archive it"
+        Kind.UNAPPROVED -> "approve it (again) in Memory review as a person, or revoke it"
     }
 
     /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */

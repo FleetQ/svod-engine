@@ -135,6 +135,13 @@ class VaultCiDocsConsistencyTest {
     }
 
     @Test
+    fun `the page explains the opt-in approval check`() {
+        assertTrue("--require-approved" in page, "$PAGE must name --require-approved")
+        assertTrue("`unapproved`" in page, "$PAGE must name the unapproved check")
+        assertTrue("unapproved" in VaultLint.Kind.entries.map { VaultLint.label(it) }, "unapproved is not a VaultLint label")
+    }
+
+    @Test
     fun `the CI config in the recipe is a valid engine config and lint --json reports through it`() {
         val block = CONFIG_BLOCK.find(page)?.groupValues?.get(1)
         assertTrue(block != null, "$PAGE needs a json block with vaultPath")

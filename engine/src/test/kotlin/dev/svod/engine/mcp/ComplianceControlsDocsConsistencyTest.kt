@@ -138,6 +138,14 @@ class ComplianceControlsDocsConsistencyTest {
     }
 
     @Test
+    fun `the approval row names require-approved and the gaps say git authorship is not signed`() {
+        val row = section(page, "Control map", PAGE).lines().single { it.startsWith("| Do agent memories need") }
+        assertTrue("--require-approved" in row, "$PAGE approval row must name --require-approved: $row")
+        val gaps = section(page, "What these commands do not prove", PAGE).lowercase()
+        assertTrue("git authorship is not signed" in gaps, "$PAGE gaps section must say git authorship is not signed")
+    }
+
+    @Test
     fun `secret scanning is described as blocking, not review`() {
         val lines = page.lines().filter { "secretScanning" in it }
         assertTrue(lines.isNotEmpty(), "$PAGE must name secretScanning")
