@@ -603,6 +603,83 @@ class VaultLintTest {
     }
 
     @Test
+    fun `an agent putting in text a person wrote only while the note was revoked is reported`() = runBlocking {
+        val approved = approvedText("rules/a.md")
+        edit(person, "rules/a.md", body = "rejected draft", status = "revoked")
+        writeAs(person, "rules/a.md", approved)
+        assertEquals(emptyList(), unapproved())
+        edit(bot, "rules/a.md", body = "rejected draft")
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", changedAfter)), unapproved())
+    }
+
+    @Test
+    fun `agent text that came in when a person moved the note away and back is reported`() = runBlocking {
+        approvedText("rules/a.md")
+        suspend fun move(from: String, to: String) {
+            val out = engine.move(from, to, engine.read(from)!!.revision, person)
+            assertTrue(out is WriteOutcome.Success, "$out")
+        }
+        move("rules/a.md", "drafts/a.md")
+        edit(bot, "drafts/a.md", body = "agent text")
+        move("drafts/a.md", "rules/a.md")
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", untraceable)), unapproved())
+        review("rules/a.md")
+        assertEquals(emptyList(), unapproved())
+    }
+
+    private val sync = Author("svod-sync", "sync@svod.localhost")
+
+    private fun git(vararg args: String) {
+        val (code, out) = dev.svod.engine.core.GitCli.run(engine.root, *args)
+        assertEquals(0, code, out)
+    }
+
+    @Test
+    fun `a decline an agent undid on another machine is reported after a sync merge`() = runBlocking {
+        val approved = approvedText("rules/a.md")
+        git("branch", "peer")
+        review("rules/a.md", MemoryReview.Action.DECLINE)
+        writeAs(bot, "rules/a.md", approved)
+        val theirs = engine.head()!!
+        // The peer never touched the note, so the merge has the same file as both parents and git log hides one side.
+        git("checkout", "-q", "peer")
+        write("other.md", note("type: fact\n", "other"))
+        assertTrue(engine.applyMerge(emptyMap(), emptyList(), theirs, "sync: merge", sync) != null)
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", restoredByOther)), unapproved())
+        review("rules/a.md")
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `a sync merge that keeps the approved text does not end the approval`() = runBlocking {
+        provisional("rules/a.md", "approved text")
+        git("branch", "peer")
+        review("rules/a.md")
+        val approved = engine.read("rules/a.md")!!.text
+        val theirs = engine.head()!!
+        git("checkout", "-q", "peer")
+        Thread.sleep(1100) // commit times are whole seconds; the peer's edit must be the later one
+        edit(bot, "rules/a.md", extra = "title: T\n")
+        val merged = approved.replaceFirst("---\n", "---\ntitle: T\n").toByteArray()
+        assertTrue(engine.applyMerge(mapOf("rules/a.md" to merged), emptyList(), theirs, "sync: merge", sync) != null)
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `a crafted source path cannot add a person's commit to the history`() = runBlocking {
+        val approved = approvedText("rules/a.md")
+        val approval = engine.history("rules/a.md", 1).single().commit
+        review("rules/a.md", MemoryReview.Action.DECLINE)
+        assertTrue(engine.delete("rules/a.md", engine.read("rules/a.md")!!.revision, bot) is WriteOutcome.Success)
+        // The move's commit message holds this path; split on these bytes it reads as one more commit, the approval.
+        val crafted = "x\u001e$approval\u001fn\u001fe\u001f0\u001f.md"
+        writeAs(bot, crafted, approved)
+        val moved = engine.move(crafted, "rules/a.md", engine.read(crafted)!!.revision, bot)
+        assertTrue(moved is WriteOutcome.Success, "$moved")
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", restoredByOther)), unapproved())
+    }
+
+    @Test
     fun `inactive, private and engine digest files are not reported and findings hold no text or names`() = runBlocking {
         provisional("rules/prov.md", "prov text")
         writeAs(bot, "rules/rev.md", note("status: revoked\n", "rev text"))

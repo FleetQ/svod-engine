@@ -606,6 +606,10 @@ class MainCliTest {
 
         val (lines, _) = lintReport(config, 180, now, requireApproved = "rules")
         assertTrue("  unapproved  rules/a.md  approval was not made by a person" in lines, lines.joinToString("\n"))
+        // Bound to a person later: the commits it made before, without a trailer, are still the agent's.
+        val bound = config.copy(agents = config.agents.map { it.copy(user = "pat") })
+        val (boundLines, _) = lintReport(bound, 180, now, requireApproved = "rules")
+        assertTrue("  unapproved  rules/a.md  approval was not made by a person" in boundLines, boundLines.joinToString("\n"))
 
         for (bad in listOf("nope", "Rules", "", " / ", "..", "rules/../rules", "rules//a", "rules/a.md", "messy", "messy/sub", ".hidden", ".git")) {
             assertFailsWith<IllegalArgumentException>(bad) { lintReport(config, 180, now, requireApproved = bad) }

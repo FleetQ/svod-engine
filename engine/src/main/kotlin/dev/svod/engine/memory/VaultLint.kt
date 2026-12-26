@@ -1,7 +1,7 @@
 package dev.svod.engine.memory
 
 import dev.svod.engine.core.Author
-import dev.svod.engine.core.CommitInfo
+import dev.svod.engine.core.ChangeEntry
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.graph.LinkGraph
 import dev.svod.engine.index.MarkdownChunker
@@ -167,27 +167,47 @@ object VaultLint {
         // Opt-in: every active, non-private note under the folder, whatever its type, needs a person's approval of its
         // current text. An agent can type the digest marker, so only a digest the engine itself last wrote is skipped.
         if (requireApproved != null) {
-            for ((path, doc) in docs) {
-                if (!path.startsWith("$requireApproved/") || doc.private || !active(doc, nowEpoch)) continue
-                if (isDigest(doc) && engine.history(path, 1).firstOrNull()?.authorEmail == Author.SYSTEM.email) continue
-                unapprovedReason(engine, path, doc, agentEmails, nowEpoch)?.let { out += Finding(Kind.UNAPPROVED, path, it) }
+            val required = docs.filter { (path, doc) ->
+                path.startsWith("$requireApproved/") && !doc.private && active(doc, nowEpoch) &&
+                    !(isDigest(doc) && engine.history(path, 1).firstOrNull()?.authorEmail == Author.SYSTEM.email)
+            }
+            val commits = commitsByPath(engine, required.filterValues { it.frontmatter["reviewed_at"] != null }.keys)
+            for ((path, doc) in required) {
+                unapprovedReason(engine, path, doc, commits[path].orEmpty(), agentEmails, nowEpoch)
+                    ?.let { out += Finding(Kind.UNAPPROVED, path, it) }
             }
         }
 
         return out.distinct().sortedWith(compareBy<Finding>({ it.kind }, { it.path }, { it.detail }))
     }
 
+    /**
+     * Every commit that changed each of [paths], oldest first, from one walk of the whole history. Not history() or
+     * contributors(): git log leaves out one side of a merge when the note is the same on both, which would hide a
+     * decline undone on another machine. history() also splits git output on bytes a path may hold, so a crafted path
+     * in a commit message could drop the Svod-Agent trailer or add a made-up entry.
+     */
+    private suspend fun commitsByPath(engine: SvodEngine, paths: Set<String>): Map<String, List<ChangeEntry>> {
+        if (paths.isEmpty()) return emptyMap()
+        val out = HashMap<String, MutableList<ChangeEntry>>()
+        for (c in engine.undoWindow("1970-01-01").commits) {
+            for (p in c.paths.flatMap { listOfNotNull(it.path, it.oldPath) }.toSet()) {
+                if (p in paths) out.getOrPut(p) { ArrayList() } += c
+            }
+        }
+        return out
+    }
+
     /** Why git history does not show a person approving [doc]'s current text; null when it does. No names or text. */
     private suspend fun unapprovedReason(
-        engine: SvodEngine, path: String, doc: ParsedDoc, agentEmails: Set<String>, now: Long,
+        engine: SvodEngine, path: String, doc: ParsedDoc, touching: List<ChangeEntry>, agentEmails: Set<String>, now: Long,
     ): String? {
         val reviewedAt = doc.frontmatter["reviewed_at"] ?: return "no approval record"
         val untraceable = "approval cannot be traced (note moved or created with it)"
-        // history() splits git output on bytes a path may hold, which can drop the Svod-Agent trailer, so who made
-        // a commit is read through contributors().
-        val commits = engine.contributors(path).associateBy { it.commit }
+        fun approvedNow(v: ParsedDoc?) = v != null && active(v, now) && v.frontmatter["reviewed_at"] == reviewedAt
+        val commits = touching.associateBy { it.commit }
         // Oldest first; a commit that removed the note has no version.
-        val versions = engine.history(path, Int.MAX_VALUE).asReversed().map { c ->
+        val versions = touching.map { c ->
             c.commit to engine.getRevision(path, c.commit)?.let { MarkdownChunker.parse(it.text) }
         }
         val since = versions.dropWhile { it.second?.frontmatter?.get("reviewed_at") != reviewedAt }
@@ -196,18 +216,28 @@ object VaultLint {
         if (approved?.status != "active") return "the last review did not approve it"
         if (engine.getRevision(path, "$approval^") == null) return untraceable
         // A later decline, reopen, revoke, supersede, removal, expiry or newer review ends this approval, so the commit
-        // that started the current unbroken run of active versions with this reviewed_at must be a person's as well.
-        val restored = since.takeLastWhile { (_, v) ->
-            v != null && active(v, now) && v.frontmatter["reviewed_at"] == reviewedAt
-        }.firstOrNull()?.first
+        // that last made the note active with this reviewed_at must be a person's as well. Each commit is compared with
+        // its own parents (both, for a merge), not with the commit before it in time, which can be on another machine.
+        val restored = since.lastOrNull { (commit, v) ->
+            approvedNow(v) && (1..2).none { n ->
+                approvedNow(engine.getRevision(path, "$commit^$n")?.let { MarkdownChunker.parse(it.text) })
+            }
+        }?.first
         if (!byPerson(commits[restored], agentEmails)) return "approval had ended and was restored, not by a person"
-        val textCommit = since.firstOrNull { it.second?.body == doc.body }?.first
-        if (!byPerson(commits[textCommit], agentEmails)) return "text changed after approval, not by a person"
+        // A person must have written the text and made it active under this approval: text a person wrote while the note
+        // was revoked, or under a review that declined it, is not approved.
+        val texts = since.filter { it.second?.body == doc.body }
+        val live = texts.firstOrNull { approvedNow(it.second) }?.first
+        if (!byPerson(commits[texts.firstOrNull()?.first], agentEmails) || !byPerson(commits[live], agentEmails)) {
+            return "text changed after approval, not by a person"
+        }
+        // The text came in with a move onto this path, so who wrote it is not in this path's history.
+        if (engine.getRevision(path, "$live^") == null) return untraceable
         return null
     }
 
     /** No `Svod-Agent` trailer and an author email that is neither an agent's nor the engine's own. */
-    private fun byPerson(c: CommitInfo?, agentEmails: Set<String>): Boolean {
+    private fun byPerson(c: ChangeEntry?, agentEmails: Set<String>): Boolean {
         if (c == null || c.agent != null) return false
         val email = c.authorEmail.trim().lowercase()
         return email != Author.SYSTEM.email && !email.endsWith("@agents.svod.local") && !email.endsWith("@svod.localhost") &&

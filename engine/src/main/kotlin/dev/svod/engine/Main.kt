@@ -701,7 +701,11 @@ internal fun lintReport(
         require(hasFolder(vault, segments)) { "folder not found in the vault: $requireApproved" }
         require(!CodeHistory.isShallow(vault)) { "--require-approved needs the full git history; the vault is a shallow clone" }
     }
-    val agentEmails = config.agents.flatMap { undoMatcher(config, it.agentId).emails }.toSet()
+    // A user-bound agent's own email still marks the commits it made before it was bound, unless a person uses it too.
+    val userEmails = config.users.mapNotNull { it.email?.trim()?.lowercase() }.toSet()
+    val agentEmails = config.agents.flatMap { a ->
+        undoMatcher(config, a.agentId).emails + listOfNotNull(a.email?.takeIf { it.trim().lowercase() !in userEmails })
+    }.toSet()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         runBlocking {
