@@ -1,0 +1,125 @@
+package dev.svod.engine.mcp
+
+import dev.svod.engine.core.Author
+import dev.svod.engine.index.SearchFilters
+import dev.svod.engine.index.SearchQuery
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** `context_pack` with `indexRest`: the matching notes that did not fit, as path and title. */
+class ContextPackIndexRestTest {
+
+    private val author = Author("ui", "ui@svod.local")
+    private val filler = "walrus " + "lorem ".repeat(60)
+
+    private suspend fun McpFixture.seed(count: Int, body: (Int) -> String = { "# Note $it\n$filler$it" }) {
+        val files = (1..count).associate { "n/%04d.md".format(it) to body(it) }
+        engine.writeGuarded(files, files.keys.associateWith { null }, author, "seed")
+        index.reconcileNow()
+    }
+
+    private fun paths(r: ToolResult, key: String) = r.data[key]!!.jsonArray.map { it.jsonObject["path"]!!.jsonPrimitive.content }
+    private fun int(r: ToolResult, key: String) = r.data[key]!!.jsonPrimitive.int
+    private val q = SearchQuery("walrus", limit = 50)
+
+    @Test
+    fun `without indexRest the fields are absent and blocks are the same with it`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            fx.seed(12)
+            val plain = fx.tools.contextPack(fx.read, q, 300)
+            val rest = fx.tools.contextPack(fx.read, q, 300, indexRest = true)
+            assertNull(plain.data["index"])
+            assertNull(plain.data["indexOmitted"])
+            assertEquals(plain.data["blocks"], rest.data["blocks"])
+            assertTrue(int(rest, "estimatedTokens") <= 300)
+            val listed = paths(rest, "index")
+            assertTrue(listed.isNotEmpty())
+            assertEquals(12, listed.size + int(rest, "indexOmitted") + paths(rest, "blocks").size)
+            assertTrue(listed.none { it in paths(rest, "blocks") })
+            val first = rest.data["index"]!!.jsonArray.first().jsonObject
+            assertTrue(first["title"]!!.jsonPrimitive.content.startsWith("Note "))
+            assertNull(rest.data["indexCapped"])
+        }
+    }
+
+    @Test
+    fun `matches beyond the retrieved hits are counted`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            fx.seed(80)
+            val r = fx.tools.contextPack(fx.read, q, 600, indexRest = true)
+            assertEquals(80, paths(r, "index").size + int(r, "indexOmitted") + paths(r, "blocks").size)
+            assertTrue(int(r, "estimatedTokens") <= 600)
+        }
+    }
+
+    @Test
+    fun `asOf lists the notes of that commit`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            fx.seed(8)
+            val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+            val r = fx.tools.contextPack(fx.read, q, 200, asOf = today, indexRest = true)
+            assertEquals(8, paths(r, "index").size + int(r, "indexOmitted") + paths(r, "blocks").size)
+        }
+    }
+
+    @Test
+    fun `enumerate with indexRest keeps one budget, without it the budget is ignored`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            fx.seed(10) { "---\ntype: policy\n---\n# Rule $it\n$filler$it" }
+            val query = SearchQuery("", SearchFilters(type = "policy"))
+            val all = fx.tools.contextPack(fx.read, query, 300, enumerate = true)
+            assertEquals(10, paths(all, "blocks").size)
+            val r = fx.tools.contextPack(fx.read, query, 300, enumerate = true, indexRest = true)
+            assertTrue(paths(r, "blocks").size < 10)
+            assertTrue(int(r, "estimatedTokens") <= 300)
+            assertEquals(10, paths(r, "blocks").size + paths(r, "index").size + int(r, "indexOmitted"))
+            val tiny = fx.tools.contextPack(fx.read, query, 1, enumerate = true, indexRest = true)
+            assertEquals(1, paths(tiny, "blocks").size)
+            assertEquals(9, int(tiny, "indexOmitted"))
+        }
+    }
+
+    @Test
+    fun `the rest is capped and says so`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            fx.seed(2003) { "---\ntype: fact\n---\nwalrus $it" }
+            val query = SearchQuery("", SearchFilters(type = "fact"))
+            val r = fx.tools.contextPack(fx.read, query, 1, enumerate = true, indexRest = true)
+            assertEquals(true, r.data["indexCapped"]!!.jsonPrimitive.boolean)
+            assertEquals(2000, int(r, "indexOmitted") + paths(r, "index").size)
+        }
+    }
+
+    @Test
+    fun `titles are masked, one line, bounded, and a broken header falls back to the file name`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            // Every body is about 1000 tokens, so only the first note fits in full and the others are listed.
+            val pad = "\n" + "walrus ".repeat(570)
+            val files = mapOf(
+                "t/a.md" to "# First$pad",
+                "t/masked.md" to "# Plan <private>HIDDEN</private> walrus$pad",
+                "t/long.md" to "---\ntitle: \"${"x".repeat(300)}\"\n---$pad",
+                "t/broken.md" to "---\ntype: fact\nnote: \"<private>a\"\n---\nwalrus HIDDEN</private> end$pad",
+            )
+            fx.engine.writeGuarded(files, files.keys.associateWith { null }, author, "titles")
+            fx.index.reconcileNow()
+            val r = fx.tools.contextPack(fx.read, SearchQuery("", SearchFilters(pathPrefix = "t/")), 1500, enumerate = true, indexRest = true)
+            assertEquals(listOf("t/a.md"), paths(r, "blocks"))
+            val titles = r.data["index"]!!.jsonArray.associate {
+                it.jsonObject["path"]!!.jsonPrimitive.content to it.jsonObject["title"]!!.jsonPrimitive.content
+            }
+            assertEquals("Plan walrus", titles["t/masked.md"])
+            assertEquals(120, titles["t/long.md"]!!.length)
+            assertEquals("broken", titles["t/broken.md"])
+            assertTrue("HIDDEN" !in r.data["index"].toString())
+        }
+    }
+}

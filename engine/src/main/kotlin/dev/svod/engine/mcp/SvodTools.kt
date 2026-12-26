@@ -264,8 +264,29 @@ class SvodTools(
         put("hint", "$total matching $noun hidden ($parts); retry with includeAll=true to see them.")
     }
 
-    suspend fun search(agent: AgentIdentity, query: SearchQuery, asOf: String? = null): ToolResult = guarded(agent, "search", write = false) {
-        val (q, bad) = withAsOf(query, asOf)
+    /** `folder` as a path prefix ending in `/`; null when it is not a vault folder. */
+    private fun folderPrefix(folder: String): String? = dev.svod.engine.core.VaultPath.ofOrNull(folder)?.let { "${it.value}/" }
+
+    /** [query] limited to [folder] on whole path segments; of it and `pathPrefix` the narrower one applies. */
+    private fun withFolder(query: SearchQuery, folder: String?): Pair<SearchQuery?, ToolResult?> {
+        if (folder == null) return query to null
+        val prefix = folderPrefix(folder)
+            ?: return null to ToolResult.badRequest("folder must be a vault folder, got '${folder.take(200)}'")
+        val given = query.filters.pathPrefix
+        val narrower = when {
+            given == null || prefix.startsWith(given) -> prefix
+            given.startsWith(prefix) -> given
+            else -> return null to ToolResult.badRequest("folder and pathPrefix do not overlap")
+        }
+        return query.copy(filters = query.filters.copy(pathPrefix = narrower)) to null
+    }
+
+    suspend fun search(
+        agent: AgentIdentity, query: SearchQuery, asOf: String? = null, folder: String? = null,
+    ): ToolResult = guarded(agent, "search", write = false) {
+        val (scoped, badFolder) = withFolder(query, folder)
+        if (scoped == null) return@guarded badFolder!!
+        val (q, bad) = withAsOf(scoped, asOf)
         if (q == null) return@guarded bad!!
         val result = index.search(q)
         ToolResult.ok {
@@ -498,9 +519,15 @@ class SvodTools(
         graphExpand: Boolean = false,
         /** ISO-8601 instant or date: answer from the vault as committed then (see [search]). */
         asOf: String? = null,
+        /** Only notes under this folder (see [search]). */
+        folder: String? = null,
+        /** Also list the matching notes that did not fit, as path and title, inside [tokenBudget]. */
+        indexRest: Boolean = false,
     ): ToolResult =
         guarded(agent, "context_pack", write = false) {
-            val (q, bad) = withAsOf(query, asOf)
+            val (scoped, badFolder) = withFolder(query, folder)
+            if (scoped == null) return@guarded badFolder!!
+            val (q, bad) = withAsOf(scoped, asOf)
             if (q == null) return@guarded bad!!
             if (q.asOfEpoch != null && graphExpand) {
                 return@guarded ToolResult.badRequest("asOf cannot be combined with graphExpand: the link graph only reflects the current vault")
@@ -516,9 +543,14 @@ class SvodTools(
 
             // Full-note re-read, so strip `<private>` spans here too (index-only stripping wouldn't cover
             // it). As of a time, the text and provenance come from the resolved commit, never the working tree.
+            suspend fun rawOf(path: String): String? =
+                if (asOfEpoch == null) engine.read(path)?.text else asOfCommit?.let { index.readAt(it, path) }
+
             suspend fun contentOf(path: String): String? =
-                (if (asOfEpoch == null) engine.read(path)?.text else asOfCommit?.let { index.readAt(it, path) })
-                    ?.let(dev.svod.engine.index.MarkdownChunker::stripPrivateSpans)
+                rawOf(path)?.let(dev.svod.engine.index.MarkdownChunker::stripPrivateSpans)
+
+            // With indexRest: matching paths that may be listed, before the packed ones are taken out.
+            var candidates = emptyList<String>()
 
             /** (commit, author) of the last change to [path]. */
             suspend fun provenanceOf(path: String): Pair<String?, String?> =
@@ -527,17 +559,22 @@ class SvodTools(
 
             if (enumerate) {
                 mode = "enumerate"
+                val cap = if (indexRest) ENUMERATE_CAP + INDEX_REST_CAP + 1 else ENUMERATE_CAP
                 val paths = if (asOfEpoch == null) {
-                    index.enumerate(q.filters, ENUMERATE_CAP)
+                    index.enumerate(q.filters, cap)
                 } else {
-                    val (commit, atCommit) = index.enumerateAsOf(q.filters, asOfEpoch, ENUMERATE_CAP)
+                    val (commit, atCommit) = index.enumerateAsOf(q.filters, asOfEpoch, cap)
                     asOfCommit = commit
                     atCommit
                 }
+                candidates = paths
                 for (p in paths) {
+                    if (blocks.size >= ENUMERATE_CAP || (indexRest && blocks.isNotEmpty() && total >= tokenBudget)) break
                     // `private: true` notes never reach enumerate (not indexed).
                     val content = contentOf(p) ?: continue
                     val est = estimateTokens(content)
+                    // indexRest asks for one budget for the whole answer, so full notes keep to it too.
+                    if (indexRest && blocks.isNotEmpty() && total + est > tokenBudget) continue
                     val (commit, author) = provenanceOf(p)
                     blocks.add(PackBlock(p, "", content, 0.0, commit, author, est))
                     total += est
@@ -562,7 +599,31 @@ class SvodTools(
                 if (graphExpand && total < tokenBudget) {
                     // Contained: a link-graph failure must leave the primary blocks exactly as they
                     // were (test E5). Expansion is a bonus, never a precondition.
-                    total = runCatching { expandViaGraph(blocks, total, tokenBudget) }.getOrDefault(total)
+                    total = runCatching { expandViaGraph(blocks, total, tokenBudget, folder?.let(::folderPrefix)) }.getOrDefault(total)
+                }
+                if (indexRest) {
+                    candidates = result.hits.map { it.path } +
+                        index.matchingPaths(q, INDEX_REST_CAP + blocks.size + 1)
+                }
+            }
+
+            val rows = ArrayList<Pair<String, String>>()
+            var omitted = 0
+            var capped = false
+            if (indexRest) {
+                val packed = blocks.mapTo(HashSet()) { it.path }
+                var rest = candidates.distinct().filter { it !in packed }
+                capped = rest.size > INDEX_REST_CAP
+                rest = rest.take(INDEX_REST_CAP)
+                for ((i, path) in rest.withIndex()) {
+                    val title = indexTitle(path, rawOf(path) ?: continue) ?: continue
+                    val est = estimateTokens(path) + estimateTokens(title) + INDEX_ROW_OVERHEAD
+                    if (total + est > tokenBudget) {
+                        omitted = rest.size - i
+                        break
+                    }
+                    rows.add(path to title)
+                    total += est
                 }
             }
             ToolResult.ok {
@@ -582,8 +643,26 @@ class SvodTools(
                         }
                     }
                 }
+                if (indexRest) {
+                    putJsonArray("index") { rows.forEach { (path, title) -> addJsonObject { put("path", path); put("title", title) } } }
+                    put("indexOmitted", omitted)
+                    // The count above is then a lower bound.
+                    if (capped) put("indexCapped", true)
+                }
             }
         }
+
+    /** One-line title of the note [raw] for `indexRest`, without private text; null for a private note. */
+    private fun indexTitle(path: String, raw: String): String? {
+        val chunker = dev.svod.engine.index.MarkdownChunker
+        if (chunker.isPrivateNote(raw)) return null
+        val doc = chunker.parse(chunker.stripPrivateSpans(raw))
+        val name = path.substringAfterLast('/').removeSuffix(".md")
+        // A span that reached into the header breaks it, and then its lines would read as the body.
+        if (doc.frontmatter.isEmpty() && chunker.parse(raw).frontmatter.isNotEmpty()) return name.take(TITLE_MAX_CHARS)
+        return dev.svod.engine.memory.MemoryReview.titleOf(path, doc)
+            .replace(WHITESPACE, " ").trim().ifEmpty { name }.take(TITLE_MAX_CHARS)
+    }
 
     /**
      * Ниво 1 recall expansion: pull the 1-hop wikilink neighbourhood of the strongest hits into the
@@ -592,7 +671,7 @@ class SvodTools(
      * already packed are skipped (test E4), and neighbours follow recall's visibility, the same as
      * resources ([recallVisibleText]). Returns the new running token total.
      */
-    private suspend fun expandViaGraph(blocks: MutableList<PackBlock>, startTotal: Int, tokenBudget: Int): Int {
+    private suspend fun expandViaGraph(blocks: MutableList<PackBlock>, startTotal: Int, tokenBudget: Int, folder: String?): Int {
         if (blocks.isEmpty()) return startTotal
         val g = linkGraph()
         val packed = blocks.mapTo(HashSet()) { it.path }
@@ -615,6 +694,7 @@ class SvodTools(
         val added = ArrayList<PackBlock>()
         for ((path, via) in candidates) {
             if (total >= tokenBudget) break
+            if (folder != null && !path.startsWith(folder)) continue
             val content = recallVisibleText(path) ?: continue
             val est = estimateTokens(content)
             if (total + est > tokenBudget) continue
@@ -866,8 +946,10 @@ class SvodTools(
         outcome: String? = null,
         /** Repo-relative paths the memory is about; recalled with the `file` filter. */
         files: List<String>? = null,
+        /** False: never change an existing note; an UPDATE waits `provisional` until a person approves it. */
+        mayReplace: Boolean = true,
     ): ToolResult = guarded(agent, "remember", write = true) {
-        rememberUnguarded(agent, content, type, subject, confidence, source, status, into, supersedes, expiresAt, outcome, files)
+        rememberUnguarded(agent, content, type, subject, confidence, source, status, into, supersedes, expiresAt, outcome, files, mayReplace)
     }
 
     /**
@@ -943,8 +1025,12 @@ class SvodTools(
         expiresAt: String? = null,
         outcome: String? = null,
         files: List<String>? = null,
+        mayReplace: Boolean = true,
     ): ToolResult {
         if (content.isBlank()) return ToolResult.badRequest("content must not be blank")
+        if (!mayReplace && !supersedes.isNullOrBlank()) {
+            return ToolResult.badRequest("supersedes cannot be used with mayReplace=false, which never replaces a note")
+        }
         val expires = expiresAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
             val instant = runCatching { java.time.Instant.parse(raw) }
                 .recoverCatching { java.time.LocalDate.parse(raw).atStartOfDay(java.time.ZoneOffset.UTC).toInstant() }
@@ -1025,7 +1111,7 @@ class SvodTools(
                     1.0, "caller-declared supersedes", mapOf(supersedes to old.revision),
                 )
             } else {
-                classifier.plan(content, t, subject, path, provisional = st == "provisional", outcome = result, files = refs)
+                classifier.plan(content, t, subject, path, provisional = st == "provisional" || !mayReplace, outcome = result, files = refs)
             }
 
             if (plan.classification == Classification.DUPLICATE && plan.related != null) {
@@ -1055,9 +1141,23 @@ class SvodTools(
                 }
             }
 
+            // A caller that may not replace must not overwrite a note edited since it was written.
+            if (!mayReplace && existing != null) {
+                audit.record(agent.agentId, "remember", "conflict", path, detail = "mayReplace=false: the note exists with another body")
+                return ToolResult.conflict {
+                    put("path", path)
+                    put("message", "a note with other text already exists at this path; it was not overwritten")
+                }
+            }
+
             val related = plan.related
+            val isUpdate = plan.classification == Classification.UPDATE && related != null
+            val defer = isUpdate && (deferSupersede || !mayReplace)
+            val memoryStatus = if (!mayReplace && plan.classification == Classification.UPDATE) "provisional" else st
             val note = buildMemoryNote(
-                t, st, subject, confidence, source, content.trim(),
+                t, memoryStatus, subject, confidence, source, content.trim(),
+                // Approving a fact or policy revokes nothing unless it carries this; a procedure needs no marker.
+                supersedeOnApproval = !mayReplace && defer && t != FactClassifier.PROCEDURE_TYPE,
                 contradicts = related?.path?.takeIf { plan.classification == Classification.CONTRADICTION },
                 supersedes = related?.path?.takeIf { plan.classification == Classification.UPDATE },
                 needsReview = plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty(),
@@ -1069,7 +1169,7 @@ class SvodTools(
             files[path] = note
             // UPDATE keeps the predecessor's history: it is revoked and linked forward, never removed.
             // A provisional procedure only names it; approving the new version revokes it (MemoryReview.apply).
-            if (plan.classification == Classification.UPDATE && related != null && !deferSupersede) {
+            if (plan.classification == Classification.UPDATE && related != null && !defer) {
                 engine.read(related.path)?.let { files[related.path] = revoke(it.text, path) }
             }
             val guards = LinkedHashMap<String, String?>()
@@ -1086,13 +1186,13 @@ class SvodTools(
                     eventBus.publish(EventTypes.AGENT_ACTIVITY) { put("agentId", agent.agentId); put("tool", "remember"); put("path", path); put("commit", outcome.commit); putVault() }
                     eventBus.publish(EventTypes.COMMIT_CREATED) { put("commit", outcome.commit); put("path", path); put("author", agent.author.name); put("agentId", agent.agentId); putVault() }
                     return ToolResult.ok {
-                        put("status", "written"); put("path", path); put("type", t); put("memoryStatus", st)
+                        put("status", "written"); put("path", path); put("type", t); put("memoryStatus", memoryStatus)
                         put("revision", outcome.revisions[path]); put("commit", outcome.commit)
                         put("classification", plan.classification.name)
                         put("confidence", plan.confidence); put("rationale", plan.rationale)
                         related?.let { put("relatedNote", it.path) }
                         if (plan.classification == Classification.UPDATE && related != null) {
-                            put(if (deferSupersede) "pendingSupersede" else "superseded", related.path)
+                            put(if (defer) "pendingSupersede" else "superseded", related.path)
                         }
                         if (plan.classification == Classification.CONTRADICTION && related != null) {
                             put("contradicts", related.path)
@@ -1179,6 +1279,8 @@ class SvodTools(
         expiresAt: java.time.Instant? = null,
         outcome: String? = null,
         refs: List<String> = emptyList(),
+        /** Approving this note revokes the one [supersedes] names (MemoryReview.apply). */
+        supersedeOnApproval: Boolean = false,
     ): String {
         val fm = LinkedHashMap<String, Any?>()
         fm["type"] = type
@@ -1188,6 +1290,7 @@ class SvodTools(
         source?.takeIf { it.isNotBlank() }?.let { fm["source"] = it }
         contradicts?.let { fm["contradicts"] = it }
         supersedes?.let { fm["supersedes"] = it }
+        if (supersedeOnApproval) fm["supersede_on_approval"] = true
         if (needsReview) fm["needs-review"] = true
         expiresAt?.let { fm["expires_at"] = it.toString() }
         outcome?.let { fm["outcome"] = it }
@@ -1553,6 +1656,12 @@ class SvodTools(
     private companion object {
         /** Safety cap on Path-A enumeration (logged via the result size if hit); avoids pathological packs. */
         const val ENUMERATE_CAP = 500
+
+        /** Most notes `indexRest` considers, the estimated JSON cost of one of its rows, and its title length. */
+        const val INDEX_REST_CAP = 2000
+        const val INDEX_ROW_OVERHEAD = 6
+        const val TITLE_MAX_CHARS = 120
+        val WHITESPACE = Regex("\\s+")
 
         /**
          * How many of the top ranked blocks get their neighbourhood expanded (Ниво 1). Expanding

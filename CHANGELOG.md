@@ -3,10 +3,16 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased
+## v1.40.0 — unreleased (App API contract 0.46.0, additive)
 
 ### Added
 
+- MCP `search` and `context_pack` take `folder`, matched on whole path segments.
+- `context_pack` takes `indexRest`: the matching notes that did not fit are listed as path and title inside the same
+  `tokenBudget`.
+- `remember` takes `mayReplace` (default true). With false it never changes an existing note, and a classified UPDATE
+  waits as `provisional` until a person's approval does the replacing (`supersede_on_approval` on facts and policies).
+- New page `docs/project-notes-for-agents.md`.
 - The web viewer's search says how many matching notes are hidden (revoked, superseded, expired or provisional) and
   why, with a "Show hidden" button that repeats the search with them included.
 

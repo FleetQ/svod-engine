@@ -546,6 +546,28 @@ class IndexService(
     fun enumerate(filters: SearchFilters, limit: Int = 500): List<String> =
         index.enumeratePaths(index.buildFilter(filters, includeMessy = includeMessyInRecall), limit)
 
+    /**
+     * Distinct paths matching [q]'s text by keyword and its filters (as of [SearchQuery.asOfEpoch] when set),
+     * capped at [limit], sorted. No embedder, reranker or model call. Empty for a query with neither.
+     */
+    fun matchingPaths(q: SearchQuery, limit: Int): List<String> {
+        if (q.text.isBlank() && q.filters.isEmpty) return emptyList()
+        val userQuery = parseUserQuery(q.text)
+        fun matching(filter: Query?): Query? {
+            if (userQuery == null) return filter
+            val b = BooleanQuery.Builder().add(userQuery, BooleanClause.Occur.MUST)
+            if (filter != null) b.add(filter, BooleanClause.Occur.FILTER)
+            return b.build()
+        }
+        val asOf = q.asOfEpoch
+            ?: return index.enumeratePaths(matching(index.buildFilter(q.filters, includeMessy = includeMessyInRecall)), limit)
+        val commit = reader.commitAtOrBefore(asOf) ?: return emptyList()
+        return synchronized(snapshotLock) {
+            val snap = snapshotFor(commit)
+            snap.enumeratePaths(matching(snap.buildFilter(q.filters, includeMessy = includeMessyInRecall, nowEpoch = asOf)), limit)
+        }
+    }
+
     /** Paths of memories awaiting review ([LuceneIndex.reviewFilter]), capped at [limit], sorted. */
     fun enumerateReview(limit: Int): List<String> = index.enumeratePaths(index.reviewFilter(), limit)
 

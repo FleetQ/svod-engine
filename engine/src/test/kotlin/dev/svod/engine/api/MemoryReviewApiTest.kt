@@ -567,6 +567,44 @@ class MemoryReviewApiTest {
         }
     }
 
+    @Test
+    fun `A10 approving a marked fact revokes the version it supersedes in the same commit`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val old = "memory/fact/old.md"
+            val new = "memory/fact/new.md"
+            note(fx, old, "type: fact\nstatus: active", "Prod DB is in us-east-1.")
+            note(fx, new, "type: fact\nstatus: provisional\nsupersedes: $old\nsupersede_on_approval: true", "Prod DB is in eu-west-1.")
+
+            val r = act(fx, new, "approve")
+            assertEquals(200, r.statusCode(), r.body())
+            val oldDoc = MarkdownChunker.parse(fx.engine.read(old)!!.text)
+            assertEquals("revoked", oldDoc.status)
+            assertEquals(new, oldDoc.supersededBy)
+            assertEquals(obj(r.body()).s("commit"), fx.engine.history(old).first().commit)
+            assertEquals(obj(r.body()).s("commit"), fx.engine.history(new).first().commit)
+            assertEquals(true, frontmatter(fx, new)["supersede_on_approval"], "the marker stays for a later reopen")
+        }
+    }
+
+    @Test
+    fun `A10 a hand-written supersedes, another type or a decline changes nothing else`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            note(fx, "memory/fact/old.md", "type: fact\nstatus: active", "Old.")
+            note(fx, "memory/policy/p.md", "type: policy\nstatus: active", "A policy.")
+            note(fx, "memory/fact/plain.md", "type: fact\nstatus: provisional\nsupersedes: memory/fact/old.md", "Plain.")
+            note(fx, "memory/fact/cross.md", "type: fact\nstatus: provisional\nsupersedes: memory/policy/p.md\nsupersede_on_approval: true", "Cross.")
+            note(fx, "memory/fact/no.md", "type: fact\nstatus: provisional\nsupersedes: memory/fact/old.md\nsupersede_on_approval: true", "No.")
+            val old = fx.engine.read("memory/fact/old.md")!!
+            val policy = fx.engine.read("memory/policy/p.md")!!
+
+            assertEquals(200, act(fx, "memory/fact/plain.md", "approve").statusCode())
+            assertEquals(200, act(fx, "memory/fact/cross.md", "approve").statusCode())
+            assertEquals(200, act(fx, "memory/fact/no.md", "decline").statusCode())
+            assertEquals(old, fx.engine.read("memory/fact/old.md"))
+            assertEquals(policy, fx.engine.read("memory/policy/p.md"))
+        }
+    }
+
     // ---- rule book ----
 
     private fun rulebook(fx: ApiFixture, query: String = ""): JsonObject {
