@@ -100,6 +100,7 @@ class WebViewerSearchTest {
                 "j.withheld || {}", "hidden (", "linkButton(\"Show hidden\"", "showHidden = true;",
                 "including hidden notes", "linkButton(\"Hide them\"", "No current notes match.", "No notes match.",
             )) assertTrue(render.contains(needle), "renderResults must contain '$needle'")
+            assertTrue(render.contains("hits.length >= SEARCH_LIMIT"), "a full list says it may leave hidden notes out")
             assertTrue(!render.contains("searchStatus.innerHTML"), "the status line is written as text")
         }
     }

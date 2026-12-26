@@ -295,6 +295,7 @@
 
   // Only the latest search may render, so a slow earlier response can't overwrite newer results.
   let searchSeq = 0;
+  const SEARCH_LIMIT = 20;
   // Whether revoked, superseded, expired and provisional notes are shown; for the current search only.
   let showHidden = false;
   // The search the status line and results describe. The form may since hold unsubmitted edits.
@@ -332,7 +333,7 @@
     // One `tags` parameter per tag; q is left out when blank (filter-only browse).
     const parts = [];
     if (q) parts.push("q=" + encodeURIComponent(q));
-    parts.push("mode=" + encodeURIComponent(mode), "limit=20");
+    parts.push("mode=" + encodeURIComponent(mode), "limit=" + SEARCH_LIMIT);
     tags.forEach((t) => parts.push("tags=" + encodeURIComponent(t)));
     if (pathPrefix) parts.push("pathPrefix=" + encodeURIComponent(pathPrefix));
     const withHidden = showHidden;
@@ -384,7 +385,9 @@
       }));
     }
     if (withHidden) {
-      searchStatus.append(" · including hidden notes ", linkButton("Hide them", () => {
+      // Hidden notes compete for the same places as the others: a full list may have left some out.
+      const cut = hits.length >= SEARCH_LIMIT ? `(top ${SEARCH_LIMIT} matches only) ` : "";
+      searchStatus.append(" · including hidden notes " + cut, linkButton("Hide them", () => {
         showHidden = false;
         runSearch(null, true);
       }));
