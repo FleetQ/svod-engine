@@ -13,6 +13,7 @@ import dev.svod.engine.index.SearchFilters
 import dev.svod.engine.index.SearchMode
 import dev.svod.engine.index.SearchQuery
 import dev.svod.engine.index.SearchResult
+import dev.svod.engine.memory.MemoryClusters
 import dev.svod.engine.memory.MemoryReview
 import dev.svod.engine.memory.MemoryStore
 import dev.svod.engine.memory.Proposal
@@ -35,7 +36,10 @@ import io.ktor.http.ContentType
 import io.ktor.server.request.path
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
+import io.ktor.http.withCharset
+import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
@@ -158,6 +162,8 @@ class AppApiServer(
         val publicMcpUrl: String? = null,
         /** Hosted engine: a backup remote given as a Secrets ref must be a `git-remote-…` secret from POST /secrets. */
         val denyPrivateRemotes: Boolean = false,
+        /** Serve the viewer packed into the engine at `/` when [webViewerPath] is null. */
+        val bundledViewer: Boolean = false,
     )
 
     /** TLS material for serving the App API over HTTPS (same shape as the MCP server's). */
@@ -175,6 +181,7 @@ class AppApiServer(
     // explicitNulls=false so optional fields (e.g. a file node's `children`) are omitted, not
     // emitted as null — which the contract's non-nullable arrays would reject.
     private val jsonFormat = Json { encodeDefaults = true; explicitNulls = false }
+    private val log = org.slf4j.LoggerFactory.getLogger(AppApiServer::class.java)
 
     fun start(requestedPort: Int = 0): Running {
         eventBus.publish(EventTypes.ENGINE_STATUS) { put("status", "ready") }
@@ -1273,10 +1280,29 @@ class AppApiServer(
                 val types = call.request.queryParameters["types"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
                     ?.takeIf { it.isNotEmpty() } ?: MemoryReview.RULEBOOK_DEFAULT_TYPES
                 val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: MemoryReview.RULEBOOK_DEFAULT_LIMIT
-                val (items, awaiting) = MemoryReview.rulebook(vc.engine, vc.index, types, limit)
+                val book = MemoryReview.rulebook(vc.engine, vc.index, types, limit, call.request.queryParameters["project"])
                 call.respond(MemoryRulebookDto(
-                    awaiting,
-                    items.map { MemoryRulebookItemDto(it.path, it.title, it.type, it.subject, it.summary) },
+                    book.awaitingReview,
+                    book.items.map { MemoryRulebookItemDto(it.path, it.title, it.type, it.subject, it.summary) },
+                    book.total,
+                ))
+            }
+
+            // Read-only report for a later consolidation: which memories say nearly the same thing.
+            get("/api/v1/memory/clusters") {
+                val vc = vault() ?: return@get call.notFound("vault")
+                val min = call.request.queryParameters["minSimilarity"]?.let { raw ->
+                    raw.trim().toDoubleOrNull()?.takeIf { it > 0.0 && it <= 1.0 }
+                        ?: return@get call.badRequest("minSimilarity must be above 0 and at most 1")
+                } ?: MemoryClusters.DEFAULT_MIN_SIMILARITY
+                val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    MemoryClusters.find(vc.engine, vc.index, min)
+                }
+                call.respond(MemoryClustersDto(
+                    report.scanned, min,
+                    report.clusters.map { c ->
+                        MemoryClusterDto(c.type, c.similarity, c.contradiction, c.members.map { MemoryClusterMemberDto(it.path, it.title, it.subject) })
+                    },
                 ))
             }
 
@@ -1316,13 +1342,40 @@ class AppApiServer(
                 }
             }
 
-            // Opt-in: serve the reference web viewer same-origin (so its WS + fetch need no CORS).
-            // Explicit API routes above take precedence; this catches everything else.
-            config.webViewerPath?.let { viewerPath ->
+            // Serve the reference web viewer same-origin (so its WS + fetch need no CORS).
+            // Explicit API routes above take precedence. A configured folder catches everything else;
+            // the built-in viewer answers only its own paths.
+            val viewerPath = config.webViewerPath
+            if (viewerPath != null) {
                 val dir = java.io.File(viewerPath)
-                if (dir.isDirectory) staticFiles("/", dir) { default("index.html") }
+                if (dir.isDirectory) {
+                    staticFiles("/", dir) { default("index.html") }
+                } else {
+                    log.warn("webViewerPath '{}' is not a directory, so no viewer is served: fix the path, or remove webViewerPath to get the built-in viewer", viewerPath)
+                }
+            } else if (config.bundledViewer) {
+                bundledViewerRoutes()
             }
         }
+    }
+
+    private fun Route.bundledViewerRoutes() {
+        // Fixed names only: a resource name is never built from the request path.
+        fun load(name: String): ByteArray? = AppApiServer::class.java.classLoader.getResourceAsStream(name)?.use { it.readBytes() }
+        val index = load("web-viewer/index.html")
+        val script = load("web-viewer/app.js")
+        val style = load("web-viewer/style.css")
+        if (index == null || script == null || style == null) {
+            log.warn("the built-in web viewer files are missing from this build, so no viewer is served")
+            return
+        }
+        fun file(path: String, bytes: ByteArray, type: ContentType) {
+            get(path) { call.respondBytes(bytes, type.withCharset(Charsets.UTF_8)) }
+        }
+        file("/", index, ContentType.Text.Html)
+        file("/index.html", index, ContentType.Text.Html)
+        file("/app.js", script, ContentType.Application.JavaScript)
+        file("/style.css", style, ContentType.Text.CSS)
     }
 
     // ---- helpers ----

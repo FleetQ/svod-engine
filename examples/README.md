@@ -27,19 +27,22 @@ unsaved correction cannot be approved, alone or in a batch, until the correction
 
 ### Run it
 
-Set `webViewerPath` in your engine config to this directory, then open the App API root:
+These files are built into the engine. Start it and open the App API root:
+
+```sh
+open http://127.0.0.1:7517/
+```
+
+To serve your own copy instead, for example while you edit these files, set `webViewerPath` to its folder:
 
 ```jsonc
 // config.json
 { "...": "...", "webViewerPath": "/Users/you/htdocs/svod/examples/web-viewer" }
 ```
 
-```sh
-open http://127.0.0.1:7517/
-```
-
-The engine serves it **same-origin** (so its WebSocket + fetch need no CORS). It is off
-unless `webViewerPath` is set. You can also point the endpoint box at any reachable engine.
+The engine serves it **same-origin** (so its WebSocket + fetch need no CORS). It is on when `localAdmin` is
+true; a shared engine (`localAdmin: false`) serves it only with `webViewer: true` or a `webViewerPath`.
+`webViewer: false` turns it off. You can also point the endpoint box at any reachable engine.
 See [ADR-0008](../docs/adr/0008-reference-web-viewer.md).
 
 ## Obsidian review plugin — `obsidian-review-plugin/`

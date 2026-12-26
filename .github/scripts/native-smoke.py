@@ -39,7 +39,7 @@ API_GETS = [
     "/api/v1/graph/communities", "/api/v1/tags", "/api/v1/settings", "/api/v1/index/status", "/api/v1/metrics",
     "/api/v1/conflicts", "/api/v1/vaults", "/api/v1/agents", "/api/v1/me", "/api/v1/stats", "/api/v1/users",
     "/api/v1/sync/config", "/api/v1/sync/status", "/api/v1/sources", "/api/v1/memory/sessions",
-    "/api/v1/memory/proposals", "/api/v1/memory/dashboard", "/api/v1/memory/review", "/api/v1/memory/rulebook",
+    "/api/v1/memory/proposals", "/api/v1/memory/dashboard", "/api/v1/memory/review", "/api/v1/memory/rulebook", "/api/v1/memory/clusters",
     # the reference web viewer's first calls (examples/web-viewer/app.js)
     "/api/v1/index/status", "/api/v1/memory/review", "/api/v1/search?q=zebracrossing&mode=keyword",
     "/api/v1/file?path=notes/seed-0.md",

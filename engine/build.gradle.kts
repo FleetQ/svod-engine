@@ -14,7 +14,7 @@ plugins {
 }
 
 group = "dev.svod"
-version = "1.38.0"
+version = "1.39.2"
 
 repositories {
     mavenCentral()
@@ -115,6 +115,7 @@ graalvmNative {
             (findProperty("svod.nativeArgs") as String?)?.split(' ')?.filter { it.isNotBlank() }?.forEach { buildArgs.add(it) }
             // logback + the bundled web viewer assets must be embedded as resources.
             buildArgs.add("-H:IncludeResources=logback.xml")
+            buildArgs.add("-H:IncludeResources=web-viewer/.*")
             // Defer static init of libraries that touch native libs / the filesystem to run time,
             // so the closed-world analysis doesn't try to run them at build time. onnx-local (DJL)
             // is not exercised by a native binary (BM25 / Ollama only).
@@ -236,7 +237,11 @@ val generateEngineVersion by tasks.registering {
     }
 }
 kotlin.sourceSets.main { kotlin.srcDir(generateEngineVersion) }
-tasks.processResources { dependsOn(generateSerializationMetadata) }
+tasks.processResources {
+    dependsOn(generateSerializationMetadata)
+    // The viewer built into the jar; examples/web-viewer stays the only source.
+    from(file("../examples/web-viewer")) { into("web-viewer") }
+}
 
 tasks.test {
     useJUnitPlatform()

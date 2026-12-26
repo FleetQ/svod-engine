@@ -32,7 +32,9 @@ Subject scoping is applied **after** retrieval, in the classifier, by reading ea
 `subject` frontmatter. `subject` is not an indexed field and we deliberately did not make it one —
 "no new index" was a constraint, and top-k is small enough that post-filtering costs nothing.
 Candidates that are already retired (`status: revoked`, or carrying `superseded_by`) are dropped:
-a retired memory cannot be contradicted.
+a retired memory cannot be contradicted. Declined ones (`status: revoked` with `reviewed_at` and no
+`superseded_by`) are not classification candidates either, but they are checked separately so that a
+person's refusal is not undone by sending the text again (section 4).
 
 ### 2. Deterministic rules first; the LLM only in the middle band
 
@@ -80,6 +82,34 @@ guesses a confident class to fill the gap, and it never fails the write.
 | `UPDATE` | New note written with `supersedes:`; predecessor gets `status: revoked` + `superseded_by:` in the **same commit**. jgit keeps the predecessor's earlier content reachable. |
 | `CONTRADICTION` | **Both** memories persist. The new note carries `contradicts: <path>`; the predecessor is left byte-for-byte untouched, and the disagreement is surfaced in the tool response. Never a silent overwrite. |
 | `UNCERTAIN` | Persisted with `needs-review: true`. |
+| declined | No write. Returns `deduped` with `declined: true` and a reference to the declined note. |
+
+The declined check runs for every outcome that would write, a caller-declared `supersedes` included. It has its own
+search (the first 256 index terms outside `<private>` spans, lowercased and escaped, so `NOT` or `-flag` is not read as
+query syntax; same `type`, `status: revoked`, up to 20 declined notes among the first 100 hits) and skips a note only
+when it is `private: true`, when both sides declare a subject and they differ, or when it has the same normalized text
+as the live note (not `provisional`) the incoming memory replaces or relates to: a person who declined the extra copy
+of a duplicate kept that text. An incoming memory with an `outcome` or `files` is compared only with declined notes
+that have the same outcome and list all of those files: the same text with the other outcome, or about other files, is
+another memory.
+
+Among the notes found, equal normalized text always matches. A `procedure` matches on nothing else, so a revised version
+goes through. Other types must also have the same digit-containing tokens in the same order and the same negations,
+and then reach 0.90 token overlap or, with an active embedder, 0.97 cosine. Negations are a fixed list of English and Bulgarian words
+(`NEGATIONS` in `FactClassifier`), counted with repeats; `cannot` and contractions such as `don't` count as `not`.
+No LLM is asked. When either text has a `<private>` span, only the words are compared: the span is not sent to the
+embedder.
+
+Its limits:
+
+- Paraphrases below those thresholds are still stored.
+- A correction that changes a word, not a number or a listed negation, or that only moves words (a negation too) to
+  another place, can be refused. So can one that changes only punctuation or a symbol, such as `-5` to `5`. The message
+  tells the agent to ask a person to reopen the note.
+- It does not cover `write`, `edit`, `move`, `promote`, imports, sync or the App API, nor a memory stored under another
+  type or another declared subject. It is not a security boundary.
+- A retry sent before the index has caught up with the decline can be missed, and so can a decline that lands while
+  `remember` is running.
 
 `needs-review` is kebab-case while the older reserved keys are snake_case (`superseded_by`,
 `expires_at`). That inconsistency is deliberate only in the sense that it was specified that way;

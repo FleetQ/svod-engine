@@ -42,6 +42,8 @@ Lint has 11 checks. A `fail` finding makes the run exit 1; a `warn` finding does
 
 2. Work the Memory review queue: `GET /api/v1/memory/review` lists pending items, `POST /api/v1/memory/review` approves or declines one, and the viewer's Memory review pane does the same. See [reviewed memory in 10 minutes](quickstart-reviewed-memory.md).
 3. For each `contradiction` or `duplicate`, keep one note: supersede the other through `remember` with `supersedes`, approve a provisional procedure version, or revoke it (decline it with `POST /api/v1/memory/review`).
+   Lint finds only equal texts. For memories that say nearly the same thing in other words, a person calls
+   `GET /api/v1/memory/clusters` on the running engine: each cluster is a group to merge by hand, or to leave.
 4. Renew or delete each `expired` note. Re-approve (approve it with `POST /api/v1/memory/review`) or revoke each `stale` note.
 5. Link each `orphan` from an index note, or revoke it.
 6. On the engine host, verify the audit chain:

@@ -422,6 +422,14 @@ class AppApiContractTest {
             validate("$ap/review", Request.Method.GET, 200, fx.get("$ap/review").body())
             validate("$ap/rulebook", Request.Method.GET, 200, fx.get("$ap/rulebook?types=policy,preference&limit=5").body())
             validate("$ap/dashboard", Request.Method.GET, 200, fx.get("$ap/dashboard").body())
+            fx.engine.write("memory/policy/b.md", "---\ntype: policy\nstatus: active\n---\nWrite the tests first.", null, ui)
+            fx.index.waitIdle()
+            val clusters = fx.get("$ap/clusters")
+            assertTrue("memory/policy/b.md" in clusters.body(), clusters.body())
+            validate("$ap/clusters", Request.Method.GET, 200, clusters.body())
+            val badClusters = fx.get("$ap/clusters?minSimilarity=2")
+            assertEquals(400, badClusters.statusCode())
+            validate("$ap/clusters", Request.Method.GET, 400, badClusters.body())
 
             val approved = fx.post("$ap/review", """{"path":"memory/fact/p.md","action":"approve"}""")
             assertEquals(200, approved.statusCode(), approved.body())
@@ -540,7 +548,7 @@ class AppApiContractTest {
             "/api/v1/index/reembed", "/api/v1/index/pause", "/api/v1/index/resume",
             "/api/v1/memory/capture", "/api/v1/memory/sessions", "/api/v1/memory/sessions/mark-distilled",
             "/api/v1/memory/proposals", "/api/v1/memory/proposals/{id}", "/api/v1/memory/dashboard",
-            "/api/v1/memory/review", "/api/v1/memory/rulebook",
+            "/api/v1/memory/review", "/api/v1/memory/rulebook", "/api/v1/memory/clusters",
         )
         assertEquals(declared, implemented, "contract paths and implemented routes must match exactly")
         assertTrue(Files.exists(specPath), "contract file present")

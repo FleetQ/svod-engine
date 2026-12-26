@@ -372,6 +372,31 @@ class GitRepo private constructor(
         return followHistory(head, wanted, touching)
     }
 
+    /** Every path [commit] changed against its first parent (all its paths for a root commit), renames as two paths. */
+    fun changedPaths(commit: String): List<String> = RevWalk(repo).use { rw ->
+        val c = rw.parseCommit(ObjectId.fromString(commit))
+        TreeWalk(rw.objectReader).use { tw ->
+            if (c.parentCount > 0) tw.addTree(rw.parseCommit(c.getParent(0)).tree) else tw.addTree(org.eclipse.jgit.treewalk.EmptyTreeIterator())
+            tw.addTree(c.tree)
+            tw.isRecursive = true
+            tw.filter = TreeFilter.ANY_DIFF
+            buildList { while (tw.next()) add(tw.pathString) }
+        }
+    }
+
+    /**
+     * The content of each of [paths] at HEAD, or for a path that is gone the content it had right before the
+     * commit that removed it. A path whose last content cannot be found is absent.
+     */
+    fun lastContents(paths: Collection<String>): Map<String, ByteArray> {
+        val out = HashMap<String, ByteArray>()
+        for (p in paths) readAtRevision(p, Constants.HEAD)?.let { out[p] = it }
+        for ((p, c) in latestCommits(paths.filter { it !in out })) {
+            runCatching { readAtRevision(p, "${c.commit}^") }.getOrNull()?.let { out[p] = it }
+        }
+        return out
+    }
+
     /**
      * Git's history simplification, applied to each path separately but walked together: at a merge a path goes
      * to the first parent that has the same content, and the merge is its latest commit when no parent has.

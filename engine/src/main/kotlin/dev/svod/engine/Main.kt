@@ -418,7 +418,7 @@ private fun runInit(allArgs: List<String>) {
     println("  the agent token below is a secret; it is kept in that file (owner-only where supported)")
     println()
     println(ConfigInit.clientSetup(result.config, result.token))
-    print(ConfigInit.nextSteps(result.configPath, demo))
+    print(ConfigInit.nextSteps(result.configPath, demo, result.config))
 }
 
 /** The parsed arguments of `add-agent`. */

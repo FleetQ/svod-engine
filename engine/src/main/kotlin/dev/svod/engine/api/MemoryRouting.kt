@@ -126,4 +126,24 @@ data class MemoryReviewResultDto(val path: String, val revision: String, val com
 data class MemoryRulebookItemDto(val path: String, val title: String, val type: String, val subject: String? = null, val summary: String)
 
 @Serializable
-data class MemoryRulebookDto(val awaitingReview: Int, val items: List<MemoryRulebookItemDto>)
+data class MemoryRulebookDto(
+    val awaitingReview: Int,
+    val items: List<MemoryRulebookItemDto>,
+    /** How many rules match; more than [items] when the list was cut at the limit. */
+    val total: Int,
+)
+
+@Serializable
+data class MemoryClusterMemberDto(val path: String, val title: String, val subject: String? = null)
+
+@Serializable
+data class MemoryClusterDto(
+    val type: String,
+    /** The lowest similarity between the cluster's first member and any other member. */
+    val similarity: Double,
+    val contradiction: Boolean,
+    val members: List<MemoryClusterMemberDto>,
+)
+
+@Serializable
+data class MemoryClustersDto(val scanned: Int, val minSimilarity: Double, val clusters: List<MemoryClusterDto>)

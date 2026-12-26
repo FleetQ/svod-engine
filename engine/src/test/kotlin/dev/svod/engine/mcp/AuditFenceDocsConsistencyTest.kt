@@ -10,9 +10,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Keeps docs/audit-fence-2026-12-06.md honest: its sections and date, every `File.kt:line` citation (the file exists
- * once under engine/src/main/kotlin and has that line), the key citations still point at what the page says they do,
- * the tools it says exist or are missing match the live tools/list, and any MCP tool count it states is right.
+ * Keeps docs/audit-fence-2026-12-06.md honest: its sections and date, every citation (the file exists once under
+ * engine/src/main/kotlin and has the cited code on exactly one line), the tools it says exist or are missing match the live tools/list, and any MCP tool count it states is right.
  */
 class AuditFenceDocsConsistencyTest {
 
@@ -65,25 +64,9 @@ class AuditFenceDocsConsistencyTest {
 
         val SECTIONS = listOf("F1", "F2", "F3", "Method and date")
 
-        val CITATION = Regex("""([\w/]+\.kt):(\d+)(?:[-–](\d+))?""")
-
-        /** Citations the audit's conclusions rest on, and text their cited line must still contain. */
-        val ANCHORS = mapOf(
-            "SvodMcpServer.kt:458" to "tool(\"promote\"",
-            "SvodTools.kt:831" to "fun promote(",
-            "GrantResolver.kt:15" to "put(\"promote\", GrantRole.MAINTAINER)",
-            "GrantResolver.kt:34" to "if (!optedIn(agent)) return null",
-            "SvodTools.kt:1130" to "superseded_by",
-            "SvodEngine.kt:257" to "fun promote(",
-            "SvodTools.kt:1162" to "fm[\"source\"]",
-            "MemoryReview.kt:301" to "\"source\"",
-            "MemoryReview.kt:194" to "needs-review",
-            "MemoryReview.kt:191" to "ReviewOutcome.Superseded",
-            "SvodMcpServer.kt:475" to "tool(\"remember\"",
-            "VaultLint.kt:19" to "enum class Kind",
-            "IndexService.kt:553" to "fun searchAsOf(",
-            "IndexService.kt:594" to "fun provenanceAt(",
-        )
+        /** `File.kt: ` and a piece of its code in backticks. */
+        val CITATION = Regex("""([\w/]+\.kt): `([^`\n]+)`""")
+        val LINE_CITATION = Regex("""[\w/]+\.kt:\d+""")
 
         val ADVERTISED_TOOLS: List<String> by lazy { fetchAdvertisedToolNames() }
     }
@@ -96,28 +79,20 @@ class AuditFenceDocsConsistencyTest {
     }
 
     @Test
-    fun `every file and line citation resolves`() {
+    fun `every cited piece of code is on exactly one line of its file`() {
         val citations = CITATION.findAll(page).toList()
-        assertTrue(citations.size >= 20, "$PAGE should cite its evidence as File.kt:line, found ${citations.size}")
+        assertTrue(citations.size >= 20, "$PAGE should cite its evidence as File.kt: `code`, found ${citations.size}")
         val bad = citations.mapNotNull { m ->
-            val lines = sourceLines(m.groupValues[1])
-            val from = m.groupValues[2].toInt()
-            val to = m.groupValues[3].takeIf { it.isNotEmpty() }?.toInt() ?: from
-            if (from < 1 || to < from || to > lines.size) "line ${lineOf(page, m.range.first)}: '${m.value}' (file has ${lines.size} lines)" else null
+            val hits = sourceLines(m.groupValues[1]).count { m.groupValues[2] in it }
+            if (hits != 1) "line ${lineOf(page, m.range.first)}: '${m.value}' is on $hits lines" else null
         }
-        assertTrue(bad.isEmpty(), "$PAGE has citations outside their file: $bad")
+        assertTrue(bad.isEmpty(), "$PAGE cites code that is gone or ambiguous: $bad")
     }
 
     @Test
-    fun `the key citations still point at what the page says`() {
-        // Compare whole citations, so "VaultLint.kt:190" does not count as citing "VaultLint.kt:19".
-        val cited = CITATION.findAll(page).map { "${it.groupValues[1]}:${it.groupValues[2]}" }.toSet()
-        ANCHORS.forEach { (citation, expected) ->
-            assertTrue(citation in cited, "$PAGE no longer cites $citation")
-            val (file, line) = citation.split(':')
-            val text = sourceLines(file)[line.toInt() - 1]
-            assertTrue(expected in text, "$citation should contain '$expected' but is: '${text.trim()}'")
-        }
+    fun `nothing is cited by line number`() {
+        val byLine = LINE_CITATION.findAll(page).map { it.value }.toList()
+        assertTrue(byLine.isEmpty(), "$PAGE must cite code, not line numbers that move with every edit: $byLine")
     }
 
     @Test

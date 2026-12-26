@@ -167,7 +167,7 @@ object VaultLint {
         Instant.ofEpochSecond(epoch).atOffset(java.time.ZoneOffset.UTC).toLocalDate().toString()
 
     /** The `contradicts` targets: one path, or a YAML list of paths. */
-    private fun contradictsTargets(doc: ParsedDoc): List<String> = when (val v = doc.frontmatter["contradicts"]) {
+    internal fun contradictsTargets(doc: ParsedDoc): List<String> = when (val v = doc.frontmatter["contradicts"]) {
         null -> emptyList()
         is Collection<*> -> v.mapNotNull { it?.toString()?.trim() }
         else -> listOf(v.toString().trim())

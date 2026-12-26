@@ -21,7 +21,7 @@ them.
 | **Review** | Set per agent with `requireReview` (off by default); held memories wait in the Memory review queue until a person approves them | ⚠️ Reported to have a memory-review queue too, which Svod's own queue was modelled on (as of 2026-09-17); per-agent settings not checked |
 | **Access** | Each agent has its own bearer token and its own vault grants | ⚠️ Not checked (as of 2026-12-22) |
 | **Where it runs** | Self-hosted: on your machine or your own server | ⚠️ A hosted service; whether you can self-host it from its open-source repository was not checked (as of 2026-12-22) |
-| **Agent interface** | 24 MCP tools, plus the local App API (contract 0.44.0) | ⚠️ A REST API, SDKs and an MCP server (as of 2026-12-22) |
+| **Agent interface** | 24 MCP tools, plus the local App API (contract 0.45.0) | ⚠️ A REST API, SDKs and an MCP server (as of 2026-12-22) |
 | **Licence** | Apache-2.0 | ⚠️ Has an open-source repository; check its licence (as of 2026-12-22) |
 
 ## Where Supermemory fits better

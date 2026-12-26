@@ -209,6 +209,10 @@ enforced *before* the engine is touched.
   `POST /api/v1/memory/review`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
   `false`). Each agent's MCP instructions and tool descriptions say what applies to it, and
   `GET /api/v1/settings` reports the engine-wide default as `memory.requireReview`.
+- **Subjects.** When `remember` stores a memory under a subject no other memory of its type has, and close ones use
+  another subject, it returns them as `similarSubjects` with a `subjectHint`. The agent decides; nothing is merged.
+- **Close memories.** `GET /api/v1/memory/clusters` lists active memories of one type that say nearly the same thing,
+  as a starting point for consolidating them by hand. It writes nothing and calls no model.
 - `"memory": { "selfContainmentCheck": true }` (default `false`) stores a remembered memory that only makes
   sense inside its conversation (relative time, "as discussed above", a leading pronoun) with
   `needs-review: true` and returns `selfContainment` findings plus a `hint` to rewrite it.
@@ -423,7 +427,7 @@ For read-only, reviewed-write and multi-vault variants and where to put them (AG
 ## The UI interface — local App API
 
 Loopback HTTP/JSON, validated against [`contract/openapi.yaml`](contract/openapi.yaml) (the
-versioned single source of truth for every client — currently **0.44.0**):
+versioned single source of truth for every client — currently **0.45.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
@@ -436,6 +440,7 @@ versioned single source of truth for every client — currently **0.44.0**):
   `users/{id}/key` · `agents` · `agents/{id}` · `stats` (engine admin only) ·
   `audit` (agent audit trail, engine admin only) · `lint` (vault health report, engine admin only)
 - **Memory:** `memory/review` (GET queue / POST approve, decline, reopen) · `memory/rulebook` ·
+  `memory/clusters` ·
   `memory/capture` · `memory/sessions` · `memory/sessions/mark-distilled` · `memory/proposals` ·
   `memory/proposals/{id}` · `memory/dashboard`
 - **Updates & secrets:** `update/check` · `update/apply` · `secrets` (upload once, get a `file:` ref)
@@ -509,7 +514,11 @@ Expand-Archive SvodEngine-windows-x64.zip -DestinationPath .   # → SvodEngine\
 ```
 
 Verify it's up (any OS): `curl http://127.0.0.1:7517/ready` → `{"ready":true,...}`, and open
-`http://127.0.0.1:7517/` for the bundled reference viewer.
+`http://127.0.0.1:7517/` for the web viewer, which is built into the engine.
+
+The viewer is on when `localAdmin` is `true` (the default). A shared engine (`localAdmin: false`) serves it only with
+`"webViewer": true` or a `webViewerPath`. `"webViewer": false` turns it off. `webViewerPath` serves your own folder
+instead of the built-in files.
 
 #### Run it as a background service (always-on)
 
@@ -557,7 +566,7 @@ Want agent writes to wait for a person first? Follow [Agent memory with human re
 
 Just you, on one machine? Follow [Svod for one developer in 5 minutes](docs/solo-local-quickstart.md).
 
-Fastest start: let the engine write the config for you, then run with it. `init` ends with a "Next steps" summary: the start command, `svod-engine doctor` with your config path, a link to docs/connect-clients.md and a `--demo` hint.
+Fastest start: let the engine write the config for you, then run with it. The web viewer is built into the engine and opens at `http://127.0.0.1:7517/`. `init` ends with a "Next steps" summary: the start command, the viewer URL, `svod-engine doctor` with your config path, a link to docs/connect-clients.md and a `--demo` hint.
 
 ```sh
 svod-engine init ~/svod                    # writes ~/svod/config.json (never overwrites); add --embedder onnx-local for semantic search
@@ -599,8 +608,10 @@ audit log cannot be read is named in a warning (`summary.unreadableVaults` with 
 `eval` reports recall@k, nDCG@10 and MRR per search mode for a golden set you write; see
 [Retrieval quality](docs/retrieval-quality.md) for the file format and the baseline numbers.
 
-`digest` writes a generated `index.md` (each note's title, last change and author/agent) and `log.md` (the
-folder's commits, newest first) into each named folder, or every top-level folder when none is given, in one
+`digest` writes a generated `index.md` (each note's title, last change and author/agent, without `private: true` notes
+and `<private>` text) and `log.md` (the
+folder's commits, newest first, leaving out commits that changed only
+`private: true` notes) into each named folder, or every top-level folder when none is given, in one
 commit per folder; a re-run with nothing new makes no commit, and a file without the
 `generated: svod-folder-digest` frontmatter marker is never overwritten.
 
@@ -672,8 +683,7 @@ cat > /tmp/svod.json <<'JSON'
     { "token": "friday-write-token", "agentId": "friday", "role": "WRITE", "name": "Friday" },
     { "token": "reader-token",        "agentId": "reader", "role": "READ_ONLY" }
   ],
-  "secretScanning": true,
-  "webViewerPath": "examples/web-viewer"
+  "secretScanning": true
 }
 JSON
 
@@ -683,7 +693,7 @@ JAVA_HOME=$(/usr/libexec/java_home -v 20) ./gradlew run --args=/tmp/svod.json
 
 # 3. it's up
 curl -s http://127.0.0.1:7517/ready                 # {"ready":true,...}
-open  http://127.0.0.1:7517/                         # the reference web viewer
+open  http://127.0.0.1:7517/                         # the built-in web viewer
 ```
 
 Write a note through the loopback API (agents do the same over MCP):
@@ -985,7 +995,7 @@ person-authored commits) → trash listing/purge → SSRF
 guard for hosted engines (`denyPrivateRemotes`) → admin-only `GET /stats` counters.
 Full suite green;
 CI gates every change; packaged as self-contained app-images **and** GraalVM `native-image` single
-binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.44.0**
+binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.45.0**
 (versioned independently of the engine). See [`docs/adr/`](docs/adr/) (ADR-0001 through 0022) for the decision record.
 
 Deferred (documented, not hidden): encryption built into the engine. Encryption at rest is handled by host volume encryption with a key the customer holds ([ADR-0021](docs/adr/0021-encryption-at-rest.md), [paths to put on the volume](docs/security-overview.md#encryption-at-rest)).

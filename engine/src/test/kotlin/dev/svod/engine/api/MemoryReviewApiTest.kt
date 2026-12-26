@@ -576,6 +576,25 @@ class MemoryReviewApiTest {
     }
 
     @Test
+    fun `B0 with a project its rules come first, then mentions, then the newest, and total counts what the limit cut`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            note(fx, "memory/policy/a.md", "type: policy\nstatus: active\ntitle: A general\ncreated: 2026-01-01", "Old rule.")
+            note(fx, "memory/policy/b.md", "type: policy\nstatus: active\ntitle: B general\ncreated: 2026-03-01", "New rule.")
+            note(fx, "memory/policy/c.md", "type: policy\nstatus: active\ntitle: C\nsubject: svod-engine\ncreated: 2025-01-01", "By subject.")
+            note(fx, "memory/preference/d.md", "type: preference\nstatus: active\ntitle: D\ncreated: 2025-06-01", "In Svod Engine write tests.")
+            note(fx, "memory/policy/e.md", "type: policy\nstatus: active\ntitle: E\ncreated: 2024-01-01", "About svod-engineering.")
+            fx.index.waitIdle()
+
+            val book = rulebook(fx, "?project=svod-engine")
+            assertEquals(listOf("C", "D", "B general", "A general", "E"), items(book).map { it.s("title") })
+            val cut = rulebook(fx, "?project=svod-engine&limit=2")
+            assertEquals(listOf("C", "D"), items(cut).map { it.s("title") })
+            assertEquals(5, cut["total"]!!.jsonPrimitive.int)
+            assertEquals(items(rulebook(fx)).map { it.s("path") }, items(rulebook(fx, "?project=%20")).map { it.s("path") }, "a blank project changes nothing")
+        }
+    }
+
+    @Test
     fun `B1 the rule book lists active policies and preferences only`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->
             note(fx, "memory/policy/a.md", "type: policy\nstatus: active\ntitle: Zeta rule\nsubject: deploy", "Deploy on Tuesdays.")
@@ -598,6 +617,19 @@ class MemoryReviewApiTest {
 
             val facts = rulebook(fx, "?types=fact")["items"]!!.jsonArray.map { it.jsonObject.s("path") }
             assertEquals(listOf("memory/fact/f.md"), facts)
+        }
+    }
+
+    @Test
+    fun `B2 private text in a title or subject is not shown`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            for (status in listOf("active", "provisional")) {
+                note(fx, "memory/policy/$status.md", "type: policy\nstatus: $status\ntitle: \"Plan <private>HIDDEN</private>\"\nsubject: \"db <private>HIDDEN</private>\"", "Text.")
+            }
+            fx.index.waitIdle()
+            for (row in listOf(items(rulebook(fx)).single(), items(review(fx)).single())) {
+                assertEquals("Plan" to "db", row.s("title") to row.s("subject"))
+            }
         }
     }
 
