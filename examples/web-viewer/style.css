@@ -421,7 +421,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 900px) { :root.multi-vault .tag { display: none; } }
 /* Phones: the picker takes its own row; the taller header keeps the jump bar and overlay aligned. */
 @media (max-width: 640px) {
-  :root.multi-vault { --header-h: 100px; }
+  :root.multi-vault { --header-h: 104px; }
   :root.multi-vault .conn { flex-wrap: wrap; row-gap: 6px; }
   :root.multi-vault .vault-picker { flex: 1 0 100%; max-width: 100%; }
 }
