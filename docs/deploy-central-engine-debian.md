@@ -11,6 +11,9 @@ Linux зад reverse proxy. Стъпките, отбелязани с **[неп�
 vault-ове и единствен има GitHub remote към org репото; всеки човек работи с macOS app-а, който
 има локален engine за личните vault-ове и профил към централния за фирмените.
 
+За Google Cloud първо мини през [`deploy-central-engine-gcp.md`](deploy-central-engine-gcp.md)
+(VM, диск, IP, firewall, snapshot-и). После се върни тук от т. 1.
+
 ## 0. Какво трябва на сървъра
 
 - Debian 12, 2 vCPU / 4 GB RAM стигат за 10–15 души без Ollama (JVM-ът взима около 1 GB).
