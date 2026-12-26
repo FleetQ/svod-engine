@@ -226,15 +226,37 @@ object VaultLint {
         if (!byPerson(commits[restored], agentEmails)) return "approval had ended and was restored, not by a person"
         // A person must have written the text and made it active under this approval: text a person wrote while the note
         // was revoked, or under a review that declined it, is not approved.
-        val texts = since.filter { it.second?.body == doc.body }
-        val live = texts.firstOrNull { approvedNow(it.second) }?.first
-        if (!byPerson(commits[texts.firstOrNull()?.first], agentEmails) || !byPerson(commits[live], agentEmails)) {
+        // The oldest commit with the current body. When a person's move of another note only rewrote links in it, that
+        // person did not write or read the text, so the search goes on with the body the note had before that move.
+        suspend fun source(accept: (ParsedDoc?) -> Boolean): String? {
+            var body = doc.body
+            var candidates = since
+            while (true) {
+                val i = candidates.indexOfFirst { (_, v) -> v?.body == body && accept(v) }
+                val commit = candidates.getOrNull(i)?.first ?: return null
+                val c = commits[commit]
+                if (!byPerson(c, agentEmails) || c?.message?.let(MOVE_MESSAGE::containsMatchIn) != true) return commit
+                val before = engine.getRevision(path, "$commit^")?.let { MarkdownChunker.parse(it.text).body }
+                if (before == null || before == body || maskLinks(before) != maskLinks(body)) return commit
+                body = before
+                candidates = candidates.take(i)
+            }
+        }
+        val live = source(::approvedNow)
+        if (!byPerson(commits[source { true }], agentEmails) || !byPerson(commits[live], agentEmails)) {
             return "text changed after approval, not by a person"
         }
         // The text came in with a move onto this path, so who wrote it is not in this path's history.
         if (engine.getRevision(path, "$live^") == null) return untraceable
         return null
     }
+
+    /** How the engine's commits that move a note, and rewrite the links to it in other notes, begin. */
+    private val MOVE_MESSAGE = Regex("^move(-out)?: ")
+    private val LINK_TARGET = Regex("""\[\[[^\[\]#|]+([^\[\]]*)]]""")
+
+    /** [body] with every wikilink target blanked, `#heading` and `|alias` kept: equal when only targets differ. */
+    private fun maskLinks(body: String): String = LINK_TARGET.replace(body) { "[[" + it.groupValues[1] + "]]" }
 
     /** No `Svod-Agent` trailer and an author email that is neither an agent's nor the engine's own. */
     private fun byPerson(c: ChangeEntry?, agentEmails: Set<String>): Boolean {

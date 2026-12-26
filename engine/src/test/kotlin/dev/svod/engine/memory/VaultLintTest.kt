@@ -627,6 +627,47 @@ class VaultLintTest {
         assertEquals(emptyList(), unapproved())
     }
 
+    private suspend fun rename(from: String, to: String, author: Author) {
+        val out = engine.moveWithLinks(from, to, engine.read(from)!!.revision, author).outcome
+        assertTrue(out is WriteOutcome.Success, "$out")
+    }
+
+    @Test
+    fun `a person renaming a linked note does not approve the agent text the link is in`() = runBlocking {
+        write("foo.md", note("type: fact\n", "linked"))
+        approvedText("rules/a.md")
+        edit(bot, "rules/a.md", body = "agent text, see [[foo#Setup|the setup]]")
+        val flagged = listOf(Finding(Kind.UNAPPROVED, "rules/a.md", changedAfter))
+        assertEquals(flagged, unapproved())
+
+        rename("foo.md", "bar.md", person)
+        assertTrue("[[bar#Setup|the setup]]" in engine.read("rules/a.md")!!.text)
+        assertEquals(flagged, unapproved())
+        rename("bar.md", "docs/baz.md", person)
+        assertTrue("[[docs/baz#Setup|the setup]]" in engine.read("rules/a.md")!!.text)
+        assertEquals(flagged, unapproved())
+        val out = engine.moveOut("docs/baz.md", engine.read("docs/baz.md")!!.revision, "other", "baz.md", person).outcome
+        assertTrue(out is WriteOutcome.Success, "$out")
+        assertTrue("[[other:baz#Setup|the setup]]" in engine.read("rules/a.md")!!.text)
+        assertEquals(flagged, unapproved())
+
+        review("rules/a.md")
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
+    fun `a person renaming a linked note keeps an approval, an agent renaming it does not`() = runBlocking {
+        write("foo.md", note("type: fact\n", "linked"))
+        provisional("rules/a.md", "approved text, see [[foo]]")
+        review("rules/a.md")
+        rename("foo.md", "bar.md", person)
+        rename("bar.md", "baz.md", person)
+        assertTrue("[[baz]]" in engine.read("rules/a.md")!!.text)
+        assertEquals(emptyList(), unapproved())
+        rename("baz.md", "qux.md", bot)
+        assertEquals(listOf(Finding(Kind.UNAPPROVED, "rules/a.md", changedAfter)), unapproved())
+    }
+
     private val sync = Author("svod-sync", "sync@svod.localhost")
 
     private fun git(vararg args: String) {
