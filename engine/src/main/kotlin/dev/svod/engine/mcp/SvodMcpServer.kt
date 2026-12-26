@@ -731,9 +731,10 @@ private fun io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest.strictBool(
     return if (value.isString) null else value.content.toBooleanStrictOrNull()
 }
 
-/** `folder`, under `filters` or top-level, like the other filters. */
+/** `folder`, under `filters` or top-level, like the other filters. An explicit JSON null is absent, not a folder named "null". */
 private fun io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest.folder(): String? =
-    (arguments?.get("filters") as? JsonObject)?.get("folder")?.jsonPrimitive?.content?.takeIf { it.isNotEmpty() } ?: str("folder")
+    (arguments?.get("filters") as? JsonObject)?.get("folder")?.takeIf { it !is kotlinx.serialization.json.JsonNull }
+        ?.jsonPrimitive?.content?.takeIf { it.isNotEmpty() } ?: str("folder")
 
 private fun io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest.double(key: String): Double? =
     runCatching { arguments?.get(key)?.jsonPrimitive?.content?.toDouble() }.getOrNull()

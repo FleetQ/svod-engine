@@ -560,13 +560,17 @@ class SvodTools(
             if (enumerate) {
                 mode = "enumerate"
                 val cap = if (indexRest) ENUMERATE_CAP + INDEX_REST_CAP + 1 else ENUMERATE_CAP
-                val paths = if (asOfEpoch == null) {
-                    index.enumerate(q.filters, cap)
+                // The index reads a number of chunks that follows the limit, so notes with many chunks would be
+                // missing from the rest without a word; asking for the chunk count makes the list complete.
+                val reach = if (indexRest) maxOf(cap, index.docCount()) else cap
+                val matching = if (asOfEpoch == null) {
+                    index.enumerate(q.filters, reach)
                 } else {
-                    val (commit, atCommit) = index.enumerateAsOf(q.filters, asOfEpoch, cap)
+                    val (commit, atCommit) = index.enumerateAsOf(q.filters, asOfEpoch, reach)
                     asOfCommit = commit
                     atCommit
                 }
+                val paths = matching.take(cap)
                 candidates = paths
                 for (p in paths) {
                     if (blocks.size >= ENUMERATE_CAP || (indexRest && blocks.isNotEmpty() && total >= tokenBudget)) break
@@ -599,7 +603,9 @@ class SvodTools(
                 if (graphExpand && total < tokenBudget) {
                     // Contained: a link-graph failure must leave the primary blocks exactly as they
                     // were (test E5). Expansion is a bonus, never a precondition.
-                    total = runCatching { expandViaGraph(blocks, total, tokenBudget, folder?.let(::folderPrefix)) }.getOrDefault(total)
+                    // With `folder` the neighbours keep to the same scope as the hits: the narrower of it and pathPrefix.
+                    val scope = q.filters.pathPrefix.takeIf { folder != null }
+                    total = runCatching { expandViaGraph(blocks, total, tokenBudget, scope) }.getOrDefault(total)
                 }
                 if (indexRest) {
                     candidates = result.hits.map { it.path } +

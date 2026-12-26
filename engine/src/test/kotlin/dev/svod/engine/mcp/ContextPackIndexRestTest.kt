@@ -99,6 +99,22 @@ class ContextPackIndexRestTest {
     }
 
     @Test
+    fun `notes with many chunks are all counted`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            // 25,000 chunks: more than the index reads for a limit of about 2,500 paths.
+            val sections = (1..100).joinToString("\n") { "# S$it\nwalrus" }
+            fx.seed(250) { "---\ntype: fact\n---\n$sections\n$it" }
+            for (enumerate in listOf(true, false)) {
+                val query = SearchQuery(if (enumerate) "" else "walrus", SearchFilters(type = "fact"), limit = 50)
+                val r = fx.tools.contextPack(fx.read, query, 1, enumerate = enumerate, indexRest = true)
+                val seen = paths(r, "blocks").size + paths(r, "index").size + int(r, "indexOmitted")
+                assertEquals(250, seen, "enumerate=$enumerate")
+                assertNull(r.data["indexCapped"])
+            }
+        }
+    }
+
+    @Test
     fun `titles are masked, one line, bounded, and a broken header falls back to the file name`(): Unit = runBlocking {
         McpFixture().use { fx ->
             // Every body is about 1000 tokens, so only the first note fits in full and the others are listed.

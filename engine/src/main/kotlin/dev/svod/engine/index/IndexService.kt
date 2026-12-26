@@ -549,6 +549,8 @@ class IndexService(
     /**
      * Distinct paths matching [q]'s text by keyword and its filters (as of [SearchQuery.asOfEpoch] when set),
      * capped at [limit], sorted. No embedder, reranker or model call. Empty for a query with neither.
+     * Complete up to [limit] however many chunks a note has: [LuceneIndex.enumeratePaths] reads a number of
+     * chunks that follows its limit, so it is asked for at least as many as the index holds.
      */
     fun matchingPaths(q: SearchQuery, limit: Int): List<String> {
         if (q.text.isBlank() && q.filters.isEmpty) return emptyList()
@@ -559,12 +561,14 @@ class IndexService(
             if (filter != null) b.add(filter, BooleanClause.Occur.FILTER)
             return b.build()
         }
+        fun paths(target: LuceneIndex, filter: Query?): List<String> =
+            target.enumeratePaths(matching(filter), maxOf(limit, target.numDocs())).take(limit)
         val asOf = q.asOfEpoch
-            ?: return index.enumeratePaths(matching(index.buildFilter(q.filters, includeMessy = includeMessyInRecall)), limit)
+            ?: return paths(index, index.buildFilter(q.filters, includeMessy = includeMessyInRecall))
         val commit = reader.commitAtOrBefore(asOf) ?: return emptyList()
         return synchronized(snapshotLock) {
             val snap = snapshotFor(commit)
-            snap.enumeratePaths(matching(snap.buildFilter(q.filters, includeMessy = includeMessyInRecall, nowEpoch = asOf)), limit)
+            paths(snap, snap.buildFilter(q.filters, includeMessy = includeMessyInRecall, nowEpoch = asOf))
         }
     }
 

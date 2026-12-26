@@ -7,9 +7,11 @@ Several coding agents can keep notes about several repositories in one vault. Th
 Pick a folder for each repository, for example `memory/shop-api`. An agent writes with `into` and reads with `folder`:
 
 ```json
-{"content": "Run the migration tests before changing the order table.", "type": "fact", "subject": "order table",
+{"content": "Run the migration tests before changing the order table.", "type": "fact", "subject": "shop-api order table",
  "into": "memory/shop-api", "files": ["src/orders/Table.kt"]}
 ```
+
+Always pass a `subject`, and start it with the repository's name. `remember` compares a new memory with the whole vault, not only with the `into` folder. With a shared subject such as `deploy`, a procedure for one repository would replace another repository's, and a fact that says the same thing would be answered `deduped` and never stored in the second folder.
 
 `remember` stores it under `memory/shop-api/fact/`. `folder` on `search` and `context_pack` matches whole path segments, so `memory/shop-api` never returns `memory/shop-api-legacy`. Keep the folders under `memory/`: the cluster report below only looks there.
 
@@ -48,7 +50,7 @@ See [memory poisoning defense](memory-poisoning-defense.md).
    svod-engine lint ~/svod/config.json --code-root ~/src/shop-api
    ```
 
-   This check is CLI-only and needs the engine stopped, or a clone of the vault. It reads repository paths written in inline code in a note's text, not the `files` frontmatter.
+   This check is CLI-only and needs the engine stopped, or a clone of the vault. It reads repository paths written in inline code in a note's text, not the `files` frontmatter. It checks every note in the default vault against that one checkout, so notes about other repositories are reported as naming missing files: act only on code findings whose path is under `memory/shop-api/`, and run it again for each repository.
 3. Work the review queue, as in the [memory hygiene routine](memory-hygiene.md).
 
 ## Notes you already have

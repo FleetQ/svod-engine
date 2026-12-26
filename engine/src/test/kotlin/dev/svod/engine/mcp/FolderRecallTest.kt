@@ -70,6 +70,24 @@ class FolderRecallTest {
         }
     }
 
+    /** The rule in docs/project-notes-for-agents.md: classification covers the vault, so the subject names the repository. */
+    @Test
+    fun `a subject that names the repository keeps two project folders apart`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            suspend fun deploy(repo: String, subject: String) = fx.tools.remember(
+                fx.write, "1. Build $repo\n2. Push", "procedure", subject, null, null, "active", "memory/$repo", null,
+            ).also { fx.index.waitIdle() }
+            deploy("shop", "shop deploy")
+            assertEquals(null, deploy("cart", "cart deploy").data["superseded"])
+            for (repo in listOf("shop", "cart")) {
+                assertEquals(1, paths(fx.tools.search(fx.read, SearchQuery("build"), folder = "memory/$repo"), "hits").size, repo)
+            }
+            // A shared subject crosses folders.
+            deploy("one", "deploy")
+            assertTrue(deploy("two", "deploy").data["superseded"]!!.jsonPrimitive.content.startsWith("memory/one/"))
+        }
+    }
+
     @Test
     fun `an invalid folder is refused`(): Unit = runBlocking {
         McpFixture().use { fx ->
@@ -86,6 +104,12 @@ class FolderRecallTest {
             fx.seed()
             val inside = paths(fx.tools.contextPack(fx.read, q, 4000, graphExpand = true, folder = "notes/app"), "blocks")
             assertEquals(expected + "notes/app/linked.md", inside)
+            // The narrower pathPrefix bounds the neighbours too.
+            val one = SearchQuery("walrus", SearchFilters(pathPrefix = "notes/app/one"), limit = 50)
+            assertEquals(
+                setOf("notes/app/one.md"),
+                paths(fx.tools.contextPack(fx.read, one, 4000, graphExpand = true, folder = "notes/app"), "blocks"),
+            )
             val free = paths(fx.tools.contextPack(fx.read, q, 4000, graphExpand = true), "blocks")
             assertTrue("notes/app-two/two.md" in free)
         }
