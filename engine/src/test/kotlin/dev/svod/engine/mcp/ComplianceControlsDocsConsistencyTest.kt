@@ -128,7 +128,7 @@ class ComplianceControlsDocsConsistencyTest {
         }
         // lint and agent-report take the vault lock; on a running engine they exit 2 without a report.
         val run = section(page, "Run the checks", PAGE).lowercase()
-        listOf("engine stopped", "default vault").forEach {
+        listOf("engine stopped", "default vault", "--vault").forEach {
             assertTrue(it in run, "$PAGE 'Run the checks' must mention '$it'")
         }
         val runExact = section(page, "Run the checks", PAGE)
