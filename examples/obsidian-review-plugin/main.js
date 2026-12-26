@@ -174,6 +174,9 @@ class ReviewView extends ItemView {
     } else if (res.status === 409) {
       const superseded = res.json && res.json.error === "superseded";
       new Notice(superseded && res.json.message ? res.json.message : item.path + " changed since loaded; reloading.");
+    } else if (res.status === 403 && res.json && res.json.error === "own_agent_proposal") {
+      new Notice(res.json.message);
+      return;
     } else if (res.status === 401 || res.status === 403) {
       new Notice("Approving needs an API key with write access to this vault. Set one in the plugin settings.");
       return;

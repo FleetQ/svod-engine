@@ -12,7 +12,6 @@ Bring:
 - A JDK, or a release binary of `svod-engine` (see [Download & install](../README.md#download--install)).
 - Two MCP clients, or two sessions of one client, so each agent can use its own token.
 - An existing memory export, if you have one (Mem0, ChatGPT, Claude.ai or Claude Code memory).
-- A checkout of this repository, for the reference web viewer in `examples/web-viewer`.
 
 ## Plan for the day
 
@@ -64,8 +63,7 @@ Agent B can write only under `projects/poc`. The tokens below are placeholders: 
       "name": "Agent B",
       "writePaths": ["projects/poc"]
     }
-  ],
-  "webViewerPath": "/path/to/your/checkout/examples/web-viewer"
+  ]
 }
 ```
 
@@ -76,9 +74,9 @@ agents list their tools.
 ## 3. Write and review a memory
 
 About 30 minutes. Ask agent A to remember a fact. It calls the `remember` tool, and the memory waits in the
-Memory review queue. While it waits, the `context_pack` tool must not return it. Approve it in the web viewer, or
-with the App API. List the queue, then post the path, the action and the revision back (see
-[Reviewed memory in 10 minutes](quickstart-reviewed-memory.md)):
+Memory review queue. While it waits, the `context_pack` tool must not return it. Approve it in the built-in web
+viewer at <http://localhost:7517/>, or with the App API. List the queue, then post the path, the action and the
+revision back (see [Reviewed memory in 10 minutes](quickstart-reviewed-memory.md)):
 
 ```sh
 curl http://localhost:7517/api/v1/memory/review

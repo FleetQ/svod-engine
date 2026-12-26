@@ -178,6 +178,20 @@ class SecurityOverviewDocsTest {
     }
 
     @Test
+    fun separateReviewerIsDescribedAsOptIn() {
+        assertEquals(false, defaults.memory.separateReviewer, "memory.separateReviewer default changed; update $PAGE '## Separate reviewer'")
+        val s = section("Separate reviewer")
+        assertBackticked(s, "memory.separateReviewer", "## Separate reviewer")
+        val lower = s.lowercase()
+        assertTrue("off by default" in lower, "$PAGE '## Separate reviewer' must say it is off by default")
+        assertTrue("opt-in" in lower, "$PAGE '## Separate reviewer' must say it is opt-in")
+        assertTrue("not a security boundary" in lower, "$PAGE '## Separate reviewer' must not present the setting as a security boundary")
+        assertTrue("not bound to a person" in lower, "$PAGE '## Separate reviewer' must state the unbound agent limit")
+        assertBackticked(s, "localAdmin", "## Separate reviewer")
+        assertBackticked(s, "status", "## Separate reviewer")
+    }
+
+    @Test
     fun secretScanExceptionsAreDocumented() = runBlocking {
         // With the scan ON, a note write is blocked but writeBytes commits the same text unscanned.
         val root = Files.createTempDirectory("svod-scan-bypass-")

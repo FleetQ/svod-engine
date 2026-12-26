@@ -60,3 +60,14 @@ API was unaffected — it deserializes into a typed `String?`.)
   Rejected for plain HTML/CSS/JS.
 - **Bundling the viewer into the engine jar** — couples an example to the product binary;
   a configurable directory keeps it cleanly optional. Rejected.
+
+## Amendment — 2026-12-25: the viewer is bundled
+
+The viewer's three files are now packed into the engine jar and the native image, and a local engine
+(`localAdmin: true`) serves them at `/` by default. This replaces the "off by default" part of decision 2
+and reverses the rejection of bundling above: people who installed a release had no checkout, and so no
+review UI. `examples/web-viewer/` stays the only source.
+
+What remains: `webViewer: false` turns the viewer off, `webViewerPath` serves a folder instead of the
+built-in files, and a shared engine (`localAdmin: false`) still serves nothing at `/` unless it sets
+`webViewer: true` or a `webViewerPath`.

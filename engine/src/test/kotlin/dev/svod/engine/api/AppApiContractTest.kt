@@ -449,6 +449,20 @@ class AppApiContractTest {
         }
     }
 
+    @Test
+    fun `an own-agent approval refusal conforms to the contract`() = runBlocking {
+        ApiFixture(apiConfig = AppApiServer.Config(memorySeparateReviewer = true)).use { fx ->
+            val path = "memory/fact/own.md"
+            // The keyless local UI is the reviewer here; its author is the configured uiAuthor.
+            fx.engine.write(path, "---\ntype: fact\nstatus: provisional\n---\nA fact.", null, Author("ui", "ui@svod.local", agent = "bot"))
+            val refused = fx.post("/api/v1/memory/review", """{"path":"$path","action":"approve"}""")
+            assertEquals(403, refused.statusCode(), refused.body())
+            assertTrue("own_agent_proposal" in refused.body(), refused.body())
+            validate("/api/v1/memory/review", Request.Method.POST, 403, refused.body())
+            assertTrue("own_agent_proposal" in Files.readString(specPath), "the contract names the error code")
+        }
+    }
+
     /**
      * 0.35.0: POST /sync/now answers 202 + SyncRunStatus at once when the client opts in
      * (`?wait=false` or `Prefer: respond-async`), GET /sync/status follows the cycle, and without the

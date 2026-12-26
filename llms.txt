@@ -35,6 +35,7 @@ its role (`WRITE` / `READ_ONLY`) gates every call.
 
 - [Docs map and glossary](docs/README.md): which page to read first by role (buyer, evaluator, operator, agent author, security reviewer) and a glossary of Svod terms
 - [Agent memory prompt playbook](docs/agent-prompt-playbook.md): copy-paste AGENTS.md / CLAUDE.md / system-prompt snippets for read-only, reviewed-write and multi-vault agents
+- [Project notes for coding agents](docs/project-notes-for-agents.md): one folder per repository, a budgeted session start with folder and indexRest, mayReplace=false for runs that read outsider text
 - [Vault CI recipe](docs/vault-ci.md): GitHub Actions workflow and pre-push hook that run lint --json on the vault repo, plus audit-verify on the engine host
 - [Memory hygiene routine](docs/memory-hygiene.md): weekly lint, review queue, supersede/revoke and audit-verify routine; every lint check mapped to its fix
 - [README](README.md): overview, feature tour, full MCP and App API reference, quickstart

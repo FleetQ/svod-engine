@@ -75,7 +75,7 @@ index. The result:
 | **Pluggable embeddings** | Default `onnx-local` runs `multilingual-e5-small` (MIT) in-process via ONNX Runtime — no server, no Python, no network at query time. Or `local-ollama` (a local Ollama server), `remote-openai` (any OpenAI-compatible `/v1/embeddings` endpoint, API key as a Secrets ref), or `none` for a guaranteed BM25-only baseline. Switchable at runtime via `PUT /api/v1/embedder`; `POST /api/v1/embedder/models` lists what a provider can serve. |
 | **Optional reranking** | A second-stage cross-encoder re-scores the fused candidates for a relevance lift — opt-in, default off, degrades to the fused order on any failure. Configured under `reranker` and reported in `GET /settings`. |
 | **MCP server for agents** | 24 tools over streamable HTTP, per-agent bearer tokens → git author (or the bound person, see team sharing), read-only/write roles, token-bucket rate limiting, append-only audit log, optional TLS. Memory review is chosen per agent (`requireReview`). |
-| **Typed memory + review** | `remember` turns an observation into a typed memory note (policy / preference / fact / episode / procedure) with a lifecycle; `context_pack` recalls it (ranked, or the whole rule book with `enumerate=true`). A failed or successful attempt is an episode with `outcome` and `files`, recalled by path with the `context_pack` `file` filter. Review is per agent via `agents[].requireReview` (agents without one follow `memory.requireReview`) and **off by default since 1.30.0**; an agent that opts in has its fact/policy/procedure wait `provisional` in the review queue (`GET`/`POST /api/v1/memory/review`, the viewer's Memory review pane) until a person approves it; approving a procedure revokes and links the version it supersedes in the reviewer's commit. Opt-in `memory.selfContainmentCheck` flags a remembered memory that only makes sense inside its conversation (relative time, "as discussed above", a leading pronoun) with `needs-review: true` and returns the findings so the agent can rewrite it. Opt-in `memory.protectReviewed` refuses an agent's change to a note a person approved or declined. See [ADR-0018](docs/adr/0018-memory-fact-classification.md). |
+| **Typed memory + review** | `remember` turns an observation into a typed memory note (policy / preference / fact / episode / procedure) with a lifecycle; `context_pack` recalls it (ranked, or the whole rule book with `enumerate=true`). A failed or successful attempt is an episode with `outcome` and `files`, recalled by path with the `context_pack` `file` filter. Review is per agent via `agents[].requireReview` (agents without one follow `memory.requireReview`) and **off by default since 1.30.0**; an agent that opts in has its fact/policy/procedure wait `provisional` in the review queue (`GET`/`POST /api/v1/memory/review`, the viewer's Memory review pane) until a person approves it; approving a procedure revokes and links the version it supersedes in the reviewer's commit. Opt-in `memory.selfContainmentCheck` flags a remembered memory that only makes sense inside its conversation (relative time, "as discussed above", a leading pronoun) with `needs-review: true` and returns the findings so the agent can rewrite it. Opt-in `memory.protectReviewed` refuses an agent's change to a note a person approved or declined. Opt-in [`memory.separateReviewer`](docs/security-overview.md#separate-reviewer) refuses a person's approval of what their own agent wrote. See [ADR-0018](docs/adr/0018-memory-fact-classification.md). |
 | **Local App API + WebSocket** | An HTTP/JSON API for UIs (loopback by default; a shared engine serves it over TLS with personal keys), plus a live `/api/v1/events` stream (agent activity, commits, index updates, conflicts) so a UI feels alive. |
 | **Wikilink graph + thematic graph** | `[[wikilinks]]` parsed into a backlink/outlink graph. Moving or renaming a note **rewrites every backlink in a single commit** — link integrity for free. Optionally (`graph.enabled`), a derived note graph (wikilinks + kNN similarity over the stored vectors) is clustered by Louvain into thematic communities, with optional build-time summaries: MCP `graph_communities` / `graph_community` / `graph_status`, App API `graph/communities` / `graph/community` / `graph/status` / `graph/rebuild`. |
 | **Team vault sharing** | People are App API principals with personal keys, an `admin` flag and per-vault grants ([ADR-0019](docs/adr/0019-app-api-principals.md)). An agent can be bound to a person (`agents[].user`) and get a role per vault (`reader` / `writer` / `maintainer`); a bound agent's commits are authored by the person with a `Svod-Agent:` trailer, so history shows who stands behind each change. See [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md). |
@@ -192,6 +192,10 @@ enforced *before* the engine is touched.
   version it supersedes and sets its `superseded_by` in the same commit, under the reviewer's name.
   Declining it leaves the old one active. Load them all with
   `context_pack` `enumerate=true` `type=procedure`.
+- **Project notes for coding agents.** `search` and `context_pack` take `folder`, matched on whole path
+  segments; `context_pack` `indexRest=true` also lists the matching notes that did not fit, as path and title,
+  inside the same token budget. `remember` with `mayReplace=false` never changes an existing note: an update
+  waits `provisional` until a person approves it. See [the flow](docs/project-notes-for-agents.md).
 - **Attempts by file.** `remember` with `outcome` (`failed` or `succeeded`) stores an episode, and `files`
   (up to 50 repo-relative paths, on any type) ties a memory to the code it is about. Before changing a file,
   an agent calls `context_pack` with `file` and no query to get what was recorded about it; a path ending in
@@ -220,6 +224,9 @@ enforced *before* the engine is touched.
   retiring a note a person has approved or declined: its MCP `write`, `edit`, `delete`, `move`, `promote`
   or `remember` on that note returns `denied`, is audited, and commits nothing. People are not affected.
   See [Reviewed notes](docs/security-overview.md#reviewed-notes) for the limits.
+- `"memory": { "separateReviewer": true }` (default `false`) stops a person from approving a memory that an
+  agent bound to them wrote or changed: another person has to. Declining and reopening still work.
+  See [Separate reviewer](docs/security-overview.md#separate-reviewer) for the limits.
 - `extract_memories` is **opt-in**: given a finished conversation transcript, a configured local
   model (`"memory": { "extractionProvider": "ollama", "extractionModel": … }`, endpoint defaulting to
   the embedder's Ollama endpoint) proposes candidate memories, and each goes through the `remember`
@@ -427,7 +434,7 @@ For read-only, reviewed-write and multi-vault variants and where to put them (AG
 ## The UI interface — local App API
 
 Loopback HTTP/JSON, validated against [`contract/openapi.yaml`](contract/openapi.yaml) (the
-versioned single source of truth for every client — currently **0.45.0**):
+versioned single source of truth for every client — currently **0.46.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
@@ -450,7 +457,9 @@ versioned single source of truth for every client — currently **0.45.0**):
   `sync/now` · `backup/now` · `settings/backup` · `maintenance/reindex`
 - **Import & external sources:** `import` · `sources` (GET/POST) · `sources/{id}` (PATCH/DELETE) ·
   `sources/{id}/sync` · `sources/{id}/resolve` · `sources/sync`
-- **Multi-vault:** `vaults` · `vaults/{id}`; every per-vault route takes `?vault=<id>`
+- **Multi-vault:** `vaults` · `vaults/{id}`; every per-vault route takes `?vault=<id>`. The reference web
+  viewer shows a vault picker with waiting counts when the caller can read more than one vault; search, history,
+  review, conflicts, trash and audit follow the choice
 - **Live + metrics:** `events` (WebSocket) · `/api/v1/metrics` (JSON) · **`/metrics`** (Prometheus
   text exposition, for scrapers — at the root, outside the versioned contract)
   — incl. `svod_conflicts`, `svod_sync_held_seconds` / `svod_sync_out_of_sync_seconds` per synced
@@ -514,7 +523,12 @@ Expand-Archive SvodEngine-windows-x64.zip -DestinationPath .   # → SvodEngine\
 ```
 
 Verify it's up (any OS): `curl http://127.0.0.1:7517/ready` → `{"ready":true,...}`, and open
-`http://127.0.0.1:7517/` for the bundled reference viewer.
+`http://127.0.0.1:7517/` for the web viewer, which is built into the engine.
+
+The viewer is on when `localAdmin` is `true` (the default). A shared engine (`localAdmin: false`) serves it only with
+`"webViewer": true` or a `webViewerPath`. `"webViewer": false` turns it off. `webViewerPath` serves your own folder
+instead of the built-in files. When you can read more than one vault, the viewer shows a vault picker with the number of
+memories waiting in each; search, history, review, conflicts, trash and audit follow the choice.
 
 #### Run it as a background service (always-on)
 
@@ -562,7 +576,7 @@ Want agent writes to wait for a person first? Follow [Agent memory with human re
 
 Just you, on one machine? Follow [Svod for one developer in 5 minutes](docs/solo-local-quickstart.md).
 
-Fastest start: let the engine write the config for you, then run with it. `init` ends with a "Next steps" summary: the start command, `svod-engine doctor` with your config path, a link to docs/connect-clients.md and a `--demo` hint.
+Fastest start: let the engine write the config for you, then run with it. The web viewer is built into the engine and opens at `http://127.0.0.1:7517/`. `init` ends with a "Next steps" summary: the start command, the viewer URL, `svod-engine doctor` with your config path, a link to docs/connect-clients.md and a `--demo` hint.
 
 ```sh
 svod-engine init ~/svod                    # writes ~/svod/config.json (never overwrites); add --embedder onnx-local for semantic search
@@ -606,7 +620,8 @@ audit log cannot be read is named in a warning (`summary.unreadableVaults` with 
 
 `digest` writes a generated `index.md` (each note's title, last change and author/agent, without `private: true` notes
 and `<private>` text) and `log.md` (the
-folder's commits, newest first) into each named folder, or every top-level folder when none is given, in one
+folder's commits, newest first, leaving out commits that changed only
+`private: true` notes) into each named folder, or every top-level folder when none is given, in one
 commit per folder; a re-run with nothing new makes no commit, and a file without the
 `generated: svod-folder-digest` frontmatter marker is never overwritten.
 
@@ -678,8 +693,7 @@ cat > /tmp/svod.json <<'JSON'
     { "token": "friday-write-token", "agentId": "friday", "role": "WRITE", "name": "Friday" },
     { "token": "reader-token",        "agentId": "reader", "role": "READ_ONLY" }
   ],
-  "secretScanning": true,
-  "webViewerPath": "examples/web-viewer"
+  "secretScanning": true
 }
 JSON
 
@@ -689,7 +703,7 @@ JAVA_HOME=$(/usr/libexec/java_home -v 20) ./gradlew run --args=/tmp/svod.json
 
 # 3. it's up
 curl -s http://127.0.0.1:7517/ready                 # {"ready":true,...}
-open  http://127.0.0.1:7517/                         # the reference web viewer
+open  http://127.0.0.1:7517/                         # the built-in web viewer
 ```
 
 Write a note through the loopback API (agents do the same over MCP):
@@ -991,7 +1005,7 @@ person-authored commits) → trash listing/purge → SSRF
 guard for hosted engines (`denyPrivateRemotes`) → admin-only `GET /stats` counters.
 Full suite green;
 CI gates every change; packaged as self-contained app-images **and** GraalVM `native-image` single
-binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.45.0**
+binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.46.0**
 (versioned independently of the engine). See [`docs/adr/`](docs/adr/) (ADR-0001 through 0022) for the decision record.
 
 Deferred (documented, not hidden): encryption built into the engine. Encryption at rest is handled by host volume encryption with a key the customer holds ([ADR-0021](docs/adr/0021-encryption-at-rest.md), [paths to put on the volume](docs/security-overview.md#encryption-at-rest)).

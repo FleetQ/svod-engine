@@ -202,6 +202,13 @@ class ClaudeMemoryImportTest {
     }
 
     @Test
+    fun `review keeps a private note with unreadable frontmatter private`() {
+        val out = ClaudeMemoryImport.withReview("---\nname: a: b\nprivate: true\n---\nthe body\n")
+        assertTrue(MarkdownChunker.isPrivateNote(out), out)
+        assertTrue(!MarkdownChunker.isPrivateNote(ClaudeMemoryImport.withReview("---\nname: a: b\n---\nthe body\n")))
+    }
+
+    @Test
     fun `review leaves every odd frontmatter provisional without dropping text`() {
         fun check(input: String): ParsedDoc {
             val out = ClaudeMemoryImport.withReview(input)

@@ -146,6 +146,15 @@ class DemoScriptDocsConsistencyTest {
     }
 
     @Test
+    fun `the page says review-digest works while the engine runs`() {
+        val step2 = section(page, "2. An agent writes", PAGE)
+        assertTrue("works while the engine runs" in step2, "$PAGE step 2 must say review-digest works while the engine runs")
+        assertTrue("needs the engine stopped" !in step2, "$PAGE step 2 must not say review-digest needs the engine stopped")
+        val stale = page.lines().filter { "review-digest" in it && "engine stopped" in it }
+        assertTrue(stale.isEmpty(), "$PAGE still says review-digest needs the engine stopped: $stale")
+    }
+
+    @Test
     fun `the page shows init --demo and the seeded demo paths`() {
         val line = codeOf(page).flatMap { it.lines() }.firstOrNull { "svod-engine init" in it && "--demo" in it }
         assertNotNull(line, "$PAGE must show a `svod-engine init ... --demo` line")

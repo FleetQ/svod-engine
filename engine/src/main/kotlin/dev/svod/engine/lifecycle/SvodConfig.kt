@@ -81,7 +81,7 @@ data class SvodConfig(
     val syncIntervalSeconds: Int = 0,
     /** Optional off-site backup of every vault's canonical branch (disaster recovery). */
     val backup: BackupSettings? = null,
-    /** Optional path to the reference web viewer (examples/web-viewer); served at `/` when set. */
+    /** Optional folder with a web viewer to serve at `/` instead of the built-in one (see [webViewer]). */
     val webViewerPath: String? = null,
     /** Automatic re-sync of registered external sources (off by default; manual sync always works). */
     val sourceSync: SourceSyncSettings = SourceSyncSettings(),
@@ -111,7 +111,15 @@ data class SvodConfig(
     val users: List<UserSettings> = emptyList(),
     /** Accept an OIDC ID token from the company identity provider as an App API bearer credential (ADR-0022). Null ⇒ off. */
     val oidc: OidcSettings? = null,
+    /**
+     * The web viewer at `/`. Null = on when [localAdmin] is true, true = on, false = nothing is served
+     * at `/`, even with [webViewerPath] set.
+     */
+    val webViewer: Boolean? = null,
 ) {
+    /** Whether the built-in viewer is served when no [webViewerPath] is set. */
+    fun bundledViewerEnabled(): Boolean = webViewer ?: localAdmin
+
     /** The identity provider whose RS256 ID tokens are accepted; [jwksUri] null ⇒ discovered from [issuer]. */
     @Serializable
     data class OidcSettings(
@@ -230,6 +238,12 @@ data class SvodConfig(
          * or retire a note a person approved or declined; the call is `denied`. People are not limited.
          */
         val protectReviewed: Boolean = false,
+        /**
+         * Opt-in: a person cannot approve a memory that an agent bound to them wrote or changed
+         * (POST /api/v1/memory/review answers 403 `own_agent_proposal`). Declining and reopening are
+         * not limited. Not a security boundary.
+         */
+        val separateReviewer: Boolean = false,
     )
     /**
      * [sessionIdleMinutes]: a 2025-11-25 (session-based) MCP session with no request for this long is

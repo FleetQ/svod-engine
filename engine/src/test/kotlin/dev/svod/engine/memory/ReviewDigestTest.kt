@@ -3,6 +3,7 @@ package dev.svod.engine.memory
 import dev.svod.engine.core.Author
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.VaultFixture
+import dev.svod.engine.core.VaultReader
 import dev.svod.engine.core.WriteOutcome
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
@@ -37,6 +38,10 @@ class ReviewDigestTest {
 
     private val identify: (dev.svod.engine.core.CommitInfo) -> String? = { c -> c.agent }
 
+    /** Built from a [VaultReader] while the fixture engine stays open. */
+    private fun build(sinceEpoch: Long?, nowEpoch: Long) =
+        VaultReader.open(fx.root).use { ReviewDigest.build(it, identify, sinceEpoch, nowEpoch) }
+
     @Test
     fun `lists only queued notes with author, agent and wait`() = runBlocking {
         write("a.md", "---\nstatus: provisional\ntype: fact\n---\nbody one\n", helper)
@@ -48,7 +53,7 @@ class ReviewDigestTest {
         write("messy/sessions/s.md", "---\nstatus: provisional\n---\nsession\n", person)
 
         val now = System.currentTimeMillis() / 1000 + 5 * 86400
-        val d = ReviewDigest.build(engine, identify, null, now)
+        val d = build(null, now)
         assertEquals(2, d.pending)
         assertEquals(listOf("a.md", "b.md"), d.items.map { it.path })
         val a = d.items.first { it.path == "a.md" }
@@ -67,7 +72,7 @@ class ReviewDigestTest {
     fun `since filters the items but not the pending count`() = runBlocking {
         write("a.md", "---\nstatus: provisional\n---\nx\n", helper)
         val now = System.currentTimeMillis() / 1000 + 86400
-        val d = ReviewDigest.build(engine, identify, now + 1000, now)
+        val d = build(now + 1000, now)
         assertEquals(1, d.pending)
         assertTrue(d.items.isEmpty())
         assertEquals("a.md", d.oldestPath)
@@ -76,7 +81,7 @@ class ReviewDigestTest {
     @Test
     fun `an empty queue gives an empty digest`() = runBlocking {
         write("a.md", "plain\n", person)
-        val d = ReviewDigest.build(engine, identify, null, System.currentTimeMillis() / 1000)
+        val d = build(null, System.currentTimeMillis() / 1000)
         assertEquals(0, d.pending)
         assertNull(d.oldestWaitDays)
         assertNull(d.oldestPath)

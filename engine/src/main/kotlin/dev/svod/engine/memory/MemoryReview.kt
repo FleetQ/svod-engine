@@ -111,6 +111,8 @@ object MemoryReview {
         data class NotMemory(val path: String) : ReviewOutcome
         data class Missing(val path: String) : ReviewOutcome
         data class Superseded(val path: String, val supersededBy: String) : ReviewOutcome
+        /** [agent], bound to the reviewer, wrote or changed the note. */
+        data class OwnAgentProposal(val path: String, val agent: String) : ReviewOutcome
     }
 
     const val DEFAULT_LIMIT = 200
@@ -178,14 +180,18 @@ object MemoryReview {
 
     /**
      * Apply [action] to the memory at [path] as a frontmatter rewrite committed by [author]. Approving a
-     * procedure also revokes the live, reviewed procedure its `supersedes` names ([liveProcedure]) with
+     * procedure, or a memory marked `supersede_on_approval: true` (`remember` with `mayReplace=false`), also
+     * revokes the live, reviewed memory of the same type its `supersedes` names ([liveProcedure]) with
      * superseded_by=[path], in the same commit; declining or reopening never touches it.
+     * With [separateReviewer], approving is refused when an agent acting for [author] ever changed the note.
      */
-    suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String? = null): ReviewOutcome =
-        apply(engine, path, action, expectedRevision, author, reason, retried = false)
+    suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String? = null,
+        separateReviewer: Boolean = false,
+    ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false)
 
     private suspend fun apply(
-        engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String?, retried: Boolean,
+        engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String?,
+        separateReviewer: Boolean, retried: Boolean,
     ): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
         val doc = MarkdownChunker.parse(current.text)
@@ -193,6 +199,14 @@ object MemoryReview {
             return ReviewOutcome.NotMemory(path)
         }
         doc.supersededBy?.let { return ReviewOutcome.Superseded(path, it) }
+        // Read after the note, and the write is guarded by its revision: a commit landing in between conflicts.
+        if (separateReviewer && action == Action.APPROVE) {
+            // git trims the email it stores, so one configured with a stray space must be trimmed here too.
+            val email = author.email.trim()
+            engine.contributors(path)
+                .firstOrNull { it.agent != null && it.authorEmail.trim().equals(email, ignoreCase = true) }
+                ?.let { return ReviewOutcome.OwnAgentProposal(path, it.agent!!) }
+        }
 
         val set = linkedMapOf("status" to action.status, "reviewed_at" to java.time.Instant.now().toString(), "reviewed_by" to author.name).apply { normalizeReason(reason)?.let { put("review_reason", it) } }
         val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
@@ -201,9 +215,10 @@ object MemoryReview {
             ?: (frontmatterFences(LinkedHashMap<String, Any?>(doc.frontmatter).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
         val expected = expectedRevision ?: current.revision
 
-        // Approving a procedure version replaces the live version it names, in the same commit.
-        val live = if (action == Action.APPROVE && doc.type == FactClassifier.PROCEDURE_TYPE) {
-            liveProcedure(engine, path, supersedesOf(doc))
+        // Approving a procedure version, or a marked memory, replaces the live one it names, in the same commit.
+        val replaces = doc.type == FactClassifier.PROCEDURE_TYPE || doc.frontmatter["supersede_on_approval"] == true
+        val live = if (action == Action.APPROVE && replaces) {
+            liveProcedure(engine, path, supersedesOf(doc), doc.type)
         } else null
         if (live != null) {
             val (target, old, oldDoc) = live
@@ -214,7 +229,7 @@ object MemoryReview {
                 // Only the old version moved, not the note under review: re-read it once rather than
                 // answering with a conflict on a path the reviewer never sent.
                 is GuardedWrite.Stale -> if (w.path == target && !retried) {
-                    return apply(engine, path, action, expectedRevision, author, reason, retried = true)
+                    return apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = true)
                 } else {
                     WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
                 }
@@ -230,17 +245,17 @@ object MemoryReview {
 
     /**
      * The note named by [target] (the approved note's `supersedes`) when approving [path] should retire it:
-     * a live, reviewed procedure. Null — approval then only activates [path] — when the target is missing,
-     * is [path] itself, is not a procedure, is already retired (revoked or superseded_by), or is still
-     * `provisional`: a version no person approved is never retired by another version's approval.
+     * a live, reviewed memory of the approved note's [type]. Null — approval then only activates [path] — when
+     * the target is missing, is [path] itself, has another type, is already retired (revoked or superseded_by),
+     * or is still `provisional`: a version no person approved is never retired by another version's approval.
      */
     private suspend fun liveProcedure(
-        engine: SvodEngine, path: String, target: String?,
+        engine: SvodEngine, path: String, target: String?, type: String?,
     ): Triple<String, FileContent, ParsedDoc>? {
-        if (target == null || target == path) return null
+        if (target == null || target == path || type == null) return null
         val file = engine.read(target) ?: return null
         val d = MarkdownChunker.parse(file.text)
-        if (d.type != FactClassifier.PROCEDURE_TYPE) return null
+        if (d.type != type) return null
         if (d.status == "revoked" || d.status == "provisional" || d.supersededBy != null) return null
         return Triple(target, file, d)
     }

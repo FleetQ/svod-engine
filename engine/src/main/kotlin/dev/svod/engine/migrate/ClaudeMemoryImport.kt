@@ -70,11 +70,12 @@ object ClaudeMemoryImport {
 
         fun newHeader(): String {
             val type = BasicMemoryImport.frontmatter(text)?.let(::claudeType)
-            val header = linkedMapOf(
+            val header = linkedMapOf<String, Any?>(
                 "type" to "fact",
                 "status" to "provisional",
                 "tags" to listOfNotNull(TAG, type).distinct(),
             )
+            if (MarkdownChunker.isPrivateNote(text)) header["private"] = true
             return frontmatterFences(header) + text
         }
         if (doc.frontmatter.isEmpty()) return newHeader()

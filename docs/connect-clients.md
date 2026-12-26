@@ -32,6 +32,8 @@ add to `claude_desktop_config.json`:
 
 Claude Desktop starts local commands, so this entry runs `svod-engine stdio`, a bridge to the running engine.
 If Claude Desktop cannot find `svod-engine`, put its absolute path in `command`.
+`init` run from a release download (app-image or single binary) already prints the launcher's absolute path in
+`command`; update the entry if you move or rename the launcher.
 
 ## Cursor
 

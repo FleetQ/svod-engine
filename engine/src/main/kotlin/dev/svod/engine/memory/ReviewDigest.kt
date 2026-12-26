@@ -1,13 +1,14 @@
 package dev.svod.engine.memory
 
 import dev.svod.engine.core.CommitInfo
-import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.VaultReader
 import dev.svod.engine.index.MarkdownChunker
 
 /**
  * `svod-engine review-digest`: a read-only list of the notes waiting in the Memory review queue, each with who made its
  * latest commit, when, and how long it has waited. No note text goes into the digest, only path, type and the
- * needs-review flag. Nothing is written.
+ * needs-review flag. It reads the committed state through a [VaultReader], so it works beside a running engine.
+ * Nothing is written.
  */
 object ReviewDigest {
 
@@ -23,19 +24,19 @@ object ReviewDigest {
 
     data class Digest(val pending: Int, val items: List<Item>, val oldestWaitDays: Long?, val oldestPath: String?)
 
-    suspend fun build(
-        engine: SvodEngine,
+    fun build(
+        vault: VaultReader,
         identify: (CommitInfo) -> String?,
         sinceEpoch: Long?,
         nowEpoch: Long,
     ): Digest {
         val all = ArrayList<Item>()
-        // readAllNotes already skips dot-directories (.trash/, .svod/) and dot-files.
-        for ((path, text) in engine.readAllNotes()) {
-            if (path.startsWith(SESSIONS_PREFIX)) continue
+        // forEachNote already skips dot-directories (.trash/, .svod/) and dot-files.
+        vault.forEachNote note@{ path, text ->
+            if (path.startsWith(SESSIONS_PREFIX)) return@note
             val doc = MarkdownChunker.parse(text)
-            if (!VaultLint.awaitsReview(doc, nowEpoch)) continue
-            val c = engine.history(path, 1).firstOrNull() ?: continue
+            if (!VaultLint.awaitsReview(doc, nowEpoch)) return@note
+            val c = vault.lastCommit(path) ?: return@note
             all += Item(
                 path = path,
                 type = doc.type,

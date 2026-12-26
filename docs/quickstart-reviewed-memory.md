@@ -11,7 +11,7 @@ procedure memories stored as `provisional`. They wait in the review queue until 
 You need the `svod-engine` binary. Either download a release (see [Download & install](../README.md#download--install))
 or build it from source (see [Quickstart](../README.md#quickstart)).
 
-You also need a checkout of this repository. The reference web viewer lives in its `examples/web-viewer` folder.
+The web viewer is built into the engine, so you need nothing else.
 
 ## 1. Create a vault
 
@@ -34,8 +34,7 @@ This also seeds a few linked sample notes, one note waiting in Memory review and
 
 ## 2. Turn on review for one agent
 
-Open `~/svod/config.json`. Add `"requireReview": true` to the agent's entry. Add a top-level `webViewerPath` that
-points to the viewer folder of your checkout. Leave the other keys as they are.
+Open `~/svod/config.json`. Add `"requireReview": true` to the agent's entry. Leave the other keys as they are.
 
 ```json
 {
@@ -47,8 +46,7 @@ points to the viewer folder of your checkout. Leave the other keys as they are.
       "name": "My agent",
       "requireReview": true
     }
-  ],
-  "webViewerPath": "/path/to/your/checkout/examples/web-viewer"
+  ]
 }
 ```
 
@@ -63,7 +61,7 @@ To check the setup first, run `svod-engine doctor ~/svod/config.json`. Then star
 svod-engine ~/svod/config.json
 ```
 
-Open <http://127.0.0.1:7517/>. That is the reference web viewer.
+Open <http://127.0.0.1:7517/>. That is the built-in web viewer, where you review memories.
 
 ## 4. Connect a client
 
