@@ -3,6 +3,13 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased
+
+### Added
+
+- The web viewer's search says how many matching notes are hidden (revoked, superseded, expired or provisional) and
+  why, with a "Show hidden" button that repeats the search with them included.
+
 ## v1.39.2 — 2026-12-25 (App API contract 0.45.0, unchanged)
 
 Private note names stay out of generated logs, and three small defects are fixed.
