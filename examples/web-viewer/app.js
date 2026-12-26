@@ -27,10 +27,25 @@
   let apiKey = sessionStorage.getItem(keyStoreKey()) || "";
   keyEl.value = apiKey;
 
+  // The vault every per-vault request goes to; "" leaves the engine to use its default.
+  let vaultId = "";
+  let vaults = []; // the listed vaults the caller can read; empty when unknown
+  const vaultStoreKey = () => "svod.vault:" + base;
+
   // fetch() with the key, when there is one. A keyless request is the local engine's own UI.
-  function api(url, opts = {}) {
+  function send(url, opts = {}) {
     if (!apiKey) return fetch(url, opts);
     return fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + apiKey } });
+  }
+
+  function withVault(url) {
+    if (!vaultId) return url;
+    return url + (url.includes("?") ? "&" : "?") + "vault=" + encodeURIComponent(vaultId);
+  }
+
+  // A request against the chosen vault.
+  function api(url, opts = {}) {
+    return send(withVault(url), opts);
   }
 
   let ws = null;
@@ -210,8 +225,8 @@
   // so an edit made while the user was reading the diff is a 409, never silently overwritten.
   let revertTarget = null;
   async function showRevert(seq, path, commit) {
-    const engine = base;
-    const current = () => seq === diffSeq && base === engine;
+    const engine = base, vault = vaultId;
+    const current = () => seq === diffSeq && base === engine && vaultId === vault;
     if (!current()) return;
     let expectedRevision = null;
     try {
@@ -222,7 +237,7 @@
       return;
     }
     if (!current()) return;
-    revertTarget = { engine, path, commit, expectedRevision };
+    revertTarget = { engine, vault, path, commit, expectedRevision };
     $("revertBtn").hidden = false;
   }
   // Hidden (and its target dropped) whenever another diff opens, a diff fails, or the engine changes,
@@ -232,8 +247,8 @@
     $("revertBtn").hidden = true;
   }
   $("revertBtn").addEventListener("click", async () => {
-    if (!revertTarget || revertTarget.engine !== base) return;
-    const { engine, path, commit, expectedRevision } = revertTarget;
+    if (!revertTarget || revertTarget.engine !== base || revertTarget.vault !== vaultId) return;
+    const { engine, vault, path, commit, expectedRevision } = revertTarget;
     const btn = $("revertBtn");
     btn.disabled = true;
     try {
@@ -242,7 +257,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path, revision: commit, expectedRevision }),
       });
-      if (base !== engine) return;
+      if (base !== engine || vaultId !== vault) return;
       if (r.ok) {
         hideRevert(); // the live revision it was armed with is gone; reopen the diff to restore again
         $("diffPath").textContent = `${path} restored to the version at ${commit.slice(0, 8)}`;
@@ -256,9 +271,12 @@
       } else if (r.status === 404) {
         $("diffPath").textContent = "That version is not available.";
       } else {
-        $("diffPath").textContent = await errorText(r, "restore failed");
+        const msg = await errorText(r, "restore failed");
+        if (base !== engine || vaultId !== vault) return;
+        $("diffPath").textContent = msg;
       }
     } catch (err) {
+      if (base !== engine || vaultId !== vault) return;
       $("diffPath").textContent = "restore failed: " + err;
     } finally {
       btn.disabled = false;
@@ -532,13 +550,13 @@
       }
       if (!r.ok) {
         const msg = await errorText(r, "review list failed");
-        if (seq === reviewSeq) { reviewMsg.textContent = msg; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; document.title = reviewTitle(0); }
+        if (seq === reviewSeq) { reviewMsg.textContent = msg; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; document.title = reviewTitle(0); setVaultCount(vaultId, null); }
         return;
       }
       const j = await r.json();
       if (seq === reviewSeq) renderReview(j);
     } catch (err) {
-      if (seq === reviewSeq) { reviewMsg.textContent = "review list failed: " + err; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; document.title = reviewTitle(0); }
+      if (seq === reviewSeq) { reviewMsg.textContent = "review list failed: " + err; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; document.title = reviewTitle(0); setVaultCount(vaultId, null); }
     }
   }
 
@@ -564,6 +582,8 @@
     $("reviewCount").textContent =
       `${total} waiting` + (total > items.length ? ` · showing ${items.length}` : "");
     document.title = reviewTitle(total);
+    countSeqs.delete(vaultId); // a count request still in flight is older than this list
+    setVaultCount(vaultId, total);
     $("jumpReviewCount").textContent = total ? String(total) : "";
     reviewList.removeAttribute("aria-busy");
     const view = reviewView();
@@ -1202,13 +1222,17 @@
     syncReviewBulk();
     reviewMsg.textContent = `${action} ${path}…`;
     let ok = false;
+    const engine = base, vault = vaultId;
     try {
       const r = await postReview(path, action, revision, reason);
+      // The engine or vault was switched mid-request: this answer belongs to the previous one.
+      if (base !== engine || vaultId !== vault) return;
       // Decided or changed: untick it here, so the reload keeps this action's message.
       if (r.ok || r.status === 409) reviewSelected.delete(path);
       if (r.ok) {
         reviewReasons.delete(path);
         const j = await r.json();
+        if (base !== engine || vaultId !== vault) return;
         if (openReview === path) closeReviewRow();
         if (action === "reopen") reviewed.delete(path);
         else reviewed.set(path, { item: item || { path, title: path }, status: j.status, revision: j.revision });
@@ -1218,6 +1242,7 @@
       } else if (r.status === 409) {
         let j = null;
         try { j = await r.json(); } catch (_) {}
+        if (base !== engine || vaultId !== vault) return;
         reviewed.delete(path);
         reviewMsg.textContent = j && j.error === "superseded" && j.message
           ? j.message
@@ -1225,18 +1250,23 @@
       } else if (r.status === 401 || r.status === 403) {
         let j = null;
         if (r.status === 403) { try { j = await r.json(); } catch (_) {} }
+        if (base !== engine || vaultId !== vault) return;
         reviewMsg.textContent = j && j.error === "own_agent_proposal" && j.message
           ? j.message
           : "This engine needs a writer or admin to review memories.";
       } else {
-        reviewMsg.textContent = await errorText(r, `${action} failed`);
+        const msg = await errorText(r, `${action} failed`);
+        if (base !== engine || vaultId !== vault) return;
+        reviewMsg.textContent = msg;
       }
     } catch (err) {
+      if (base !== engine || vaultId !== vault) return;
       reviewMsg.textContent = `${action} failed: ${err}`;
     }
     reviewBusy.delete(path);
     syncReviewBulk();
     await loadReview();
+    if (base !== engine || vaultId !== vault) return;
     // A failed list reload redraws nothing: unlock the editor here.
     const drawn = reviewRowFor(path);
     if (drawn) syncReviewButtons(drawn);
@@ -1267,7 +1297,7 @@
       const row = reviewRowFor(path);
       if (row) syncReviewButtons(row);
     };
-    const engine = base;
+    const engine = base, vault = vaultId;
     reviewBusy.add(path);
     sync();
     reviewMsg.textContent = `saving ${path}…`;
@@ -1291,11 +1321,12 @@
     } catch (err) {
       failure = `save failed: ${err}`;
     }
+    // The engine or vault was switched mid-request: never approve on the new one.
+    if (base !== engine || vaultId !== vault) return;
     reviewBusy.delete(path);
-    // The engine was switched mid-request: never approve on the new one.
-    if (base !== engine) return;
     if (saved === null) {
       await loadReview();
+      if (base !== engine || vaultId !== vault) return;
       sync();
       reviewMsg.textContent = failure;
       return;
@@ -1305,7 +1336,9 @@
     reviewSelected.delete(path);
     // Closed first, so the reload does not report the reviewer's own save as a change under them.
     if (openReview === path) closeReviewRow();
-    if (!await act(path, "approve", saved, item, reviewReasons.get(path))) {
+    const approved = await act(path, "approve", saved, item, reviewReasons.get(path));
+    if (base !== engine || vaultId !== vault) return;
+    if (!approved) {
       reviewMsg.textContent = "Your correction is saved but not approved: " + reviewMsg.textContent;
     }
   }
@@ -1570,20 +1603,25 @@
     const body = { path, resolution };
     if (resolution === "content") body.content = content;
     if (ack) body.acknowledgeSecrets = true;
+    const engine = base, vault = vaultId;
     try {
       const r = await api(`${base}/api/v1/conflicts/resolve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
+      // The engine or vault was switched mid-request: never retry or report on the new one.
+      if (base !== engine || vaultId !== vault) return;
       if (r.ok) {
         const j = await r.json();
+        if (base !== engine || vaultId !== vault) return;
         conflictDrafts.delete(path);
         if (openConflict === path) openConflict = null;
         conflictMsg.textContent = `${path} resolved (${resolution}) · ${j.remainingConflicts} left`;
       } else if (r.status === 422) {
         let j = null;
         try { j = await r.json(); } catch (_) {}
+        if (base !== engine || vaultId !== vault) return;
         const msg = (j && j.message) || `${resolution} failed (422)`;
         conflictMsg.textContent = msg;
         if (j && j.error === "secrets_detected" && !ack &&
@@ -1598,9 +1636,12 @@
       } else if (r.status === 401 || r.status === 403) {
         conflictMsg.textContent = "This engine needs a writer or admin to resolve conflicts.";
       } else {
-        conflictMsg.textContent = await errorText(r, `${resolution} failed`);
+        const msg = await errorText(r, `${resolution} failed`);
+        if (base !== engine || vaultId !== vault) return;
+        conflictMsg.textContent = msg;
       }
     } catch (err) {
+      if (base !== engine || vaultId !== vault) return;
       conflictMsg.textContent = `${resolution} failed: ${err}`;
     }
     conflictBusy.delete(path);
@@ -1709,7 +1750,7 @@
     (row ? row.querySelectorAll("button") : []).forEach((b) => { b.disabled = true; });
     trashBusy.add(trashPath);
     trashMsg.textContent = `restoring ${to || trashPath}…`;
-    const engine = base;
+    const engine = base, vault = vaultId;
     try {
       // Send `to`: a delete whose trash name was taken got a unique one, so the default could differ.
       const r = await api(`${engine}/api/v1/file/restore`, {
@@ -1717,11 +1758,12 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(to ? { trashPath, to } : { trashPath }),
       });
+      // The engine or vault was switched mid-request: this answer belongs to the previous one's pane.
+      if (base !== engine || vaultId !== vault) return;
       trashBusy.delete(trashPath);
-      // The engine was switched mid-request: this answer belongs to the previous one's pane.
-      if (base !== engine) return;
       if (r.ok) {
         const j = await r.json();
+        if (base !== engine || vaultId !== vault) return;
         trashMsg.textContent = `${j.path} restored`;
       } else if (r.status === 409) {
         trashMsg.textContent = `a note already exists at ${to || trashPath.replace(/^\.trash\//, "")}; move or rename it first, then restore`;
@@ -1730,11 +1772,13 @@
       } else if (r.status === 401 || r.status === 403) {
         trashMsg.textContent = "This engine needs a writer or admin to restore notes.";
       } else {
-        trashMsg.textContent = await errorText(r, "restore failed");
+        const msg = await errorText(r, "restore failed");
+        if (base !== engine || vaultId !== vault) return;
+        trashMsg.textContent = msg;
       }
     } catch (err) {
+      if (base !== engine || vaultId !== vault) return;
       trashBusy.delete(trashPath);
-      if (base !== engine) return;
       trashMsg.textContent = "restore failed: " + err;
     }
     await loadTrash();
@@ -1886,6 +1930,11 @@
 
   function onEvent(ev) {
     const tool = (ev.data || {}).tool;
+    // The socket carries every readable vault: another one's event only updates its waiting count.
+    if (ev.data?.vault && vaultId && ev.data.vault !== vaultId) {
+      if (ev.type === "index.updated" || tool === "memory.review" || tool === "remember") scheduleVaultCount(ev.data.vault);
+      return;
+    }
     switch (ev.type) {
       case "agent.activity":
       case "conflict":
@@ -1914,10 +1963,12 @@
   }
 
   async function refreshIndexInfo() {
+    const engine = base, vault = vaultId;
     try {
       const r = await api(`${base}/api/v1/index/status`);
       if (r.ok) {
         const j = await r.json();
+        if (base !== engine || vaultId !== vault) return;
         $("indexInfo").textContent = `${j.docCount} chunks indexed · ${j.model}`;
       }
     } catch (_) {}
@@ -1936,6 +1987,198 @@
     clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(connect, 1500);
   }
+
+  // ── vaults ────────────────────────────────────────────────────────────
+  const vaultCounts = new Map(); // id → memories waiting for review
+  const countSeqs = new Map(); // id → its latest count request
+  const countTimers = new Map(); // id → a scheduled count refresh
+  let countSeq = 0;
+  let vaultSeq = 0;
+  const diffPlaceholder = $("diff").innerHTML;
+
+  // Fetch the vault list and settle which vault to use. false: stop connecting (locked, or superseded).
+  async function loadVaults() {
+    const seq = ++vaultSeq;
+    let listed = null;
+    try {
+      const r = await send(`${base}/api/v1/vaults`, { cache: "no-store" });
+      if (seq !== vaultSeq) return false;
+      if (r.status === 401) { showLocked(); return false; }
+      if (r.ok) listed = (await r.json()).vaults || [];
+    } catch (_) {}
+    if (seq !== vaultSeq) return false;
+    // No list: keep the current vault. An older engine offers no choice, but a failed refresh must not
+    // take away a picker that already names the vault on screen.
+    if (!listed) {
+      if (!vaults.some((v) => v.id === vaultId)) hideVaultPicker();
+      return true;
+    }
+    const has = (id) => listed.some((v) => v.id === id);
+    // While no vault is named, requests go to the default one: work typed there keeps us on it.
+    const defaultId = listed.find((v) => v.default)?.id;
+    const current = vaultId || (hasUnsavedWork() ? defaultId : "");
+    const next = [current, sessionStorage.getItem(vaultStoreKey()), defaultId]
+      .find((id) => id && has(id)) || listed[0]?.id || "";
+    const changed = next !== vaultId;
+    if (changed) {
+      // Naming the default vault stays in the same vault, so typed work is still valid there.
+      const sameVault = !vaultId && next === defaultId;
+      resetVaultState(sameVault);
+      if (!sameVault) showLoading();
+    }
+    vaults = listed;
+    vaultId = next;
+    drawVaultPicker();
+    // A search sent before the vault was settled may have asked another one.
+    if (changed && currentSearch) runSearch(null, true);
+    return true;
+  }
+
+  function hideVaultPicker() {
+    vaults = [];
+    vaultCounts.clear();
+    countSeqs.clear();
+    for (const t of countTimers.values()) clearTimeout(t);
+    countTimers.clear();
+    $("vaultPicker").hidden = true;
+    document.documentElement.classList.remove("multi-vault");
+  }
+
+  // Vault names are set through textContent only.
+  function drawVaultPicker() {
+    const picker = $("vaultPicker");
+    // Keep the options when the ids are the same, so an open picker is not rebuilt.
+    if (JSON.stringify([...picker.options].map((o) => o.value)) !== JSON.stringify(vaults.map((v) => v.id))) {
+      picker.replaceChildren(...vaults.map((v) => {
+        const o = document.createElement("option");
+        o.value = v.id;
+        return o;
+      }));
+    }
+    labelVaultPicker();
+    picker.value = vaultId;
+    const many = vaults.length > 1;
+    picker.hidden = !many;
+    document.documentElement.classList.toggle("multi-vault", many);
+  }
+
+  function labelVaultPicker() {
+    for (const o of $("vaultPicker").options) {
+      const v = vaults.find((x) => x.id === o.value);
+      if (!v) continue;
+      const name = v.name || v.id;
+      const twin = vaults.some((x) => x.id !== v.id && (x.name || x.id) === name);
+      const n = vaultCounts.get(v.id);
+      o.textContent = name + (twin ? ` (${v.id})` : "") + (n > 0 ? ` · ${n} waiting` : "");
+    }
+  }
+
+  function setVaultCount(id, n) {
+    if (typeof n === "number") vaultCounts.set(id, n);
+    else vaultCounts.delete(id);
+    labelVaultPicker();
+  }
+
+  async function loadVaultCount(id) {
+    const seq = ++countSeq;
+    countSeqs.set(id, seq);
+    let total = null;
+    try {
+      const r = await send(`${base}/api/v1/memory/review?limit=1&vault=${encodeURIComponent(id)}`, { cache: "no-store" });
+      if (r.ok) total = (await r.json()).total;
+    } catch (_) {}
+    if (countSeqs.get(id) === seq) setVaultCount(id, total);
+  }
+
+  // The current vault's count comes from its review list.
+  function loadVaultCounts() {
+    if (vaults.length < 2) return;
+    for (const v of vaults) if (v.id !== vaultId) loadVaultCount(v.id);
+  }
+
+  function scheduleVaultCount(id) {
+    if (vaults.length < 2 || !vaults.some((v) => v.id === id)) return;
+    clearTimeout(countTimers.get(id));
+    countTimers.set(id, setTimeout(() => { countTimers.delete(id); loadVaultCount(id); }, 2000));
+  }
+
+  // Drop everything that belongs to the vault (or engine) being left. The lists themselves are
+  // emptied by showLoading(), which also abandons a running batch. `keepDrafts` is for the same vault
+  // getting its name: replies still in flight are dropped, typed work is not.
+  function resetVaultState(keepDrafts = false) {
+    reviewed.clear();
+    reviewBusy.clear();
+    conflictBusy.clear();
+    trashBusy.clear();
+    if (!keepDrafts) {
+      reviewEdits.clear();
+      conflictDrafts.clear();
+      openConflict = null;
+    }
+    reviewMsg.textContent = "";
+    conflictMsg.textContent = "";
+    trashMsg.textContent = "";
+    auditMsg.textContent = "";
+    hideRevert();
+    // Replies still in flight for the note, diff and search must not draw.
+    noteSeq++;
+    diffSeq++;
+    searchSeq++;
+    $("note").classList.add("hidden");
+    $("notePath").textContent = "";
+    $("noteMeta").textContent = "";
+    $("noteContent").textContent = "";
+    $("noteContent").setAttribute("aria-label", "Note content");
+    $("noteContent").removeAttribute("aria-busy");
+    $("noteHistory").innerHTML = "";
+    $("diff").innerHTML = diffPlaceholder;
+    $("diff").setAttribute("aria-label", "Diff");
+    $("diff").removeAttribute("aria-busy");
+    $("diffPath").textContent = "";
+    for (const back of Object.values(backFor)) {
+      back.row = null;
+      $(back.btn).hidden = true;
+    }
+    showHidden = false;
+    searchResults.innerHTML = "";
+    searchStatus.textContent = "";
+    $("indexInfo").textContent = "";
+    feed.replaceChildren();
+    shownCommits.clear();
+    if (feedEmpty) {
+      feedEmpty.textContent = feedWatching;
+      feed.append(feedEmpty);
+    }
+  }
+
+  function hasUnsavedWork() {
+    return bulkRunning || conflictDrafts.size > 0 ||
+      [...reviewEdits.values()].some((e) => e.text !== null) ||
+      [...reviewReasons.values()].some((t) => t.trim());
+  }
+
+  $("vaultPicker").addEventListener("change", () => {
+    const picker = $("vaultPicker");
+    if (picker.value === vaultId) return;
+    if (hasUnsavedWork() && !window.confirm(
+      "Switch vaults? Unsaved corrections, merges and typed reasons are discarded, and a running batch stops.")) {
+      picker.value = vaultId;
+      return;
+    }
+    vaultId = picker.value;
+    sessionStorage.setItem(vaultStoreKey(), vaultId);
+    resetVaultState();
+    showLoading();
+    // Offline, the next connect() loads. The socket stays: it already carries every readable vault.
+    if (!wasOnline) return;
+    refreshIndexInfo();
+    loadReview();
+    loadConflicts();
+    loadTrash();
+    loadAudit(false);
+    loadVaultCounts();
+    if (currentSearch) runSearch(null, true);
+  });
 
   // ── locked / loading placeholders ─────────────────────────────────────
   // A pane must never claim "nothing here" when it could not load: a 401 shows that a key is needed.
@@ -2006,6 +2249,7 @@
     // Every 401 path lands here, so the pill never says "connected" over a locked pane.
     statusEl.textContent = apiKey ? "key rejected" : "API key needed";
     statusEl.className = "status off";
+    hideVaultPicker();
     resetLists();
     for (const list of [reviewList, conflictList, trashList, auditList]) {
       list.removeAttribute("aria-busy");
@@ -2026,27 +2270,40 @@
     if (feedEmpty && feedEmpty.isConnected) feedEmpty.textContent = feedWatching;
   }
 
+  // Only the latest connect() goes on: an engine or key change must not leave two sockets.
+  let connectSeq = 0;
   async function connect() {
+    const seq = ++connectSeq;
+    vaultSeq++; // a vault list still in flight is for the previous engine or key
     try {
       const r = await fetch(`${base}/ready`, { cache: "no-store" });
+      if (seq !== connectSeq) return;
       if (!r.ok) throw new Error("not ready");
       setConnected(true);
       // /ready is open; this one says whether the engine accepts us. Without a key the socket
       // would only be refused and retried every 1.5 s.
       const probe = await api(`${base}/api/v1/index/status`, { cache: "no-store" });
+      if (seq !== connectSeq) return;
       if (probe.status === 401) {
         showLocked();
         return;
       }
       // A reconnect that is now accepted must not leave the feed saying a key is needed.
       if (feedEmpty && feedEmpty.isConnected) feedEmpty.textContent = feedWatching;
+      const usable = await loadVaults();
+      if (seq !== connectSeq || !usable) return;
       refreshIndexInfo();
       loadReview();
       loadConflicts();
       loadAudit(false);
       loadTrash();
+      loadVaultCounts();
+      // An empty status means a vault or engine switch cleared the search and nothing has repeated it
+      // yet: the switch was made offline, or this engine lists no vaults.
+      if (currentSearch && !searchStatus.textContent) runSearch(null, true);
       connectWs();
     } catch (e) {
+      if (seq !== connectSeq) return;
       setConnected(false);
       scheduleReconnect();
     }
@@ -2061,15 +2318,10 @@
     localStorage.setItem(endpointKey, base);
     apiKey = sessionStorage.getItem(keyStoreKey()) || "";
     keyEl.value = apiKey;
-    reviewed.clear(); // acted-on rows belong to the previous engine
+    vaultId = ""; // the new engine's vaults are not known yet
+    hideVaultPicker();
     hideRevert(); // the shown version belongs to the previous engine
-    reviewMsg.textContent = "";
-    conflictMsg.textContent = ""; // the open merge editor and its draft belong to the previous engine
-    openConflict = null;
-    conflictDrafts.clear();
-    reviewEdits.clear();
-    trashMsg.textContent = "";
-    auditMsg.textContent = "";
+    resetVaultState(); // so do acted-on rows, drafts, messages and whatever is open
     // Its rows too: a resolve clicked on one would be sent to the new engine. A list request still
     // in flight to the old engine must not draw them back.
     showLoading();
@@ -2084,12 +2336,13 @@
     else sessionStorage.removeItem(keyStoreKey());
     clearTimeout(reconnectTimer);
     if (ws) try { ws.onclose = null; ws.close(); } catch (_) {}
+    hideVaultPicker(); // the listed vaults are those the previous key can read
     showLoading();
     connect();
   });
   $("retry").addEventListener("click", connect);
   $("searchForm").addEventListener("submit", runSearch);
-  $("reviewRefresh").addEventListener("click", () => { reviewMsg.textContent = ""; loadReview(); });
+  $("reviewRefresh").addEventListener("click", () => { reviewMsg.textContent = ""; loadReview(); loadVaultCounts(); });
   $("conflictRefresh").addEventListener("click", () => { conflictMsg.textContent = ""; loadConflicts(); });
   $("trashRefresh").addEventListener("click", () => { trashMsg.textContent = ""; loadTrash(); });
   $("searchMode").addEventListener("change", () => {

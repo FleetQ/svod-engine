@@ -111,6 +111,15 @@ class WebViewerTouchTargetsTest {
     }
 
     @Test
+    fun `the vault picker gets a 44px tap target on touch screens`() {
+        val (_, block, end) = touchBlock(css())
+        val picker = rule(block, ".vault-picker")
+        assertTrue(picker.contains("min-height: 44px"), "the vault picker is at least 44px tall")
+        assertTrue(picker.contains("font-size: 16px"), "16px stops iOS Safari zooming in on focus")
+        assertTrue(css().substring(end + 1).isBlank(), "the touch block stays the last rule")
+    }
+
+    @Test
     fun `the desktop layout is unchanged`() {
         val css = css().replace("\r\n", "\n") // a CRLF checkout must not hide the multi-line merge-edit rule
         val (_, block, end) = touchBlock(css)

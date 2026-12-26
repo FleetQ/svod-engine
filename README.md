@@ -457,7 +457,9 @@ versioned single source of truth for every client — currently **0.46.0**):
   `sync/now` · `backup/now` · `settings/backup` · `maintenance/reindex`
 - **Import & external sources:** `import` · `sources` (GET/POST) · `sources/{id}` (PATCH/DELETE) ·
   `sources/{id}/sync` · `sources/{id}/resolve` · `sources/sync`
-- **Multi-vault:** `vaults` · `vaults/{id}`; every per-vault route takes `?vault=<id>`
+- **Multi-vault:** `vaults` · `vaults/{id}`; every per-vault route takes `?vault=<id>`. The reference web
+  viewer shows a vault picker with waiting counts when the caller can read more than one vault; search, history,
+  review, conflicts, trash and audit follow the choice
 - **Live + metrics:** `events` (WebSocket) · `/api/v1/metrics` (JSON) · **`/metrics`** (Prometheus
   text exposition, for scrapers — at the root, outside the versioned contract)
   — incl. `svod_conflicts`, `svod_sync_held_seconds` / `svod_sync_out_of_sync_seconds` per synced
@@ -525,7 +527,8 @@ Verify it's up (any OS): `curl http://127.0.0.1:7517/ready` → `{"ready":true,.
 
 The viewer is on when `localAdmin` is `true` (the default). A shared engine (`localAdmin: false`) serves it only with
 `"webViewer": true` or a `webViewerPath`. `"webViewer": false` turns it off. `webViewerPath` serves your own folder
-instead of the built-in files.
+instead of the built-in files. When you can read more than one vault, the viewer shows a vault picker with the number of
+memories waiting in each; search, history, review, conflicts, trash and audit follow the choice.
 
 #### Run it as a background service (always-on)
 
