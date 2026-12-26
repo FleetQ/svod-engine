@@ -25,4 +25,4 @@ Use this page when an agent token has leaked or an agent is writing things it sh
 - Writes outside the default vault: `agent-report` and `undo-agent` do not look at other vaults.
 - Text already copied out by clients or present in git clones. Purged text stays in git history; see [Deletion and retention](security-overview.md#deletion-and-retention).
 - Person App API keys have no expiry; rotate them by hand.
-- SSO and SCIM deprovisioning: there is none.
+- There is no SCIM deprovisioning. OIDC sign-in covers people on the App API only, so disabling an account in the identity provider does not revoke an agent token or a personal key.

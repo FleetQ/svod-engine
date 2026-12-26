@@ -24,4 +24,4 @@ A checklist for when a person or an agent leaves a Svod instance: cut access, se
 - Writes outside the default vault: `agent-report` and `undo-agent` do not look there.
 - Notes already copied out by clients, or into git clones and remotes. Purged text stays in git history; see [Deletion and retention](security-overview.md#deletion-and-retention).
 - Person App API keys have no expiry: they stop only when you delete the person.
-- SSO or SCIM deprovisioning: Svod has none, so remove the person in your identity provider yourself.
+- Svod has no SCIM, so removing a person in your identity provider does not remove them from Svod. With OIDC sign-in configured, still delete the person in Svod as in step 1: until then their personal key keeps working and an ID token already issued is accepted until it expires. Also remove them in the identity provider yourself.
