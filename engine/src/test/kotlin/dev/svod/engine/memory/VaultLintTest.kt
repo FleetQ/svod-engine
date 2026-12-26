@@ -656,6 +656,39 @@ class VaultLintTest {
     }
 
     @Test
+    fun `a rename to any name the engine accepts does not approve agent text`() = runBlocking {
+        val names = listOf("C# notes", "a|b", "x [draft]", "y]] z", "[[w", "two\nlines")
+        for ((i, name) in names.withIndex()) {
+            write("foo$i.md", note("type: fact\n", "linked $i"))
+            approvedText("rules/a$i.md")
+            edit(bot, "rules/a$i.md", body = "agent text $i, see [[foo$i#Setup|the setup]] and [[foo$i]], then stop")
+            rename("foo$i.md", "$name.md", person)
+            val text = engine.read("rules/a$i.md")!!.text
+            assertTrue("see [[$name#Setup|the setup]] and [[$name]], then stop" in text, text)
+        }
+        val flagged = names.indices.map { Finding(Kind.UNAPPROVED, "rules/a$it.md", changedAfter) }
+        assertEquals(flagged, unapproved())
+    }
+
+    @Test
+    fun `a person editing the text around a link counts, changing only a link target does not`() = runBlocking {
+        approvedText("rules/a.md")
+        edit(bot, "rules/a.md", body = "agent text, see [[foo]] first")
+        val flagged = listOf(Finding(Kind.UNAPPROVED, "rules/a.md", changedAfter))
+        edit(person, "rules/a.md", body = "agent text, see [[bar]] first")
+        assertEquals(flagged, unapproved())
+        edit(person, "rules/a.md", body = "corrected text, see [[bar]] first")
+        assertEquals(emptyList(), unapproved())
+
+        // A person approving by hand and changing a link in the same commit is still an approval.
+        provisional("rules/b.md", "other text, see [[foo]]")
+        val byHand = engine.read("rules/b.md")!!.text.replace("[[foo]]", "[[bar]]")
+            .replace("status: provisional", "status: active\nreviewed_at: 2026-01-01T00:00:00Z")
+        writeAs(person, "rules/b.md", byHand)
+        assertEquals(emptyList(), unapproved())
+    }
+
+    @Test
     fun `a person renaming a linked note keeps an approval, an agent renaming it does not`() = runBlocking {
         write("foo.md", note("type: fact\n", "linked"))
         provisional("rules/a.md", "approved text, see [[foo]]")

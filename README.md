@@ -678,7 +678,8 @@ because the note was moved or created with the review fields; the approval had e
 a person put the approved state back); or the text changed after approval, not by a person.
 A moved note, and a sync merge that changes the text, need a new approval. An agent putting back an earlier text that a
 person approved or wrote under the same approval is not reported. Renaming a note rewrites the links to it in other
-notes: when a person does it, that does not approve the text around the link; when an agent does it, an approved note
+notes, in other vaults too: a person's commit that changes only link targets does not approve the text around them;
+when an agent renames a note, an approved note
 with such a link is reported until it is approved again. Opt-in `memory.protectReviewed` stops
 agents from editing reviewed notes in the first place. A folder that is not in the vault, `messy/`, a dot-folder or a
 shallow vault clone exits 2, so a mistyped folder never passes as clean. With `--json` the summary adds `unapproved`

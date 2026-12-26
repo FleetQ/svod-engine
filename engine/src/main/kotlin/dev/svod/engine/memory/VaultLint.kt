@@ -226,18 +226,18 @@ object VaultLint {
         if (!byPerson(commits[restored], agentEmails)) return "approval had ended and was restored, not by a person"
         // A person must have written the text and made it active under this approval: text a person wrote while the note
         // was revoked, or under a review that declined it, is not approved.
-        // The oldest commit with the current body. When a person's move of another note only rewrote links in it, that
-        // person did not write or read the text, so the search goes on with the body the note had before that move.
+        // The oldest commit with the current body. When a person's commit changed only link targets in it, as moving
+        // another note does (here or in another vault, where the commit reads like any write), that person need not
+        // have read the text, so the search goes on with the body before it. The approval itself always counts.
         suspend fun source(accept: (ParsedDoc?) -> Boolean): String? {
             var body = doc.body
             var candidates = since
             while (true) {
                 val i = candidates.indexOfFirst { (_, v) -> v?.body == body && accept(v) }
                 val commit = candidates.getOrNull(i)?.first ?: return null
-                val c = commits[commit]
-                if (!byPerson(c, agentEmails) || c?.message?.let(MOVE_MESSAGE::containsMatchIn) != true) return commit
+                if (commit == approval || !byPerson(commits[commit], agentEmails)) return commit
                 val before = engine.getRevision(path, "$commit^")?.let { MarkdownChunker.parse(it.text).body }
-                if (before == null || before == body || maskLinks(before) != maskLinks(body)) return commit
+                if (before == null || before == body || !onlyLinkTargetsDiffer(before, body)) return commit
                 body = before
                 candidates = candidates.take(i)
             }
@@ -251,12 +251,32 @@ object VaultLint {
         return null
     }
 
-    /** How the engine's commits that move a note, and rewrite the links to it in other notes, begin. */
-    private val MOVE_MESSAGE = Regex("^move(-out)?: ")
-    private val LINK_TARGET = Regex("""\[\[[^\[\]#|]+([^\[\]]*)]]""")
+    private val LINK_TARGET = Regex("""\[\[([^\[\]#|]+)[^\[\]]*]]""")
 
-    /** [body] with every wikilink target blanked, `#heading` and `|alias` kept: equal when only targets differ. */
-    private fun maskLinks(body: String): String = LINK_TARGET.replace(body) { "[[" + it.groupValues[1] + "]]" }
+    /**
+     * Whether [after] is [before] with other wikilink targets: the text between the targets, `#heading` and `|alias`
+     * included, is all there in order. The links of [after] are not parsed, because a new note name may hold `#`, `|`,
+     * `[` or `]`; so an edit that reads like such a name counts as a link change too, the side that reports more.
+     */
+    private fun onlyLinkTargetsDiffer(before: String, after: String): Boolean {
+        val between = ArrayList<String>()
+        var end = 0
+        for (m in LINK_TARGET.findAll(before)) {
+            val target = m.groups[1]!!.range
+            between += before.substring(end, target.first)
+            end = target.last + 1
+        }
+        val tail = before.substring(end)
+        if (between.isEmpty()) return before == after
+        if (!after.startsWith(between.first())) return false
+        var at = between.first().length
+        for (text in between.drop(1)) {
+            val i = after.indexOf(text, at)
+            if (i < 0) return false
+            at = i + text.length
+        }
+        return after.length - tail.length >= at && after.endsWith(tail)
+    }
 
     /** No `Svod-Agent` trailer and an author email that is neither an agent's nor the engine's own. */
     private fun byPerson(c: ChangeEntry?, agentEmails: Set<String>): Boolean {
