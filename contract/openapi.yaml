@@ -342,6 +342,9 @@ paths:
         `supersedes` (path of the memory this one replaces; the predecessor carries `superseded_by`),
         and `needs-review: true` (classification could not be settled, or with `memory.selfContainmentCheck` the content
         leans on its conversation; awaiting a human).
+        `remember` with `mayReplace: false` also writes `supersede_on_approval: true` on a fact or policy that
+        waits to replace another memory: approving it in the review queue revokes the one `supersedes` names.
+        This endpoint does not filter on it.
       operationId: search
       parameters:
         - { name: q, in: query, required: false, schema: { type: string }, description: "Query text; optional when a filter is given." }
@@ -1689,6 +1692,8 @@ paths:
         `status: provisional` (the undo of either). Every action stamps `reviewed_at` and `reviewed_by`.
         Since 0.44.0 an optional `reason` is stored as `review_reason` in the same commit; an action without
         one removes `review_reason`. A reason longer than 500 characters gets 400.
+        Approving a procedure, or a memory with `supersede_on_approval: true`, revokes the live, reviewed memory
+        of the same type that its `supersedes` names (`status: revoked`, `superseded_by`) in the same commit.
         Only memory notes (frontmatter `status` or `type`, not under `messy/sessions/`) are reviewable.
         The review queue has no MCP tool. That is a default for agents that follow it, not a security
         boundary: MCP `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter.

@@ -9,7 +9,7 @@ These front-matter fields decide whether a note is recalled and what lint report
 - `status`: `active` (approved, recalled), `provisional` (written by a reviewed agent, waiting for approval) or `revoked` (withdrawn, never recalled).
 - `needs-review`: marks a note that a human should look at again; it waits in the Memory review queue.
 - `expires_at`: after this date the note is expired and recall hides it.
-- `supersedes` / `superseded_by`: a newer note replaces an older one; the replaced note is hidden from recall. Write the new note with `supersedes` through `remember`, or approve a provisional procedure version (approving it revokes the version it supersedes; approving any other provisional note does not).
+- `supersedes` / `superseded_by`: a newer note replaces an older one; the replaced note is hidden from recall. Write the new note with `supersedes` through `remember`, or approve a provisional procedure version (approving it revokes the version it supersedes; approving any other provisional note does not, unless `remember` with `mayReplace: false` marked it `supersede_on_approval: true`).
 - `contradicts`: a link to a note that says something incompatible. While both notes are active, lint reports a contradiction.
 
 See the "Typed memory + two retrieval paths" item in the [README](../README.md) for what recall hides.

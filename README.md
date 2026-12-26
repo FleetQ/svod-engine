@@ -192,6 +192,10 @@ enforced *before* the engine is touched.
   version it supersedes and sets its `superseded_by` in the same commit, under the reviewer's name.
   Declining it leaves the old one active. Load them all with
   `context_pack` `enumerate=true` `type=procedure`.
+- **Project notes for coding agents.** `search` and `context_pack` take `folder`, matched on whole path
+  segments; `context_pack` `indexRest=true` also lists the matching notes that did not fit, as path and title,
+  inside the same token budget. `remember` with `mayReplace=false` never changes an existing note: an update
+  waits `provisional` until a person approves it. See [the flow](docs/project-notes-for-agents.md).
 - **Attempts by file.** `remember` with `outcome` (`failed` or `succeeded`) stores an episode, and `files`
   (up to 50 repo-relative paths, on any type) ties a memory to the code it is about. Before changing a file,
   an agent calls `context_pack` with `file` and no query to get what was recorded about it; a path ending in

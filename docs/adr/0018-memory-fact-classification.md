@@ -79,7 +79,7 @@ guesses a confident class to fill the gap, and it never fails the write.
 |---|---|
 | `NEW` | Written as before. |
 | `DUPLICATE` | No write. Returns `deduped` with a reference to the existing note. |
-| `UPDATE` | New note written with `supersedes:`; predecessor gets `status: revoked` + `superseded_by:` in the **same commit**. jgit keeps the predecessor's earlier content reachable. |
+| `UPDATE` | New note written with `supersedes:`; predecessor gets `status: revoked` + `superseded_by:` in the **same commit**. jgit keeps the predecessor's earlier content reachable. With `mayReplace: false` the predecessor is not touched: the new note is `provisional` (a fact or policy also gets `supersede_on_approval: true`) and a person's approval revokes it. |
 | `CONTRADICTION` | **Both** memories persist. The new note carries `contradicts: <path>`; the predecessor is left byte-for-byte untouched, and the disagreement is surfaced in the tool response. Never a silent overwrite. |
 | `UNCERTAIN` | Persisted with `needs-review: true`. |
 | declined | No write. Returns `deduped` with `declined: true` and a reference to the declined note. |
@@ -164,6 +164,10 @@ The `remember` response gains `classification`, `relatedNote`, `confidence` (plu
 `memoryStatus`, `revision`, `commit`, `superseded` — keep their meaning and values, so existing
 callers are unaffected. No argument changes. Contract bumped to **0.23.0** (additive: three new
 reserved frontmatter keys, documented on `/search`).
+
+Later, `remember` gained the argument `mayReplace` (default true). With false it never changes an existing note: a
+declared `supersedes` is refused, an `UPDATE` returns `pendingSupersede`, and a note already at the target path with
+another body is a `conflict`.
 
 ## Explicit non-goal
 

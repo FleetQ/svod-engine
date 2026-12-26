@@ -41,6 +41,7 @@ Reverted and provisional content stays in git history; see [Deletion and retenti
 - `requireReview` only sets the default status. An agent that passes an explicit `status` (for example `active`) to `remember` skips the review; the MCP instructions tell it not to, but nothing enforces that. Only a content rule review match or a personal data finding forces `provisional`.
 - The scanners are off by default: `secretScanning` (block), `personalDataScanning` (review) and `contentRules` (reject or review) do nothing until an operator turns them on in the config. A config written by `svod-engine init` turns on only `secretScanning`.
 - The review queue and the scanners are not a security boundary: an agent can rephrase text, and an agent with write access can delete or edit notes, including reviewed ones unless `memory.protectReviewed` is on.
+- `remember` with `mayReplace: false` never changes an existing note, but the caller chooses it on each call, and it does not cover `write`, `edit`, `delete`, `move` or `extract_memories`. See [project notes for coding agents](project-notes-for-agents.md#runs-that-read-text-from-outsiders).
 - `writePaths` does not limit reads.
 - Provisional and reverted content stays in git history.
 - `undo-agent` restores bytes without re-scanning them.
