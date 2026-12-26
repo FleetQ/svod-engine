@@ -88,7 +88,7 @@ class WebViewerVaultsTest {
     fun `the choice is remembered per engine and connect loads vaults before the lists`() {
         assertContains(js, "\"svod.vault:\" + base", "sessionStorage.setItem(vaultStoreKey(), ")
         val load = functionBody("async function loadVaults(")
-        assertContains(load, "showLocked()", "sessionStorage.getItem(vaultStoreKey())", "resetVaultState()")
+        assertContains(load, "showLocked()", "sessionStorage.getItem(vaultStoreKey())", "resetVaultState(")
         val connect = functionBody("async function connect(")
         val at = connect.indexOf("await loadVaults()")
         assertTrue(at >= 0, "connect() must await loadVaults()")
@@ -96,6 +96,47 @@ class WebViewerVaultsTest {
             assertTrue(connect.indexOf(later) > at, "$later must follow loadVaults()")
         }
         assertContains(connect, "const seq = ++connectSeq", "seq !== connectSeq")
+    }
+
+    @Test
+    fun `settling on a vault resets state, also when requests went to the unnamed default before`() {
+        val load = functionBody("async function loadVaults(")
+        // Any change of vaultId counts, so "" → a remembered vault cannot keep the default vault's state.
+        assertContains(load, "const changed = next !== vaultId;", "if (changed) {",
+            "const sameVault = !vaultId && next === defaultId;", "resetVaultState(sameVault);", "if (!sameVault) showLoading();",
+            "if (changed && currentSearch) runSearch(null, true);")
+        assertTrue("if (vaultId && !has(vaultId))" !in load, "the reset must not depend on a vault having been named")
+        val reset = load.indexOf("resetVaultState(sameVault)")
+        val assign = load.indexOf("vaultId = next;")
+        assertTrue(reset in 0 until assign, "state is dropped before the new vault is used")
+        assertTrue(load.indexOf("runSearch(null, true)") > assign, "an early search is repeated in the settled vault")
+        // Typed work on the unnamed default vault keeps the viewer there instead of being discarded.
+        assertContains(load, "vaultId || (hasUnsavedWork() ? defaultId : \"\")", "[current, sessionStorage.getItem(")
+        val body = functionBody("function resetVaultState(")
+        val drafts = body.substring(body.indexOf("if (!keepDrafts) {")).substringBefore("\n    }")
+        assertContains(drafts, "reviewEdits.clear()", "conflictDrafts.clear()")
+        for (always in listOf("reviewBusy.clear()", "searchSeq++", "noteSeq++", "diffSeq++")) {
+            assertTrue(always !in drafts, "$always must run on every reset")
+        }
+    }
+
+    @Test
+    fun `a vault list of the previous engine or key is ignored`() {
+        val connect = functionBody("async function connect(")
+        assertTrue(connect.indexOf("vaultSeq++") in 0 until connect.indexOf("await "),
+            "connect() must drop a list in flight before it first waits")
+        for (change in listOf("endpointEl.addEventListener(\"change\"", "keyEl.addEventListener(\"change\"")) {
+            val body = listener(change)
+            assertTrue("connect();" in body && "await " !in body, "$change must reach connect() without waiting")
+        }
+        val load = functionBody("async function loadVaults(")
+        val check = "if (seq !== vaultSeq) return false;"
+        assertTrue(load.indexOf(check) in 0 until load.indexOf("showLocked()"), "checked before a late 401 can lock the viewer")
+        val last = load.lastIndexOf(check)
+        assertTrue(last > load.lastIndexOf("await "), "checked again after the body was read")
+        for (effect in listOf("hideVaultPicker()", "resetVaultState(", "vaultId = next;", "drawVaultPicker()")) {
+            assertTrue(load.indexOf(effect) > last, "$effect must follow the last check")
+        }
     }
 
     @Test

@@ -2010,15 +2010,23 @@
     // No list (an older engine): keep the current vault and offer no choice.
     if (!listed) { hideVaultPicker(); return true; }
     const has = (id) => listed.some((v) => v.id === id);
-    const next = [vaultId, sessionStorage.getItem(vaultStoreKey()), listed.find((v) => v.default)?.id]
+    // While no vault is named, requests go to the default one: work typed there keeps us on it.
+    const defaultId = listed.find((v) => v.default)?.id;
+    const current = vaultId || (hasUnsavedWork() ? defaultId : "");
+    const next = [current, sessionStorage.getItem(vaultStoreKey()), defaultId]
       .find((id) => id && has(id)) || listed[0]?.id || "";
-    if (vaultId && !has(vaultId)) {
-      resetVaultState();
-      showLoading();
+    const changed = next !== vaultId;
+    if (changed) {
+      // Naming the default vault stays in the same vault, so typed work is still valid there.
+      const sameVault = !vaultId && next === defaultId;
+      resetVaultState(sameVault);
+      if (!sameVault) showLoading();
     }
     vaults = listed;
     vaultId = next;
     drawVaultPicker();
+    // A search sent before the vault was settled may have asked another one.
+    if (changed && currentSearch) runSearch(null, true);
     return true;
   }
 
@@ -2091,15 +2099,18 @@
   }
 
   // Drop everything that belongs to the vault (or engine) being left. The lists themselves are
-  // emptied by showLoading(), which also abandons a running batch.
-  function resetVaultState() {
+  // emptied by showLoading(), which also abandons a running batch. `keepDrafts` is for the same vault
+  // getting its name: replies still in flight are dropped, typed work is not.
+  function resetVaultState(keepDrafts = false) {
     reviewed.clear();
-    reviewEdits.clear();
     reviewBusy.clear();
     conflictBusy.clear();
     trashBusy.clear();
-    conflictDrafts.clear();
-    openConflict = null;
+    if (!keepDrafts) {
+      reviewEdits.clear();
+      conflictDrafts.clear();
+      openConflict = null;
+    }
     reviewMsg.textContent = "";
     conflictMsg.textContent = "";
     trashMsg.textContent = "";
@@ -2259,6 +2270,7 @@
   let connectSeq = 0;
   async function connect() {
     const seq = ++connectSeq;
+    vaultSeq++; // a vault list still in flight is for the previous engine or key
     try {
       const r = await fetch(`${base}/ready`, { cache: "no-store" });
       if (seq !== connectSeq) return;
