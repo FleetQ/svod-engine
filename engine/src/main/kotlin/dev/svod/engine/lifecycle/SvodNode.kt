@@ -241,6 +241,7 @@ class SvodNode private constructor(
                         localAdmin = config.localAdmin,
                         tls = appApiTls,
                         memoryRequireReview = config.memory.requireReview,
+                        memorySeparateReviewer = config.memory.separateReviewer,
                         publicMcpUrl = config.publicMcpUrl,
                         denyPrivateRemotes = config.denyPrivateRemotes,
                     ),

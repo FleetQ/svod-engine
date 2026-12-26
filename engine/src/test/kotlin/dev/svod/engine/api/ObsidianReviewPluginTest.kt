@@ -68,6 +68,17 @@ class ObsidianReviewPluginTest {
     }
 
     @Test
+    fun `an own-agent refusal shows the server's message, not the key hint`() {
+        val act = mainJs.substringAfter("async act(item, action, revision) {").substringBefore("class SvodSettingTab")
+        val own = act.indexOf("own_agent_proposal")
+        val generic = act.indexOf("res.status === 401 || res.status === 403")
+        assertTrue(own in 0 until generic, "handled before the generic 401/403 branch")
+        val branch = act.substring(own, generic)
+        assertTrue("res.status === 403" in act.substring(0, own), "only for a 403")
+        assertTrue("new Notice(res.json.message" in branch, branch)
+    }
+
+    @Test
     fun `the review route accepts a reason`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->
             val path = "memory/fact/x.md"

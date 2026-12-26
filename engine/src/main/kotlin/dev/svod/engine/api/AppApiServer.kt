@@ -164,6 +164,8 @@ class AppApiServer(
         val denyPrivateRemotes: Boolean = false,
         /** Serve the viewer packed into the engine at `/` when [webViewerPath] is null. */
         val bundledViewer: Boolean = false,
+        /** `memory.separateReviewer`: a person cannot approve what their own agent wrote. */
+        val memorySeparateReviewer: Boolean = false,
     )
 
     /** TLS material for serving the App API over HTTPS (same shape as the MCP server's). */
@@ -1258,8 +1260,12 @@ class AppApiServer(
                     return@post call.badRequest("reason must be at most ${MemoryReview.REASON_MAX_CHARS} characters")
                 }
                 val author = principal().author
-                when (val r = MemoryReview.apply(vc.engine, req.path, action, req.expectedRevision, author, req.reason)) {
+                when (val r = MemoryReview.apply(vc.engine, req.path, action, req.expectedRevision, author, req.reason, config.memorySeparateReviewer)) {
                     is MemoryReview.ReviewOutcome.Missing -> call.notFound(r.path)
+                    is MemoryReview.ReviewOutcome.OwnAgentProposal -> call.respond(
+                        HttpStatusCode.Forbidden,
+                        ErrorDto("own_agent_proposal", "Your agent '${r.agent}' wrote or changed this memory, so another person must approve it. You can still decline it."),
+                    )
                     is MemoryReview.ReviewOutcome.NotMemory -> call.badRequest("${r.path} is not a memory note (no status or type in its frontmatter)")
                     is MemoryReview.ReviewOutcome.Superseded -> call.respond(
                         HttpStatusCode.Conflict,

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Svod App API
-  version: 0.45.0
+  version: 0.46.0
   description: >
     Local control + client API for the Svod engine. Binds to 127.0.0.1 by default; a shared
     engine may leave loopback only with TLS, personal keys (`Authorization: Bearer`) and
@@ -1693,6 +1693,9 @@ paths:
         The review queue has no MCP tool. That is a default for agents that follow it, not a security
         boundary: MCP `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter.
         Readers get 403.
+        Since 0.46.0, with the opt-in `memory.separateReviewer` (off by default), approve gets 403
+        `own_agent_proposal` when any commit in the note's history was made by an agent bound to the caller.
+        Decline and reopen are not limited.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
       requestBody:
@@ -1707,7 +1710,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/MemoryReviewResult" }
         "400": { $ref: "#/components/responses/BadRequest" }
-        "403": { $ref: "#/components/responses/Forbidden" }
+        "403":
+          description: >
+            The caller has no write access to the vault, or `error: own_agent_proposal`: `memory.separateReviewer`
+            is on and the caller's own agent wrote or changed the memory, so another person must approve it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: >

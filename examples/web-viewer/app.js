@@ -1113,19 +1113,35 @@
     syncReviewBulk();
 
     const changed = [];
+    const refused = [];
+    const waiting = [];
     let succeeded = 0;
     let failed = 0;
     let stopped = "";
     for (const path of order) {
       // resetLists() has already reset everything for the new engine or key.
       if (run !== bulkSeq) return;
-      $("reviewSelected").textContent = `${succeeded + changed.length + failed + 1} of ${order.length}`;
+      $("reviewSelected").textContent = `${succeeded + changed.length + refused.length + failed + 1 + waiting.length} of ${order.length}`;
       const { revision, item } = picked.get(path);
+      // Approved now, it would not retire the refused version it supersedes, and both could end up active.
+      if (relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path)))) {
+        waiting.push(path);
+        reviewSelected.delete(path);
+        continue;
+      }
       try {
         const r = await postReview(path, action, revision);
         const j = r.ok ? await r.json() : null;
         if (run !== bulkSeq) return;
         if (r.status === 401) { showLocked(); return; }
+        // This refusal is about one note, not the key: skip it and go on.
+        const e = r.status === 403 ? await r.json().catch(() => null) : null;
+        if (run !== bulkSeq) return;
+        if (e && e.error === "own_agent_proposal") {
+          refused.push(path);
+          reviewSelected.delete(path);
+          continue;
+        }
         if (r.status === 403) {
           stopped = "This engine needs a writer or admin to review memories.";
           break;
@@ -1159,8 +1175,18 @@
         `${changed.length === 1 ? "it" : "them"}: ${changed.slice(0, 5).join(", ")}` +
         (changed.length > 5 ? ` and ${changed.length - 5} more.` : ".");
     }
+    if (refused.length) {
+      summary += ` ${refused.length} not approved because your own agent wrote or changed ` +
+        `${refused.length === 1 ? "it" : "them"}, so another person must approve: ${refused.slice(0, 5).join(", ")}` +
+        (refused.length > 5 ? ` and ${refused.length - 5} more.` : ".");
+    }
+    if (waiting.length) {
+      summary += ` ${waiting.length} left waiting because the memory superseded by ` +
+        `${waiting.length === 1 ? "it" : "each"} has to be approved first: ${waiting.slice(0, 5).join(", ")}` +
+        (waiting.length > 5 ? ` and ${waiting.length - 5} more.` : ".");
+    }
     if (failed) summary += ` ${failed} failed.`;
-    const rest = order.length - succeeded - changed.length - failed;
+    const rest = order.length - succeeded - changed.length - refused.length - waiting.length - failed;
     if (rest) summary += ` ${rest} not decided. ${stopped}`;
     reviewMsg.textContent = summary;
     await loadReview();
@@ -1197,7 +1223,11 @@
           ? j.message
           : `${path} changed since you loaded it, reloaded`;
       } else if (r.status === 401 || r.status === 403) {
-        reviewMsg.textContent = "This engine needs a writer or admin to review memories.";
+        let j = null;
+        if (r.status === 403) { try { j = await r.json(); } catch (_) {} }
+        reviewMsg.textContent = j && j.error === "own_agent_proposal" && j.message
+          ? j.message
+          : "This engine needs a writer or admin to review memories.";
       } else {
         reviewMsg.textContent = await errorText(r, `${action} failed`);
       }

@@ -303,6 +303,24 @@ not a running, unlocked host.
   a waiting note to `active`.
 - It is **not a security boundary**.
 
+## Separate reviewer
+
+- The rule is **opt-in**: `memory.separateReviewer` is `false`, so it is off by default.
+- With it on, `POST /api/v1/memory/review` with action `approve` answers 403 `own_agent_proposal` when any
+  commit in the note's history was made by an agent bound to the reviewer (`agents[].user`), even if another
+  person approved an earlier version. Declining and reopening still work. Another person whose own agents did
+  not change the note can approve it; when agents of both people changed a note, a third person has to.
+- Only approval in the review queue is checked, so only notes waiting for review are held. It is useful
+  together with `requireReview`.
+- It is **not a security boundary**. Limits:
+  - An agent that is not bound to a person is not matched.
+  - A keyless local admin approval is not matched: set `localAdmin` to `false`.
+  - A person or agent with write access can change `status` directly through file writes.
+  - Matching uses the commit email: changing a person's email loses older matches, and two people with the
+    same email count as one.
+  - A note a person moved in from another vault does not bring its history.
+  - Heavy edits combined with a rename can break rename following.
+
 ## Audit trail
 
 - **Agents.** Every MCP write (successful, conflicting or blocked), every call refused by a

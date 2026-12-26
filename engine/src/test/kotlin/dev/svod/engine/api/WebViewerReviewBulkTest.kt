@@ -121,6 +121,30 @@ class WebViewerReviewBulkTest {
     }
 
     @Test
+    fun `an own-agent refusal is shown for one row and skipped in a batch`() {
+        val js = served("/app.js")
+        val single = functionBody(js, "async function act(")
+        assertContains(single, "r.status === 403", "j.error === \"own_agent_proposal\"", "j.message",
+            "This engine needs a writer or admin to review memories.")
+
+        val batch = functionBody(js, "async function actOnSelected(")
+        val own = batch.indexOf("own_agent_proposal")
+        val stop = batch.indexOf("r.status === 403) {\n          stopped")
+        assertTrue(own in 0 until stop, "checked before the stop for any other 403")
+        val branch = batch.substring(own, stop)
+        assertContains(branch, "refused.push(path)", "reviewSelected.delete(path)", "continue;")
+        assertContains(batch, "const refused = [];", "succeeded + changed.length + refused.length + failed + 1",
+            "- refused.length", "refused.slice(0, 5)", "refused.length > 5", "another person")
+        assertContains(batch, "This engine needs a writer or admin to review memories.", "break;")
+
+        // A version whose predecessor was refused is held back before it is posted: approving it would not retire that one.
+        val held = batch.substringAfter("for (const path of order)").substringBefore("await postReview(")
+        assertContains(held, "relatedNotes(item)", "\"supersedes\"", "refused.includes(n.path)", "waiting.includes(n.path)",
+            "waiting.push(path)", "reviewSelected.delete(path)", "continue;")
+        assertContains(batch, "- waiting.length", "waiting.slice(0, 5)")
+    }
+
+    @Test
     fun `a changed memory is unticked`() {
         val render = functionBody(served("/app.js"), "function renderReview(")
         assertContains(render, "reviewSelected.delete(", "?.revision !== revision", "unticked", "syncReviewBulk()")
