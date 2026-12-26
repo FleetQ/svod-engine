@@ -1,5 +1,6 @@
 package dev.svod.engine.mcp
 
+import dev.svod.engine.core.Author
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.events.EventBus
 import dev.svod.engine.index.Embedder
@@ -250,6 +251,88 @@ class MemoryClassificationTest {
             val other = fx.tools.remember(fx.write, EU, "fact", "billing", null, null, null, null, null)
             assertEquals("NEW", str(other, "classification"))
             assertNull(other.data["relatedNote"])
+        }
+    }
+
+    @Test
+    fun `a new subject close to an existing one names it, an unrelated one does not`() = runBlocking {
+        ClassifyFixture().use { fx ->
+            val first = fx.tools.remember(fx.write, US, "fact", "prod database", null, null, null, null, null)
+            assertNull(first.data["similarSubjects"], "nothing stored yet")
+            fx.index.waitIdle()
+
+            val close = fx.tools.remember(fx.write, EU, "fact", "database", null, null, null, null, null)
+            assertEquals("NEW", str(close, "classification"))
+            val similar = close.data["similarSubjects"]!!.jsonArray.single().jsonObject
+            assertEquals("prod database", similar["subject"]!!.jsonPrimitive.content)
+            assertEquals(str(first, "path"), similar["path"]!!.jsonPrimitive.content)
+            assertTrue(str(close, "path")!! in str(close, "subjectHint")!!)
+            fx.index.waitIdle()
+
+            val far = fx.tools.remember(fx.write, "Invoices go out on Mondays.", "fact", "billing", null, null, null, null, null)
+            assertNull(far.data["similarSubjects"])
+            fx.index.waitIdle()
+
+            // Found by one shared word, but neither the subject nor the text is close.
+            val weak = fx.tools.remember(fx.write, "The office printer runs out of toner every month.", "fact", "printer", null, null, null, null, null)
+            assertNull(weak.data["similarSubjects"])
+            // Close by subject only, then by text only.
+            val bySubject = fx.tools.remember(fx.write, "Backups of every table are kept for thirty days in cold storage.", "fact", "prod database backups", null, null, null, null, null)
+            assertTrue("prod database" in bySubject.data["similarSubjects"].toString(), bySubject.data.toString())
+            val byText = fx.tools.remember(fx.write, "$US Really.", "fact", "hosting", null, null, null, null, null)
+            assertTrue("prod database" in byText.data["similarSubjects"].toString(), byText.data.toString())
+            fx.index.waitIdle()
+
+            // The subject is already in use: nothing to suggest, also when the memory that has it records no outcome.
+            fx.tools.remember(fx.write, "$US Tried once.", "episode", "prod database", null, null, null, null, null)
+            fx.tools.remember(fx.write, "$US Tried twice.", "episode", "database", null, null, null, null, null)
+            fx.index.waitIdle()
+            val attempt = fx.tools.remember(fx.write, "$US It broke.", "episode", "prod database", null, null, null, null, null, outcome = "failed")
+            assertEquals("NEW", str(attempt, "classification"))
+            assertNull(attempt.data["similarSubjects"])
+            val same = fx.tools.remember(fx.write, "Prod DB has 64 GB of memory.", "fact", "prod database", null, null, null, null, null)
+            assertNull(same.data["similarSubjects"])
+        }
+    }
+
+    @Test
+    fun `a subject in use further down the results gets no hint`() = runBlocking {
+        ClassifyFixture().use { fx ->
+            suspend fun seed(name: String, subject: String, body: String) =
+                fx.engine.write("memory/fact/$name.md", "---\ntype: fact\nstatus: active\nsubject: $subject\n---\n$body", null, Author("ui", "ui@svod.local"))
+            repeat(6) { seed("n$it", "database node$it", "$US Node $it.") }
+            fx.index.waitIdle()
+            val fresh = fx.tools.remember(fx.write, "$US Fresh.", "fact", "database", null, null, null, null, null)
+            assertEquals(3, fresh.data["similarSubjects"]!!.jsonArray.size)
+            suspend fun replaceFresh(status: String, subject: String) {
+                val path = str(fresh, "path")!!
+                fx.engine.write(path, "---\ntype: fact\nstatus: $status\nsubject: $subject\n---\nVacuum runs weekly.", fx.engine.read(path)!!.revision, Author("ui", "ui@svod.local"))
+                fx.index.waitIdle()
+            }
+            replaceFresh("revoked", "database")
+            val free = fx.tools.remember(fx.write, "$US Once more.", "fact", "database", null, null, null, null, null)
+            assertEquals(3, free.data["similarSubjects"]!!.jsonArray.size, "a revoked memory does not hold its subject")
+            fx.engine.delete(str(free, "path")!!, fx.engine.read(str(free, "path")!!)!!.revision, Author("ui", "ui@svod.local"))
+            replaceFresh("active", "\"database <private>x</private>\"")
+            val used = fx.tools.remember(fx.write, "$US Again.", "fact", "database", null, null, null, null, null)
+            assertEquals("NEW", str(used, "classification"))
+            assertNull(used.data["similarSubjects"], used.data.toString())
+        }
+    }
+
+    @Test
+    fun `private text of another memory neither makes it close nor is shown`() = runBlocking {
+        ClassifyFixture().use { fx ->
+            fx.engine.write(
+                "memory/fact/p.md",
+                "---\ntype: fact\nstatus: active\nsubject: \"billing <private>HIDDEN</private>\"\n---\nInvoices leave monthly. <private>$US</private>",
+                null, Author("ui", "ui@svod.local"),
+            )
+            fx.index.waitIdle()
+            val far = fx.tools.remember(fx.write, "$US Invoices.", "fact", "hosting", null, null, null, null, null)
+            assertNull(far.data["similarSubjects"], far.data.toString())
+            val close = fx.tools.remember(fx.write, "Invoices are blue.", "fact", "billing colours", null, null, null, null, null)
+            assertEquals("billing", close.data["similarSubjects"]!!.jsonArray.single().jsonObject["subject"]!!.jsonPrimitive.content)
         }
     }
 

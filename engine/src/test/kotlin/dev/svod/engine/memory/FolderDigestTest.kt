@@ -68,6 +68,79 @@ class FolderDigestTest {
     }
 
     @Test
+    fun `private notes and private title text stay out of the index`() = runBlocking {
+        write("proj/open.md", "---\ntitle: \"Plan <private>HIDDEN</private>\"\n---\nbody", alice)
+        write("proj/heading.md", "<private>\n# HIDDEN\n</private>\n# Launch <private>HIDDEN</private>\ntext", alice)
+        write("proj/secret.md", "---\ntitle: HIDDEN\nprivate: true\n---\nbody", alice)
+
+        assertEquals(listOf("proj"), FolderDigest.run(engine, listOf("proj")).written)
+        val index = assertNotNull(engine.read("proj/index.md")).text
+        assertTrue("[[proj/open|Plan]]" in index, index)
+        assertTrue("[[proj/heading|Launch]]" in index, index)
+        assertTrue("HIDDEN" !in index && "proj/secret" !in index, index)
+    }
+
+    @Test
+    fun `the log does not name private notes`() = runBlocking {
+        val secret = "---\nprivate: true\n---\nbody"
+        suspend fun rev(p: String) = engine.read(p)!!.revision
+        write("proj/open.md", "# Open\n", alice)
+        write("proj/HIDDEN-a.md", secret, alice)
+        write("proj/HIDDEN-was-public.md", "# Old\n", alice)
+        engine.write("proj/HIDDEN-was-public.md", secret, rev("proj/HIDDEN-was-public.md"), alice)
+        write("proj/HIDDEN-deleted.md", secret, alice)
+        engine.delete("proj/HIDDEN-deleted.md", rev("proj/HIDDEN-deleted.md"), alice)
+        write("proj/HIDDEN-typo.md", "---\ntitle: a: b\nPrivate: true\n---\nbody", alice)
+        write("proj/gone.md", "# Gone\n", alice)
+        engine.delete("proj/gone.md", rev("proj/gone.md"), alice)
+        // Links to a private note are rewritten in the commit whose subject names it.
+        write("proj/links.md", "see [[proj/HIDDEN-a]]\n", bob)
+        engine.moveWithLinks("proj/HIDDEN-a.md", "proj/HIDDEN-b.md", rev("proj/HIDDEN-a.md"), bob)
+        // The subject names a private note of another folder.
+        write("other/HIDDEN-c.md", "---\nprivate: true\n---\nsee [[proj/open]]\n", bob)
+        engine.moveWithLinks("proj/open.md", "proj/opened.md", rev("proj/open.md"), bob)
+
+        assertEquals(listOf("proj"), FolderDigest.run(engine, listOf("proj")).written)
+        val log = engine.read("proj/log.md")!!.text
+        assertTrue("HIDDEN" !in log, log)
+        assertEquals(2, logEntries(log).count { it.endsWith("· changes that include a private note") }, log)
+        assertTrue(logEntries(log).any { "proj/open.md" in it } && logEntries(log).count { "proj/gone.md" in it } == 2 && "proj/links.md" in log, log)
+        assertEquals(6, logEntries(log).size, log)
+        assertEquals(listOf("proj"), FolderDigest.run(engine, listOf("proj")).unchanged)
+
+        // A full window of private commits does not push the older public ones out.
+        assertEquals(listOf("proj"), FolderDigest.run(engine, listOf("proj"), maxLog = 5).written)
+        assertEquals(5, logEntries(engine.read("proj/log.md")!!.text).size)
+    }
+
+    @Test
+    fun `a generated log is cleaned after the last note is gone`() = runBlocking {
+        write("proj/HIDDEN.md", "# Was public\n", alice)
+        FolderDigest.run(engine, listOf("proj"))
+        assertTrue("HIDDEN" in engine.read("proj/log.md")!!.text)
+        engine.write("proj/HIDDEN.md", "---\nprivate: true\n---\n", engine.read("proj/HIDDEN.md")!!.revision, alice)
+        engine.delete("proj/HIDDEN.md", engine.read("proj/HIDDEN.md")!!.revision, alice)
+        assertEquals(listOf("proj"), FolderDigest.run(engine).written)
+        assertTrue("HIDDEN" !in engine.read("proj/log.md")!!.text + engine.read("proj/index.md")!!.text)
+        assertEquals(listOf("proj"), FolderDigest.run(engine).unchanged)
+    }
+
+    @Test
+    fun `a second trash copy of a private note is not named`() = runBlocking {
+        val secret = "---\nprivate: true\n---\nbody"
+        repeat(2) {
+            write("proj/HIDDEN.md", secret, alice)
+            engine.delete("proj/HIDDEN.md", engine.read("proj/HIDDEN.md")!!.revision, alice)
+        }
+        val copy = engine.listTrash().map { it.path }.single { !it.endsWith(".md") }
+        engine.restore(copy, "proj/open.md", alice)
+        engine.write("proj/open.md", "# Open\n", engine.read("proj/open.md")!!.revision, alice)
+        FolderDigest.run(engine, listOf("proj"))
+        val log = engine.read("proj/log.md")!!.text
+        assertTrue("HIDDEN" !in log && "proj/open.md" in log, log)
+    }
+
+    @Test
     fun `second run without changes is a no-op and the digest commit is not logged`() = runBlocking {
         write("proj/a.md", "# A\n", alice)
         FolderDigest.run(engine, listOf("proj"))

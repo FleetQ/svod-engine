@@ -713,7 +713,7 @@ class SvodTools(
     private fun markProvisional(text: String): String {
         dev.svod.engine.memory.patchFrontmatter(text, mapOf("status" to "provisional"), emptySet())?.let { return it }
         val parsed = dev.svod.engine.index.MarkdownChunker.parse(text)
-        if (parsed.frontmatter.isEmpty()) return "---\nstatus: provisional\n---\n$text"
+        if (parsed.frontmatter.isEmpty()) return "---\nstatus: provisional\n${if (parsed.private) "private: true\n" else ""}---\n$text"
         val fm = LinkedHashMap<String, Any?>(parsed.frontmatter)
         fm["status"] = "provisional"
         return frontmatterFences(fm) + parsed.body
@@ -1009,6 +1009,9 @@ class SvodTools(
                     put("memoryStatus", statusOf(existing.text) ?: st)
                     put("classification", Classification.DUPLICATE.name)
                     put("relatedNote", path); put("confidence", 1.0); putReview(existing.text)
+                    if (dev.svod.engine.memory.MemoryReview.isDeclined(dev.svod.engine.index.MarkdownChunker.parse(existing.text))) {
+                        put("declined", true); put("message", DECLINED_MESSAGE)
+                    }
                 }
             }
 
@@ -1035,6 +1038,20 @@ class SvodTools(
                     put("classification", Classification.DUPLICATE.name)
                     put("relatedNote", dup.path); put("confidence", plan.confidence)
                     put("rationale", plan.rationale)
+                }
+            }
+
+            // Every other plan, a declared supersedes too, would store what a person already declined.
+            classifier.findDeclined(content, t, subject, outcome = result, files = refs, relatedPath = plan.related?.path)?.let { match ->
+                val old = match.candidate.path
+                audit.record(agent.agentId, "remember", "deduped", old, detail = "declined")
+                return ToolResult.ok {
+                    put("status", "deduped"); put("path", old); put("type", t)
+                    put("memoryStatus", "revoked")
+                    put("classification", Classification.DUPLICATE.name)
+                    put("relatedNote", old); put("confidence", match.score)
+                    put("rationale", match.rationale)
+                    put("declined", true); put("message", DECLINED_MESSAGE)
                 }
             }
 
@@ -1082,6 +1099,12 @@ class SvodTools(
                             put("message", "kept both memories; neither was overwritten")
                         }
                         if (plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty()) put("needsReview", true)
+                        if (plan.similarSubjects.isNotEmpty()) {
+                            putJsonArray("similarSubjects") {
+                                plan.similarSubjects.forEach { c -> addJsonObject { put("subject", c.subject); put("path", c.path) } }
+                            }
+                            put("subjectHint", SIMILAR_SUBJECTS_HINT.replace("<path>", path))
+                        }
                         if (personal.isNotEmpty()) putJsonArray("personalData") { personal.forEach { add(it.report()) } }
                         if (rules.isNotEmpty()) {
                             if (plan.classification != Classification.CONTRADICTION) put("message", CONTENT_RULE_MESSAGE)
@@ -1134,7 +1157,10 @@ class SvodTools(
         val fm = LinkedHashMap<String, Any?>(parsed.frontmatter)
         fm["status"] = "revoked"
         fm["superseded_by"] = newPath
-        return frontmatterFences(fm) + parsed.body.trimStart('\n')
+        if (parsed.private) fm.putIfAbsent("private", true) // unreadable frontmatter: the map is empty
+        // A block without readable keys is kept below the new header, as in [markProvisional].
+        val rest = if (parsed.frontmatter.isEmpty()) oldText else parsed.body
+        return frontmatterFences(fm) + rest.trimStart('\n')
     }
 
     private fun buildMemoryNote(
@@ -1170,7 +1196,7 @@ class SvodTools(
         return frontmatterFences(fm) + content + "\n"
     }
 
-    // ---- restoring a soft-deleted note (kept below the lines docs/audit-fence-2026-12-06.md cites) ----
+    // ---- restoring a soft-deleted note ----
 
     /** Undo a soft delete: move [trashPath] (under `.trash/`) back to its original path, or to [to]. */
     suspend fun restore(agent: AgentIdentity, trashPath: String, to: String?): ToolResult =
@@ -1543,9 +1569,17 @@ class SvodTools(
 
         const val CONTENT_RULE_MESSAGE = "the note matched a content rule and waits for a person's review in the Memory review queue"
 
+        const val SIMILAR_SUBJECTS_HINT =
+            "Close memories are filed under other subjects. If one of them is the same subject, set that subject in " +
+                "the frontmatter of <path> with edit, so later memories about it are compared and replaced together."
+
         const val SELF_CONTAINMENT_HINT =
             "Write the memory so it reads without this conversation: name the thing instead of a pronoun, use an " +
                 "absolute date, drop references to 'above' or 'this session'. Then remember the rewrite with supersedes=<path>."
+
+        const val DECLINED_MESSAGE =
+            "a person declined this memory; nothing was written. Do not store it again in other words. " +
+                "If it should be kept, ask a person to reopen the note in Memory review."
 
     }
 }

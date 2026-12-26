@@ -16,27 +16,33 @@ colorized `git diff` of that write.
 A **Memory review** pane lists the review queue (`GET /api/v1/memory/review`) and approves, declines
 or reopens a memory through `POST /api/v1/memory/review` with its `expectedRevision`. A waiting row
 opens to the full note beside the one it supersedes or contradicts, with changed lines marked for
-supersedes; approval applies to the version shown. A waiting row also says who made the note's latest
+supersedes; approval applies to the version shown. **Edit** corrects a waiting memory's text (not its
+frontmatter), and **Save and approve** writes it through `PUT /api/v1/file` and then approves the saved
+revision, as two commits. A waiting row also says who made the note's latest
 change and how many whole days it has waited since. It has an optional reason field, sent as `reason`
 with that row's Approve or Decline and stored in the note as `review_reason` (App API contract 0.44.0).
 Ticked rows (or **Select all shown**, which skips needs-review and contradicting ones) can be approved
-or declined together after one confirmation; each is still its own request and commit.
+or declined together after one confirmation; each is still its own request and commit. A memory with an
+unsaved correction cannot be approved, alone or in a batch, until the correction is saved or cancelled.
 
 ### Run it
 
-Set `webViewerPath` in your engine config to this directory, then open the App API root:
+These files are built into the engine. Start it and open the App API root:
+
+```sh
+open http://127.0.0.1:7517/
+```
+
+To serve your own copy instead, for example while you edit these files, set `webViewerPath` to its folder:
 
 ```jsonc
 // config.json
 { "...": "...", "webViewerPath": "/Users/you/htdocs/svod/examples/web-viewer" }
 ```
 
-```sh
-open http://127.0.0.1:7517/
-```
-
-The engine serves it **same-origin** (so its WebSocket + fetch need no CORS). It is off
-unless `webViewerPath` is set. You can also point the endpoint box at any reachable engine.
+The engine serves it **same-origin** (so its WebSocket + fetch need no CORS). It is on when `localAdmin` is
+true; a shared engine (`localAdmin: false`) serves it only with `webViewer: true` or a `webViewerPath`.
+`webViewer: false` turns it off. You can also point the endpoint box at any reachable engine.
 See [ADR-0008](../docs/adr/0008-reference-web-viewer.md).
 
 ## Obsidian review plugin — `obsidian-review-plugin/`
