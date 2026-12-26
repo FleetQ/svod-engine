@@ -184,8 +184,7 @@ object MemoryReview {
      * superseded_by=[path], in the same commit; declining or reopening never touches it.
      * With [separateReviewer], approving is refused when an agent acting for [author] ever changed the note.
      */
-    suspend fun apply(
-        engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String? = null,
+    suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String? = null,
         separateReviewer: Boolean = false,
     ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false)
 
