@@ -71,6 +71,15 @@ class ConnectClientsDocsConsistencyTest {
     }
 
     @Test
+    fun `the Claude Desktop section says init fills in the launcher path for a release download`() {
+        val text = section("Claude Desktop").replace(Regex("""\s+"""), " ")
+        assertTrue(
+            Regex("""`init` run from a release download[^.]*launcher's absolute path""").containsMatchIn(text),
+            "$PAGE '## Claude Desktop' does not say that init fills in the launcher's absolute path",
+        )
+    }
+
+    @Test
     fun `every json fence on the page parses`() {
         val json = blocks(page).filter { it.lang == "json" }
         assertTrue(json.isNotEmpty(), "$PAGE has no json block")
