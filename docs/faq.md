@@ -44,7 +44,7 @@ Soft-delete the notes and have an admin purge them, then rewrite git history in 
 
 ## Does it support SSO?
 
-No. People use personal API keys and agents use MCP bearer tokens. See the [At a glance](security-overview.md#at-a-glance) table.
+Yes, through OIDC, for people on the App API only, when `oidc` is set in the config: an ID token from your identity provider is matched by verified email to an existing user. There is no SAML and no SCIM provisioning. MCP agents use bearer tokens, and people can still use personal API keys. See the [At a glance](security-overview.md#at-a-glance) table and [Known gaps](security-overview.md#known-gaps).
 
 ## Something does not work: where do I start?
 
