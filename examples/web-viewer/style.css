@@ -417,6 +417,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .vault-picker:focus { border-color: var(--accent); color: var(--ink); }
 .vault-picker[hidden] { display: none; }
+/* Small tablets and landscape phones: the picker is the header's only field that shrinks, so the tagline makes room. */
+@media (max-width: 900px) { :root.multi-vault .tag { display: none; } }
 /* Phones: the picker takes its own row; the taller header keeps the jump bar and overlay aligned. */
 @media (max-width: 640px) {
   :root.multi-vault { --header-h: 100px; }

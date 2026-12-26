@@ -2007,8 +2007,12 @@
       if (r.ok) listed = (await r.json()).vaults || [];
     } catch (_) {}
     if (seq !== vaultSeq) return false;
-    // No list (an older engine): keep the current vault and offer no choice.
-    if (!listed) { hideVaultPicker(); return true; }
+    // No list: keep the current vault. An older engine offers no choice, but a failed refresh must not
+    // take away a picker that already names the vault on screen.
+    if (!listed) {
+      if (!vaults.some((v) => v.id === vaultId)) hideVaultPicker();
+      return true;
+    }
     const has = (id) => listed.some((v) => v.id === id);
     // While no vault is named, requests go to the default one: work typed there keeps us on it.
     const defaultId = listed.find((v) => v.default)?.id;
@@ -2294,6 +2298,9 @@
       loadAudit(false);
       loadTrash();
       loadVaultCounts();
+      // An empty status means a vault or engine switch cleared the search and nothing has repeated it
+      // yet: the switch was made offline, or this engine lists no vaults.
+      if (currentSearch && !searchStatus.textContent) runSearch(null, true);
       connectWs();
     } catch (e) {
       if (seq !== connectSeq) return;
@@ -2329,6 +2336,7 @@
     else sessionStorage.removeItem(keyStoreKey());
     clearTimeout(reconnectTimer);
     if (ws) try { ws.onclose = null; ws.close(); } catch (_) {}
+    hideVaultPicker(); // the listed vaults are those the previous key can read
     showLoading();
     connect();
   });

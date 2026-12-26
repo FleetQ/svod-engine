@@ -140,6 +140,21 @@ class WebViewerVaultsTest {
     }
 
     @Test
+    fun `a failed list keeps a known picker, and a search cleared offline is repeated on connect`() {
+        assertContains(functionBody("async function loadVaults("), "if (!vaults.some((v) => v.id === vaultId)) hideVaultPicker();")
+        // The kept picker must never list what only the previous key could read.
+        assertContains(listener("keyEl.addEventListener(\"change\""), "hideVaultPicker()")
+        val connect = functionBody("async function connect(")
+        val repeat = connect.indexOf("if (currentSearch && !searchStatus.textContent) runSearch(null, true);")
+        assertTrue(repeat > connect.indexOf("await loadVaults()"), "the search is repeated once the vault is settled")
+    }
+
+    @Test
+    fun `the tagline makes room for the picker on narrow headers`() {
+        assertContains(viewerFile("style.css"), "@media (max-width: 900px) { :root.multi-vault .tag { display: none; } }")
+    }
+
+    @Test
     fun `a reply for a vault that is no longer chosen touches nothing`() {
         for (declaration in listOf(
             "async function act(", "async function saveAndApprove(", "async function resolveConflict(",
