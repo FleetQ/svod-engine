@@ -284,7 +284,7 @@ object Doctor {
             for (v in config.resolvedVaults().filter { !it.readOnly }) {
                 val writers = config.users
                     .filter { u -> u.admin || u.grants.any { it.vault == v.id && it.role.equals("EDITOR", ignoreCase = true) } }
-                    .map { (it.email ?: "${it.userId}@users.svod.local").lowercase() }
+                    .map { (it.email ?: "${it.userId}@users.svod.local").trim().lowercase() }
                     .toSet()
                 if (writers.size < 2) {
                     add(

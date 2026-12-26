@@ -1114,14 +1114,21 @@
 
     const changed = [];
     const refused = [];
+    const waiting = [];
     let succeeded = 0;
     let failed = 0;
     let stopped = "";
     for (const path of order) {
       // resetLists() has already reset everything for the new engine or key.
       if (run !== bulkSeq) return;
-      $("reviewSelected").textContent = `${succeeded + changed.length + refused.length + failed + 1} of ${order.length}`;
+      $("reviewSelected").textContent = `${succeeded + changed.length + refused.length + failed + 1 + waiting.length} of ${order.length}`;
       const { revision, item } = picked.get(path);
+      // Approved now, it would not retire the refused version it supersedes, and both could end up active.
+      if (relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path)))) {
+        waiting.push(path);
+        reviewSelected.delete(path);
+        continue;
+      }
       try {
         const r = await postReview(path, action, revision);
         const j = r.ok ? await r.json() : null;
@@ -1173,8 +1180,13 @@
         `${refused.length === 1 ? "it" : "them"}, so another person must approve: ${refused.slice(0, 5).join(", ")}` +
         (refused.length > 5 ? ` and ${refused.length - 5} more.` : ".");
     }
+    if (waiting.length) {
+      summary += ` ${waiting.length} left waiting because the memory superseded by ` +
+        `${waiting.length === 1 ? "it" : "each"} has to be approved first: ${waiting.slice(0, 5).join(", ")}` +
+        (waiting.length > 5 ? ` and ${waiting.length - 5} more.` : ".");
+    }
     if (failed) summary += ` ${failed} failed.`;
-    const rest = order.length - succeeded - changed.length - refused.length - failed;
+    const rest = order.length - succeeded - changed.length - refused.length - waiting.length - failed;
     if (rest) summary += ` ${rest} not decided. ${stopped}`;
     reviewMsg.textContent = summary;
     await loadReview();

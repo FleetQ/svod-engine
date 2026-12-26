@@ -131,7 +131,7 @@ class DoctorTest {
 
         val sameEmail = listOf(
             person("one", "default" to "EDITOR", email = "M@co"),
-            person("two", "default" to "EDITOR", email = "m@co"),
+            person("two", "default" to "EDITOR", email = " m@co "),
         )
         assertEquals(Status.WARN, reviewerChecks(sameEmail).single().status)
     }

@@ -8,6 +8,7 @@ import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.NoneEmbedder
 import dev.svod.engine.lifecycle.SvodConfig
+import dev.svod.engine.memory.MemoryReview
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -143,6 +144,18 @@ class SeparateReviewerTest {
         Fixture(separate = true).use { fx ->
             fx.put(note("From the bot."), mariaBot.copy(email = "Maria@CO"))
             assertRefused(fx.review("approve", path, "k-maria"), "maria-bot")
+        }
+    }
+
+    @Test
+    fun `an email configured with stray spaces is matched`(): Unit = runBlocking {
+        Fixture(separate = true).use { fx ->
+            // git stores the trimmed email, the reviewer keeps the configured one.
+            fx.put(note("From the bot."), mariaBot.copy(email = " maria@co "))
+            val r = MemoryReview.apply(
+                fx.engine, path, MemoryReview.Action.APPROVE, null, maria.copy(email = " maria@co "), separateReviewer = true,
+            )
+            assertEquals(MemoryReview.ReviewOutcome.OwnAgentProposal(path, "maria-bot"), r)
         }
     }
 

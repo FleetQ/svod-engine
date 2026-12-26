@@ -136,6 +136,12 @@ class WebViewerReviewBulkTest {
         assertContains(batch, "const refused = [];", "succeeded + changed.length + refused.length + failed + 1",
             "- refused.length", "refused.slice(0, 5)", "refused.length > 5", "another person")
         assertContains(batch, "This engine needs a writer or admin to review memories.", "break;")
+
+        // A version whose predecessor was refused is held back before it is posted: approving it would not retire that one.
+        val held = batch.substringAfter("for (const path of order)").substringBefore("await postReview(")
+        assertContains(held, "relatedNotes(item)", "\"supersedes\"", "refused.includes(n.path)", "waiting.includes(n.path)",
+            "waiting.push(path)", "reviewSelected.delete(path)", "continue;")
+        assertContains(batch, "- waiting.length", "waiting.slice(0, 5)")
     }
 
     @Test

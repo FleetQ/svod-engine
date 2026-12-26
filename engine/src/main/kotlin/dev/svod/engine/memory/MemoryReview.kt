@@ -201,8 +201,10 @@ object MemoryReview {
         doc.supersededBy?.let { return ReviewOutcome.Superseded(path, it) }
         // Read after the note, and the write is guarded by its revision: a commit landing in between conflicts.
         if (separateReviewer && action == Action.APPROVE) {
+            // git trims the email it stores, so one configured with a stray space must be trimmed here too.
+            val email = author.email.trim()
             engine.contributors(path)
-                .firstOrNull { it.agent != null && it.authorEmail.equals(author.email, ignoreCase = true) }
+                .firstOrNull { it.agent != null && it.authorEmail.trim().equals(email, ignoreCase = true) }
                 ?.let { return ReviewOutcome.OwnAgentProposal(path, it.agent!!) }
         }
 

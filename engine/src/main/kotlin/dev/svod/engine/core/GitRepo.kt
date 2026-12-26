@@ -1,7 +1,6 @@
 package dev.svod.engine.core
 
 import org.eclipse.jgit.api.Git
-import org.eclipse.jgit.diff.DiffConfig
 import org.eclipse.jgit.diff.DiffFormatter
 import org.eclipse.jgit.dircache.DirCache
 import org.eclipse.jgit.dircache.DirCacheEditor
@@ -13,7 +12,6 @@ import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.RefUpdate
 import org.eclipse.jgit.lib.Repository
-import org.eclipse.jgit.revwalk.FollowFilter
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder
 import org.eclipse.jgit.treewalk.CanonicalTreeParser
@@ -330,20 +328,68 @@ class GitRepo private constructor(
     }
 
     /**
-     * Every commit that changed [path], uncapped, renames followed. The plain path log is included so that
-     * following can never return less than it. jgit only: [nativeLog] splits fields on a byte a path may hold,
-     * which would cut off the `Svod-Agent` trailer. A read error propagates.
+     * Every commit that changed [path], uncapped, renames followed: where a commit adds the path by renaming
+     * another one, the log of the old path from that commit's parent is included too. Not `git log --follow`, which
+     * also takes a new note for a copy of any similar one. Each commit is read through jgit: [nativeLog] splits
+     * fields on a byte a path may hold, which would cut off the `Svod-Agent` trailer. A read error propagates.
      */
     fun contributors(path: String): List<CommitInfo> {
         val head = repo.resolve(Constants.HEAD) ?: return emptyList()
         val out = LinkedHashMap<String, CommitInfo>()
-        jgitLog(path, Int.MAX_VALUE).forEach { out[it.commit] = it }
+        val pending = ArrayDeque(listOf(path to head.name))
+        val seen = pending.toHashSet()
         RevWalk(repo).use { rw ->
-            rw.markStart(rw.parseCommit(head))
-            rw.treeFilter = FollowFilter.create(path, repo.config.get(DiffConfig.KEY))
-            for (c in rw) out[c.name] = commitInfo(c)
+            DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { df ->
+                df.setRepository(repo)
+                df.setDetectRenames(true)
+                while (pending.isNotEmpty()) {
+                    val (name, start) = pending.removeFirst()
+                    for (id in commitIds(name, start)) {
+                        val c = rw.parseCommit(ObjectId.fromString(id))
+                        out.getOrPut(id) { commitInfo(c) }
+                        for (parent in c.parents) {
+                            val old = renamedFrom(df, rw.parseCommit(parent), c, name) ?: continue
+                            (old to parent.name).let { if (seen.add(it)) pending.add(it) }
+                        }
+                    }
+                }
+            }
         }
         return out.values.toList()
+    }
+
+    /** The path [c] renamed to [path] against [parent]; null when [path] was already there or is not a rename. */
+    private fun renamedFrom(
+        df: DiffFormatter, parent: org.eclipse.jgit.revwalk.RevCommit, c: org.eclipse.jgit.revwalk.RevCommit, path: String,
+    ): String? {
+        fun has(commit: org.eclipse.jgit.revwalk.RevCommit) = TreeWalk.forPath(repo, path, commit.tree)?.use { true } ?: false
+        if (!has(c) || has(parent)) return null
+        return df.scan(parent.tree, c.tree).firstOrNull {
+            it.newPath == path && (it.changeType == org.eclipse.jgit.diff.DiffEntry.ChangeType.RENAME ||
+                it.changeType == org.eclipse.jgit.diff.DiffEntry.ChangeType.COPY)
+        }?.oldPath
+    }
+
+    /**
+     * Ids of every commit from [start] back that changed [path], newest first. Native git for speed (see [log]);
+     * jgit when it fails or finds nothing, as in [latestCommitFrom]. A user's log.follow or log.showSignature
+     * would change the output, so both are switched off.
+     */
+    private fun commitIds(path: String, start: String): List<String> {
+        val native = try {
+            val proc = ProcessBuilder(GIT_BIN, "log", "--no-follow", "--no-show-signature", "--format=%H", start, "--", path)
+                .directory(repo.workTree)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .apply { environment()["GIT_LITERAL_PATHSPECS"] = "1" }
+                .start()
+            val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
+            if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
+            if (proc.exitValue() != 0) throw IOException("git log exited ${proc.exitValue()}")
+            out.lines().filter { it.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return native.ifEmpty { jgitLog(path, Int.MAX_VALUE, start).map { it.commit } }
     }
 
     /**

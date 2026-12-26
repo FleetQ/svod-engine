@@ -59,6 +59,22 @@ class PathContributorsTest {
     }
 
     @Test
+    fun `two moves are followed, and a later note at the old path does not count`() = withEngine { e, _ ->
+        e.put("стар.md", body, bot)
+        assertTrue(e.move("стар.md", "b.md", e.read("стар.md")!!.revision, person) is WriteOutcome.Success)
+        assertTrue(e.move("b.md", "c.md", e.read("b.md")!!.revision, person) is WriteOutcome.Success)
+        e.put("b.md", "Something else.", person.copy(agent = "other-bot"))
+        assertEquals(setOf("bot"), e.contributors("c.md").agents())
+    }
+
+    @Test
+    fun `a new note like an existing one does not inherit its commits`() = withEngine { e, _ ->
+        e.put("a.md", body, bot)
+        e.put("b.md", "$body\nmore", person)
+        assertEquals(emptySet(), e.contributors("b.md").agents())
+    }
+
+    @Test
     fun `soft delete and restore keep the agent commit`() = withEngine { e, _ ->
         e.put("a.md", body, bot)
         assertTrue(e.delete("a.md", e.read("a.md")!!.revision, person) is WriteOutcome.Success)
