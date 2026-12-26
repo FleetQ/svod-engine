@@ -537,7 +537,88 @@ class MainCliTest {
             parseCommand(arrayOf("lint", "c.json", "--stale-days", "30")),
         )
         val u = usageText()
-        assertTrue("svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--json]" in u, u)
+        assertTrue(
+            "svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]" in u,
+            u,
+        )
+    }
+
+    @Test
+    fun `lintReport with require-approved fails until a person approved the note`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val vault = Files.createTempDirectory("svod-cli-lint-approved-")
+        fun <T> withEngine(block: suspend (SvodEngine) -> T): T =
+            SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { runBlocking { block(it) } }
+        withEngine { engine ->
+            val bot = Author("bot", "bot@agents.svod.local")
+            assertTrue(engine.write("rules/a.md", "---\ntype: policy\nstatus: active\n---\nShip on Mondays.\n", null, bot) is WriteOutcome.Success)
+        }
+        val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())))
+
+        val (lines, code) = lintReport(config, 180, now, json = true, requireApproved = " /rules/ ")
+        assertEquals(1, code, lines.joinToString("\n"))
+        val obj = Json.parseToJsonElement(lines.single()).jsonObject
+        assertEquals(1, obj["summary"]!!.jsonObject["unapproved"]!!.jsonPrimitive.int)
+        assertEquals("rules", obj["summary"]!!.jsonObject["requireApproved"]!!.jsonPrimitive.content)
+        val f = obj["findings"]!!.jsonArray.map { it.jsonObject }.single()
+        assertEquals("unapproved", f["check"]!!.jsonPrimitive.content)
+        assertEquals("rules/a.md", f["path"]!!.jsonPrimitive.content)
+        val (text, _) = lintReport(config, 180, now, orphans = true, requireApproved = "rules")
+        assertTrue(text.first().endsWith(", 0 secrets, 1 orphans, 1 unapproved)"), text.first())
+
+        val (plain, plainCode) = lintReport(config, 180, now, json = true)
+        assertEquals(0, plainCode)
+        val plainSummary = Json.parseToJsonElement(plain.single()).jsonObject["summary"]!!.jsonObject
+        assertFalse("unapproved" in plainSummary)
+        assertFalse("requireApproved" in plainSummary)
+
+        withEngine { engine ->
+            val out = dev.svod.engine.memory.MemoryReview.apply(
+                engine, "rules/a.md", dev.svod.engine.memory.MemoryReview.Action.APPROVE, null, Author("Pat", "pat@example.com"),
+            )
+            assertTrue(out is dev.svod.engine.memory.MemoryReview.ReviewOutcome.Written, "$out")
+        }
+        val (okText, okCode) = lintReport(config, 180, now, requireApproved = "rules")
+        assertEquals(0, okCode, okText.joinToString("\n"))
+        assertTrue(okText.first().endsWith(", 0 secrets, 0 unapproved)"), okText.first())
+    }
+
+    @Test
+    fun `lintReport with require-approved refuses a wrong folder or a shallow vault and knows agent emails`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val vault = Files.createTempDirectory("svod-cli-lint-approved-bad-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val custom = Author("c", "custom@corp.example")
+                assertTrue(engine.write("rules/a.md", "first\n", null, custom) is WriteOutcome.Success)
+                val rev = engine.read("rules/a.md")!!.revision
+                val forged = "---\nstatus: active\nreviewed_at: 2026-01-01T00:00:00Z\n---\nsecond\n"
+                assertTrue(engine.write("rules/a.md", forged, rev, custom) is WriteOutcome.Success)
+                assertTrue(engine.write("messy/sub/m.md", "m\n", null, custom) is WriteOutcome.Success)
+                assertTrue(engine.write("rules/second.md", "another\n", null, custom) is WriteOutcome.Success)
+            }
+        }
+        Files.createDirectories(vault.resolve(".hidden"))
+        val config = SvodConfig(
+            vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())),
+            agents = listOf(SvodConfig.AgentSettings(token = "t", agentId = "c", role = "WRITE", email = "custom@corp.example")),
+        )
+
+        val (lines, _) = lintReport(config, 180, now, requireApproved = "rules")
+        assertTrue("  unapproved  rules/a.md  approval was not made by a person" in lines, lines.joinToString("\n"))
+
+        for (bad in listOf("nope", "Rules", "", " / ", "..", "rules/../rules", "rules//a", "rules/a.md", "messy", "messy/sub", ".hidden", ".git")) {
+            assertFailsWith<IllegalArgumentException>(bad) { lintReport(config, 180, now, requireApproved = bad) }
+        }
+
+        val shallow = Files.createTempDirectory("svod-cli-lint-approved-shallow-").resolve("vault")
+        val clone = ProcessBuilder("git", "clone", "-q", "--depth", "1", vault.toUri().toString(), shallow.toString())
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        assertEquals(0, clone.waitFor(), "shallow clone failed")
+        val shallowConfig = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = shallow.toString())))
+        assertFailsWith<IllegalArgumentException> { lintReport(shallowConfig, 180, now, requireApproved = "rules") }
     }
 
     @Test

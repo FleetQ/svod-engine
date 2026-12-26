@@ -102,11 +102,12 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
- * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--json]` reports
+ * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]` reports
  * expired notes, dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes
  * awaiting review for more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the
  * default vault, and with `--code-root` active notes naming a repo-relative file missing under DIR, or changed there
- * after the note (a warning), without writing anything, and with `--orphans` notes nothing links to (warnings only);
+ * after the note (a warning), without writing anything, and with `--orphans` notes nothing links to (warnings only),
+ * and with `--require-approved` active notes under FOLDER that no person's approval covers;
  * exits 1 when anything but a warning (orphan, changed code ref) is found, with the engine stopped (see [VaultLint]).
  *
  * Agent report: `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--json]` prints, per agent, its
@@ -306,10 +307,11 @@ internal fun usageText(): String = """
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
-    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--json]
+    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]
     |      report expired notes, open contradictions, approved notes unchanged for N days (default 180), notes awaiting review for more than --review-days days (default 7) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
     |      --code-root DIR also reports active notes naming a backticked repo-relative file path that is missing under DIR, and warns when the file was committed more than a day after the note (needs a full git clone; warnings alone keep exit code 0)
     |      --orphans also reports active notes no other note links to, as warnings (they alone keep exit code 0)
+    |      --require-approved FOLDER also fails on active, non-private notes under FOLDER whose approval and text git history does not trace to a person (needs a full git clone)
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine audit-verify <config.json> [--json]
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
@@ -668,6 +670,8 @@ private fun runExportRules(args: List<String>) {
  * when it has a full git history, files committed more than a day after the note, as warnings (exit code unchanged).
  * With [orphans] (`--orphans`), notes nothing links to are reported as warnings: they alone leave the exit code 0.
  * Leaked secrets are always checked, whatever `secretScanning` is; the report holds the rule id and line, never the value.
+ * With [requireApproved] (`--require-approved`), notes under that folder that no person's approval covers fail too; a
+ * folder that is not in the vault, or a shallow vault clone, is an [IllegalArgumentException].
  */
 internal fun lintReport(
     config: SvodConfig,
@@ -677,6 +681,7 @@ internal fun lintReport(
     reviewDays: Int = VaultLint.DEFAULT_REVIEW_DAYS,
     codeRoot: Path? = null,
     orphans: Boolean = false,
+    requireApproved: String? = null,
 ): Pair<List<String>, Int> {
     val vault = config.vault()
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
@@ -687,10 +692,23 @@ internal fun lintReport(
     // In a shallow vault clone every old note seems to date from the boundary commit, which would hide changed files.
     val vaultShallow = codeRoot != null && CodeHistory.isShallow(vault)
     val codeHistory = codeRoot?.takeIf { !vaultShallow }?.let { CodeHistory.open(it) }
+    val approvedFolder = requireApproved?.trim()?.trim('/')
+    if (approvedFolder != null) {
+        val segments = approvedFolder.split('/')
+        require(segments.none { it.isBlank() || it.startsWith(".") } && segments.first() != "messy") {
+            "--require-approved needs a folder of the vault, not messy/ or a dot-folder: $requireApproved"
+        }
+        require(hasFolder(vault, segments)) { "folder not found in the vault: $requireApproved" }
+        require(!CodeHistory.isShallow(vault)) { "--require-approved needs the full git history; the vault is a shallow clone" }
+    }
+    val agentEmails = config.agents.flatMap { undoMatcher(config, it.agentId).emails }.toSet()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         runBlocking {
-            VaultLint.run(engine, staleDays, nowEpoch, reviewDays, codeRoot, scanSecrets = true, orphans = orphans, codeHistory = codeHistory)
+            VaultLint.run(
+                engine, staleDays, nowEpoch, reviewDays, codeRoot, scanSecrets = true, orphans = orphans, codeHistory = codeHistory,
+                requireApproved = approvedFolder, agentEmails = agentEmails,
+            )
         }
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
@@ -704,6 +722,7 @@ internal fun lintReport(
     val changedCodeRefs = count(VaultLint.Kind.CHANGED_CODE_REF)
     val secrets = count(VaultLint.Kind.SECRET)
     val orphanCount = count(VaultLint.Kind.ORPHAN)
+    val unapproved = count(VaultLint.Kind.UNAPPROVED)
     val code = if (findings.any { VaultLint.level(it.kind) == "fail" }) 1 else 0
     if (json) {
         val obj = buildJsonObject {
@@ -725,6 +744,10 @@ internal fun lintReport(
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
                 if (codeRoot != null) put("codeRoot", codeRoot.toAbsolutePath().toString())
+                if (approvedFolder != null) {
+                    put("unapproved", unapproved)
+                    put("requireApproved", approvedFolder)
+                }
             }
             putJsonArray("findings") {
                 findings.forEach { f ->
@@ -746,7 +769,8 @@ internal fun lintReport(
         "$secrets secrets" +
         (if (codeRoot != null) ", $missingCodeRefs missing code refs" else "") +
         (if (codeHistory != null) ", $changedCodeRefs changed code refs" else "") +
-        (if (orphans) ", $orphanCount orphans)" else ")")
+        (if (orphans) ", $orphanCount orphans" else "") +
+        (if (approvedFolder != null) ", $unapproved unapproved" else "") + ")"
     if (codeRoot != null && codeHistory == null) {
         lines += "  note: changed code refs not checked: the ${if (vaultShallow) "vault" else "code root"} has no full git history"
     } else if (codeHistory?.failed == true) {
@@ -756,14 +780,25 @@ internal fun lintReport(
     return lines to code
 }
 
+/** Whether [segments] name a real directory under [vault], spelled exactly so (no symlink, no other letter case). */
+private fun hasFolder(vault: Path, segments: List<String>): Boolean {
+    var dir = vault
+    for (name in segments) {
+        dir = Files.list(dir).use { s -> s.filter { it.fileName.toString() == name }.findFirst().orElse(null) } ?: return false
+        if (!Files.isDirectory(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false
+    }
+    return true
+}
+
 /**
- * `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--json]`: read-only
+ * `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]`: read-only
  * vault health report; engine stopped. `--code-root` also checks repo-relative file paths named in active notes
  * (missing files fail; files committed after the note only warn);
- * `--orphans` also reports notes nothing links to (warnings).
+ * `--orphans` also reports notes nothing links to (warnings); `--require-approved` also fails on notes under a folder
+ * that no person's approval covers.
  */
 private fun runLint(rawArgs: List<String>) {
-    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--json]"
+    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]"
     val (json, jsonArgv) = splitJsonFlag(rawArgs)
     val orphans = "--orphans" in jsonArgv
     val argv = jsonArgv.filter { it != "--orphans" }
@@ -774,19 +809,26 @@ private fun runLint(rawArgs: List<String>) {
     val codeFlag = argv.indexOf("--code-root")
     val codeRootArg = if (codeFlag < 0) null else argv.getOrNull(codeFlag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") }
     val codeRootMissing = codeFlag >= 0 && codeRootArg == null
+    val approvedFlag = argv.indexOf("--require-approved")
+    val approvedArg = if (approvedFlag < 0) null else argv.getOrNull(approvedFlag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") }
+    val approvedMissing = approvedFlag >= 0 && approvedArg == null
     // Drop each flag and its value before the positional check.
-    val dropped = listOf(flag, reviewFlag, codeFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
+    val dropped = listOf(flag, reviewFlag, codeFlag, approvedFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
     val args = argv.filterIndexed { i, _ -> i !in dropped }
-    if (staleDays == null || reviewDays == null || codeRootMissing || args.size != 1 || args.any { it.startsWith("-") }) {
+    if (staleDays == null || reviewDays == null || codeRootMissing || approvedMissing || args.size != 1 || args.any { it.startsWith("-") }) {
         if (flag >= 0 && staleDays == null) System.err.println("svod-engine lint: --stale-days needs a positive whole number")
         if (reviewFlag >= 0 && reviewDays == null) System.err.println("svod-engine lint: --review-days needs a positive whole number")
         if (codeRootMissing) System.err.println("svod-engine lint: --code-root needs a directory")
+        if (approvedMissing) System.err.println("svod-engine lint: --require-approved needs a folder")
         System.err.println(usage)
         exitProcess(2)
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        lintReport(config, staleDays, json = json, reviewDays = reviewDays, codeRoot = codeRootArg?.let { Paths.get(it) }, orphans = orphans)
+        lintReport(
+            config, staleDays, json = json, reviewDays = reviewDays, codeRoot = codeRootArg?.let { Paths.get(it) }, orphans = orphans,
+            requireApproved = approvedArg,
+        )
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine lint: ${e.message} — stop the engine first (lint runs with the engine stopped)")
         exitProcess(2)

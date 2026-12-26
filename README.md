@@ -587,7 +587,7 @@ svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your 
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
-svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to (engine stopped)
+svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to and, with --require-approved FOLDER, notes there that no person approved (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 svod-engine agents ~/svod/config.json  # who can reach which vault with which role, tools, writePaths, token expiry and last write; never prints tokens (works with the engine running)
@@ -666,6 +666,18 @@ note. Links from the generated folder-digest `index.md` count, so a note listed 
 `private: true`, `messy/` drafts, the digest files themselves and notes that are not active are never reported, and
 links from `messy/`, from `private: true` notes or from `<private>` text do not count. Only paths are printed. Orphan findings have level `warn`
 and alone do not change the exit code (0). With `--json` the summary adds `orphans`.
+
+`lint --require-approved FOLDER` (opt-in) checks that the notes under one folder, for example your rules, were approved
+by a person. It covers every active note under `FOLDER` that is not `private: true`, whatever its type. The current
+`reviewed_at` and the current body must both be traced in git history to a commit made by a person: one without a
+`Svod-Agent` trailer whose author email is not an agent's or the engine's own. A note that fails is an `unapproved`
+finding (level `fail`) with its path and one of these reasons, never note text or names: there is no approval record;
+the approval was not made by a person, or the last review did not approve the note; the approval cannot be traced,
+because the note was moved or created with the review fields; or the text changed after approval, not by a person.
+A moved note, and a sync merge that changes the text, need a new approval. Opt-in `memory.protectReviewed` stops
+agents from editing reviewed notes in the first place. A folder that is not in the vault, `messy/`, a dot-folder or a
+shallow vault clone exits 2, so a mistyped folder never passes as clean. With `--json` the summary adds `unapproved`
+and `requireApproved`.
 
 From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.
 
