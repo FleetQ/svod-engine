@@ -77,6 +77,19 @@ class VaultReaderTest {
     }
 
     @Test
+    fun `a separator byte in a path does not hide the agent of its commit`(): Unit = runBlocking {
+        VaultFixture.create().use { fx ->
+            val engine = fx.open()
+            // The path goes into the commit message in front of the Svod-Agent trailer.
+            val paths = listOf("a\u001fb.md", "a\u001eb.md")
+            for (p in paths) engine.put(p, "x\n")
+            VaultReader.open(fx.root).use { reader ->
+                assertEquals(listOf<String?>("helper", "helper"), paths.map { reader.lastCommit(it)?.agent })
+            }
+        }
+    }
+
+    @Test
     fun `a note above jgit's streaming threshold is still read`() {
         val dir = Files.createTempDirectory("svod-reader-large-")
         assertEquals(0, GitCli.run(dir, "init", "-q").first)
@@ -101,6 +114,14 @@ class VaultReaderTest {
         val dir = Files.createTempDirectory("svod-reader-plain-")
         assertFailsWith<IllegalArgumentException> { VaultReader.open(dir) }
         assertEquals(0, Files.list(dir).use { it.count() })
+    }
+
+    @Test
+    fun `a git directory without a readable HEAD is refused, not read as an empty vault`() {
+        val dir = Files.createTempDirectory("svod-reader-nohead-")
+        Files.createDirectory(dir.resolve(".git"))
+        assertFailsWith<IllegalArgumentException> { VaultReader.open(dir) }
+        assertEquals(0, Files.list(dir.resolve(".git")).use { it.count() })
     }
 
     @Test

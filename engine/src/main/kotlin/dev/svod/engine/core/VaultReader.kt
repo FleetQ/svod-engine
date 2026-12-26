@@ -17,12 +17,12 @@ class VaultReader private constructor(private val git: GitRepo, private val head
     }
 
     /** The latest commit that touched [path], or null when there is none. */
-    fun lastCommit(path: String): CommitInfo? = head?.let { git.log(path, 1, it).firstOrNull() }
+    fun lastCommit(path: String): CommitInfo? = head?.let { git.latestCommitFrom(it, path) }
 
     override fun close() = git.close()
 
     companion object {
-        /** Throws [IllegalArgumentException] when [root] has no `.git` directory. */
+        /** Throws [IllegalArgumentException] when [root] has no `.git` directory with a readable HEAD. */
         fun open(root: Path): VaultReader {
             val git = GitRepo.openExisting(root)
             return try {

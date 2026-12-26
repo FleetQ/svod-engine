@@ -317,14 +317,32 @@ class GitRepo private constructor(
         return out
     }
 
-    /** History from [start] (a commit id; null = HEAD). */
-    fun log(path: String?, max: Int, start: String? = null): List<CommitInfo> {
+    /** History from HEAD. */
+    fun log(path: String?, max: Int): List<CommitInfo> {
         if (headId() == null) return emptyList()
         return try {
-            nativeLog(path, max, listOfNotNull(start))
+            nativeLog(path, max)
         } catch (_: Exception) {
-            jgitLog(path, max, start)
+            jgitLog(path, max)
         }
+    }
+
+    /**
+     * The latest commit touching [path], a path in the tree of [start], from that commit back. Without a UTF-8
+     * locale (cron) the JVM cannot pass a non-ASCII path to the git subprocess, which then finds nothing and still
+     * exits 0; such a path has a commit, so an empty native answer is asked again through jgit. Only the id is taken
+     * from the native output: a separator byte in a client's path ("write: <path>") would cut the message off before
+     * the `Svod-Agent` trailer and hide whose agent wrote the note.
+     */
+    fun latestCommitFrom(start: String, path: String): CommitInfo? {
+        val native = try {
+            nativeLog(path, 1, listOf(start)).firstOrNull()?.let { found ->
+                RevWalk(repo).use { commitInfo(it.parseCommit(ObjectId.fromString(found.commit))) }
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return native ?: jgitLog(path, 1, start).firstOrNull()
     }
 
     /**
@@ -777,6 +795,10 @@ class GitRepo private constructor(
         fun openExisting(root: Path): GitRepo {
             val gitDir = root.resolve(".git").toFile()
             require(gitDir.isDirectory) { "not a vault (no .git directory): $root" }
+            // jgit reports a missing or unreachable HEAD as a repository without commits, which would read as an empty vault.
+            require(Files.isReadable(gitDir.toPath().resolve(Constants.HEAD))) {
+                "cannot read the git repository of $root (no readable .git/HEAD): check that this user may read it"
+            }
             val repo = FileRepositoryBuilder()
                 .setGitDir(gitDir)
                 .setWorkTree(root.toFile())

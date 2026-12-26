@@ -1040,8 +1040,15 @@ internal fun reviewDigestReport(
             "oldest waiting ${digest.oldestWaitDays} days (${digest.oldestPath})"
         digest.items.forEach { lines += "  ${it.waitDays}d  ${it.agent ?: it.author}  ${it.path}" }
     }
-    return lines to 0
+    return lines.map(::onOneLine) to 0
 }
+
+/** [s] with control characters and line separators as `\uXXXX`: a path is a client's text and could fake a report line. */
+private fun onOneLine(s: String): String =
+    if (s.none(::breaksLine)) s
+    else buildString { for (c in s) if (breaksLine(c)) append("\\u%04x".format(c.code)) else append(c) }
+
+private fun breaksLine(c: Char): Boolean = c.isISOControl() || c == '\u2028' || c == '\u2029'
 
 /** `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--json]`: read-only, works with the engine running. */
 private fun runReviewDigest(rawArgs: List<String>) {

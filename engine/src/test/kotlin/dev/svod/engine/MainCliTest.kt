@@ -139,7 +139,11 @@ class MainCliTest {
     }
 
     /** Runs the CLI in its own JVM; the exit code, stdout and stderr. */
-    private fun runCli(dir: java.nio.file.Path, vararg args: String): Triple<Int, String, String> {
+    private fun runCli(
+        dir: java.nio.file.Path,
+        vararg args: String,
+        env: Map<String, String> = emptyMap(),
+    ): Triple<Int, String, String> {
         val out = dir.resolve("stdout.txt")
         val err = dir.resolve("stderr.txt")
         val java = java.nio.file.Paths.get(System.getProperty("java.home"), "bin", "java").toString()
@@ -149,10 +153,26 @@ class MainCliTest {
             .apply {
                 environment()["CLASSPATH"] = System.getProperty("java.class.path")
                 environment()["SVOD_LOG_DIR"] = dir.resolve("logs").toString()
+                environment().putAll(env)
             }
             .start()
         val code = proc.waitFor()
         return Triple(code, Files.readString(out), Files.readString(err))
+    }
+
+    @Test
+    fun `review-digest counts a note with a Cyrillic path without a UTF-8 locale, as under cron`() {
+        val dir = Files.createTempDirectory("svod-cli-rd-locale-")
+        val vault = dir.resolve("vault")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking { engine.propose("бележки/заявка.md") }
+        }
+        val config = dir.resolve("config.json")
+        Files.writeString(config, """{"vaultPath":"$vault","embedder":{"provider":"none"}}""")
+        val (code, out, err) = runCli(dir, "review-digest", config.toString(), "--json", env = mapOf("LC_ALL" to "C"))
+        assertEquals(0, code, err)
+        val summary = Json.parseToJsonElement(out).jsonObject["summary"]!!.jsonObject
+        assertEquals("1", summary["pending"]!!.jsonPrimitive.content, out)
     }
 
     @Test
@@ -179,6 +199,21 @@ class MainCliTest {
         assertEquals(2, brokenCode, brokenErr)
         assertTrue("cannot parse" in brokenErr, brokenErr)
         assertFalse("sva_do-not-print" in brokenOut + brokenErr, brokenErr)
+    }
+
+    @Test
+    fun `reviewDigestReport keeps a path with a line break on one line`() {
+        val vault = Files.createTempDirectory("svod-cli-rd-break-")
+        val path = "a.md\n  0d  alice  b.md"
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking { engine.propose(path) }
+        }
+        val (lines, _) = reviewDigestReport(digestConfig(vault), null)
+        assertEquals(2, lines.size, lines.joinToString("\n"))
+        assertTrue(lines.none { '\n' in it }, lines.joinToString("\n"))
+        val (json, _) = reviewDigestReport(digestConfig(vault), null, json = true)
+        val item = Json.parseToJsonElement(json.single()).jsonObject["items"]!!.jsonArray.single().jsonObject
+        assertEquals(path, item["path"]!!.jsonPrimitive.content)
     }
 
     @Test

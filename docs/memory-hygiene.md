@@ -62,10 +62,10 @@ To get the review queue pushed to you instead of opening the viewer, run `svod-e
 
 It covers only the config's default vault. For each other vault of the same engine, add a run with the minimal config from [Vault CI](vault-ci.md) whose `vaultPath` is that vault's folder.
 
-A cron line that mails the text output, using the engine's own config (here `/srv/svod/config.json`):
+A cron line that mails the text output, using the engine's own config (here `/srv/svod/config.json`); cron often runs without a UTF-8 locale, and note names that are not ASCII need one:
 
 ```
-0 8 * * 1-5  svod-engine review-digest /srv/svod/config.json | mail -s 'svod review queue' team@example.com
+0 8 * * 1-5  LC_ALL=C.UTF-8 svod-engine review-digest /srv/svod/config.json | mail -s 'svod review queue' team@example.com
 ```
 
 The JSON output can be posted to a chat webhook by the same cron line. To run it on a different host, use a `git clone` of the vault remote with the minimal config from [Vault CI](vault-ci.md), and pull that clone before each run or the digest keeps reporting the queue as it was when you cloned. To query a running engine over HTTP instead, use `GET /api/v1/memory/review`.
