@@ -155,6 +155,14 @@ class IncidentResponseDocsConsistencyTest {
     }
 
     @Test
+    fun `the page says how to reach other vaults`() {
+        listOf("Before you start", "Timeline").forEach {
+            assertTrue("--vault" in section(page, it, PAGE), "$PAGE '$it' must name `--vault`")
+        }
+        assertTrue("do not look at other vaults" !in page, "$PAGE still says the commands do not look at other vaults")
+    }
+
+    @Test
     fun `every relative link on the page resolves`() {
         val targets = LINK.findAll(page).map { it.groupValues[1].trim() }.filter(::isRelative).toList()
         assertTrue(RUNBOOK_LINK in targets, "$PAGE must link $RUNBOOK_LINK")

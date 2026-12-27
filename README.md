@@ -595,14 +595,14 @@ svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only 
 svod-engine restore-check ~/svod/config.json # fetch each vault's backup into a temp folder and check it opens (exits 1 when a backup cannot be restored)
 ```
 
-`undo-agent <config.json> <agent> --since <commit|date>` finds every commit since that commit (or the start of
+`undo-agent <config.json> <agent> --since <commit|date> [--vault <id>]` finds every commit since that commit (or the start of
 that UTC day) made by the agent: its `Svod-Agent` trailer, or for an unbound agent its author email. By default it
 only prints what it would do per path: put back the earlier content, move a file the agent created into `.trash/`,
 or bring back a file the agent deleted from `.trash/`. Paths that someone else changed after the agent are skipped
 and listed. `--apply` makes all of it in ONE new commit authored `svod-undo`; history is never rewritten and nothing
 is hard-deleted. Stop the engine first; the search index catches up on the next start.
 
-`agent-report <config.json> [--since <date|instant>] [--json]` prints, per agent, its commits, the notes it created,
+`agent-report <config.json> [--since <date|instant>] [--vault <id>] [--json]` prints, per agent, its commits, the notes it created,
 changed, deleted, moved and restored, and how many of its tool calls the audit log records as ok, blocked, denied,
 conflict or rate_limited. Commits are matched to agents like `undo-agent` does (trailer, or the author email of an
 unbound agent); commits by people or anyone else are counted as one "others" number. "Held" lists the notes whose
@@ -631,7 +631,10 @@ instructions file outside the vault (AGENTS.md, CLAUDE.md), between `<!-- svod:r
 notes, nothing from `messy/`), cites each rule's path and last commit, and adds no timestamp: a re-run with
 nothing new leaves the file untouched, and text outside the markers is never changed.
 
-`lint` checks the default vault without changing it and prints one line per finding: notes whose `expires_at`
+`undo-agent`, `agent-report` and `lint` use the default vault unless `--vault <id>` picks another; `review-digest`
+takes the same flag. An unknown id exits 2, and the flag covers one vault per run.
+
+`lint` checks the default vault (`--vault <id>` picks another) without changing it and prints one line per finding: notes whose `expires_at`
 has passed, `contradicts` links whose target is missing or whose two notes are both still active, `status: active`
 notes whose file has had no commit for `--stale-days N` days (default 180), provisional or needs-review notes with
 no commit for `--review-days N` days (default 7; the Memory review queue's rule, but `messy/` drafts are not linted), and broken

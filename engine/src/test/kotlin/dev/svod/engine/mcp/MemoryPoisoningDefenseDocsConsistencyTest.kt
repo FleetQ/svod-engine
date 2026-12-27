@@ -126,7 +126,7 @@ class MemoryPoisoningDefenseDocsConsistencyTest {
             assertTrue(it in gaps, "$PAGE gaps section must mention '$it'")
         }
         val run = section(page, "Run the checks", PAGE).lowercase()
-        listOf("engine stopped", "default vault").forEach {
+        listOf("engine stopped", "default vault", "--vault").forEach {
             assertTrue(it in run, "$PAGE 'Run the checks' must mention '$it'")
         }
         val suspect = section(page, "If you suspect poisoning", PAGE)

@@ -102,25 +102,28 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
- * Vault lint: `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]` reports
+ * Vault lint: `svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]` reports
  * expired notes, dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes
  * awaiting review for more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the
- * default vault, and with `--code-root` active notes naming a repo-relative file missing under DIR, or changed there
+ * default vault (or the one `--vault` names), and with `--code-root` active notes naming a repo-relative file missing under DIR, or changed there
  * after the note (a warning), without writing anything, and with `--orphans` notes nothing links to (warnings only),
  * and with `--require-approved` active notes under FOLDER that no person's approval covers;
  * exits 1 when anything but a warning (orphan, changed code ref) is found, with the engine stopped (see [VaultLint]).
  *
- * Agent report: `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--json]` prints, per agent, its
+ * Agent report: `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--vault <id>] [--json]` prints, per agent, its
  * commits, notes created, changed, deleted, moved and restored, notes it last changed that await review and its audit-log
- * outcomes, for the default vault, with the engine stopped; nothing is written (see [AgentReport]).
+ * outcomes, for the default vault (or the one `--vault` names), with the engine stopped; nothing is written (see [AgentReport]).
+ *
+ * Agent undo: `svod-engine undo-agent <config.json> <agent> --since <commit|date> [--vault <id>] [--apply]` previews, or
+ * with `--apply` reverts, what one agent changed in the default vault (or the one `--vault` names), with the engine stopped.
  *
  * Agent access: `svod-engine agents <config.json> [--json]` lists each configured agent's role, bound user, vault
  * grants, tools, writePaths, token expiry and last successful write from the audit logs. It never resolves or prints a
  * token, reads only the config and audit logs and takes no vault lock, so it can run while the engine is up
  * (see [dev.svod.engine.lifecycle.AgentAccessReport]).
  *
- * Review digest: `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--json]` lists the notes waiting in
- * the Memory review queue with who last changed each, when, and how long it has waited. It reads the last committed
+ * Review digest: `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--vault <id>] [--json]` lists the notes waiting in
+ * the Memory review queue of the default vault (or the one `--vault` names) with who last changed each, when, and how long it has waited. It reads the last committed
  * state and takes no vault lock, so it works with the engine running; nothing is written and no note text is printed
  * (see [ReviewDigest]).
  *
@@ -307,8 +310,9 @@ internal fun usageText(): String = """
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
-    |  svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]
+    |  svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]
     |      report expired notes, open contradictions, approved notes unchanged for N days (default 180), notes awaiting review for more than --review-days days (default 7) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
+    |      --vault <id> lints that configured vault; without it, the default vault
     |      --code-root DIR also reports active notes naming a backticked repo-relative file path that is missing under DIR, and warns when the file was committed more than a day after the note (needs a full git clone; warnings alone keep exit code 0)
     |      --orphans also reports active notes no other note links to, as warnings (they alone keep exit code 0)
     |      --require-approved FOLDER also fails on active, non-private notes under FOLDER whose approval and text git history does not trace to a person (needs a full git clone)
@@ -318,15 +322,18 @@ internal fun usageText(): String = """
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine audit-rotate <config.json>
     |      archive each vault's agent audit log under .svod/audit/archive/ and start a new one anchored to it; nothing is deleted (engine stopped)
-    |  svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]
+    |  svod-engine undo-agent <config.json> <agent> --since <commit|date> [--vault <id>] [--apply]
     |      preview, or with --apply revert, everything one agent changed since a commit or date as one new commit authored svod-undo; later edits by others are skipped (engine stopped)
-    |  svod-engine agent-report <config.json> [--since <date|instant>] [--json]
+    |      --vault <id> acts on that configured vault; without it, the default vault
+    |  svod-engine agent-report <config.json> [--since <date|instant>] [--vault <id>] [--json]
     |      per agent: commits, notes created, changed, deleted, moved and restored, notes waiting for review and audit-log outcomes; commits by people count as others; never writes (engine stopped)
+    |      --vault <id> reports on that configured vault; without it, the default vault
     |      --json prints one JSON object (summary, agents) instead of text; exits 0 for a report, 2 for usage or vault errors
     |  svod-engine agents <config.json> [--json]
     |      list each agent's role, vault grants, tools, writePaths, token expiry and last write from the audit logs; never prints tokens; read-only, works with the engine running
-    |  svod-engine review-digest <config.json> [--since <date|instant>] [--json]
+    |  svod-engine review-digest <config.json> [--since <date|instant>] [--vault <id>] [--json]
     |      list notes waiting in the Memory review queue with the agent that last changed each, its age and the oldest wait, for cron, mail or a chat webhook; --since lists only items changed since then; never writes; read-only, works with the engine running
+    |      --vault <id> lists that configured vault's queue; without it, the default vault's
     |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
     |      write a new dated folder in dir with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine restore-check <config.json> [--vault <id>] [--json]
@@ -558,6 +565,25 @@ private fun runStdio(argv: List<String>) {
 internal fun splitJsonFlag(args: List<String>): Pair<Boolean, List<String>> =
     ("--json" in args) to args.filter { it != "--json" }
 
+/**
+ * Takes the first `--vault` and its value out of [args]: the id (null without the flag), the other args, and whether the
+ * value is missing. A blank or dash-prefixed value counts as missing and stays in the args.
+ */
+internal fun splitVaultFlag(args: List<String>): Triple<String?, List<String>, Boolean> {
+    val flag = args.indexOf("--vault")
+    if (flag < 0) return Triple(null, args, false)
+    val id = args.getOrNull(flag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") }
+    val dropped = if (id == null) flag..flag else flag..flag + 1
+    return Triple(id, args.filterIndexed { i, _ -> i !in dropped }, id == null)
+}
+
+/** The configured vault [vaultId] names, or the default vault when it is null; an unknown id never falls back. */
+internal fun vaultPathFor(config: SvodConfig, vaultId: String?): Path {
+    if (vaultId == null) return config.vault()
+    val vault = requireNotNull(config.resolvedVaults().firstOrNull { it.id == vaultId }) { "unknown vault: $vaultId" }
+    return Paths.get(vault.path)
+}
+
 /** `svod-engine doctor [config.json] [--json]`: read-only setup check; exits 1 when any check fails. */
 private fun runDoctor(argv: List<String>) {
     val (json, args) = splitJsonFlag(argv)
@@ -663,7 +689,7 @@ private fun runExportRules(args: List<String>) {
 }
 
 /**
- * Lints the config's default vault ([SvodConfig.vault]) and returns the report lines and the exit code: 1 when there
+ * Lints the config's default vault ([SvodConfig.vault]), or the one [vaultId] names, and returns the report lines and the exit code: 1 when there
  * are failing findings, else 0. Writes nothing to the vault. With [json] the lines are one JSON object
  * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}`; the exit code is the same.
  * With [codeRoot] (`--code-root`), active notes naming a repo-relative file missing under it are reported too, and,
@@ -682,8 +708,9 @@ internal fun lintReport(
     codeRoot: Path? = null,
     orphans: Boolean = false,
     requireApproved: String? = null,
+    vaultId: String? = null,
 ): Pair<List<String>, Int> {
-    val vault = config.vault()
+    val vault = vaultPathFor(config, vaultId)
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
     // existing directory that is not a vault yet.
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
@@ -747,6 +774,7 @@ internal fun lintReport(
                 put("orphans", orphanCount)
                 put("staleDays", staleDays)
                 put("reviewDays", reviewDays)
+                if (vaultId != null) put("vault", vaultId)
                 if (codeRoot != null) put("codeRoot", codeRoot.toAbsolutePath().toString())
                 if (approvedFolder != null) {
                     put("unapproved", unapproved)
@@ -775,6 +803,7 @@ internal fun lintReport(
         (if (codeHistory != null) ", $changedCodeRefs changed code refs" else "") +
         (if (orphans) ", $orphanCount orphans" else "") +
         (if (approvedFolder != null) ", $unapproved unapproved" else "") + ")"
+    if (vaultId != null) lines += "  vault: $vaultId"
     if (codeRoot != null && codeHistory == null) {
         lines += "  note: changed code refs not checked: the ${if (vaultShallow) "vault" else "code root"} has no full git history"
     } else if (codeHistory?.failed == true) {
@@ -795,15 +824,21 @@ private fun hasFolder(vault: Path, segments: List<String>): Boolean {
 }
 
 /**
- * `svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]`: read-only
- * vault health report; engine stopped. `--code-root` also checks repo-relative file paths named in active notes
+ * `svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]`: read-only
+ * health report of the default vault, or the one `--vault` names; engine stopped. `--code-root` also checks repo-relative file paths named in active notes
  * (missing files fail; files committed after the note only warn);
  * `--orphans` also reports notes nothing links to (warnings); `--require-approved` also fails on notes under a folder
  * that no person's approval covers.
  */
 private fun runLint(rawArgs: List<String>) {
-    val usage = "usage: svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]"
-    val (json, jsonArgv) = splitJsonFlag(rawArgs)
+    val usage = "usage: svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]"
+    val (vaultId, vaultArgv, vaultMissing) = splitVaultFlag(rawArgs)
+    if (vaultMissing) {
+        System.err.println("svod-engine lint: --vault needs a vault id")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (json, jsonArgv) = splitJsonFlag(vaultArgv)
     val orphans = "--orphans" in jsonArgv
     val argv = jsonArgv.filter { it != "--orphans" }
     val flag = argv.indexOf("--stale-days")
@@ -831,7 +866,7 @@ private fun runLint(rawArgs: List<String>) {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
         lintReport(
             config, staleDays, json = json, reviewDays = reviewDays, codeRoot = codeRootArg?.let { Paths.get(it) }, orphans = orphans,
-            requireApproved = approvedArg,
+            requireApproved = approvedArg, vaultId = vaultId,
         )
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine lint: ${e.message} — stop the engine first (lint runs with the engine stopped)")
@@ -855,7 +890,7 @@ private fun runLint(rawArgs: List<String>) {
 }
 
 /**
- * Per-agent report of the config's default vault since [since] (an ISO-8601 date or instant, else the whole history),
+ * Per-agent report of the config's default vault, or the one [vaultId] names, since [since] (an ISO-8601 date or instant, else the whole history),
  * as lines and exit code 0. Commits are matched to agents by their `Svod-Agent` trailer, else by the author email of an
  * unbound configured agent; all other commits count as "others". Reads the audit log for outcome counts. Writes nothing.
  */
@@ -864,8 +899,9 @@ internal fun agentReportReport(
     since: String?,
     json: Boolean = false,
     nowEpoch: Long = System.currentTimeMillis() / 1000,
+    vaultId: String? = null,
 ): Pair<List<String>, Int> {
-    val vault = config.vault()
+    val vault = vaultPathFor(config, vaultId)
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     val sinceMs: Long? = since?.let {
@@ -907,6 +943,7 @@ internal fun agentReportReport(
                 put("agentCommits", agentCommits)
                 put("otherCommits", report.otherCommits)
                 put("auditSkipped", report.auditSkipped)
+                if (vaultId != null) put("vault", vaultId)
             }
             putJsonArray("agents") {
                 report.rows.forEach { r ->
@@ -933,6 +970,7 @@ internal fun agentReportReport(
     val lines = ArrayList<String>()
     lines += "agent-report: ${report.rows.size} agents since ${since ?: "start"} " +
         "($agentCommits commits by agents, ${report.otherCommits} by others)"
+    if (vaultId != null) lines += "  vault: $vaultId"
     report.rows.forEach { r ->
         fun a(k: String) = r.audit[k] ?: 0
         lines += "  ${r.agent}  commits ${r.commits}  created ${r.created}  changed ${r.changed}  deleted ${r.deleted}  " +
@@ -943,10 +981,16 @@ internal fun agentReportReport(
     return lines to 0
 }
 
-/** `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--json]`: read-only, engine stopped. */
+/** `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--vault <id>] [--json]`: read-only, engine stopped. */
 private fun runAgentReport(rawArgs: List<String>) {
-    val usage = "usage: svod-engine agent-report <config.json> [--since <date|instant>] [--json]"
-    val (json, argv) = splitJsonFlag(rawArgs)
+    val usage = "usage: svod-engine agent-report <config.json> [--since <date|instant>] [--vault <id>] [--json]"
+    val (vaultId, vaultArgv, vaultMissing) = splitVaultFlag(rawArgs)
+    if (vaultMissing) {
+        System.err.println("svod-engine agent-report: --vault needs a vault id")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (json, argv) = splitJsonFlag(vaultArgv)
     val flag = argv.indexOf("--since")
     val since = if (flag >= 0) argv.getOrNull(flag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
     val args = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
@@ -957,7 +1001,7 @@ private fun runAgentReport(rawArgs: List<String>) {
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        agentReportReport(config, since, json)
+        agentReportReport(config, since, json, vaultId = vaultId)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine agent-report: ${e.message} — stop the engine first (agent-report runs with the engine stopped)")
         exitProcess(2)
@@ -1024,7 +1068,8 @@ private fun runAgents(argv: List<String>) {
 }
 
 /**
- * Digest of the notes waiting in the Memory review queue of the config's default vault, as lines and exit code 0:
+ * Digest of the notes waiting in the Memory review queue of the config's default vault, or the one [vaultId] names, as
+ * lines and exit code 0:
  * who made each note's latest commit, when, and how long it has waited. [since] (an ISO-8601 date or instant) lists
  * only items changed since then. Reads the last committed state through [VaultReader], so it takes no vault lock and
  * works with the engine running. Writes nothing and prints no note text.
@@ -1034,8 +1079,9 @@ internal fun reviewDigestReport(
     since: String?,
     json: Boolean = false,
     nowEpoch: Long = System.currentTimeMillis() / 1000,
+    vaultId: String? = null,
 ): Pair<List<String>, Int> {
-    val vault = config.vault()
+    val vault = vaultPathFor(config, vaultId)
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     val sinceEpoch: Long? = since?.let {
@@ -1062,6 +1108,7 @@ internal fun reviewDigestReport(
                 put("shown", digest.items.size)
                 put("oldestWaitDays", digest.oldestWaitDays)
                 put("oldestPath", digest.oldestPath)
+                if (vaultId != null) put("vault", vaultId)
             }
             putJsonArray("items") {
                 digest.items.forEach { i ->
@@ -1087,6 +1134,7 @@ internal fun reviewDigestReport(
             "oldest waiting ${digest.oldestWaitDays} days (${digest.oldestPath})"
         digest.items.forEach { lines += "  ${it.waitDays}d  ${it.agent ?: it.author}  ${it.path}" }
     }
+    if (vaultId != null) lines.add(1, "  vault: $vaultId")
     return lines.map(::onOneLine) to 0
 }
 
@@ -1097,10 +1145,16 @@ private fun onOneLine(s: String): String =
 
 private fun breaksLine(c: Char): Boolean = c.isISOControl() || c == '\u2028' || c == '\u2029'
 
-/** `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--json]`: read-only, works with the engine running. */
+/** `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--vault <id>] [--json]`: read-only, works with the engine running. */
 private fun runReviewDigest(rawArgs: List<String>) {
-    val usage = "usage: svod-engine review-digest <config.json> [--since <date|instant>] [--json]"
-    val (json, argv) = splitJsonFlag(rawArgs)
+    val usage = "usage: svod-engine review-digest <config.json> [--since <date|instant>] [--vault <id>] [--json]"
+    val (vaultId, vaultArgv, vaultMissing) = splitVaultFlag(rawArgs)
+    if (vaultMissing) {
+        System.err.println("svod-engine review-digest: --vault needs a vault id")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val (json, argv) = splitJsonFlag(vaultArgv)
     val flag = argv.indexOf("--since")
     val since = if (flag >= 0) argv.getOrNull(flag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
     val args = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
@@ -1114,7 +1168,7 @@ private fun runReviewDigest(rawArgs: List<String>) {
     System.setOut(System.err)
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        reviewDigestReport(config, since, json)
+        reviewDigestReport(config, since, json, vaultId = vaultId)
     } catch (_: kotlinx.serialization.SerializationException) {
         // The parser's message quotes the config text, which may hold a token.
         System.err.println("svod-engine review-digest: cannot parse ${args[0]}; run svod-engine doctor")
@@ -1237,11 +1291,18 @@ private fun undoLine(a: UndoAction): String = when (a.kind) {
 }
 
 /**
- * Plans (and with [apply] makes) the undo of everything [agent] changed in the config's default vault since [since],
- * returning the report lines and exit code 0. Preview mode writes nothing. Run with the engine stopped.
+ * Plans (and with [apply] makes) the undo of everything [agent] changed in the config's default vault, or the one
+ * [vaultId] names, since [since], returning the report lines and exit code 0. Preview mode writes nothing. Run with the
+ * engine stopped.
  */
-internal fun undoAgentReport(config: SvodConfig, agent: String, since: String, apply: Boolean): Pair<List<String>, Int> {
-    val vault = config.vault()
+internal fun undoAgentReport(
+    config: SvodConfig,
+    agent: String,
+    since: String,
+    apply: Boolean,
+    vaultId: String? = null,
+): Pair<List<String>, Int> {
+    val vault = vaultPathFor(config, vaultId)
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path.
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
@@ -1262,6 +1323,7 @@ internal fun undoAgentReport(config: SvodConfig, agent: String, since: String, a
                     is UndoOutcome.Stale -> throw IllegalStateException("the vault changed while planning (HEAD ${out.current}); run undo-agent again")
                 }
             }
+            if (vaultId != null) lines += "  vault: $vaultId"
             plan.actions.forEach { lines += undoLine(it) }
             plan.skipped.forEach { lines += "  skip  ${it.path}  (changed later by ${it.authorName} in ${it.commit})" }
             if (!apply && plan.actions.isNotEmpty()) lines += "  run again with --apply to make these changes in one commit"
@@ -1270,11 +1332,17 @@ internal fun undoAgentReport(config: SvodConfig, agent: String, since: String, a
     }
 }
 
-/** `svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]`: engine stopped. */
+/** `svod-engine undo-agent <config.json> <agent> --since <commit|date> [--vault <id>] [--apply]`: engine stopped. */
 private fun runUndoAgent(argv: List<String>) {
-    val usage = "usage: svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]"
-    val apply = "--apply" in argv
-    val rest = argv.filter { it != "--apply" }
+    val usage = "usage: svod-engine undo-agent <config.json> <agent> --since <commit|date> [--vault <id>] [--apply]"
+    val (vaultId, vaultArgv, vaultMissing) = splitVaultFlag(argv)
+    if (vaultMissing) {
+        System.err.println("svod-engine undo-agent: --vault needs a vault id")
+        System.err.println(usage)
+        exitProcess(2)
+    }
+    val apply = "--apply" in vaultArgv
+    val rest = vaultArgv.filter { it != "--apply" }
     val flag = rest.indexOf("--since")
     val since = if (flag >= 0) rest.getOrNull(flag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
     val args = if (flag >= 0) rest.filterIndexed { i, _ -> i != flag && i != flag + 1 } else rest
@@ -1285,7 +1353,7 @@ private fun runUndoAgent(argv: List<String>) {
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        undoAgentReport(config, args[1], since, apply)
+        undoAgentReport(config, args[1], since, apply, vaultId = vaultId)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine undo-agent: ${e.message} — stop the engine first (undo-agent runs with the engine stopped)")
         exitProcess(2)

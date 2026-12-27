@@ -156,6 +156,14 @@ class OffboardingAgentsDocsConsistencyTest {
     }
 
     @Test
+    fun `the page says how to reach other vaults`() {
+        listOf("Before you start", "Checklist").forEach {
+            assertTrue("--vault" in section(page, it, PAGE), "$PAGE '$it' must name `--vault`")
+        }
+        assertTrue("do not look there" !in page, "$PAGE still says the commands do not look outside the default vault")
+    }
+
+    @Test
     fun `every relative link on the page resolves`() {
         val targets = LINK.findAll(page).map { it.groupValues[1].trim() }.filter(::isRelative).toList()
         assertTrue(RUNBOOK_LINK in targets, "$PAGE must link $RUNBOOK_LINK")

@@ -92,7 +92,7 @@ class MainCliTest {
             Command.AgentReport(listOf("c.json", "--since", "2026-01-01", "--json")),
             parseCommand(arrayOf("agent-report", "c.json", "--since", "2026-01-01", "--json")),
         )
-        assertTrue("svod-engine agent-report <config.json> [--since <date|instant>] [--json]" in usageText(), usageText())
+        assertTrue("svod-engine agent-report <config.json> [--since <date|instant>] [--vault <id>] [--json]" in usageText(), usageText())
     }
 
     @Test
@@ -101,7 +101,7 @@ class MainCliTest {
             Command.ReviewDigest(listOf("c.json", "--since", "2026-01-01", "--json")),
             parseCommand(arrayOf("review-digest", "c.json", "--since", "2026-01-01", "--json")),
         )
-        assertTrue("svod-engine review-digest <config.json> [--since <date|instant>] [--json]" in usageText(), usageText())
+        assertTrue("svod-engine review-digest <config.json> [--since <date|instant>] [--vault <id>] [--json]" in usageText(), usageText())
         val lines = usageText().lines()
         val start = lines.indexOfFirst { "svod-engine review-digest " in it }
         val block = lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("svod-engine ") }.joinToString("\n")
@@ -538,7 +538,7 @@ class MainCliTest {
         )
         val u = usageText()
         assertTrue(
-            "svod-engine lint <config.json> [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]" in u,
+            "svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]" in u,
             u,
         )
     }
@@ -889,7 +889,188 @@ class MainCliTest {
             parseCommand(arrayOf("undo-agent", "c.json", "bot", "--since", "abc", "--apply")),
         )
         val u = usageText()
-        assertTrue("svod-engine undo-agent <config.json> <agent> --since <commit|date> [--apply]" in u, u)
+        assertTrue("svod-engine undo-agent <config.json> <agent> --since <commit|date> [--vault <id>] [--apply]" in u, u)
+    }
+
+    @Test
+    fun `splitVaultFlag takes --vault and its value from anywhere`() {
+        assertEquals(Triple("other", listOf("c.json", "--json"), false), splitVaultFlag(listOf("--vault", "other", "c.json", "--json")))
+        assertEquals(Triple("other", listOf("c.json", "--json"), false), splitVaultFlag(listOf("c.json", "--vault", "other", "--json")))
+        assertEquals(Triple("other", listOf("c.json"), false), splitVaultFlag(listOf("c.json", "--vault", "other")))
+        val plain = listOf("c.json", "--since", "2026-01-01")
+        assertEquals(Triple(null, plain, false), splitVaultFlag(plain))
+    }
+
+    @Test
+    fun `splitVaultFlag reports a missing value without consuming the next option`() {
+        assertEquals(Triple(null, listOf("c.json"), true), splitVaultFlag(listOf("c.json", "--vault")))
+        for (next in listOf("--apply", "--json", "-x")) {
+            assertEquals(Triple(null, listOf("c.json", next), true), splitVaultFlag(listOf("c.json", "--vault", next)), next)
+        }
+        val (blank, _, blankMissing) = splitVaultFlag(listOf("c.json", "--vault", " "))
+        assertNull(blank)
+        assertTrue(blankMissing)
+        // Only the first one is taken; the second is left for the leftover-option check.
+        assertEquals(
+            Triple("a", listOf("c.json", "--vault", "b"), false),
+            splitVaultFlag(listOf("c.json", "--vault", "a", "--vault", "b")),
+        )
+    }
+
+    private fun twoVaults(main: java.nio.file.Path, other: java.nio.file.Path) = SvodConfig(
+        defaultVault = "main",
+        vaults = listOf(
+            SvodConfig.VaultSettings(id = "main", path = main.toString()),
+            SvodConfig.VaultSettings(id = "other", path = other.toString()),
+        ),
+        agents = listOf(SvodConfig.AgentSettings(token = "t", agentId = "bot", role = "WRITE")),
+    )
+
+    /** A new vault holding [notes] (path to text), each written by `bot` in its own commit. */
+    private fun botVault(vararg notes: Pair<String, String>): java.nio.file.Path {
+        val dir = Files.createTempDirectory("svod-cli-multi-")
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                for ((path, text) in notes) {
+                    val out = engine.write(path, text, null, Author("bot", "bot@agents.svod.local"))
+                    assertTrue(out is WriteOutcome.Success, "$out")
+                }
+            }
+        }
+        return dir
+    }
+
+    private fun headOfVault(dir: java.nio.file.Path): String? =
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { runBlocking { it.head() } }
+
+    private fun summaryOf(lines: List<String>) = Json.parseToJsonElement(lines.single()).jsonObject["summary"]!!.jsonObject
+
+    @Test
+    fun `undoAgentReport with a vault id changes that vault only`() {
+        val since = "2000-01-01"
+        val main = botVault("mine.md" to "default\n")
+        val other = botVault("theirs.md" to "other\n")
+        val config = twoVaults(main, other)
+        val mainHead = headOfVault(main)
+        val otherHead = headOfVault(other)
+        val otherCommits = GitCli.commitCount(other)
+
+        val (preview, _) = undoAgentReport(config, "bot", since, apply = false, vaultId = "other")
+        assertTrue(preview.first().startsWith("undo-agent: preview"), preview.joinToString("\n"))
+        assertEquals("  vault: other", preview[1])
+        assertTrue("  trash  theirs.md" in preview, preview.joinToString("\n"))
+        assertEquals(mainHead, headOfVault(main))
+        assertEquals(otherHead, headOfVault(other))
+
+        val (applied, code) = undoAgentReport(config, "bot", since, apply = true, vaultId = "other")
+        assertEquals(0, code)
+        assertEquals("  vault: other", applied[1])
+        assertEquals(otherCommits + 1, GitCli.commitCount(other))
+        assertFalse(Files.exists(other.resolve("theirs.md")))
+        assertEquals(mainHead, headOfVault(main))
+        assertEquals("default\n", Files.readString(main.resolve("mine.md")))
+
+        val (without, _) = undoAgentReport(config, "bot", since, apply = false)
+        assertTrue(without.none { it.startsWith("  vault:") }, without.joinToString("\n"))
+    }
+
+    @Test
+    fun `agentReportReport with a vault id reports that vault's commits and audit log`() {
+        val main = botVault("a.md" to "a\n")
+        val other = botVault("b.md" to "b\n", "c.md" to "c\n")
+        AuditLog(AuditLog.fileFor(main)).record("bot", "write", "blocked", "a.md")
+        AuditLog(AuditLog.fileFor(other)).record("bot", "write", "denied", "b.md")
+        AuditLog(AuditLog.fileFor(other)).record("bot", "write", "denied", "c.md")
+        val config = twoVaults(main, other)
+
+        val (text, _) = agentReportReport(config, null, vaultId = "other")
+        assertEquals("  vault: other", text[1])
+        assertTrue(text.any { it.startsWith("  bot  commits 2") && "blocked 0  denied 2" in it }, text.joinToString("\n"))
+        val (json, _) = agentReportReport(config, null, json = true, vaultId = "other")
+        assertEquals("other", summaryOf(json)["vault"]!!.jsonPrimitive.content)
+
+        val (plain, _) = agentReportReport(config, null)
+        assertTrue(plain.none { it.startsWith("  vault:") }, plain.joinToString("\n"))
+        assertTrue(plain.any { it.startsWith("  bot  commits 1") && "blocked 1  denied 0" in it }, plain.joinToString("\n"))
+        val (plainJson, _) = agentReportReport(config, null, json = true)
+        assertNull(summaryOf(plainJson)["vault"])
+    }
+
+    @Test
+    fun `lintReport with a vault id lints that vault`() {
+        val config = twoVaults(botVault("a.md" to "fine\n"), botVault("b.md" to "see [[nowhere]]\n"))
+
+        val (text, code) = lintReport(config, 180, vaultId = "other")
+        assertEquals(1, code, text.joinToString("\n"))
+        assertEquals("  vault: other", text[1])
+        assertTrue(text.any { "b.md" in it && "nowhere" in it }, text.joinToString("\n"))
+        val (json, _) = lintReport(config, 180, json = true, vaultId = "other")
+        assertEquals("other", summaryOf(json)["vault"]!!.jsonPrimitive.content)
+
+        val (plain, plainCode) = lintReport(config, 180)
+        assertEquals(0, plainCode, plain.joinToString("\n"))
+        assertTrue(plain.none { it.startsWith("  vault:") }, plain.joinToString("\n"))
+        val (plainJson, _) = lintReport(config, 180, json = true)
+        assertNull(summaryOf(plainJson)["vault"])
+    }
+
+    @Test
+    fun `reviewDigestReport with a vault id lists that vault's queue`() {
+        val pending = "---\nstatus: provisional\ntype: fact\n---\nbody\n"
+        val config = twoVaults(botVault("mine.md" to pending), botVault("theirs.md" to pending))
+
+        val (text, _) = reviewDigestReport(config, null, vaultId = "other")
+        assertEquals("  vault: other", text[1])
+        assertTrue(text.any { it.endsWith("theirs.md") }, text.joinToString("\n"))
+        assertFalse(text.any { "mine.md" in it }, text.joinToString("\n"))
+        val (json, _) = reviewDigestReport(config, null, json = true, vaultId = "other")
+        assertEquals("other", summaryOf(json)["vault"]!!.jsonPrimitive.content)
+
+        val (plain, _) = reviewDigestReport(config, null)
+        assertTrue(plain.none { it.startsWith("  vault:") }, plain.joinToString("\n"))
+        assertTrue(plain.any { it.endsWith("mine.md") }, plain.joinToString("\n"))
+        assertFalse(plain.any { "theirs.md" in it }, plain.joinToString("\n"))
+        val (plainJson, _) = reviewDigestReport(config, null, json = true)
+        assertNull(summaryOf(plainJson)["vault"])
+    }
+
+    @Test
+    fun `an unknown vault id is refused and never falls back to the default vault`() {
+        val main = botVault("mine.md" to "default\n")
+        val other = botVault("theirs.md" to "other\n")
+        val config = twoVaults(main, other)
+        val heads = listOf(headOfVault(main), headOfVault(other))
+
+        val calls = listOf<() -> Unit>(
+            { lintReport(config, 180, vaultId = "nope") },
+            { agentReportReport(config, null, vaultId = "nope") },
+            { reviewDigestReport(config, null, vaultId = "nope") },
+            { undoAgentReport(config, "bot", "2000-01-01", apply = false, vaultId = "nope") },
+            { undoAgentReport(config, "bot", "2000-01-01", apply = true, vaultId = "nope") },
+        )
+        for (call in calls) {
+            assertEquals("unknown vault: nope", assertFailsWith<IllegalArgumentException> { call() }.message)
+        }
+        assertEquals(heads, listOf(headOfVault(main), headOfVault(other)))
+    }
+
+    @Test
+    fun `a --vault without a value or with an unknown id exits 2 and applies nothing`() {
+        val dir = Files.createTempDirectory("svod-cli-vault-flag-")
+        val vault = botVault("mine.md" to "default\n")
+        val config = dir.resolve("config.json")
+        Files.writeString(config, """{"vaultPath":"$vault","embedder":{"provider":"none"}}""")
+        val head = headOfVault(vault)
+        val undo = arrayOf("undo-agent", config.toString(), "bot@agents.svod.local", "--since", "2000-01-01")
+
+        val (code, _, err) = runCli(dir, *undo, "--vault", "--apply")
+        assertEquals(2, code, err)
+        assertTrue("svod-engine undo-agent: --vault needs a vault id" in err, err)
+
+        val (unknown, _, unknownErr) = runCli(dir, *undo, "--vault", "nope", "--apply")
+        assertEquals(2, unknown, unknownErr)
+        assertTrue("unknown vault: nope" in unknownErr, unknownErr)
+        assertEquals(head, headOfVault(vault))
     }
 
     @Test

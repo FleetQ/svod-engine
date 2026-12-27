@@ -19,6 +19,8 @@ independently of the engine; each entry notes the contract version it ships.
   why, with a "Show hidden" button that repeats the search with them included.
 - Opt-in `svod-engine lint --require-approved ‹folder›` fails, as `unapproved`, on every active, non-private note under
   the folder whose current approval and body git history does not trace to a commit by a person.
+- `svod-engine agent-report`, `undo-agent`, `lint` and `review-digest` take an optional `--vault ‹id›` to act on any
+  configured vault. An unknown id or a missing value exits 2. Without the flag, behaviour and output are unchanged.
 
 ### Changed
 
