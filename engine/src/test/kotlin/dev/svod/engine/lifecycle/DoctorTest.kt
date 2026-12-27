@@ -355,6 +355,16 @@ class DoctorTest {
     }
 
     @Test
+    fun `a malformed config is one failure that does not print its token`() {
+        val secret = "sva_do-not-print"
+        val bad = tmp.resolve("leak.json").also { Files.writeString(it, """{"agents":[{"token":"$secret" "agentId":"a"}]}""") }
+        val (none, checks) = Doctor.checkConfigFile(bad)
+        assertEquals(null, none)
+        assertEquals(Status.FAIL, checks.single().status)
+        assertFalse(secret in checks.text(), checks.text())
+    }
+
+    @Test
     fun `config file problems are one failure`() {
         val (none, missing) = Doctor.checkConfigFile(tmp.resolve("absent.json"))
         assertEquals(null, none)

@@ -35,6 +35,12 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Fixed
 
+- A missing or invalid config, a busy port or a locked vault at start prints one line with the next step on stderr
+  and exits 2, without a Java stack trace.
+- A mistyped command is reported as an unknown command, with a suggestion when one is close, instead of being read as
+  a config path. A word with `/`, `\` or `.`, or one that exists on disk, is still a config path.
+- Config parse errors no longer quote config text, in the engine start, `doctor` or any other command; neither does
+  the error for a user `keyRef` that is not a reference, which now names the user.
 - `svod-engine init` run from a release download (app-image or native binary) prints next-step commands and a Claude
   Desktop entry with the absolute path of the launcher, so they work as pasted. Paths in printed commands are quoted
   so that a POSIX shell takes them literally.

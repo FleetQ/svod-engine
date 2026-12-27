@@ -150,6 +150,9 @@ import kotlin.system.exitProcess
  *
  * `svod-engine --help` (`-h`) prints usage and `svod-engine --version` (`-V`) prints the engine
  * and App API contract versions; both exit before any config is read.
+ *
+ * A mistyped command, a missing or invalid config, a busy port or a locked vault prints one line on stderr and exits 2
+ * (see [startErrorLine]); any other start failure keeps its stack trace.
  */
 fun main(args: Array<String>) {
     // A process whose uid has no passwd entry (a container run with --user <uid>) gets user.home "?" from a native
@@ -176,8 +179,13 @@ fun main(args: Array<String>) {
         Command.Help -> return println(usageText())
         Command.Version -> return println(versionText())
         is Command.Unknown -> {
-            System.err.println("svod-engine: unknown option ${cmd.flag}")
-            System.err.println(usageText())
+            if (cmd.flag.startsWith("-")) {
+                System.err.println("svod-engine: unknown option ${cmd.flag}")
+                System.err.println(usageText())
+            } else {
+                val hint = closestCommand(cmd.flag)?.let { "; did you mean '$it'?" } ?: ""
+                System.err.println("svod-engine: unknown command '${cmd.flag}'$hint (run svod-engine --help)")
+            }
             exitProcess(2)
         }
         is Command.Import -> return runImport(cmd.args)
@@ -206,11 +214,22 @@ fun main(args: Array<String>) {
         is Command.Stdio -> return runStdio(cmd.args)
         is Command.Run -> cmd.configPath
     }
-    val config = configPath
-        ?.let { SvodConfig.loadOrThrowValidated(it) }
-        ?: SvodConfig.default(Paths.get(System.getProperty("user.home"), "svod-vault"))
-
-    val node = SvodNode.start(config, configPath = configPath)
+    var loaded: SvodConfig? = null
+    val (config, node) = try {
+        val config = configPath
+            ?.let { SvodConfig.loadOrThrowValidated(it) }
+            ?: SvodConfig.default(Paths.get(System.getProperty("user.home"), "svod-vault"))
+        loaded = config
+        busyPortLine(config, configPath)?.let {
+            System.err.println("svod-engine: $it")
+            exitProcess(2)
+        }
+        config to SvodNode.start(config, configPath = configPath)
+    } catch (e: Exception) {
+        val line = startErrorLine(e, loaded, configPath) ?: throw e
+        System.err.println("svod-engine: $line")
+        exitProcess(2)
+    }
     Runtime.getRuntime().addShutdownHook(Thread({ node.shutdown() }, "svod-shutdown"))
     // A failed write only costs the app its auto-discovery; the engine itself is fine.
     runCatching {
@@ -289,8 +308,108 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "restore-check" -> Command.RestoreCheck(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
-        else -> Command.Run(Paths.get(first))
+        else -> configPathOrUnknown(first)
     }
+}
+
+/** A word is a config path when it looks like one or exists on disk; otherwise it is a mistyped command. */
+private fun configPathOrUnknown(word: String): Command = try {
+    val path = Paths.get(word)
+    if (word.any { it == '/' || it == '\\' || it == '.' } || Files.exists(path)) Command.Run(path) else Command.Unknown(word)
+} catch (_: java.nio.file.InvalidPathException) {
+    Command.Unknown(word)
+}
+
+/** The command in [usageText] nearest to a mistyped [word], or null when none is close. */
+internal fun closestCommand(word: String): String? {
+    val names = Regex("svod-engine ([a-z][a-z0-9-]*)").findAll(usageText()).map { it.groupValues[1] }.toList() +
+        listOf("help", "version")
+    val limit = maxOf(1, minOf(3, word.length / 3))
+    return names.distinct()
+        .map { it to editDistance(word, it) }
+        .filter { it.second <= limit }
+        .minByOrNull { it.second }
+        ?.first
+}
+
+/** Edit distance where swapping two neighbouring letters costs 1. */
+private fun editDistance(a: String, b: String): Int {
+    val d = Array(a.length + 1) { IntArray(b.length + 1) }
+    for (i in 0..a.length) d[i][0] = i
+    for (j in 0..b.length) d[0][j] = j
+    for (i in 1..a.length) for (j in 1..b.length) {
+        val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+        d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+        if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i][j] = minOf(d[i][j], d[i - 2][j - 2] + 1)
+    }
+    return d[a.length][b.length]
+}
+
+private const val BUSY_PORT_FIX = "stop the process using it (perhaps an engine already running) or change the port in the config"
+
+private fun doctorHint(configPath: Path?): String =
+    "run svod-engine doctor" + (configPath?.let { " " + ConfigInit.shellPath(it) } ?: "")
+
+/**
+ * The line for the first fixed port that cannot be bound, or null. Default socket options, as the servers use:
+ * Doctor's probe turns address reuse off and can call a port busy right after a restart.
+ */
+private fun busyPortLine(config: SvodConfig, configPath: Path?): String? {
+    for ((field, port) in listOf("appApiPort" to config.appApiPort, "mcpPort" to config.mcpPort)) {
+        if (port == 0) continue
+        val address = java.net.InetSocketAddress(config.host, port)
+        if (address.isUnresolved) return null // the normal start reports it
+        try {
+            java.net.ServerSocket().use { it.bind(address) }
+        } catch (e: java.net.BindException) {
+            return "cannot listen on ${config.host}:$port ($field): ${e.message}; $BUSY_PORT_FIX, and ${doctorHint(configPath)}"
+        }
+    }
+    return null
+}
+
+/**
+ * One line for a failure to load the config ([config] is null) or start the node, with the next step.
+ * Null for anything unexpected, which keeps its stack trace.
+ */
+internal fun startErrorLine(error: Throwable, config: SvodConfig?, configPath: Path?): String? {
+    fun oneLine(message: String?) = message.orEmpty().lines()
+        .map { it.trim().removePrefix("- ") }
+        .filter { it.isNotEmpty() }
+        .joinToString("; ")
+        .replace(":; ", ": ")
+
+    val bind = generateSequence(error) { it.cause }.take(20).firstOrNull { it is java.net.BindException }
+    if (bind != null) {
+        val ports = config?.let { " (appApiPort ${it.appApiPort} or mcpPort ${it.mcpPort} on ${it.host})" } ?: ""
+        return "cannot listen on a port$ports: ${oneLine(bind.message)}; $BUSY_PORT_FIX, and ${doctorHint(configPath)}"
+    }
+    if (error is VaultLockedException) {
+        return "the vault is locked (${oneLine(error.message)}); stop the other engine and start again"
+    }
+    if (error !is IllegalArgumentException && error !is IllegalStateException && error !is java.io.IOException) return null
+    // The config is parsed by now: this is a damaged state file (.svod/backup.json, say). The message does not name
+    // it and doctor does not check it, so keep the stack trace, which shows what was being read.
+    if (config != null && error is kotlinx.serialization.SerializationException) return null
+    if (config == null && configPath != null && !Files.isRegularFile(configPath)) {
+        return "config file not found: $configPath; run svod-engine init to create one, or pass the path of your config.json"
+    }
+    val prefix = when {
+        config != null -> ""
+        error is kotlinx.serialization.SerializationException -> "cannot parse $configPath: "
+        error is java.io.IOException -> "cannot read config: "
+        else -> ""
+    }
+    // The message of most file system errors is only the path; the exception type carries the reason.
+    val reason = when {
+        error is java.nio.file.NoSuchFileException -> "no such file or folder: "
+        error is java.nio.file.AccessDeniedException -> "permission denied: "
+        error is java.nio.file.FileAlreadyExistsException -> "a file is in the way: "
+        error is java.nio.file.FileSystemException && error.reason == null -> "file system error: "
+        else -> ""
+    }
+    val message = oneLine(error.message).ifEmpty { error.javaClass.name }
+    return "$prefix$reason$message; ${doctorHint(configPath)}"
 }
 
 internal fun usageText(): String = """

@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -156,8 +157,167 @@ class MainCliTest {
                 environment().putAll(env)
             }
             .start()
-        val code = proc.waitFor()
-        return Triple(code, Files.readString(out), Files.readString(err))
+        // A start that wrongly succeeds parks forever; do not let it block the suite.
+        if (!proc.waitFor(60, TimeUnit.SECONDS)) {
+            proc.destroyForcibly()
+            kotlin.test.fail("svod-engine ${args.joinToString(" ")} did not exit: ${Files.readString(err)}")
+        }
+        return Triple(proc.exitValue(), Files.readString(out), Files.readString(err))
+    }
+
+    /** Runs a CLI call that must fail to start: exit 2, one stderr line, no stack trace anywhere. */
+    private fun startError(dir: java.nio.file.Path, vararg args: String): String {
+        val (code, out, err) = runCli(dir, *args, env = mapOf("SVOD_DISCOVERY_FILE" to dir.resolve("discovery.json").toString()))
+        assertEquals(2, code, out + err)
+        val all = out + err
+        assertFalse("Exception" in all, all)
+        assertFalse(all.lines().any { it.startsWith("\tat ") }, all)
+        val lines = err.lines().filter { it.isNotBlank() }
+        assertEquals(1, lines.size, err)
+        assertTrue(lines.single().startsWith("svod-engine: "), err)
+        return lines.single()
+    }
+
+    private fun startConfig(dir: java.nio.file.Path, appApiPort: Int = 0, mcpPort: Int = 0): String {
+        val config = dir.resolve("config.json")
+        Files.writeString(
+            config,
+            """{"vaultPath":"${dir.resolve("vault")}","appApiPort":$appApiPort,"mcpPort":$mcpPort,"hostId":"test",""" +
+                """"embedder":{"provider":"none"}}""",
+        )
+        return config.toString()
+    }
+
+    @Test
+    fun `parseCommand treats a bare word that is no file as an unknown command`() {
+        for (word in listOf("docter", "serve")) assertEquals(Command.Unknown(word), parseCommand(arrayOf(word)))
+        for (path in listOf("/x/cfg.json", "cfg.json", "./cfg")) {
+            assertEquals(Command.Run(Paths.get(path)), parseCommand(arrayOf(path)))
+        }
+        val existing = Files.createTempFile(Paths.get(""), "svodcfg", "")
+        try {
+            val name = existing.fileName.toString()
+            assertEquals(Command.Run(Paths.get(name)), parseCommand(arrayOf(name)))
+        } finally {
+            Files.delete(existing)
+        }
+        assertEquals(Command.Unknown("--bogus"), parseCommand(arrayOf("--bogus")))
+    }
+
+    @Test
+    fun `closestCommand suggests a real command or nothing`() {
+        val expected = mapOf("docter" to "doctor", "inti" to "init", "import-mem" to "import-mem0", "serve" to null)
+        for ((word, suggestion) in expected) {
+            assertEquals(suggestion, closestCommand(word), word)
+            if (suggestion != null) {
+                val parsed = parseCommand(arrayOf(suggestion))
+                assertFalse(parsed is Command.Unknown || parsed is Command.Run, suggestion)
+            }
+        }
+    }
+
+    @Test
+    fun `a mistyped command prints one line with a suggestion`() {
+        val line = startError(Files.createTempDirectory("svod-cli-start-"), "docter")
+        assertTrue("unknown command" in line && "doctor" in line && "--help" in line, line)
+    }
+
+    @Test
+    fun `a missing config file points to init`() {
+        val dir = Files.createTempDirectory("svod-cli-start-")
+        val missing = dir.resolve("config.json").toString()
+        val line = startError(dir, missing)
+        assertTrue(missing in line && "svod-engine init" in line, line)
+    }
+
+    @Test
+    fun `no command prints config text from a malformed config`() {
+        val dir = Files.createTempDirectory("svod-cli-start-")
+        val broken = dir.resolve("config.json")
+        Files.writeString(broken, """{"agents":[{"token":"$plantedToken" "agentId":"bot"}]}""")
+        val line = startError(dir, broken.toString())
+        assertTrue("svod-engine doctor" in line, line)
+        assertFalse(plantedToken in line, line)
+        for (command in listOf("doctor", "lint")) {
+            val (code, out, err) = runCli(dir, command, broken.toString())
+            assertTrue(code != 0, out + err)
+            assertFalse(plantedToken in out + err, out + err)
+        }
+    }
+
+    @Test
+    fun `validation errors are one line that points to doctor`() {
+        val dir = Files.createTempDirectory("svod-cli-start-")
+        val config = dir.resolve("config.json")
+        Files.writeString(config, """{"vaultPath":"${dir.resolve("vault")}","appApiPort":70000,"embedder":{"provider":"magic"}}""")
+        val line = startError(dir, config.toString())
+        assertTrue("appApiPort out of range" in line && "embedder.provider" in line, line)
+        assertTrue("svod-engine doctor" in line, line)
+    }
+
+    @Test
+    fun `a busy port is one line naming the field and port`() {
+        java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")).use { held ->
+            val port = held.localPort
+            for (field in listOf("appApiPort", "mcpPort")) {
+                val dir = Files.createTempDirectory("svod-cli-start-")
+                val config = if (field == "appApiPort") startConfig(dir, appApiPort = port) else startConfig(dir, mcpPort = port)
+                val line = startError(dir, config)
+                assertTrue(field in line && "$port" in line && "svod-engine doctor" in line, line)
+            }
+        }
+    }
+
+    @Test
+    fun `a locked vault is one line that says to stop the other engine`() {
+        val dir = Files.createTempDirectory("svod-cli-start-")
+        val config = startConfig(dir)
+        SvodEngine.open(dir.resolve("vault"), CoroutineScope(SupervisorJob() + Dispatchers.Default)).use {
+            val line = startError(dir, config)
+            assertTrue("locked" in line && "stop the other engine" in line, line)
+        }
+    }
+
+    @Test
+    fun `startErrorLine maps expected failures to one line and leaves bugs alone`() {
+        val config = SvodConfig(vaultPath = "/tmp/v")
+        val bind = RuntimeException("start failed", java.net.BindException("Address already in use"))
+        val port = startErrorLine(bind, config, null)!!
+        assertTrue("appApiPort" in port && "mcpPort" in port && "Address already in use" in port, port)
+        val multi = startErrorLine(IllegalStateException("first\n - second"), config, null)!!
+        assertTrue("first; second" in multi && '\n' !in multi, multi)
+        assertNull(startErrorLine(NullPointerException("boom"), config, null))
+        // After the config loaded, a parse error is a damaged state file that only the stack trace can identify.
+        assertNull(startErrorLine(kotlinx.serialization.SerializationException("bad"), config, null))
+    }
+
+    @Test
+    fun `startErrorLine says why a path failed, not only which one`() {
+        val config = SvodConfig(vaultPath = "/tmp/v")
+        val missing = startErrorLine(java.nio.file.NoSuchFileException("/run/token"), config, null)!!
+        assertTrue("no such file or folder: /run/token" in missing, missing)
+        val denied = startErrorLine(java.nio.file.AccessDeniedException("/srv/vault"), config, null)!!
+        assertTrue("permission denied: /srv/vault" in denied, denied)
+        val silent = startErrorLine(java.nio.channels.ClosedChannelException(), config, null)!!
+        assertTrue("ClosedChannelException" in silent, silent)
+    }
+
+    @Test
+    fun `a missing token file is one line that says it was not found`() {
+        val dir = Files.createTempDirectory("svod-cli-start-")
+        val token = dir.resolve("no-token")
+        val config = dir.resolve("config.json")
+        Files.writeString(
+            config,
+            """{"vaultPath":"${dir.resolve("vault")}","appApiPort":0,"mcpPort":0,"embedder":{"provider":"none"},""" +
+                """"agents":[{"token":"file:$token","agentId":"a","role":"WRITE"}]}""",
+        )
+        val (code, out, err) = runCli(dir, config.toString(), env = mapOf("SVOD_DISCOVERY_FILE" to dir.resolve("discovery.json").toString()))
+        assertEquals(2, code, out + err)
+        assertFalse((out + err).lines().any { it.startsWith("\tat ") }, out + err)
+        // The vault is open by now, so the JVM and Lucene may have printed their own notices on stderr.
+        val line = err.lines().single { it.startsWith("svod-engine: ") }
+        assertTrue("no such file or folder: $token" in line && "svod-engine doctor" in line, line)
     }
 
     @Test

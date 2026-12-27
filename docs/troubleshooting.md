@@ -85,6 +85,23 @@ token the caller sends is not the one the config resolves to.
 or change the port in the config), the doctor check `engine` (whether an engine is already running) and the doctor
 check `secrets` (the token ref resolves). Guide: [Connect MCP clients](connect-clients.md#check-it-works).
 
+## Engine does not start
+
+**What you see:** the engine exits with code 2 and one line on stderr that starts with `svod-engine:`.
+
+**Likely cause:** the line says which of these it is:
+
+- `unknown command`: the first word is a mistyped command. A config path needs a `/` or a `.` in it, or must exist.
+- `config file not found`, `cannot parse` or `invalid config`: the config is missing, is not valid, or has settings
+  that are refused. A parse error gives a line and column when it can, but never the config text.
+- `cannot listen on`: `appApiPort` or `mcpPort` cannot be opened, usually because another process or an engine
+  already running holds it.
+- `the vault is locked`: another engine holds the vault.
+
+**Fix:** for a mistyped command, run `svod-engine --help`. For a missing config, run `svod-engine init` or pass the
+path of your `config.json`. For a config or port message, run `svod-engine doctor <config.json>`, then fix the config
+or stop the process using the port. For a locked vault, stop the other engine.
+
 ## Vault is not a git repo
 
 **What you see:** doctor warns that a vault folder is not a git repo yet, or does not exist.
