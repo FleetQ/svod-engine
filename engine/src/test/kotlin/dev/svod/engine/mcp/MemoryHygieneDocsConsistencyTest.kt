@@ -175,6 +175,17 @@ class MemoryHygieneDocsConsistencyTest {
     }
 
     @Test
+    fun `review stats are documented with their flags and limits`() {
+        val stats = section(page, "Review stats", PAGE)
+        assertTrue("svod-engine review-stats" in stats, "$PAGE must quote svod-engine review-stats")
+        for (flag in listOf("--since", "--vault", "--json")) assertTrue(flag in stats, "the review stats section must name $flag")
+        val lower = stats.lowercase()
+        assertTrue("works with the engine running" in lower, "the review stats section must say it works with the engine running")
+        assertTrue("latest decision" in lower, "the review stats section must name the latest decision limit")
+        assertTrue("revoked by hand" in lower, "the review stats section must name the revoked by hand limit")
+    }
+
+    @Test
     fun `the page is linked from README and llms txt`() {
         assertTrue("](docs/memory-hygiene.md)" in read("README.md"), "README must link the memory hygiene page")
         assertTrue("](docs/memory-hygiene.md)" in section(read("llms.txt"), "Docs", "llms.txt"),
