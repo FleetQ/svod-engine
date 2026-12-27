@@ -26,6 +26,7 @@
       <a href="#search">Search</a>
       <a href="#activity">Activity</a>
       <a href="#review">Review <span id="jumpReviewCount" class="jump-count"></span></a>
+      <a href="#rules">Rules</a>
       <a href="#conflicts">Conflicts</a>
       <a href="#trash">Trash</a>
       <a href="#audit">Audit</a>
@@ -111,7 +112,22 @@
       </details>
     </section>
 
-    <section class="conflicts-pane" id="conflicts" data-svod-conflicts aria-labelledby="conflictsHeading">
+    <section class="rules-pane" id="rules" data-svod-rules aria-labelledby="rulesHeading">
+      <div class="pane-head">
+        <h2 id="rulesHeading">Rules</h2>
+        <span class="review-tools">
+          <span id="rulesCount" class="muted"></span>
+          <button type="button" id="rulesRefresh" class="ghost" aria-label="Refresh rules">Refresh</button>
+        </span>
+      </div>
+      <p class="muted rules-intro">Active policies, preferences and procedures in this vault.</p>
+      <p id="rulesMsg" class="muted review-msg" role="status"></p>
+      <ol id="rulesList" class="rules" aria-busy="true">
+        <li class="empty">Loading...</li>
+      </ol>
+    </section>
+
+    <section class="conflicts-pane" id="conflicts"data-svod-conflicts aria-labelledby="conflictsHeading">
       <div class="pane-head">
         <h2 id="conflictsHeading">Sync conflicts</h2>
         <span class="review-tools">

@@ -86,7 +86,8 @@
     if (from) {
       back.row = from;
       const btn = $(back.btn);
-      btn.textContent = from.closest("#searchResults") ? "Back to results"
+      btn.textContent = from.closest("#rulesList") ? "Back to rules"
+        : from.closest("#searchResults") ? "Back to results"
         : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
       btn.hidden = false;
     }
@@ -517,7 +518,7 @@
           runSearch();
           return;
         }
-        document.querySelectorAll(".result.active").forEach((x) => x.classList.remove("active"));
+        document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
         li.classList.add("active");
         openNote(h.path, li);
       });
@@ -1618,6 +1619,112 @@
   $("reviewApproveSelected").addEventListener("click", () => actOnSelected("approve"));
   $("reviewDeclineSelected").addEventListener("click", () => actOnSelected("decline"));
 
+  // ── rules ─────────────────────────────────────────────────────────────
+  // GET /api/v1/memory/rulebook lists the active rules, one line each; a row only opens its note.
+  const rulesList = $("rulesList");
+  const rulesMsg = $("rulesMsg");
+  const RULE_GROUPS = [["policy", "Policies"], ["preference", "Preferences"], ["procedure", "Procedures"]];
+
+  let rulesSeq = 0;
+  let rulesTimer = null;
+  let rulesShown = null; // the items and total on screen, as JSON
+
+  function scheduleRules() {
+    clearTimeout(rulesTimer);
+    rulesTimer = setTimeout(loadRules, 500);
+  }
+
+  async function loadRules() {
+    clearTimeout(rulesTimer);
+    const seq = ++rulesSeq;
+    const fail = (msg) => {
+      if (seq !== rulesSeq) return;
+      rulesMsg.textContent = msg;
+      // Rows already drawn stay; otherwise the pane must not look empty or still loading.
+      if (rulesList.querySelector(".rule-item")) return;
+      rulesShown = null;
+      $("rulesCount").textContent = "";
+      rulesList.removeAttribute("aria-busy");
+      setPlaceholder(rulesList, "The rules could not be loaded. ").append(retryButton(() => loadRules()));
+    };
+    try {
+      const r = await api(`${base}/api/v1/memory/rulebook?types=policy,preference,procedure&limit=200`, { cache: "no-store" });
+      if (r.status === 401) {
+        if (seq === rulesSeq) showLocked();
+        return;
+      }
+      if (!r.ok) {
+        fail(await errorText(r, "rule list failed"));
+        return;
+      }
+      const j = await r.json();
+      if (seq === rulesSeq) renderRules(j);
+    } catch (err) {
+      fail("rule list failed: " + err);
+    }
+  }
+
+  function renderRules(j) {
+    const items = j.items || [];
+    const total = typeof j.total === "number" ? j.total : items.length;
+    const cut = total > items.length;
+    $("rulesCount").textContent = cut ? `${items.length} of ${total}` : `${total} active`;
+    // The engine sorts by type, then title, before it applies the limit.
+    rulesMsg.textContent = cut ? "The list is cut in type order, so procedures are left out first." : "";
+    rulesList.removeAttribute("aria-busy");
+    // Most events change no rule: leave the rows, scroll and focus alone.
+    const shown = JSON.stringify([items, total]);
+    if (shown === rulesShown) return;
+    rulesShown = shown;
+
+    const scroll = rulesList.scrollTop;
+    const activePath = rulesList.querySelector(".rule-item.active")?.dataset.path;
+    const focusedPath = rulesList.contains(document.activeElement) ? document.activeElement.dataset.path : undefined;
+    const back = backFor.noteHeading.row;
+    const backPath = back && rulesList.contains(back) ? back.dataset.path : undefined;
+
+    if (!items.length) {
+      setPlaceholder(rulesList, "No active policies, preferences or procedures.");
+      return;
+    }
+    rulesList.replaceChildren(...RULE_GROUPS.flatMap(([type, label]) => {
+      const rules = items.filter((rule) => rule.type === type);
+      return rules.length ? [ruleGroup(label, rules)] : [];
+    }));
+    const rows = [...rulesList.querySelectorAll(".rule-item")];
+    const rowFor = (path) => rows.find((li) => li.dataset.path === path);
+    rowFor(activePath)?.classList.add("active");
+    rulesList.scrollTop = scroll;
+    rowFor(focusedPath)?.focus({ preventScroll: true });
+    if (backPath !== undefined) backFor.noteHeading.row = rowFor(backPath) || back;
+  }
+
+  function ruleGroup(label, rules) {
+    const group = document.createElement("li");
+    group.className = "rules-group";
+    const heading = document.createElement("h3");
+    heading.textContent = label;
+    const list = document.createElement("ol");
+    for (const rule of rules) {
+      const li = document.createElement("li");
+      li.className = "rule-item";
+      li.dataset.path = rule.path;
+      li.innerHTML =
+        `<div class="rule-title">${esc(rule.title)}</div>` +
+        (rule.subject ? `<div class="muted">${esc(rule.subject)}</div>` : "") +
+        (rule.summary ? `<div class="rule-summary">${esc(rule.summary)}</div>` : "") +
+        `<div class="path">${esc(rule.path)}</div>`;
+      activatable(li, () => {
+        document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
+        li.classList.add("active");
+        openNote(rule.path, li);
+      });
+      list.append(li);
+    }
+    group.append(heading, list);
+    return group;
+  }
+
   // ── sync conflicts ────────────────────────────────────────────────────
   // GET /api/v1/conflicts lists what sync could not merge, with base/ours/theirs for a 3-way view.
   // A row is settled with POST /api/v1/conflicts/resolve: keepMine, acceptIncoming or an edited merge.
@@ -2146,15 +2253,19 @@
         // Sync's own conflict events carry no path (addItem drops them), so reload the pane on any.
         if (ev.type === "conflict" || (ev.type === "commit.created" && tool === "resolve")) scheduleConflicts();
         if (touchesTrash(ev)) scheduleTrash();
+        scheduleRules();
         break;
       case "sync.finished":
         scheduleConflicts();
+        scheduleRules();
         // A pull publishes no commit.created: a delete or restore made on another device lands here.
         scheduleTrash();
         break;
       case "index.updated":
         refreshIndexInfo();
         scheduleReview();
+        // The rule book is read from the search index, which trails the commit.
+        scheduleRules();
         break;
       case "engine.status":
         // no-op visual; connection pill already reflects it
@@ -2320,6 +2431,7 @@
     reviewMsg.textContent = "";
     conflictMsg.textContent = "";
     trashMsg.textContent = "";
+    rulesMsg.textContent = "";
     auditMsg.textContent = "";
     hideRevert();
     // Replies still in flight for the note, diff and search must not draw.
@@ -2378,6 +2490,7 @@
     loadReview();
     loadConflicts();
     loadTrash();
+    loadRules();
     loadAudit(false);
     loadVaultCounts();
     if (currentSearch) runSearch(null, true);
@@ -2418,6 +2531,10 @@
     $("decidedCount").textContent = "";
     conflictSeq++;
     trashSeq++;
+    rulesSeq++;
+    rulesShown = null; // a reconnect draws again
+    clearTimeout(rulesTimer);
+    $("rulesCount").textContent = "";
     auditSeq++;
     changesSeq++;
     auditCursor = null;
@@ -2457,7 +2574,7 @@
     statusEl.className = "status off";
     hideVaultPicker();
     resetLists();
-    for (const list of [reviewList, decidedList, conflictList, trashList, auditList]) {
+    for (const list of [reviewList, decidedList, conflictList, trashList, rulesList, auditList]) {
       list.removeAttribute("aria-busy");
       setPlaceholder(list, text + " ").append(keyButton());
     }
@@ -2469,7 +2586,7 @@
 
   function showLoading() {
     resetLists();
-    for (const list of [reviewList, decidedList, conflictList, trashList, auditList]) {
+    for (const list of [reviewList, decidedList, conflictList, trashList, rulesList, auditList]) {
       setPlaceholder(list, "Loading...");
       list.setAttribute("aria-busy", "true");
     }
@@ -2507,6 +2624,7 @@
       loadConflicts();
       loadAudit(false);
       loadTrash();
+      loadRules();
       loadVaultCounts();
       // An empty status means a vault or engine switch cleared the search and nothing has repeated it
       // yet: the switch was made offline, or this engine lists no vaults.
@@ -2529,6 +2647,7 @@
     apiKey = sessionStorage.getItem(keyStoreKey()) || "";
     keyEl.value = apiKey;
     vaultId = ""; // the new engine's vaults are not known yet
+    rulesMsg.textContent = "";
     hideVaultPicker();
     hideRevert(); // the shown version belongs to the previous engine
     resetVaultState(); // so do acted-on rows, drafts, messages and whatever is open
@@ -2555,6 +2674,7 @@
   $("reviewRefresh").addEventListener("click", () => { reviewMsg.textContent = ""; loadReview(); loadVaultCounts(); });
   $("conflictRefresh").addEventListener("click", () => { conflictMsg.textContent = ""; loadConflicts(); });
   $("trashRefresh").addEventListener("click", () => { trashMsg.textContent = ""; loadTrash(); });
+  $("rulesRefresh").addEventListener("click", () => { rulesMsg.textContent = ""; loadRules(); });
   $("searchMode").addEventListener("change", () => {
     if ($("searchQuery").value.trim()) runSearch();
   });
