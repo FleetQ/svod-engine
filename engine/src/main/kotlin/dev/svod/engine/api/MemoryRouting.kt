@@ -117,6 +117,23 @@ data class MemoryReviewItemDto(
 data class MemoryReviewListDto(val total: Int, val items: List<MemoryReviewItemDto>)
 
 @Serializable
+data class MemoryDecidedItemDto(
+    val path: String,
+    val title: String,
+    val excerpt: String,
+    val type: String? = null,
+    val status: String,
+    val subject: String? = null,
+    val revision: String,
+    val reviewedAt: String,
+    val reviewedBy: String? = null,
+    val reviewReason: String? = null,
+)
+
+@Serializable
+data class MemoryDecidedListDto(val total: Int, val items: List<MemoryDecidedItemDto>)
+
+@Serializable
 data class MemoryReviewActionDto(val path: String, val action: String, val expectedRevision: String? = null, val reason: String? = null)
 
 @Serializable
