@@ -2523,7 +2523,7 @@
     return linkButton("Enter API key", () => keyEl.focus());
   }
 
-  // Drop the review, conflict, trash and audit lists' rows and counts. A list reply still in flight (for the previous engine or key)
+  // Drop the review, conflict, trash, rules and audit lists' rows and counts. A list reply still in flight (for the previous engine or key)
   // must not draw rows back over what replaces them.
   function resetLists() {
     reviewSeq++;

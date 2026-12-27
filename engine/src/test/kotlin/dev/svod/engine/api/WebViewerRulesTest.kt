@@ -69,7 +69,11 @@ class WebViewerRulesTest {
 
     @Test
     fun `the bundled viewer ships the rules pane`() {
-        val pane = section(page("/"), "<section class=\"rules-pane\"", "</section>")
+        val html = page("/")
+        for (tag in Regex("<section [^>]*>").findAll(html).map { it.value }) {
+            assertFalse(Regex("=\"[^\"]*\"[^\\s>]").containsMatchIn(tag), "attributes are separated by a space: $tag")
+        }
+        val pane = section(html, "<section class=\"rules-pane\"", "</section>")
         for (s in listOf(
             "id=\"rules\"", "data-svod-rules", "id=\"rulesHeading\"", "id=\"rulesList\"", "id=\"rulesCount\"",
             "id=\"rulesRefresh\"", "id=\"rulesMsg\"", "aria-label=\"Refresh rules\"",
