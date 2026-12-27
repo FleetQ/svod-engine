@@ -598,6 +598,8 @@ class AppApiServer(
                     backlinks = g.backlinks(path),
                     unresolved = g.unresolved(path),
                     crossVaultBacklinks = cross,
+                    relations = g.relations(path).map { RelationDto(it.relation, it.target, it.resolvedPath) },
+                    relatedFrom = g.relatedFrom(path).map { RelatedFromDto(it.relation, it.path) },
                 ))
             }
 

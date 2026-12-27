@@ -847,11 +847,7 @@ internal fun lintReport(
         require(hasFolder(vault, segments)) { "folder not found in the vault: $requireApproved" }
         require(!CodeHistory.isShallow(vault)) { "--require-approved needs the full git history; the vault is a shallow clone" }
     }
-    // A user-bound agent's own email still marks the commits it made before it was bound, unless a person uses it too.
-    val userEmails = config.users.mapNotNull { it.email?.trim()?.lowercase() }.toSet()
-    val agentEmails = config.agents.flatMap { a ->
-        undoMatcher(config, a.agentId).emails + listOfNotNull(a.email?.takeIf { it.trim().lowercase() !in userEmails })
-    }.toSet()
+    val agentEmails = agentEmails(config)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         runBlocking {
@@ -1401,6 +1397,17 @@ internal fun undoMatcher(config: SvodConfig, agent: String): AgentUndo.AgentMatc
         else -> emptySet()
     }
     return AgentUndo.AgentMatcher(agent, emails)
+}
+
+/**
+ * Author emails that mark an agent's commit. A user-bound agent's own email still marks the commits it made before it
+ * was bound, unless a person uses it too.
+ */
+internal fun agentEmails(config: SvodConfig): Set<String> {
+    val userEmails = config.users.mapNotNull { it.email?.trim()?.lowercase() }.toSet()
+    return config.agents.flatMap { a ->
+        undoMatcher(config, a.agentId).emails + listOfNotNull(a.email?.takeIf { it.trim().lowercase() !in userEmails })
+    }.toSet()
 }
 
 private fun undoLine(a: UndoAction): String = when (a.kind) {

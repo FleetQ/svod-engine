@@ -74,7 +74,7 @@ object MarkdownChunker {
      * with ignoreCase accepts exactly the characters the regex does at each tag position (ASCII case
      * variants, plus `İ` and `ı` for `i`; checked for every code point), so a text it rejects has no span.
      */
-    private fun hasPrivateTag(text: String): Boolean {
+    internal fun hasPrivateTag(text: String): Boolean {
         var i = text.indexOf('<')
         while (i >= 0) {
             if (text.regionMatches(i, "<private>", 0, 9, ignoreCase = true)) return true
@@ -95,6 +95,9 @@ object MarkdownChunker {
 
     /** `private: true` in [raw]'s frontmatter, without chunking the body the way [parse] does. */
     fun isPrivateNote(raw: String): Boolean = splitFrontmatter(raw).first?.let { isPrivate(it, parseYaml(it)) } ?: false
+
+    /** [raw]'s frontmatter alone, empty when absent or unreadable, without chunking the body the way [parse] does. */
+    fun frontmatterOf(raw: String): Map<String, Any?> = splitFrontmatter(raw).first?.let { parseYaml(it) } ?: emptyMap()
 
     /** A private note whose frontmatter is unreadable: a new block written above it must repeat `private: true`. */
     fun isPrivateByLineOnly(raw: String): Boolean =
@@ -135,7 +138,9 @@ object MarkdownChunker {
         val title = (fm["title"] as? String)?.trim()
         val created = firstEpoch(fm, "created", "date", "createdAt")
         val modified = firstEpoch(fm, "modified", "updated", "updatedAt")
-        val type = (fm["type"] as? Any?)?.toString()?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        // Counted and filtered on by itself, so a `<private>` one must not get out that way.
+        val open = if (fmText != null && hasPrivateTag(fmText)) frontmatterOf(stripPrivateSpans(raw)) else fm
+        val type = (open["type"] as? Any?)?.toString()?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val status = (fm["status"] as? Any?)?.toString()?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val supersededBy = (fm["superseded_by"] ?: fm["supersededBy"])?.toString()?.trim()?.takeIf { it.isNotEmpty() }
         val expiresAt = firstEpoch(fm, "expires_at", "expiresAt", "expires")

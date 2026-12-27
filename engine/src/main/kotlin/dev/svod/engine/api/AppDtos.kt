@@ -159,6 +159,12 @@ data class GraphCommunitiesDto(
 data class OutlinkDto(val target: String, val resolved: String? = null)
 
 @Serializable
+data class RelationDto(val relation: String, val target: String, val resolved: String? = null)
+
+@Serializable
+data class RelatedFromDto(val relation: String, val path: String)
+
+@Serializable
 data class FileLinksDto(
     val path: String,
     val outlinks: List<OutlinkDto>,
@@ -166,6 +172,10 @@ data class FileLinksDto(
     val unresolved: List<String>,
     /** Cross-vault backlinks as global ids ("vault:path") — notes in OTHER vaults that link here. */
     val crossVaultBacklinks: List<String> = emptyList(),
+    /** Frontmatter fields of this note that name another one. */
+    val relations: List<RelationDto> = emptyList(),
+    /** Notes of this vault whose frontmatter names this one. */
+    val relatedFrom: List<RelatedFromDto> = emptyList(),
 )
 
 @Serializable

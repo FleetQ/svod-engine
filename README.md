@@ -162,7 +162,8 @@ enforced *before* the engine is touched.
   provisional, superseded or expired memories, and `<private>` spans are removed. An agent sees them
   only if it may call `read` (role, `tools` allowlist, vault grant); a hidden note reads as not found.
 
-- `tree` shows the folder structure with recursive file counts; `grep` finds exact text or a regex
+- `tree` shows the folder structure with recursive file counts, and at the vault root the memory types in use and the
+  vault's `AGENTS.md` when git history shows a person wrote it or moved it in from another vault (an edit on disk has no author); `grep` finds exact text or a regex
   and returns line hits. `grep` obeys recall's visibility: captured sessions never, `messy/` drafts
   only with a `messy/` prefix, `<private>` content never.
 - `recent_changes` is the vault-wide change feed for catching up at session start: commits newest
@@ -417,7 +418,8 @@ Recall first, then answer:
 - Before answering anything that might rely on earlier knowledge, call `context_pack` with a short
   query and a token budget (e.g. 1500) to pull the relevant notes assembled into one cited block.
   Use `search` (mode=hybrid) when you want raw hits to inspect, or filter-only (tags/pathPrefix) to
-  browse. Use `link` / `graph_query` to follow connections between notes.
+  browse. Use `link` / `graph_query` to follow connections between notes; `graph_query` also
+  names them (`contradicts`, `supersedes` or any frontmatter field that holds a `[[link]]`).
 
 Write durable facts as you learn them:
 - Use `write` to save a note as Markdown. Put it under a clear path (e.g. `projects/<x>/decisions.md`).
@@ -439,7 +441,7 @@ For read-only, reviewed-write and multi-vault variants and where to put them (AG
 ## The UI interface — local App API
 
 Loopback HTTP/JSON, validated against [`contract/openapi.yaml`](contract/openapi.yaml) (the
-versioned single source of truth for every client — currently **0.46.0**):
+versioned single source of truth for every client — currently **0.47.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
@@ -1032,7 +1034,7 @@ person-authored commits) → trash listing/purge → SSRF
 guard for hosted engines (`denyPrivateRemotes`) → admin-only `GET /stats` counters.
 Full suite green;
 CI gates every change; packaged as self-contained app-images **and** GraalVM `native-image` single
-binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.46.0**
+binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.47.0**
 (versioned independently of the engine). See [`docs/adr/`](docs/adr/) (ADR-0001 through 0022) for the decision record.
 
 Deferred (documented, not hidden): encryption built into the engine. Encryption at rest is handled by host volume encryption with a key the customer holds ([ADR-0021](docs/adr/0021-encryption-at-rest.md), [paths to put on the volume](docs/security-overview.md#encryption-at-rest)).

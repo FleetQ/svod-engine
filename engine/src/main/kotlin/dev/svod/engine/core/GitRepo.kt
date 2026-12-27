@@ -732,6 +732,25 @@ class GitRepo private constructor(
         return UndoWindow(head.name, base, out.asReversed().toList())
     }
 
+    /** Every commit reachable from HEAD in which [path] has content that none of its parents have there, oldest first. */
+    fun introductions(path: String): List<ChangeEntry> {
+        val head = repo.resolve(Constants.HEAD) ?: return emptyList()
+        val out = ArrayList<ChangeEntry>()
+        DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { df ->
+            df.setRepository(repo)
+            df.setDetectRenames(true)
+            RevWalk(repo).use { rw ->
+                fun blob(c: org.eclipse.jgit.revwalk.RevCommit) = TreeWalk.forPath(rw.objectReader, path, c.tree)?.use { it.getObjectId(0) }
+                rw.markStart(rw.parseCommit(head))
+                for (c in rw) {
+                    val here = blob(c) ?: continue
+                    if (c.parents.none { blob(rw.parseCommit(it)) == here }) out += changeEntry(rw, df, c, Int.MAX_VALUE)
+                }
+            }
+        }
+        return out.asReversed()
+    }
+
     private fun sinceEpoch(raw: String): Long =
         runCatching { java.time.Instant.parse(raw).epochSecond }
             .recoverCatching { java.time.LocalDate.parse(raw).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond() }

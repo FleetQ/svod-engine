@@ -43,7 +43,7 @@ class AppApiContractTest {
     fun `every GET endpoint response conforms to the contract`() = runBlocking {
         ApiFixture.create().use { fx ->
             // seed content so tree/search/graph/tags are non-trivial
-            fx.engine.write("vault/a.md", "---\ntags: [demo]\n---\n# A\nhello [[b]] world", null, Author("ui", "ui@svod.local"))
+            fx.engine.write("vault/a.md", "---\ntags: [demo]\ncontradicts: vault/b.md\n---\n# A\nhello [[b]] world", null, Author("ui", "ui@svod.local"))
             fx.engine.write("vault/b.md", "# B\nbody", null, Author("ui", "ui@svod.local"))
             fx.index.waitIdle()
 
@@ -54,6 +54,9 @@ class AppApiContractTest {
             validate("$ap/file", Request.Method.GET, 200, fx.get("$ap/file?path=${ApiFixture.enc("vault/a.md")}").body())
             validate("$ap/file/history", Request.Method.GET, 200, fx.get("$ap/file/history?path=${ApiFixture.enc("vault/a.md")}").body())
             validate("$ap/file/links", Request.Method.GET, 200, fx.get("$ap/file/links?path=${ApiFixture.enc("vault/a.md")}").body())
+            val linksOfB = fx.get("$ap/file/links?path=${ApiFixture.enc("vault/b.md")}").body()
+            validate("$ap/file/links", Request.Method.GET, 200, linksOfB)
+            assertTrue("\"relatedFrom\":[{\"relation\":\"contradicts\",\"path\":\"vault/a.md\"}]" in linksOfB, linksOfB)
             validate("$ap/file/blame", Request.Method.GET, 200, fx.get("$ap/file/blame?path=${ApiFixture.enc("vault/a.md")}").body())
             validate("$ap/file/blame", Request.Method.GET, 404, fx.get("$ap/file/blame?path=${ApiFixture.enc("vault/missing.md")}").body())
             validate("$ap/changes", Request.Method.GET, 200, fx.get("$ap/changes?max=1").body())

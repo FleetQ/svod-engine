@@ -11,6 +11,8 @@ package dev.svod.engine.graph
 class LinkGraph private constructor(
     private val outById: Map<String, List<ResolvedLink>>,
     private val backById: Map<String, List<String>>,
+    private val relationsById: Map<String, List<Relation>>,
+    private val relatedById: Map<String, List<RelatedFrom>>,
 ) {
     /** Outgoing links from [path]: each target plus the note it resolves to (or null). */
     fun outlinks(path: String): List<ResolvedLink> = outById[path].orEmpty()
@@ -20,6 +22,12 @@ class LinkGraph private constructor(
 
     /** Unresolved targets referenced from [path] (broken links). */
     fun unresolved(path: String): List<String> = outlinks(path).filter { it.resolvedPath == null }.map { it.target }
+
+    /** The frontmatter fields of [path] that name another note, see [Relations.of]. */
+    fun relations(path: String): List<Relation> = relationsById[path].orEmpty()
+
+    /** The notes whose frontmatter names [path], with the field that does. */
+    fun relatedFrom(path: String): List<RelatedFrom> = relatedById[path].orEmpty()
 
     /** 1-hop neighborhood for graph_query. */
     fun neighborhood(path: String): Neighborhood =
@@ -37,19 +45,23 @@ class LinkGraph private constructor(
         outById.entries.flatMap { (src, links) -> links.filter { it.resolvedPath == null }.map { src to it.target } }
 
     data class ResolvedLink(val target: String, val resolvedPath: String?)
+    data class Relation(val relation: String, val target: String, val resolvedPath: String?)
+    data class RelatedFrom(val relation: String, val path: String)
     data class Neighborhood(val path: String, val outlinks: List<ResolvedLink>, val backlinks: List<String>)
 
     companion object {
         /** Build the graph from a snapshot of note path → content. */
         fun build(notes: Map<String, String>): LinkGraph =
-            buildFromTargets(notes.mapValues { WikiLinks.extract(it.value) })
+            buildFromTargets(notes.mapValues { WikiLinks.extract(it.value) }, notes.filterKeys { it.endsWith(".md") }.mapValues { Relations.of(it.value) })
 
         /**
          * Build from already-extracted targets (path → cleaned wikilink targets). Resolution depends on
          * the whole path set (exact path with/without .md, unique basename), so it is done here over all
          * notes; the per-note extraction is the caller's (so an incremental index can cache it).
          */
-        fun buildFromTargets(targetsByPath: Map<String, List<String>>): LinkGraph {
+        fun buildFromTargets(
+            targetsByPath: Map<String, List<String>>, relationsByPath: Map<String, List<Relations.Named>> = emptyMap(),
+        ): LinkGraph {
             val paths = targetsByPath.keys
             val resolver = LinkResolver(paths)
             val out = HashMap<String, List<ResolvedLink>>()
@@ -59,7 +71,17 @@ class LinkGraph private constructor(
                 out[path] = links
                 for (l in links) if (l.resolvedPath != null) back.getOrPut(l.resolvedPath) { mutableListOf() }.add(path)
             }
-            return LinkGraph(out, back)
+            val relations = HashMap<String, List<Relation>>()
+            val related = java.util.TreeMap<String, MutableList<RelatedFrom>>()
+            for ((path, named) in relationsByPath.toSortedMap()) {
+                if (named.isEmpty()) continue
+                val resolved = named.map { (name, target) ->
+                    Relation(name, target, if (name in Relations.MEMORY_KEYS) resolver.resolveRelation(target) else resolver.resolve(target))
+                }
+                relations[path] = resolved
+                for (r in resolved) if (r.resolvedPath != null) related.getOrPut(r.resolvedPath) { mutableListOf() }.add(RelatedFrom(r.relation, path))
+            }
+            return LinkGraph(out, back, relations, related.mapValues { it.value.distinct() })
         }
     }
 }
