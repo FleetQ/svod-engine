@@ -27,7 +27,8 @@ example, not part of the versioned API surface, and explicit API/lifecycle route
 precedence over the static handler.
 
 ### 3. The feed is the event stream, de-duplicated by commit
-The viewer renders `agent.activity` (rich: who/what/commit) and `commit.created` (API +
+The feed starts from the latest page of `GET /api/v1/changes` each time the event socket opens or another
+vault is chosen, then follows the event stream; both are de-duplicated by commit id. The viewer renders `agent.activity` (rich: who/what/commit) and `commit.created` (API +
 external writes), de-duplicating by commit id so an MCP write — which emits both — shows
 once. Clicking an entry diffs `commit~1..commit` (falling back to the file's first-revision
 content), rendering it red/green. `index.updated` refreshes the chunk count.

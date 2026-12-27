@@ -21,6 +21,8 @@ independently of the engine; each entry notes the contract version it ships.
   the folder whose current approval and body git history does not trace to a commit by a person.
 - `svod-engine agent-report`, `undo-agent`, `lint` and `review-digest` take an optional `--vault ‹id›` to act on any
   configured vault. An unknown id or a missing value exits 2. Without the flag, behaviour and output are unchanged.
+- The web viewer's Agent activity feed starts with the latest 50 commits when it connects or switches vault, and
+  after a reconnect adds those made meanwhile. The App API contract is unchanged by this.
 
 ### Changed
 

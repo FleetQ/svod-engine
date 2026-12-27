@@ -134,12 +134,18 @@
     wasOnline = on;
   }
 
+  // History spans days: older rows show the date instead of the seconds.
   function fmtTime(ts) {
     const d = new Date(ts);
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    if (d.toDateString() === new Date().toDateString()) {
+      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+    return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   }
 
   const VERBS = { write: "wrote", delete: "deleted", move: "moved", promote: "promoted", restore: "restored" };
+  // GET /api/v1/changes names how a commit touched a path.
+  const KIND_VERBS = { add: "created", modify: "wrote", delete: "deleted", rename: "moved", restore: "restored" };
 
   function addItem(ev) {
     const d = ev.data || {};
@@ -154,20 +160,89 @@
     const tool = d.tool || "wrote";
 
     feedEmpty?.remove();
-    const li = document.createElement("li");
     const conflict = ev.type === "conflict";
+    feed.prepend(feedRow({ agent, verb: VERBS[tool] || tool, path, commit, ts: ev.ts, conflict }));
+    trimFeed();
+  }
+
+  function feedRow({ agent, verb, path, commit, ts, conflict }) {
+    const li = document.createElement("li");
     li.className = "item" + (conflict ? " conflict" : "");
+    li.dataset.ts = ts;
     if (commit) { li.classList.add("has-diff"); li.dataset.commit = commit; li.dataset.path = path; }
 
     li.innerHTML =
       `<span class="agent ${colorFor(agent)}">${esc(agent)}</span>` +
       `<span>${conflict ? `<span class="flag">conflict</span>` : ""}` +
-      `<span class="verb">${esc(VERBS[tool] || tool)}</span> <span class="path">${esc(path)}</span></span>` +
-      `<span class="when">${fmtTime(ev.ts)}</span>`;
+      `<span class="verb">${esc(verb)}</span> <span class="path">${esc(path)}</span></span>` +
+      `<span class="when">${fmtTime(ts)}</span>`;
 
     if (commit) activatable(li, () => selectItem(li, path, commit));
-    feed.prepend(li);
+    return li;
+  }
+
+  function trimFeed() {
     while (feed.children.length > 200) feed.lastChild.remove();
+  }
+
+  // The latest commits, so the feed is not empty on connect and has what was missed while away.
+  // Rows already shown (from an earlier load or a live event) are skipped by commit id.
+  let changesSeq = 0;
+  let feedLiveTimer = null;
+  async function loadChanges() {
+    const seq = ++changesSeq;
+    try {
+      const r = await api(`${base}/api/v1/changes?max=50`, { cache: "no-store" });
+      if (seq !== changesSeq) return;
+      if (r.status === 401) { showLocked(); return; }
+      if (r.status === 404) return; // an engine without this route: live events only
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      if (seq !== changesSeq) return;
+      // A screen reader must not read the whole history out: only what arrives live.
+      clearTimeout(feedLiveTimer);
+      feed.setAttribute("aria-live", "off");
+      for (const c of j.changes || []) {
+        if (shownCommits.has(c.commit) || !c.paths?.length) continue;
+        // The commit that sets up a new vault holds only engine files: the feed keeps its "Watching for agents" hint.
+        if (c.paths.every((p) => p.path === ".trash/.gitkeep" || (p.path === ".gitignore" && p.kind === "add"))) continue;
+        shownCommits.add(c.commit);
+        feedEmpty?.remove();
+        // Live rows name an agent by its id. One not bound to a user has it only in its default author email.
+        const agent = c.agent || (c.email || "").match(/^(.+)@agents\.svod\.local$/)?.[1] || c.author;
+        const ts = c.epochSeconds * 1000;
+        const rows = c.paths.slice(0, 5).map((p) => {
+          // A soft delete is listed under its .trash/ path: name the note itself, which the commit's parent holds.
+          const path = p.kind === "delete" && p.oldPath ? p.oldPath : p.path;
+          // The engine serves no diff inside .trash/ (a purge, for example): such a row is not clickable.
+          const commit = path.startsWith(".trash/") ? null : c.commit;
+          return feedRow({ agent, verb: KIND_VERBS[p.kind] || p.kind, path, commit, ts });
+        });
+        const more = c.pathCount - rows.length;
+        if (more > 0) {
+          const li = document.createElement("li");
+          li.className = "item";
+          li.dataset.ts = ts;
+          li.innerHTML = `<span class="agent ${colorFor(agent)}">${esc(agent)}</span>` +
+            `<span class="verb">${more === 1 ? "and 1 more file in this commit" : `and ${esc(more)} more files in this commit`}</span>` +
+            `<span class="when">${fmtTime(ts)}</span>`;
+          rows.push(li);
+        }
+        const older = [...feed.children].find((row) => Number(row.dataset.ts) < ts) || null;
+        for (const li of rows) feed.insertBefore(li, older);
+      }
+      trimFeed();
+      feedLiveTimer = setTimeout(() => feed.setAttribute("aria-live", "polite"), 1000);
+      // An earlier load failed and this one found nothing.
+      if (feedEmpty && feedEmpty.isConnected) feedEmpty.textContent = feedWatching;
+    } catch (e) {
+      if (seq !== changesSeq) return;
+      console.error("loading recent changes failed", e);
+      if (feedEmpty && feedEmpty.isConnected) {
+        feedEmpty.textContent = "Could not load recent changes. ";
+        feedEmpty.append(retryButton(() => loadChanges()));
+      }
+    }
   }
 
   // One commit is selected at a time, whether it was picked in the feed or in a note's history.
@@ -197,7 +272,8 @@
       if (r.ok) {
         const j = await r.json();
         render(j.diff && j.diff.trim() ? j.diff : "(no textual change)");
-        showRevert(seq, path, commit);
+        // A commit that deleted the note holds no version of it to restore. Content lines start with +, - or a space.
+        if (!/^deleted file mode /m.test(j.diff || "")) showRevert(seq, path, commit);
       } else {
         // first commit of the file → no parent; show the content as freshly added
         const rev = await api(`${base}/api/v1/file/revision?path=${encodeURIComponent(path)}&revision=${encodeURIComponent(commit)}`);
@@ -1978,6 +2054,8 @@
     const wsUrl = base.replace(/^http/, "ws") + "/api/v1/events";
     // A browser cannot send a header on a WebSocket: the key goes as an offered subprotocol.
     ws = apiKey ? new WebSocket(wsUrl, ["svod.events", "svod.key." + apiKey]) : new WebSocket(wsUrl);
+    // Loaded once the socket is open, so a commit made meanwhile arrives live and is skipped by id.
+    ws.onopen = () => loadChanges();
     ws.onmessage = (m) => { try { onEvent(JSON.parse(m.data)); } catch (_) {} };
     ws.onclose = () => { setConnected(false); scheduleReconnect(); };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };
@@ -2172,6 +2250,7 @@
     // Offline, the next connect() loads. The socket stays: it already carries every readable vault.
     if (!wasOnline) return;
     refreshIndexInfo();
+    loadChanges(); // the socket stays open, so its onopen does not refill the feed
     loadReview();
     loadConflicts();
     loadTrash();
@@ -2214,6 +2293,7 @@
     conflictSeq++;
     trashSeq++;
     auditSeq++;
+    changesSeq++;
     auditCursor = null;
     auditShown = 0;
     auditMore.hidden = true;
@@ -2267,7 +2347,11 @@
       setPlaceholder(list, "Loading...");
       list.setAttribute("aria-busy", "true");
     }
-    if (feedEmpty && feedEmpty.isConnected) feedEmpty.textContent = feedWatching;
+    shownCommits.clear();
+    if (feedEmpty) {
+      feedEmpty.textContent = feedWatching;
+      feed.replaceChildren(feedEmpty);
+    }
   }
 
   // Only the latest connect() goes on: an engine or key change must not leave two sockets.
