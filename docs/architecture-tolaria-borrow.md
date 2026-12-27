@@ -58,16 +58,16 @@ the links: `relations(path)` (outgoing, with the resolved path) and `relatedFrom
 
 ## Tasks
 
-- [x] T1 `Relations` and shared `LinkResolver`; `LinkGraph` uses it
-- [x] T2 `move` rewrites plain relation values in the frontmatter, same vault and cross vault
-- [x] T3 Lint, clusters and the review item read every form of a relation
-- [x] T4 Approval retires the superseded version whatever form names it, also after a move
-- [x] T5 Mutation test: revert T2, T3 and T4 one at a time, confirm a test fails, restore
-- [x] T6 `graph_query` returns named relations in both directions
-- [x] T7 `GET /api/v1/file/links` returns them; contract 0.47.0
-- [x] T8 `tree` at the root returns the types in use
-- [x] T9 `tree` at the root returns `AGENTS.md`, withheld when an agent changed it last
-- [x] T10 Mutation test: revert the T9 guard and the private filter of T6, confirm a test fails, restore
-- [ ] T11 `docs/compare-tolaria.md` with its links and consistency test
-- [x] T12 README, tool descriptions and CHANGELOG
-- [ ] T13 Issue for the macOS inspector in `svod-ui-macos`
+- [x] T1 `Relations` and shared `LinkResolver`; `LinkGraph` uses it {verified}
+- [x] T2 `move` rewrites plain relation values in the frontmatter, same vault and cross vault {verified}
+- [x] T3 Lint, clusters and the review item read every form of a relation {verified}
+- [x] T4 Approval retires the superseded version whatever form names it, also after a move {verified}
+- [x] T5 Mutation test: revert T2, T3 and T4 one at a time, confirm a test fails, restore {verified}
+- [x] T6 `graph_query` returns named relations in both directions {verified}
+- [x] T7 `GET /api/v1/file/links` returns them; contract 0.47.0 {verified}
+- [x] T8 `tree` at the root returns the types in use {verified}
+- [x] T9 `tree` at the root returns `AGENTS.md`, withheld when an agent changed it last {verified}
+- [x] T10 Mutation test: revert the T9 guard and the private filter of T6, confirm a test fails, restore {verified}
+- [x] T11 `docs/compare-tolaria.md` with its links and consistency test {verified}
+- [x] T12 README, tool descriptions and CHANGELOG {verified}
+- [x] T13 Issue for the macOS inspector in `svod-ui-macos`: https://github.com/FleetQ/svod-ui-macos/issues/32
