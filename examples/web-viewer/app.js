@@ -1307,7 +1307,8 @@
       $("reviewSelected").textContent = `${succeeded + changed.length + refused.length + failed + 1 + waiting.length + barred.length} of ${order.length}`;
       const { revision, item } = picked.get(path);
       // Approved now, it would not retire the refused version it supersedes, and both could end up active.
-      if (relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path) || barred.includes(n.path)))) {
+      // Declining retires nothing, so it never waits.
+      if (action === "approve" && relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path) || barred.includes(n.path)))) {
         waiting.push(path);
         reviewSelected.delete(path);
         continue;

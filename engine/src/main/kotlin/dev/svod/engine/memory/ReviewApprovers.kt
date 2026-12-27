@@ -1,6 +1,7 @@
 package dev.svod.engine.memory
 
 import dev.svod.engine.core.VaultPath
+import java.text.Normalizer
 
 /**
  * `memory.approvers`: vault folder -> user ids who, besides engine admins, may approve, decline or reopen
@@ -27,7 +28,11 @@ class ReviewApprovers(approvers: Map<String, List<String>>) {
         admin || approversOf(path)?.contains(userId) != false
 
     companion object {
-        /** Lower-cased, because a case-insensitive disk opens `Security/x.md` as `security/x.md`. */
-        fun normalize(raw: String): String? = VaultPath.ofOrNull(raw)?.value?.lowercase()
+        /**
+         * Lower-cased, because a case-insensitive disk opens `Security/x.md` as `security/x.md`, and in NFC,
+         * because a folder named on macOS can hold decomposed letters (`й`, `é`) the config has composed.
+         */
+        fun normalize(raw: String): String? =
+            VaultPath.ofOrNull(raw)?.value?.lowercase()?.let { Normalizer.normalize(it, Normalizer.Form.NFC) }
     }
 }

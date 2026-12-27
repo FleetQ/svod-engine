@@ -44,6 +44,17 @@ class ReviewApproversTest {
     }
 
     @Test
+    fun `composed and decomposed letters name the same folder`() {
+        val composed = "caf\u00e9"
+        val decomposed = "cafe\u0301"
+        for ((key, folder) in listOf(composed to decomposed, decomposed to composed)) {
+            val r = ReviewApprovers(mapOf(key to listOf("maria")))
+            assertFalse(r.mayReview("$folder/x.md", "ivan", admin = false))
+            assertTrue(r.mayReview("$folder/x.md", "maria", admin = false))
+        }
+    }
+
+    @Test
     fun `named users and admins may review`() {
         val r = ReviewApprovers(mapOf("security" to listOf("maria")))
         assertTrue(r.mayReview("security/x.md", "maria", admin = false))

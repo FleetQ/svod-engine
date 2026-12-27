@@ -74,4 +74,11 @@ class WebViewerApproversTest {
         assertContains(batch, "const barred = [];", "barred.includes(n.path)", "+ waiting.length + barred.length",
             "- barred.length", "barred.slice(0, 5)", "barred.length > 5")
     }
+
+    @Test
+    fun `only an approval waits for the memory it supersedes`() {
+        val held = functionBody("async function actOnSelected(")
+            .substringAfter("for (const path of order)").substringBefore("waiting.push(path)")
+        assertContains(held, "if (action === \"approve\" && relatedNotes(item).some(")
+    }
 }
