@@ -76,7 +76,8 @@ svod-engine audit-verify <config.json>
 - `--version` shows the version you meant to install.
 - `doctor` should print no `FAIL` lines. Run it while the engine is stopped: with the engine up, its ports
   check reports them in use.
-- `lint` and `audit-verify` exit 1 when they find something. `lint` runs only with the engine stopped.
+- `lint` exits 1 on a failing finding and 0 on warnings only; `audit-verify` exits 1 when it finds something. `lint`
+  runs only with the engine stopped.
 
 Then start the engine (step 4 above) and check that it serves:
 

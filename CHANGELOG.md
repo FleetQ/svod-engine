@@ -7,6 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine lint` and `GET /api/v1/lint` report `expiring-soon`: an active, non-private policy, preference or
+  procedure note whose `expires_at` is within the next 14 days. It is a warning, so a run with only these still exits 0.
+  The summary adds `expiringSoon`, and `GET /api/v1/lint` can now return level `warn`.
 - `graph_query` and `GET /api/v1/file/links` say how two notes are related (contract 0.47.0). `relations` lists the
   frontmatter fields of the note that name another: `contradicts`, `supersedes`, `superseded_by`, and any other field that
   holds a `[[link]]`, such as `blocked_by: "[[note]]"`. `relatedFrom` lists the notes whose fields name this one. A

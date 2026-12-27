@@ -17,12 +17,12 @@ import java.time.Instant
  * longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes, `scanSecrets` (CLI only) leaked secrets,
  * `codeRoot` (`--code-root`) missing repo-relative files (`codeHistory`: or committed over a day after the note, warn)
  * and `orphans` notes (warn), and `requireApproved` (CLI only) notes under a folder that no person's approval covers.
- * Admins also get it from `GET /api/v1/lint`, without secrets. Writes nothing; findings
- * hold paths, link targets, dates, rule ids, never note text, so no `<private>` span leaks. Skips messy/, dot-folders.
+ * Rules expiring within [EXPIRING_SOON_DAYS] days warn. Admins get it from `GET /api/v1/lint`, no secrets. Writes nothing;
+ * findings hold paths, link targets, dates, rule ids, never note text, so no `<private>` span leaks. Skips messy/, dot-folders.
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, CHANGED_CODE_REF, SECRET, ORPHAN, UNAPPROVED }
+    enum class Kind { EXPIRED, EXPIRING_SOON, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, CHANGED_CODE_REF, SECRET, ORPHAN, UNAPPROVED }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -46,6 +46,15 @@ object VaultLint {
         for ((path, doc) in docs) {
             if (doc.expiresAt != null && doc.expiresAt <= nowEpoch && doc.status != "revoked" && doc.supersededBy == null) {
                 out += Finding(Kind.EXPIRED, path, "expired ${Instant.ofEpochSecond(doc.expiresAt)}")
+            }
+        }
+
+        // Rules that recall is about to hide. Private notes are never served, so there is no rule to lose.
+        for ((path, doc) in docs) {
+            if (doc.type !in RulesExport.RULE_TYPES || doc.private || !active(doc, nowEpoch)) continue
+            val expiresAt = doc.expiresAt ?: continue
+            if (expiresAt <= nowEpoch + EXPIRING_SOON_DAYS * DAY_SECONDS) {
+                out += Finding(Kind.EXPIRING_SOON, path, "expires ${Instant.ofEpochSecond(expiresAt)}")
             }
         }
 
@@ -343,6 +352,7 @@ object VaultLint {
     /** The check name a finding carries in the CLI and App API reports. */
     fun label(kind: Kind): String = when (kind) {
         Kind.EXPIRED -> "expired"
+        Kind.EXPIRING_SOON -> "expiring-soon"
         Kind.DANGLING_CONTRADICTS -> "dangling-contradicts"
         Kind.UNRESOLVED_CONTRADICTION -> "contradiction"
         Kind.STALE -> "stale"
@@ -357,11 +367,13 @@ object VaultLint {
     }
 
     /** `warn` findings alone do not fail a lint run; every other kind is `fail`. */
-    fun level(kind: Kind): String = if (kind == Kind.ORPHAN || kind == Kind.CHANGED_CODE_REF) "warn" else "fail"
+    fun level(kind: Kind): String =
+        if (kind == Kind.ORPHAN || kind == Kind.CHANGED_CODE_REF || kind == Kind.EXPIRING_SOON) "warn" else "fail"
 
     /** One-line fix per kind; exhaustive, so a new kind cannot be left without one. */
     fun fix(kind: Kind): String = when (kind) {
         Kind.EXPIRED -> "renew expires_at or delete the note"
+        Kind.EXPIRING_SOON -> "renew expires_at, or let the note lapse on purpose"
         Kind.DANGLING_CONTRADICTS -> "fix or remove the contradicts link"
         Kind.UNRESOLVED_CONTRADICTION -> "resolve the contradiction and supersede one note"
         Kind.STALE -> "review the note and re-approve it or archive it"
@@ -374,6 +386,9 @@ object VaultLint {
         Kind.ORPHAN -> "link the note from a related note or a folder index, or archive it"
         Kind.UNAPPROVED -> "approve it (again) in Memory review as a person, or revoke it"
     }
+
+    /** How far ahead [Kind.EXPIRING_SOON] looks. */
+    const val EXPIRING_SOON_DAYS = 14
 
     /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */
     const val DEFAULT_REVIEW_DAYS = 7

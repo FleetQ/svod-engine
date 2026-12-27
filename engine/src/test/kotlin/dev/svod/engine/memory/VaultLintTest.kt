@@ -90,6 +90,48 @@ class VaultLintTest {
     }
 
     @Test
+    fun `rule notes expiring within 14 days are reported, exactly now is only expired`() = runBlocking {
+        val edge = now + 14 * 86_400L
+        write("policy.md", note("type: policy\nexpires_at: ${now + 1}\n", "one"))
+        write("preference.md", note("type: preference\nexpires_at: $edge\n", "two"))
+        write("procedure.md", note("type: procedure\nstatus: active\nexpires_at: $edge\n", "three"))
+        write("later.md", note("type: policy\nexpires_at: ${edge + 1}\n", "four"))
+        write("now.md", note("type: policy\nexpires_at: $now\n", "five"))
+
+        val findings = lint().filter { it.kind == Kind.EXPIRED || it.kind == Kind.EXPIRING_SOON }
+        fun expires(at: Long) = "expires ${java.time.Instant.ofEpochSecond(at)}"
+        assertEquals(
+            listOf(
+                Finding(Kind.EXPIRED, "now.md", "expired ${java.time.Instant.ofEpochSecond(now)}"),
+                Finding(Kind.EXPIRING_SOON, "policy.md", expires(now + 1)),
+                Finding(Kind.EXPIRING_SOON, "preference.md", expires(edge)),
+                Finding(Kind.EXPIRING_SOON, "procedure.md", expires(edge)),
+            ),
+            findings,
+        )
+    }
+
+    @Test
+    fun `only active non-private rule notes with an expiry are expiring soon`() = runBlocking {
+        val soon = "expires_at: ${now + 100}\n"
+        write("revoked.md", note("type: policy\nstatus: revoked\n$soon", "a"))
+        write("prov.md", note("type: policy\nstatus: provisional\n$soon", "b"))
+        write("sup.md", note("type: policy\nsuperseded_by: revoked.md\n$soon", "c"))
+        write("expired.md", note("type: policy\nexpires_at: ${now - 5}\n", "d"))
+        write("private.md", note("type: policy\nprivate: true\n$soon", "e"))
+        write("messy/draft.md", note("type: policy\n$soon", "f"))
+        write("forever.md", note("type: policy\n", "g"))
+        write("fact.md", note("type: fact\n$soon", "h"))
+        write("episode.md", note("type: episode\n$soon", "i"))
+        write("untyped.md", note(soon, "j"))
+
+        assertEquals(emptyList(), lint().filter { it.kind == Kind.EXPIRING_SOON })
+        assertEquals("expiring-soon", VaultLint.label(Kind.EXPIRING_SOON))
+        assertEquals("warn", VaultLint.level(Kind.EXPIRING_SOON))
+        assertEquals("renew expires_at, or let the note lapse on purpose", VaultLint.fix(Kind.EXPIRING_SOON))
+    }
+
+    @Test
     fun `contradicts links are dangling or unresolved, reported once per pair`() = runBlocking {
         write("x.md", note("contradicts: gone/note.md\n"))
         write("p.md", note("contradicts: q\n"))

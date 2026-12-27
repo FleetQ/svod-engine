@@ -116,6 +116,29 @@ class LintEndpointTest {
     }
 
     @Test
+    fun `a rule expiring soon is a warning next to a failing expired note, as in the contract`(): Unit = runBlocking {
+        Fx().use { fx ->
+            val soon = java.time.Instant.now().plusSeconds(3 * 86_400L)
+            fx.team.engine.write("rule.md", "---\ntype: policy\nexpires_at: $soon\n---\n# Rule\nfreeze deploys", null, author)
+            fx.team.engine.write("old.md", "---\nexpires_at: 2000-01-01\n---\n# Old\nold fact", null, author)
+
+            val res = fx.get("?vault=team")
+            assertEquals(200, res.statusCode(), res.body())
+            val j = obj(res.body())
+            assertEquals(1, j["summary"]!!.jsonObject["expiringSoon"]!!.jsonPrimitive.int)
+            val levels = j["findings"]!!.jsonArray.map { it.jsonObject }
+                .associate { it["check"]!!.jsonPrimitive.content to it["level"]!!.jsonPrimitive.content }
+            assertEquals(mapOf("expired" to "fail", "expiring-soon" to "warn"), levels)
+
+            val spec = Paths.get(System.getProperty("user.dir")).parent.resolve("contract/openapi.yaml")
+            val validator = OpenApiInteractionValidator.createForSpecificationUrl(spec.toUri().toString()).build()
+            val resp = SimpleResponse.Builder(200).withContentType("application/json").withBody(res.body()).build()
+            val report = validator.validateResponse("/api/v1/lint", Request.Method.GET, resp)
+            assertFalse(report.hasErrors(), "contract violation on GET /api/v1/lint: ${report.messages}")
+        }
+    }
+
+    @Test
     fun `staleDays is echoed and validated`(): Unit = runBlocking {
         Fx().use { fx ->
             val ok = fx.get("?vault=team&staleDays=30")

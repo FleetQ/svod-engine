@@ -814,6 +814,7 @@ private fun runExportRules(args: List<String>) {
  * With [codeRoot] (`--code-root`), active notes naming a repo-relative file missing under it are reported too, and,
  * when it has a full git history, files committed more than a day after the note, as warnings (exit code unchanged).
  * With [orphans] (`--orphans`), notes nothing links to are reported as warnings: they alone leave the exit code 0.
+ * Active policy, preference and procedure notes expiring within [VaultLint.EXPIRING_SOON_DAYS] days are warnings too.
  * Leaked secrets are always checked, whatever `secretScanning` is; the report holds the rule id and line, never the value.
  * With [requireApproved] (`--require-approved`), notes under that folder that no person's approval covers fail too; a
  * folder that is not in the vault, or a shallow vault clone, is an [IllegalArgumentException].
@@ -859,6 +860,7 @@ internal fun lintReport(
     }
     fun count(vararg kinds: VaultLint.Kind) = findings.count { it.kind in kinds }
     val expired = count(VaultLint.Kind.EXPIRED)
+    val expiringSoon = count(VaultLint.Kind.EXPIRING_SOON)
     val contradictions = count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION)
     val stale = count(VaultLint.Kind.STALE)
     val pendingReview = count(VaultLint.Kind.PENDING_REVIEW)
@@ -877,6 +879,7 @@ internal fun lintReport(
             putJsonObject("summary") {
                 put("total", findings.size)
                 put("expired", expired)
+                put("expiringSoon", expiringSoon)
                 put("contradictions", contradictions)
                 put("stale", stale)
                 put("pendingReview", pendingReview)
@@ -914,6 +917,7 @@ internal fun lintReport(
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
         "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates, " +
         "$secrets secrets" +
+        (if (expiringSoon > 0) ", $expiringSoon expiring soon" else "") +
         (if (codeRoot != null) ", $missingCodeRefs missing code refs" else "") +
         (if (codeHistory != null) ", $changedCodeRefs changed code refs" else "") +
         (if (orphans) ", $orphanCount orphans" else "") +
@@ -943,7 +947,7 @@ private fun hasFolder(vault: Path, segments: List<String>): Boolean {
  * health report of the default vault, or the one `--vault` names; engine stopped. `--code-root` also checks repo-relative file paths named in active notes
  * (missing files fail; files committed after the note only warn);
  * `--orphans` also reports notes nothing links to (warnings); `--require-approved` also fails on notes under a folder
- * that no person's approval covers.
+ * that no person's approval covers. Rule notes (policy, preference, procedure) about to expire only warn.
  */
 private fun runLint(rawArgs: List<String>) {
     val usage = "usage: svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]"

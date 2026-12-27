@@ -30,7 +30,7 @@ svod-engine evidence-pack config.json --out evidence/
 
 None of these change the vault. `doctor` and `audit-verify` can run while the engine is up. So can `agents`, which reads only the config and audit logs. `agent-report` and `lint` need the engine stopped; on a running engine they exit 2 without a report. `agent-report`, `lint` and `undo-agent` cover the default vault unless `--vault ‹id›` names another, one vault per run, while `audit-verify` checks every configured vault. The `lint` and `agent-report` parts of `evidence-pack` cover the default vault only.
 
-`doctor` exits 1 on a failed check (warnings exit 0). `audit-verify` exits 1 on a broken chain and 2 when a log cannot be read. `lint` exits 1 on any finding. `agent-report` only reports.
+`doctor` exits 1 on a failed check (warnings exit 0). `audit-verify` exits 1 on a broken chain and 2 when a log cannot be read. `lint` exits 1 on a failing finding (warnings exit 0). `agent-report` only reports.
 
 ## What these commands do not prove
 

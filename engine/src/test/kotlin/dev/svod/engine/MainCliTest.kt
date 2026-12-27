@@ -912,6 +912,35 @@ class MainCliTest {
     }
 
     @Test
+    fun `lintReport warns about a rule expiring soon and exits 0`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val vault = Files.createTempDirectory("svod-cli-lint-expiring-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val a = Author("a", "a@example.com")
+                val text = "---\ntype: policy\nexpires_at: ${now + 3 * 86_400}\n---\nfreeze deploys\n"
+                assertTrue(engine.write("rule.md", text, null, a) is WriteOutcome.Success)
+            }
+        }
+        val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())))
+
+        val (lines, code) = lintReport(config, 180, now, json = true)
+        assertEquals(0, code, lines.joinToString("\n"))
+        val obj = Json.parseToJsonElement(lines.single()).jsonObject
+        assertEquals(1, obj["summary"]!!.jsonObject["expiringSoon"]!!.jsonPrimitive.int)
+        val f = obj["findings"]!!.jsonArray.map { it.jsonObject }.single()
+        assertEquals("expiring-soon", f["check"]!!.jsonPrimitive.content)
+        assertEquals("warn", f["level"]!!.jsonPrimitive.content)
+        assertEquals("rule.md", f["path"]!!.jsonPrimitive.content)
+        assertEquals("renew expires_at, or let the note lapse on purpose", f["fix"]!!.jsonPrimitive.content)
+
+        val (textLines, textCode) = lintReport(config, 180, now)
+        assertEquals(0, textCode)
+        assertTrue(textLines.first().endsWith(", 0 secrets, 1 expiring soon)"), textLines.first())
+        assertTrue(textLines.any { it.startsWith("  expiring-soon  rule.md  expires ") }, textLines.joinToString("\n"))
+    }
+
+    @Test
     fun `lintReport with orphans reports warn-level orphan findings`() {
         val now = System.currentTimeMillis() / 1000 + 10
         val vault = Files.createTempDirectory("svod-cli-lint-orphan-")

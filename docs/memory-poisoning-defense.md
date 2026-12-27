@@ -23,7 +23,7 @@ svod-engine agent-report ‹config.json› --since ‹date›
 svod-engine lint ‹config.json› --review-days 7
 ```
 
-None of these four commands change the vault; `undo-agent --apply` (below) does. `doctor` and `audit-verify` can run while the engine is up. `agent-report`, `lint` and `undo-agent` need the engine stopped, and they cover the default vault unless `--vault ‹id›` names another. `doctor` exits 1 on a failed check (warnings exit 0). `audit-verify` exits 1 on a broken chain and 2 when a log cannot be read. `lint` exits 1 on any finding. `agent-report` only reports. More in [compliance controls](compliance-controls.md).
+None of these four commands change the vault; `undo-agent --apply` (below) does. `doctor` and `audit-verify` can run while the engine is up. `agent-report`, `lint` and `undo-agent` need the engine stopped, and they cover the default vault unless `--vault ‹id›` names another. `doctor` exits 1 on a failed check (warnings exit 0). `audit-verify` exits 1 on a broken chain and 2 when a log cannot be read. `lint` exits 1 on a failing finding (warnings exit 0). `agent-report` only reports. More in [compliance controls](compliance-controls.md).
 
 ## If you suspect poisoning
 
