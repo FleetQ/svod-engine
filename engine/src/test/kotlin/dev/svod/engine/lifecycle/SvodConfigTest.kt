@@ -71,7 +71,12 @@ class SvodConfigTest {
         failure("""{"appApiPort":"$secret"}""")
         failure("""{"agents":[{"token":"$secret","agentId":"a","role":"WRITE","vaults":{"x":1}}]}""")
         val missing = failure("""{"agents":[{"token":"$secret","role":"WRITE"}]}""")
-        assertTrue("agentId" in missing, missing)
+        assertTrue("agentId" in missing && "agents[0]" in missing, missing)
+        val type = failure("""{"agents":[{"token":"$secret","agentId":"a","role":"WRITE","requireReview":"$secret"}]}""")
+        assertTrue("requireReview" in type, type)
+        // A map key is config text, not a schema name, so it is never part of the reported place.
+        val key = failure("""{"agents":[{"token":"t","agentId":"a","role":"WRITE","vaultRoles":{"pastedkey":{"x":1}}}]}""")
+        assertTrue("pastedkey" !in key, key)
         val entry = failure("""{"agents":[{"token":"t","agentId":"a","role":"WRITE","vaults":[{"name":"$secret"}]}]}""")
         assertTrue("agents[].vaults entry must be" in entry, entry)
     }

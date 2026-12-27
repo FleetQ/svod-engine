@@ -912,11 +912,17 @@ data class SvodConfig(
 
         @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         private fun safeParseMessage(e: SerializationException, text: String): String {
+            // Only names from the config schema and list indexes are kept, so a path can never carry config text.
+            val field = PARSE_PATH.findAll(e.message.orEmpty()).lastOrNull()?.groupValues?.get(1).orEmpty()
+                .let { PATH_STEP.findAll(it) }.map { it.value }
+                .takeWhile { it.startsWith("[") || it.drop(1) in FIELD_NAMES }
+                .joinToString("").removePrefix(".")
+            val where = if (field.isEmpty()) "" else " in $field"
             if (e is kotlinx.serialization.MissingFieldException) {
-                return "missing required field: " + e.missingFields.joinToString(", ")
+                return "missing required field$where: " + e.missingFields.joinToString(", ")
             }
             val offset = PARSE_OFFSET.find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
-            if (offset == null || offset !in 0..text.length) return "a value has the wrong type or form"
+            if (offset == null || offset !in 0..text.length) return "a value has the wrong type or form$where"
             val before = text.substring(0, offset)
             val line = before.count { it == '\n' } + 1
             val column = offset - before.lastIndexOf('\n')
@@ -924,6 +930,16 @@ data class SvodConfig(
         }
 
         private val PARSE_OFFSET = Regex("""at offset (\d+)""")
+        private val PARSE_PATH = Regex("""at (?:path|element): \$((?:\.\w+|\[\d+])+)""")
+        private val PATH_STEP = Regex("""\.\w+|\[\d+]""")
+
+        /** Every field name the config schema knows. */
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+        private val FIELD_NAMES: Set<String> by lazy {
+            fun names(d: kotlinx.serialization.descriptors.SerialDescriptor): List<String> =
+                (0 until d.elementsCount).flatMap { listOf(d.getElementName(it)) + names(d.getElementDescriptor(it)) }
+            names(serializer().descriptor).toSet()
+        }
 
         fun loadOrThrowValidated(path: Path): SvodConfig {
             val config = load(path)

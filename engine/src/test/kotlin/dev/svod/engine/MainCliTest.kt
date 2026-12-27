@@ -287,6 +287,37 @@ class MainCliTest {
         val multi = startErrorLine(IllegalStateException("first\n - second"), config, null)!!
         assertTrue("first; second" in multi && '\n' !in multi, multi)
         assertNull(startErrorLine(NullPointerException("boom"), config, null))
+        // After the config loaded, a parse error is a damaged state file that only the stack trace can identify.
+        assertNull(startErrorLine(kotlinx.serialization.SerializationException("bad"), config, null))
+    }
+
+    @Test
+    fun `startErrorLine says why a path failed, not only which one`() {
+        val config = SvodConfig(vaultPath = "/tmp/v")
+        val missing = startErrorLine(java.nio.file.NoSuchFileException("/run/token"), config, null)!!
+        assertTrue("no such file or folder: /run/token" in missing, missing)
+        val denied = startErrorLine(java.nio.file.AccessDeniedException("/srv/vault"), config, null)!!
+        assertTrue("permission denied: /srv/vault" in denied, denied)
+        val silent = startErrorLine(java.nio.channels.ClosedChannelException(), config, null)!!
+        assertTrue("ClosedChannelException" in silent, silent)
+    }
+
+    @Test
+    fun `a missing token file is one line that says it was not found`() {
+        val dir = Files.createTempDirectory("svod-cli-start-")
+        val token = dir.resolve("no-token")
+        val config = dir.resolve("config.json")
+        Files.writeString(
+            config,
+            """{"vaultPath":"${dir.resolve("vault")}","appApiPort":0,"mcpPort":0,"embedder":{"provider":"none"},""" +
+                """"agents":[{"token":"file:$token","agentId":"a","role":"WRITE"}]}""",
+        )
+        val (code, out, err) = runCli(dir, config.toString(), env = mapOf("SVOD_DISCOVERY_FILE" to dir.resolve("discovery.json").toString()))
+        assertEquals(2, code, out + err)
+        assertFalse((out + err).lines().any { it.startsWith("\tat ") }, out + err)
+        // The vault is open by now, so the JVM and Lucene may have printed their own notices on stderr.
+        val line = err.lines().single { it.startsWith("svod-engine: ") }
+        assertTrue("no such file or folder: $token" in line && "svod-engine doctor" in line, line)
     }
 
     @Test

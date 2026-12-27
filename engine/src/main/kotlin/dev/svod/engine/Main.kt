@@ -388,6 +388,9 @@ internal fun startErrorLine(error: Throwable, config: SvodConfig?, configPath: P
         return "the vault is locked (${oneLine(error.message)}); stop the other engine and start again"
     }
     if (error !is IllegalArgumentException && error !is IllegalStateException && error !is java.io.IOException) return null
+    // The config is parsed by now: this is a damaged state file (.svod/backup.json, say). The message does not name
+    // it and doctor does not check it, so keep the stack trace, which shows what was being read.
+    if (config != null && error is kotlinx.serialization.SerializationException) return null
     if (config == null && configPath != null && !Files.isRegularFile(configPath)) {
         return "config file not found: $configPath; run svod-engine init to create one, or pass the path of your config.json"
     }
@@ -397,7 +400,16 @@ internal fun startErrorLine(error: Throwable, config: SvodConfig?, configPath: P
         error is java.io.IOException -> "cannot read config: "
         else -> ""
     }
-    return "$prefix${oneLine(error.message)}; ${doctorHint(configPath)}"
+    // The message of most file system errors is only the path; the exception type carries the reason.
+    val reason = when {
+        error is java.nio.file.NoSuchFileException -> "no such file or folder: "
+        error is java.nio.file.AccessDeniedException -> "permission denied: "
+        error is java.nio.file.FileAlreadyExistsException -> "a file is in the way: "
+        error is java.nio.file.FileSystemException && error.reason == null -> "file system error: "
+        else -> ""
+    }
+    val message = oneLine(error.message).ifEmpty { error.javaClass.name }
+    return "$prefix$reason$message; ${doctorHint(configPath)}"
 }
 
 internal fun usageText(): String = """
