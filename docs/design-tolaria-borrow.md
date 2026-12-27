@@ -16,7 +16,7 @@ Svod is Apache-2.0, so only ideas are taken, never code. Compared on 2026-12-27.
 
 | # | Slice | Result |
 |---|---|---|
-| S1 | Relations survive a move | `move` updates the three fields; lint, clusters and approval read `[[note]]`, `note` and `note.md` alike |
+| S1 | Relations survive a move | `move` updates the three fields; lint, clusters and approval read `[[note]]`, `note` and `note.md` alike; approval needs the path, not only a file name |
 | S2 | Named relations in the graph | `graph_query` and `GET /api/v1/file/links` say which field links two notes, in both directions |
 | S3 | Orientation in one call | `tree` at the vault root also returns the memory types in use and the vault's `AGENTS.md` |
 | S4 | Svod vs Tolaria page | The comparison people will ask for |

@@ -11,12 +11,12 @@ New `graph/Relations.kt`:
 - `targets(value)` flattens a frontmatter value to note targets: a scalar, a list, or an unquoted `[[a/b]]`, which YAML
   loads as a list in a list. Brackets, `|alias` and `#heading` are dropped.
 - `LinkResolver` is the resolution of `LinkGraph`, now shared. Its `resolveRelation` is stricter: exact path, path + `.md`,
-  and a unique file name only for a bare name. Approval retires the note it returns, so a wrong folder is missing, not a guess.
+  and a unique file name only for a bare name. Approval retires only a note named by its path (`resolvePath`): a file name can come to mean another note.
 
 `LinkRewriter.rewrite` keeps rewriting `[[links]]` everywhere and now also the plain values of `MEMORY_KEYS` inside the
 frontmatter block. The YAML parser gives the position of each value, so whole values are compared, never substrings, and
 the quoting and the `.md` or its absence stay. The result is parsed; if the frontmatter is not exactly the old one with
-the targets replaced, the plain values stay as they were and lint reports them. A move to another vault writes `vault:path`.
+the targets replaced, the plain values stay as they were; lint reports a stale `contradicts` if the frontmatter is readable. A move to another vault writes `vault:path`.
 
 Readers that go through `Relations`: `VaultLint.contradictsTargets` (also used by `MemoryClusters`),
 `MemoryReview.supersedesOf` + `liveProcedure`, and `ReviewItem.contradicts` / `supersedes`, which clients open by path.

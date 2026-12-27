@@ -76,16 +76,12 @@ class LinkResolver(private val paths: Set<String>) {
         return byBasename[target.substringAfterLast('/').removeSuffix(".md").lowercase()]?.singleOrNull()
     }
 
-    /**
-     * The note a [Relations] target names. Stricter than a link, because approving a memory retires the note this
-     * returns: only a bare name may match by file name, so a path whose folder is wrong is missing, not a guess.
-     */
-    fun resolveRelation(target: String): String? = when {
-        target in paths -> target
-        "$target.md" in paths -> "$target.md"
-        '/' in target -> null
-        else -> resolve(target)
-    }
+    /** The note [target] names by its path, with or without `.md`. */
+    fun resolvePath(target: String): String? = target.takeIf { it in paths } ?: "$target.md".takeIf { it in paths }
+
+    /** The note a [Relations] target names: by path, or a bare name by file name. A wrong folder is missing, not a guess. */
+    fun resolveRelation(target: String): String? =
+        resolvePath(target) ?: if ('/' in target || '\\' in target) null else resolve(target)
 }
 
 /** Extracts canonical `[[wikilink]]` targets, dropping the `|alias` and tolerating `#heading`. */

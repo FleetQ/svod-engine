@@ -32,6 +32,9 @@ class RelationsTest {
         assertEquals("x/old.md", r.resolveRelation("x/old"))
         assertEquals("c#1.md", r.resolveRelation("c#1.md"))
         assertNull(r.resolveRelation("y/old.md"))
+        assertNull(r.resolveRelation("y\\old.md"))
+        assertNull(r.resolvePath("old"))
+        assertEquals("x/old.md", r.resolvePath("x/old"))
         assertNull(LinkResolver(setOf("x/old.md", "y/old.md")).resolveRelation("old"))
     }
 
@@ -50,7 +53,10 @@ class RelationsTest {
             "contradicts: [memory/fact/old.md] # see [x]" to "contradicts: [archive/new.md] # see [x]",
             "contradicts: [a.md,\n  memory/fact/old.md]" to "contradicts: [a.md,\n  archive/new.md]",
             "contradicts:\n  memory/fact/old.md" to "contradicts:\n  archive/new.md",
-            "contradicts: >-\n  memory/fact/old.md\nsupersedes: old" to "contradicts: archive/new.md\nsupersedes: new",
+            "contradicts: >- # why\n  memory/fact/old.md\nsupersedes: old" to "contradicts: >- # why\n  archive/new.md\nsupersedes: new",
+            "contradicts: |\n  memory/fact/old.md" to "contradicts: |\n  archive/new.md",
+            "contradicts: !!str # why\n  memory/fact/old.md" to "contradicts: !!str # why\n  archive/new.md",
+            "contradicts: !!str # c\n${"  # c\n".repeat(20_000)}  memory/fact/old.md" to "contradicts: !!str # c\n${"  # c\n".repeat(20_000)}  archive/new.md",
             "2024: x\non: push\ncontradicts: memory/fact/old.md" to "2024: x\non: push\ncontradicts: archive/new.md",
             "\"contradicts\": memory/fact/old.md" to "\"contradicts\": archive/new.md",
             "title: \uD83D\uDE80 go\ncontradicts: memory/fact/old.md" to "title: \uD83D\uDE80 go\ncontradicts: archive/new.md",
@@ -87,6 +93,14 @@ class RelationsTest {
     fun `a move to another vault writes the qualified path`() {
         assertEquals(fm("contradicts: work:archive/new.md"), move(fm("contradicts: memory/fact/old.md"), qualifier = "work"))
         assertEquals(fm("contradicts: work:archive/new"), move(fm("contradicts: old"), qualifier = "work"))
+    }
+
+    @Test
+    fun `a list that holds itself neither throws nor hides the other targets`() {
+        for (x in listOf("x: &a [*a]", "x: &a {k: *a}", "supersedes: &a [*a, *a]")) {
+            val text = fm("$x\ncontradicts: memory/fact/old.md", "[[memory/fact/old]]\n")
+            assertEquals(text.replace("memory/fact/old", "archive/new"), move(text))
+        }
     }
 
     @Test

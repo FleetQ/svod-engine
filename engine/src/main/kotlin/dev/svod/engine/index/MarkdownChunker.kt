@@ -164,11 +164,41 @@ object MarkdownChunker {
 
     /** Null when [text] is not a YAML map: malformed frontmatter must not break indexing. */
     @Suppress("UNCHECKED_CAST")
-    private fun parseYaml(text: String): Map<String, Any?>? = try {
+    private fun parseYaml(text: String): Map<String, Any?>? = loadYaml(text)?.let { fm ->
+        if ('*' !in text) return@let fm
+        // Only the field that cannot be read goes: `private` and `status` beside it still count.
+        val limit = MAX_YAML_GROWTH + 4L * text.length // without an alias, every value and character is in the text
+        val sizes = java.util.IdentityHashMap<Any, Long>()
+        fm.filter { e: Map.Entry<*, *> -> expandedSize(e.key, sizes) + expandedSize(e.value, sizes) <= limit }
+    }
+
+    private fun loadYaml(text: String): Map<String, Any?>? = try {
         Yaml().load(text) as? Map<String, Any?>
     } catch (_: Exception) {
         null
     }
+
+    /** All of [raw]'s frontmatter, with the fields [parse] leaves out: only for writing a note back, never for reading it. */
+    fun frontmatterForRewrite(raw: String): Map<String, Any?> = splitFrontmatter(raw).first?.let(::loadYaml) ?: emptyMap()
+
+    /**
+     * The values and characters in [v], an aliased one counted at each use; [ENDLESS] when a collection holds itself.
+     * Aliases make both possible in a few lines, and a reader that walks or prints such a value would overflow or never end.
+     */
+    private fun expandedSize(v: Any?, done: java.util.IdentityHashMap<Any, Long>): Long {
+        val children = when (v) {
+            is Map<*, *> -> v.keys.toList() + v.values
+            is Collection<*> -> v
+            is String -> return 1L + v.length
+            else -> return 1
+        }
+        done[v]?.let { return it }
+        done[v] = ENDLESS // seen again below itself
+        return children.fold(1L) { sum, c -> minOf(sum + expandedSize(c, done), ENDLESS) }.also { done[v] = it }
+    }
+
+    private const val MAX_YAML_GROWTH = 1_000_000L
+    private const val ENDLESS = 1L shl 40
 
     private fun extractTags(fm: Map<String, Any?>): List<String> {
         val v = fm["tags"] ?: fm["tag"] ?: return emptyList()

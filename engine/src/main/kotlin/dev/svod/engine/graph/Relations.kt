@@ -45,7 +45,7 @@ object Relations {
             .filter { (it.keyNode as? ScalarNode)?.value in MEMORY_KEYS }
             .flatMap { (it.valueNode as? SequenceNode)?.value ?: listOf(it.valueNode) }
             .filterIsInstance<ScalarNode>().filter { it.tag == Tag.STR }
-            .mapNotNull { node -> newTarget(node.value)?.let { node to it } }
+            .mapNotNull { node -> mapped(node.value, newTarget)?.let { node to it } }
             .distinctBy { it.first.startMark.index }
             .sortedByDescending { it.first.startMark.index }
         if (edits.isEmpty()) return content
@@ -53,11 +53,11 @@ object Relations {
         for ((node, new) in edits) {
             val start = block.value.offsetByCodePoints(0, node.startMark.index)
             val end = block.value.offsetByCodePoints(0, node.endMark.index)
-            val lineEnd = block.value.substring(start, end).takeLastWhile { it == '\n' || it == '\r' }
-            text.replace(start, end, scalar(new, node.scalarStyle) + lineEnd)
+            text.replace(start, end, edited(block.value.substring(start, end), node, new) ?: return content)
         }
         val out = content.replaceRange(block.range, text)
         val before = MarkdownChunker.parse(content)
+        if (before.frontmatter.isEmpty()) return content // unreadable
         val after = MarkdownChunker.parse(out)
         // YAML keys need not be text (`2024:`, `on:`), so a typed read of one would throw.
         val expected = (before.frontmatter as Map<*, *>).mapValues { (k, v) -> if (k in MEMORY_KEYS) mapTargets(v, newTarget) else v }
@@ -66,8 +66,20 @@ object Relations {
 
     private fun mapTargets(value: Any?, newTarget: (String) -> String?): Any? = when (value) {
         is Collection<*> -> value.map { if (it is Collection<*>) it else mapTargets(it, newTarget) }
-        is String -> newTarget(value) ?: value
+        is String -> mapped(value, newTarget) ?: value
         else -> value
+    }
+
+    private fun mapped(value: String, newTarget: (String) -> String?): String? =
+        value.trim().let { old -> newTarget(old)?.let { value.replace(old, it) } }
+
+    /** [source], the text of [node], now saying [new]; a tag, a `>-` or `|` line and its comment stay. */
+    private fun edited(source: String, node: ScalarNode, new: String): String? {
+        if (node.scalarStyle == ScalarStyle.LITERAL || node.scalarStyle == ScalarStyle.FOLDED) {
+            val at = source.lastIndexOf(node.value.trim())
+            return if (at < 0) null else source.replaceRange(at, at + node.value.trim().length, new.trim())
+        }
+        return NODE_PROPERTIES.find(source)!!.value + scalar(new, node.scalarStyle)
     }
 
     /** [v] as a one-line YAML scalar, in the quoting [style] had; a plain one is quoted when it has to be. */
@@ -81,5 +93,7 @@ object Relations {
         runCatching { Yaml().load<Any?>("k: [$v]") == mapOf("k" to listOf(v)) }.getOrDefault(false)
 
     private val WHOLE_LINK = Regex("\\[\\[([^\\[\\]]+)]]")
+    // Possessive: a plain repeated group uses stack for every comment line.
+    private val NODE_PROPERTIES = Regex("^(?:[!&]\\S*+\\s++(?:#[^\\n]*+\\n\\s*+)*+)*+")
     private val FRONTMATTER = Regex("^\\uFEFF?---\\r?\\n(.*?)\\r?\\n---\\r?\\n?", RegexOption.DOT_MATCHES_ALL)
 }

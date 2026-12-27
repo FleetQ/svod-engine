@@ -631,21 +631,21 @@ class SvodEngine private constructor(
 
         // Snapshot every note BEFORE moving so backlink detection sees pre-move content/paths.
         val notes = readAllNotesOnActor()
+        // Every new text is ready before the first file moves, so a failure here leaves the vault as it was.
         val rewriter = LinkRewriter(notes.keys)
+        val updates = LinkedHashMap<String, String>()
+        for ((path, content) in notes) {
+            if (path == fromP.value) continue
+            val (updated, changed) = rewriter.rewrite(content, fromP.value, toP.value)
+            if (changed) updates[path] = updated
+        }
 
         Files.createDirectories(to.parent)
         Files.move(from, to, StandardCopyOption.ATOMIC_MOVE)
         cleanupEmptyParents(from.parent)
 
-        val rewritten = ArrayList<String>()
-        for ((path, content) in notes) {
-            if (path == fromP.value) continue
-            val (updated, changed) = rewriter.rewrite(content, fromP.value, toP.value)
-            if (changed) {
-                AtomicFile.write(root.resolve(path), updated.toByteArray(UTF_8), crash)
-                rewritten.add(path)
-            }
-        }
+        for ((path, updated) in updates) AtomicFile.write(root.resolve(path), updated.toByteArray(UTF_8), crash)
+        val rewritten = updates.keys.toList()
 
         val message = if (rewritten.isEmpty()) {
             "move: ${fromP.value} -> ${toP.value}"
@@ -677,7 +677,14 @@ class SvodEngine private constructor(
                 if (text != null) notes[rel] = text
             }
         }
+        // Every new text is ready before the first file moves, so a failure here leaves the vault as it was.
         val rewriter = LinkRewriter(notePaths)
+        val updates = LinkedHashMap<String, String>()
+        for ((path, content) in notes) {
+            if (path == fromP.value) continue
+            val (updated, changed) = rewriter.rewrite(content, fromP.value, toP.value, qualifier = toVault)
+            if (changed) updates[path] = updated
+        }
 
         val trashTarget = uniqueTrashTarget(fromP)
         Files.createDirectories(trashTarget.parent)
@@ -685,15 +692,8 @@ class SvodEngine private constructor(
         cleanupEmptyParents(from.parent)
         val trashRel = root.relativize(trashTarget).toString().replace('\\', '/')
 
-        val rewritten = ArrayList<String>()
-        for ((path, content) in notes) {
-            if (path == fromP.value) continue
-            val (updated, changed) = rewriter.rewrite(content, fromP.value, toP.value, qualifier = toVault)
-            if (changed) {
-                AtomicFile.write(root.resolve(path), updated.toByteArray(UTF_8), crash)
-                rewritten.add(path)
-            }
-        }
+        for ((path, updated) in updates) AtomicFile.write(root.resolve(path), updated.toByteArray(UTF_8), crash)
+        val rewritten = updates.keys.toList()
         val suffix = if (rewritten.isEmpty()) "" else " (+${rewritten.size} backlinks)"
         val message = "move-out: ${fromP.value} -> $toVault:${toP.value} (trash: $trashRel)$suffix"
         val commit = git.commitPaths(listOf(fromP.value, trashRel) + rewritten, message, author) ?: git.headId()!!

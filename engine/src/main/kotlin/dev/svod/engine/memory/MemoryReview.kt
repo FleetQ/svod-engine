@@ -269,7 +269,7 @@ object MemoryReview {
         val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
         // The body is never touched: a review changes the memory's state, never what it says.
         val text = patchFrontmatter(current.text, set, remove)
-            ?: (frontmatterFences(LinkedHashMap<String, Any?>(doc.frontmatter).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
+            ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(current.text)).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
         val expected = expectedRevision ?: current.revision
 
         // Approving a procedure version, or a marked memory, replaces the live one it names, in the same commit.
@@ -310,7 +310,7 @@ object MemoryReview {
         engine: SvodEngine, path: String, named: String?, type: String?,
     ): Triple<String, FileContent, ParsedDoc>? {
         if (named == null || type == null) return null
-        val target = LinkResolver(engine.list().toSet()).resolveRelation(named)
+        val target = LinkResolver(engine.list().toSet()).resolvePath(named)
         if (target == null || target == path) return null
         val file = engine.read(target) ?: return null
         val d = MarkdownChunker.parse(file.text)
@@ -323,7 +323,7 @@ object MemoryReview {
     private fun revoked(oldText: String, oldDoc: ParsedDoc, newPath: String): String {
         val set = linkedMapOf("status" to "revoked", "superseded_by" to newPath)
         return patchFrontmatter(oldText, set, emptySet())
-            ?: (frontmatterFences(LinkedHashMap<String, Any?>(oldDoc.frontmatter).apply { putAll(set) }) + oldDoc.body.trimStart('\n'))
+            ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(oldText)).apply { putAll(set) }) + oldDoc.body.trimStart('\n'))
     }
 
     /**
@@ -400,16 +400,16 @@ object MemoryReview {
             },
             source = stringOf(doc, "source"),
             created = doc.created?.let { java.time.Instant.ofEpochSecond(it).toString() },
-            contradicts = relatedOf(doc, "contradicts", resolver),
-            supersedes = relatedOf(doc, "supersedes", resolver),
+            contradicts = relatedOf(doc, "contradicts", resolver::resolveRelation),
+            supersedes = relatedOf(doc, "supersedes", resolver::resolvePath),
             needsReview = doc.needsReview,
             revision = revision,
         )
     }
 
     /** The note [key] names, as the path clients open, or `[a.md, b.md]` for several; a missing one as written. */
-    private fun relatedOf(doc: ParsedDoc, key: String, resolver: LinkResolver): String? {
-        val targets = Relations.targets(doc.frontmatter[key]).map { resolver.resolveRelation(it) ?: it }
+    private fun relatedOf(doc: ParsedDoc, key: String, resolve: (String) -> String?): String? {
+        val targets = Relations.targets(doc.frontmatter[key]).map { resolve(it) ?: it }
         return targets.singleOrNull() ?: targets.takeIf { it.isNotEmpty() }?.toString()
     }
 

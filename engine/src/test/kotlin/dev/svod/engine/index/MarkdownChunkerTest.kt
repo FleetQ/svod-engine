@@ -174,4 +174,39 @@ class MarkdownChunkerTest {
         assertEquals("four", masked.lines()[3])
         assertTrue(listOf("a", "b", "c", "d", "e").none { secret -> masked.lines().any { it == secret || it.contains("<private>") } })
     }
+
+    private val doubling = "a0: &a0 [x]\n" + (1..24).joinToString("\n") { "a$it: &a$it [*a${it - 1}, *a${it - 1}]" }
+    private val longText = "s: &s ${"x".repeat(200_000)}\na0: &a0 [*s, *s]\n" +
+        (1..13).joinToString("\n") { "a$it: &a$it [*a${it - 1}, *a${it - 1}]" }
+
+    @Test
+    fun `a field that holds itself or explodes through aliases is left out, the fields beside it are read`() {
+        for ((fm, gone) in listOf("tags: &a [[*a]]" to "tags", "type: &a {k: *a}" to "type", "x: &a [*a]" to "x", doubling to "a24", longText to "a13", "$longText\n? *a13\n: v" to "a13")) {
+            val doc = MarkdownChunker.parse("---\nstatus: revoked\n$fm\nsuperseded_by: z.md\n---\nbody\n")
+            assertTrue(gone !in doc.frontmatter, gone)
+            assertTrue((doc.frontmatter as Map<*, *>).keys.all { it is String }, gone)
+            assertEquals(listOf<Any?>("revoked", "z.md", "body\n"), listOf(doc.status, doc.supersededBy, doc.body), gone)
+        }
+        val shared = MarkdownChunker.parse("---\nbase: &b shared\ntype: *b\nl: &l [x]\nm: *l\n---\n")
+        assertEquals(listOf<Any?>("shared", listOf("x")), listOf(shared.type, shared.frontmatter["m"]))
+    }
+
+    @Test
+    fun `a private note stays private beside a field that holds itself, however it says so`() {
+        for (private in listOf(
+            "private: true", "private: &p true", "private: !!bool true", "t: &t true\nprivate: *t", "? private\n: true",
+            "private:\n  true", "private: >-\n  true", "b: &b {private: true}\n<<: *b",
+        )) {
+            val raw = "---\nx: &a [*a]\n$private\n---\nsecret\n"
+            assertTrue(MarkdownChunker.isPrivateNote(raw) && MarkdownChunker.parse(raw).let { it.private && it.chunks.isEmpty() }, private)
+        }
+    }
+
+    @Test
+    fun `a large field without an alias is read, also when the text has an asterisk`() {
+        val paths = (1..40_000).joinToString("\n") { "  - some/folder/*/note-number-$it.md" }
+        val doc = MarkdownChunker.parse("---\npaths:\n$paths\ntext: \"${"a *word* ".repeat(150_000)}\"\nstatus: active\n---\n")
+        assertEquals(setOf("paths", "text", "status"), doc.frontmatter.keys)
+        assertEquals(40_000, (doc.frontmatter["paths"] as List<*>).size)
+    }
 }
