@@ -13,6 +13,7 @@ that tells the Svod story in one screen:
 It consumes the engine's **App API + WebSocket** (`agent.activity`, `commit.created`,
 `index.updated`, …) to show a live, per-agent activity feed; click any change to see the
 colorized `git diff` of that write.
+When it connects or reconnects, the feed is filled from the latest 50 commits (`GET /api/v1/changes`).
 A **Memory review** pane lists the review queue (`GET /api/v1/memory/review`) and approves, declines
 or reopens a memory through `POST /api/v1/memory/review` with its `expectedRevision`. A waiting row
 opens to the full note beside the one it supersedes or contradicts, with changed lines marked for

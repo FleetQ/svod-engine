@@ -1,0 +1,129 @@
+package dev.svod.engine.api
+
+import dev.svod.engine.index.NoneEmbedder
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/**
+ * The reference viewer's activity feed starts from `GET /api/v1/changes` and then follows the event
+ * stream. There is no JS test runner by design (ADR-0008), so the viewer part checks the served script.
+ */
+class WebViewerActivityHistoryTest {
+
+    private fun viewerDir(): Path {
+        val projectDir = System.getProperty("svod.projectDir")
+        assertNotNull(projectDir, "the svod.projectDir system property must be set by engine/build.gradle.kts")
+        val dir = Paths.get(projectDir, "..", "examples", "web-viewer").normalize()
+        assertTrue(Files.isDirectory(dir), "the reference viewer folder must exist at $dir")
+        return dir
+    }
+
+    private fun serve(): ApiFixture =
+        ApiFixture(NoneEmbedder, apiConfig = AppApiServer.Config(webViewerPath = viewerDir().toString()))
+
+    private fun script(): String = serve().use { fx ->
+        val r = fx.get("/app.js")
+        assertEquals(200, r.statusCode())
+        r.body().replace("\r\n", "\n")
+    }
+
+    private fun functionBody(js: String, declaration: String): String {
+        val start = js.indexOf(declaration)
+        assertTrue(start >= 0, "app.js must define $declaration")
+        val end = js.indexOf("\n  }\n", start)
+        assertTrue(end > start, "no end for $declaration in app.js")
+        return js.substring(start, end)
+    }
+
+    private fun assertContains(body: String, vararg parts: String) {
+        for (part in parts) assertTrue(body.contains(part), "expected $part in:\n$body")
+    }
+
+    @Test
+    fun `history is loaded from the change feed when the socket opens`() {
+        val js = script()
+        val load = functionBody(js, "async function loadChanges(")
+        assertContains(load, "/api/v1/changes?max=50", "api(", "cache: \"no-store\"")
+        assertContains(functionBody(js, "function connectWs("), "ws.onopen = () => loadChanges()")
+    }
+
+    @Test
+    fun `history and live rows are de-duplicated and placed by time`() {
+        val js = script()
+        val load = functionBody(js, "async function loadChanges(")
+        assertContains(load, "shownCommits.has(c.commit)", "shownCommits.add(c.commit)")
+        assertContains(load, "Number(row.dataset.ts) < ts", "feed.insertBefore(", "trimFeed()")
+        assertTrue(!load.contains("prepend("), "history rows are not always put on top")
+        val add = functionBody(js, "function addItem(")
+        assertContains(add, "shownCommits.has(commit)", "shownCommits.add(commit)", "feed.prepend(feedRow(", "trimFeed()")
+        assertContains(functionBody(js, "function feedRow("), "li.dataset.ts = ts", "esc(", "colorFor(", "selectItem(")
+        assertContains(functionBody(js, "function trimFeed("), "200")
+    }
+
+    @Test
+    fun `a change entry is mapped to feed rows`() {
+        val js = script()
+        val load = functionBody(js, "async function loadChanges(")
+        assertContains(load, "c.agent || c.author", "c.epochSeconds * 1000", "c.paths", ".kind", "c.pathCount")
+        assertContains(load, "slice(0, 5)", "more files in this commit")
+        for (verb in listOf(
+            "add: \"created\"", "modify: \"wrote\"", "delete: \"deleted\"", "rename: \"moved\"", "restore: \"restored\"",
+        )) assertTrue(js.contains(verb), "verb mapping $verb")
+    }
+
+    @Test
+    fun `stale, locked, failed and cleared states are handled`() {
+        val js = script()
+        val load = functionBody(js, "async function loadChanges(")
+        assertContains(load, "const seq = ++changesSeq", "r.status === 401", "showLocked()", "r.status === 404")
+        assertTrue(Regex("""await r\.json\(\);\s*if \(seq !== changesSeq\) return;""").containsMatchIn(load), "a late body is dropped")
+        assertContains(load, "Could not load recent changes. ", "retryButton(() => loadChanges())", "console.error(")
+        assertContains(load, "setAttribute(\"aria-live\", \"off\")", "setAttribute(\"aria-live\", \"polite\")", "clearTimeout(")
+        assertContains(functionBody(js, "function resetLists("), "changesSeq++")
+        assertContains(functionBody(js, "function showLoading("), "shownCommits.clear()", "feed.replaceChildren(feedEmpty)", "feedWatching")
+    }
+
+    @Test
+    fun `the change feed gives the viewer what it needs`() {
+        serve().use { fx ->
+            val path = "notes/history.md"
+            // As for an agent bound to a user: only its commits carry the agent id.
+            val scribe = fx.writeAgent.copy(author = fx.writeAgent.author.copy(agent = "scribe"))
+            runBlocking { fx.tools.write(scribe, path, "# A", expectedRevision = null) }
+            Thread.sleep(1100) // commit time is second-granular
+            val revision = json(fx.get("/api/v1/file?path=${ApiFixture.enc(path)}").body())["revision"]!!.jsonPrimitive.content
+            runBlocking { fx.tools.write(scribe, path, "# B", expectedRevision = revision) }
+
+            val r = fx.get("/api/v1/changes?max=50")
+            assertEquals(200, r.statusCode(), r.body())
+            val changes = json(r.body())["changes"]!!.jsonArray.map { it.jsonObject }
+                .filter { c -> c["paths"]!!.jsonArray.any { it.jsonObject["path"]!!.jsonPrimitive.content == path } }
+            assertEquals(2, changes.size, r.body())
+            assertEquals(
+                listOf("modify", "add"),
+                changes.map { it["paths"]!!.jsonArray.single().jsonObject["kind"]!!.jsonPrimitive.content },
+            )
+            for (c in changes) {
+                assertEquals("scribe", c["agent"]!!.jsonPrimitive.content)
+                assertEquals(1, c["pathCount"]!!.jsonPrimitive.int)
+            }
+            val times = changes.map { it["epochSeconds"]!!.jsonPrimitive.long }
+            assertTrue(times[0] > times[1], "newest first: $times")
+        }
+    }
+
+    private fun json(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
+}
