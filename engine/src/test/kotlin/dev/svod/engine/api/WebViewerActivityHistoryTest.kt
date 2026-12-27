@@ -77,7 +77,7 @@ class WebViewerActivityHistoryTest {
     fun `a change entry is mapped to feed rows`() {
         val js = script()
         val load = functionBody(js, "async function loadChanges(")
-        assertContains(load, "c.agent || c.author", "c.epochSeconds * 1000", "c.paths", ".kind", "c.pathCount")
+        assertContains(load, "c.agent || (c.email || \"\").match(/^(.+)@agents\\.svod\\.local$/)?.[1] || c.author", "c.epochSeconds * 1000", "c.paths", ".kind", "c.pathCount")
         assertContains(load, "slice(0, 5)", "more files in this commit")
         for (verb in listOf(
             "add: \"created\"", "modify: \"wrote\"", "delete: \"deleted\"", "rename: \"moved\"", "restore: \"restored\"",
@@ -139,9 +139,12 @@ class WebViewerActivityHistoryTest {
 
     @Test
     fun `a deleted note's row names the note and its diff opens`() {
-        val load = functionBody(script(), "async function loadChanges(")
+        val js = script()
+        val load = functionBody(js, "async function loadChanges(")
         assertContains(load, "p.kind === \"delete\" && p.oldPath ? p.oldPath : p.path")
         assertContains(load, "path.startsWith(\".trash/\") ? null : c.commit")
+        // The deleting commit holds no version of the note, so "Restore this version" is not offered there.
+        assertContains(functionBody(js, "async function showDiff("), "if (!/^deleted file mode /m.test(j.diff || \"\")) showRevert(")
 
         serve().use { fx ->
             val path = "notes/gone.md"
@@ -162,7 +165,37 @@ class WebViewerActivityHistoryTest {
             assertEquals(400, diff(trashPath).statusCode(), "the trash path has no diff")
             val r = diff(path)
             assertEquals(200, r.statusCode(), r.body())
-            assertTrue(json(r.body())["diff"]!!.jsonPrimitive.content.contains("-# Gone"), r.body())
+            val text = json(r.body())["diff"]!!.jsonPrimitive.content
+            assertTrue(text.contains("-# Gone"), r.body())
+            assertTrue(text.lines().any { it.startsWith("deleted file mode ") }, r.body())
+            val revision404 = fx.get("/api/v1/file/revision?path=${ApiFixture.enc(path)}&revision=$commit")
+            assertEquals(404, revision404.statusCode(), "nothing to restore at the deleting commit")
+        }
+    }
+
+    @Test
+    fun `a new vault's setup commit is not shown as activity`() {
+        assertContains(
+            functionBody(script(), "async function loadChanges("),
+            "c.paths.every((p) => p.path === \".trash/.gitkeep\" || (p.path === \".gitignore\" && p.kind === \"add\"))) continue;",
+        )
+        serve().use { fx ->
+            val setup = json(fx.get("/api/v1/changes?max=50").body())["changes"]!!.jsonArray.single().jsonObject
+            assertEquals(
+                setOf(".gitignore" to "add", ".trash/.gitkeep" to "add"),
+                setup["paths"]!!.jsonArray.map { it.jsonObject }
+                    .map { it["path"]!!.jsonPrimitive.content to it["kind"]!!.jsonPrimitive.content }.toSet(),
+            )
+        }
+    }
+
+    @Test
+    fun `an agent not bound to a user is named by the id in its author email`() {
+        serve().use { fx ->
+            runBlocking { fx.tools.write(fx.writeAgent, "notes/unbound.md", "# A", expectedRevision = null) }
+            val top = json(fx.get("/api/v1/changes?max=50").body())["changes"]!!.jsonArray.first().jsonObject
+            assertEquals("Scribe", top["author"]!!.jsonPrimitive.content)
+            assertEquals("${fx.writeAgent.agentId}@agents.svod.local", top["email"]!!.jsonPrimitive.content)
         }
     }
 

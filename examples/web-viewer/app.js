@@ -204,9 +204,12 @@
       feed.setAttribute("aria-live", "off");
       for (const c of j.changes || []) {
         if (shownCommits.has(c.commit) || !c.paths?.length) continue;
+        // The commit that sets up a new vault holds only engine files: the feed keeps its "Watching for agents" hint.
+        if (c.paths.every((p) => p.path === ".trash/.gitkeep" || (p.path === ".gitignore" && p.kind === "add"))) continue;
         shownCommits.add(c.commit);
         feedEmpty?.remove();
-        const agent = c.agent || c.author;
+        // Live rows name an agent by its id. One not bound to a user has it only in its default author email.
+        const agent = c.agent || (c.email || "").match(/^(.+)@agents\.svod\.local$/)?.[1] || c.author;
         const ts = c.epochSeconds * 1000;
         const rows = c.paths.slice(0, 5).map((p) => {
           // A soft delete is listed under its .trash/ path: name the note itself, which the commit's parent holds.
@@ -269,7 +272,8 @@
       if (r.ok) {
         const j = await r.json();
         render(j.diff && j.diff.trim() ? j.diff : "(no textual change)");
-        showRevert(seq, path, commit);
+        // A commit that deleted the note holds no version of it to restore. Content lines start with +, - or a space.
+        if (!/^deleted file mode /m.test(j.diff || "")) showRevert(seq, path, commit);
       } else {
         // first commit of the file → no parent; show the content as freshly added
         const rev = await api(`${base}/api/v1/file/revision?path=${encodeURIComponent(path)}&revision=${encodeURIComponent(commit)}`);
