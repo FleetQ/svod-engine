@@ -1739,6 +1739,33 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /api/v1/memory/review/decided:
+    get:
+      tags: [memory]
+      summary: Memories a person approved or declined (0.46.0)
+      operationId: memoryReviewDecided
+      description: >
+        Memory notes with `reviewed_at` whose current status is `active` or `revoked`, excluding superseded and
+        expired ones, captured sessions (`messy/sessions/`), `private: true` notes and notes still waiting in the
+        review queue. A reviewed note later revoked by hand is also listed. Each file is re-read. Order: newest
+        `reviewed_at` first (unreadable values last), then path. Only the latest decision of a note is listed.
+        `<private>` spans are removed from `title`, `subject`, `excerpt`, `reviewedBy` and `reviewReason`.
+        `total` counts all matches, not just `items`. At most 10,000 notes per status are read. Read-only.
+      parameters:
+        - $ref: "#/components/parameters/VaultQuery"
+        - name: limit
+          in: query
+          required: false
+          description: Maximum items returned (default 50, capped at 500).
+          schema: { type: integer }
+      responses:
+        "200":
+          description: The decided memories
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryDecidedList" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /api/v1/memory/rulebook:
     get:
       tags: [memory]
@@ -3269,6 +3296,28 @@ components:
       properties:
         total: { type: integer }
         items: { type: array, items: { $ref: "#/components/schemas/MemoryReviewItem" } }
+
+    MemoryDecidedItem:
+      type: object
+      required: [path, title, excerpt, status, revision, reviewedAt]
+      properties:
+        path: { type: string }
+        title: { type: string }
+        excerpt: { type: string }
+        type: { type: string, nullable: true }
+        status: { type: string, enum: [active, revoked] }
+        subject: { type: string, nullable: true }
+        revision: { type: string, description: "Send as `expectedRevision` to reopen" }
+        reviewedAt: { type: string, description: "`reviewed_at` as stored; a hand-edited value may not be a timestamp" }
+        reviewedBy: { type: string, nullable: true }
+        reviewReason: { type: string, nullable: true }
+
+    MemoryDecidedList:
+      type: object
+      required: [total, items]
+      properties:
+        total: { type: integer }
+        items: { type: array, items: { $ref: "#/components/schemas/MemoryDecidedItem" } }
 
     MemoryReviewAction:
       type: object

@@ -446,6 +446,12 @@ class AppApiContractTest {
             val missing = fx.post("$ap/review", """{"path":"memory/fact/none.md","action":"approve"}""")
             assertEquals(404, missing.statusCode())
             validate("$ap/review", Request.Method.POST, 404, missing.body())
+
+            fx.index.waitIdle()
+            val decided = fx.get("$ap/review/decided")
+            assertEquals(200, decided.statusCode(), decided.body())
+            assertTrue("memory/fact/p.md" in decided.body(), decided.body())
+            validate("$ap/review/decided", Request.Method.GET, 200, decided.body())
         }
     }
 
@@ -562,7 +568,7 @@ class AppApiContractTest {
             "/api/v1/index/reembed", "/api/v1/index/pause", "/api/v1/index/resume",
             "/api/v1/memory/capture", "/api/v1/memory/sessions", "/api/v1/memory/sessions/mark-distilled",
             "/api/v1/memory/proposals", "/api/v1/memory/proposals/{id}", "/api/v1/memory/dashboard",
-            "/api/v1/memory/review", "/api/v1/memory/rulebook", "/api/v1/memory/clusters",
+            "/api/v1/memory/review", "/api/v1/memory/review/decided", "/api/v1/memory/rulebook", "/api/v1/memory/clusters",
         )
         assertEquals(declared, implemented, "contract paths and implemented routes must match exactly")
         assertTrue(Files.exists(specPath), "contract file present")

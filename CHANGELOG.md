@@ -7,6 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `GET /api/v1/memory/review/decided` lists approved and declined memories, newest decision first (App API
+  contract 0.46.0). The web viewer's Memory review pane shows them in a collapsed "Recently decided" section with a
+  Reopen button that also works after a page reload.
 - MCP `search` and `context_pack` take `folder`, matched on whole path segments.
 - `context_pack` takes `indexRest`: the matching notes that did not fit are listed as path and title inside the same
   `tokenBudget`.

@@ -90,6 +90,20 @@ object MemoryReview {
         val waitDays: Long? = null,
     )
 
+    /** A memory a person approved or declined; only the latest decision is in the frontmatter. */
+    data class DecidedItem(
+        val path: String,
+        val title: String,
+        val excerpt: String,
+        val type: String?,
+        val status: String,
+        val subject: String?,
+        val revision: String,
+        val reviewedAt: String,
+        val reviewedBy: String?,
+        val reviewReason: String?,
+    )
+
     data class RulebookItem(val path: String, val title: String, val type: String, val subject: String?, val summary: String)
 
     /** [items] is cut at the requested limit; [total] is how many rules there are. */
@@ -117,6 +131,7 @@ object MemoryReview {
 
     const val DEFAULT_LIMIT = 200
     const val MAX_LIMIT = 500
+    const val DECIDED_DEFAULT_LIMIT = 50
     const val RULEBOOK_DEFAULT_LIMIT = 40
     const val RULEBOOK_MAX_LIMIT = 200
     val RULEBOOK_DEFAULT_TYPES = listOf("policy", "preference")
@@ -156,6 +171,45 @@ object MemoryReview {
                 waitDays = maxOf(0L, (nowEpoch - c.epochSeconds) / 86400),
             )
         } to items.size
+    }
+
+    /**
+     * Up to [limit] reviewed memories that are `active` or `revoked` and can be reopened, newest decision
+     * first, plus the full count.
+     */
+    suspend fun decided(
+        engine: SvodEngine, index: IndexService, limit: Int, nowEpoch: Long = System.currentTimeMillis() / 1000,
+    ): Pair<List<DecidedItem>, Int> {
+        val cache = NoteCache(engine)
+        val paths = listOf("active", "revoked")
+            .flatMap { index.enumerate(SearchFilters(status = it, includeAll = true), SCAN_CAP) }
+            .distinct()
+        val items = paths.mapNotNull { path ->
+            val (revision, doc) = cache.get(path) ?: return@mapNotNull null
+            // The index can lag a file that was just written; the file decides.
+            val at = reviewedAt(doc) ?: return@mapNotNull null
+            val status = doc.status?.takeIf { it == "active" || it == "revoked" } ?: return@mapNotNull null
+            if (path.startsWith(SESSIONS_PREFIX) || doc.private || doc.supersededBy != null || expired(doc, nowEpoch) ||
+                awaitsReview(path, doc, nowEpoch)
+            ) return@mapNotNull null
+            val masked = MarkdownChunker.stripPrivateSpans(doc.body)
+            DecidedItem(
+                path = path,
+                title = titleOf(path, doc, proseLines(masked)),
+                excerpt = excerptOf(masked),
+                type = doc.type,
+                status = status,
+                subject = subjectOf(doc),
+                revision = revision,
+                reviewedAt = at,
+                reviewedBy = maskedStringOf(doc, "reviewed_by"),
+                reviewReason = maskedStringOf(doc, "review_reason"),
+            )
+        }.sortedWith(
+            compareByDescending<DecidedItem> { runCatching { java.time.Instant.parse(it.reviewedAt) }.getOrNull() }
+                .thenBy { it.path },
+        )
+        return items.take(limit.coerceIn(0, MAX_LIMIT)) to items.size
     }
 
     /** The queue size, i.e. `list(...).second`, without building excerpts or sorting. */
@@ -330,7 +384,7 @@ object MemoryReview {
         return ReviewItem(
             path = path,
             title = titleOf(path, doc, proseLines(masked)),
-            excerpt = masked.replace(WHITESPACE, " ").trim().take(EXCERPT_CHARS),
+            excerpt = excerptOf(masked),
             type = doc.type,
             status = doc.status,
             subject = subjectOf(doc),
@@ -346,6 +400,18 @@ object MemoryReview {
             needsReview = doc.needsReview,
             revision = revision,
         )
+    }
+
+    private fun excerptOf(masked: String): String = masked.replace(WHITESPACE, " ").trim().take(EXCERPT_CHARS)
+
+    private fun maskedStringOf(doc: ParsedDoc, key: String): String? =
+        stringOf(doc, key)?.let(MarkdownChunker::stripPrivateSpans)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** `reviewed_at` as written; a hand-written unquoted timestamp loads as a Date. */
+    private fun reviewedAt(doc: ParsedDoc): String? = when (val v = doc.frontmatter["reviewed_at"]) {
+        null -> null
+        is java.util.Date -> v.toInstant().toString()
+        else -> v.toString()
     }
 
     /**
@@ -439,12 +505,7 @@ object MemoryReview {
         val doc = MarkdownChunker.parse(raw)
         if (doc.supersededBy != null) return null
         val reason = stringOf(doc, "review_reason") ?: return null
-        // A hand-written unquoted timestamp loads as a Date.
-        val at = when (val v = doc.frontmatter["reviewed_at"]) {
-            null -> return null
-            is java.util.Date -> v.toInstant().toString()
-            else -> v.toString()
-        }
+        val at = reviewedAt(doc) ?: return null
         return ReviewNote(reason, stringOf(doc, "reviewed_by"), at)
     }
 }
