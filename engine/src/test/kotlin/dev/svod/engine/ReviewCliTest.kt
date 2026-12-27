@@ -124,6 +124,27 @@ class ReviewCliTest {
     }
 
     @Test
+    fun `a path with a leading slash is sent and printed in its vault form`() {
+        ApiFixture().use { fx ->
+            val old = "memory/procedure/v1.md"
+            val new = "memory/procedure/v2.md"
+            fx.seed("---\ntype: procedure\nstatus: active\n---\nOld steps.\n", old)
+            fx.seed("---\ntype: procedure\nstatus: provisional\nsupersedes: $old\n---\nNew steps.\n", new)
+
+            val shown = review(fx.port, "show", "/$new")
+            assertEquals(0, shown.second, shown.text())
+            assertTrue(shown.first.any { it.startsWith("approve: ") && " approve '$new' " in it }, shown.text())
+
+            val ok = review(fx.port, "approve", "/$new", "--revision", fx.revision(new))
+            assertEquals(0, ok.second, ok.text())
+            assertEquals("active", fx.doc(new).status)
+            assertEquals(new, fx.doc(old).supersededBy)
+
+            assertEquals(2, review(fx.port, "show", "../outside.md").second)
+        }
+    }
+
+    @Test
     fun `a note edited after show is not approved and its new text is not dumped`() {
         ApiFixture().use { fx ->
             fx.seed(note("First text."))
@@ -264,10 +285,36 @@ class ReviewCliTest {
         assertEquals(1, down.second, down.text())
         assertTrue("http://127.0.0.1:$closed" in down.text() && "start" in down.text(), down.text())
 
-        for (url in listOf("http://example.com:7517", "http://127.0.0.1.example.com", "ftp://localhost", "https://u@localhost", "https://localhost?a=1", "https://localhost#f", "localhost:1")) {
+        for (url in listOf("http://example.com:7517", "http://127.0.0.1.example.com", "ftp://localhost", "https://u@localhost", "https://localhost?a=1", "https://localhost#f", "localhost:1", "http://localhost:99999", "http://localhost:0")) {
             val refused = review(closed, "list", "--url", url)
             assertEquals(2, refused.second, "$url: ${refused.text()}")
         }
+    }
+
+    @Test
+    fun `an untrusted certificate is named as such, not as a wrong host name`() {
+        val ks = io.ktor.network.tls.certificates.buildKeyStore {
+            certificate("t") { password = "changeit"; domains = listOf("localhost") }
+        }
+        val kmf = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm())
+            .apply { init(ks, "changeit".toCharArray()) }
+        val ctx = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
+        val server = com.sun.net.httpserver.HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.httpsConfigurator = com.sun.net.httpserver.HttpsConfigurator(ctx)
+        server.start()
+        try {
+            val r = review(server.address.port, "list", "--url", "https://localhost:${server.address.port}")
+            assertEquals(1, r.second, r.text())
+            assertTrue("not trusted" in r.text() && "trustStore" in r.text(), r.text())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `variation selectors and blank fillers that could carry hidden text are escaped, emoji ones stay`() {
+        assertEquals("a\\udb40\\udd00b\\ufe00c\\u3164d\\u034f", printable("a\uDB40\uDD00b\uFE00c\u3164d\u034F"))
+        assertEquals("❤\uFE0F", printable("❤\uFE0F"))
     }
 
     @Test
@@ -282,6 +329,8 @@ class ReviewCliTest {
             assertEquals("https://localhost:7517", url(wildcard, secure = true))
         }
         assertEquals("http://[::1]:7517", url("::1"))
+        // Java resolves localhost to 127.0.0.1 first, where an engine bound to ::1 does not listen.
+        assertEquals("https://[::1]:7517", url("::1", secure = true))
         assertEquals("https://[2001:db8::1]:7517", url("2001:db8::1", secure = true))
         assertEquals("https://svod.example.com:7517", url("svod.example.com", secure = true))
         assertEquals("https://example.com/svod", reviewBaseUrl(SvodConfig(), "https://example.com/svod/"))

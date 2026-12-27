@@ -130,8 +130,10 @@ svod-engine review ~/svod/config.json decline '‹path›' --revision '‹revisi
 
 If the memory changed after `show`, nothing is written and you run `show` again. On a shared engine, set the
 `SVOD_API_KEY` environment variable to your personal key. With TLS, pass `--url` if the engine's certificate names
-a different host than the command uses. Like the App API, this command is not a barrier against an agent that has a
-shell on the same machine while `localAdmin` is on.
+a different host than the command uses. For a self-signed certificate, also set the Java properties
+`javax.net.ssl.trustStore` and `javax.net.ssl.trustStorePassword` to a keystore that holds it; the JVM build reads
+them as `-D` options from the `JAVA_TOOL_OPTIONS` environment variable. Like the App API, this command is not a
+barrier against an agent that has a shell on the same machine while `localAdmin` is on.
 
 ## 7. Undo, lint and verify
 

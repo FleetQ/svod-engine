@@ -5,6 +5,7 @@ import dev.svod.engine.api.FileContentDto
 import dev.svod.engine.api.MemoryReviewActionDto
 import dev.svod.engine.api.MemoryReviewListDto
 import dev.svod.engine.api.MemoryReviewResultDto
+import dev.svod.engine.core.VaultPath
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.memory.MemoryReview
 import kotlinx.serialization.DeserializationStrategy
@@ -45,7 +46,8 @@ private val REVIEW_OPTIONS = setOf("--vault", "--url", "--revision", "--reason")
 internal fun parseReviewArgs(argv: List<String>): ReviewArgs {
     val config = requireNotNull(argv.getOrNull(0)?.takeIf { !it.startsWith("-") }) { REVIEW_USAGE }
     val verb = requireNotNull(argv.getOrNull(1)?.takeIf { it in setOf("list", "show", "approve", "decline") }) { REVIEW_USAGE }
-    val path = if (verb == "list") null else requireNotNull(argv.getOrNull(2)) { "$verb needs a path\n$REVIEW_USAGE" }
+    // In vault form: the review API compares and stores the path as sent, so `/memory/x.md` must not reach it.
+    val path = if (verb == "list") null else VaultPath.of(requireNotNull(argv.getOrNull(2)) { "$verb needs a path\n$REVIEW_USAGE" }).value
     val decides = verb == "approve" || verb == "decline"
     val values = HashMap<String, String>()
     var i = if (path == null) 2 else 3
@@ -76,8 +78,8 @@ internal fun reviewBaseUrl(config: SvodConfig, url: String?): String {
         val tls = config.appApiTls != null
         var host = config.host.removeSurrounding("[", "]")
         val wildcard = host.isBlank() || host in WILDCARD_HOSTS
-        // A certificate names a host, seldom an address.
-        if (tls && (wildcard || isLoopbackHost(host))) host = "localhost" else if (wildcard) host = "127.0.0.1"
+        // A certificate names a host, seldom an address. An IPv6 loopback stays: Java resolves localhost to 127.0.0.1.
+        if (tls && (wildcard || (isLoopbackHost(host) && ':' !in host))) host = "localhost" else if (wildcard) host = "127.0.0.1"
         if (':' in host) host = "[$host]"
         "${if (tls) "https" else "http"}://$host:${config.appApiPort}"
     }
@@ -85,25 +87,31 @@ internal fun reviewBaseUrl(config: SvodConfig, url: String?): String {
     val scheme = uri?.scheme?.lowercase()
     require(
         uri != null && (scheme == "http" || scheme == "https") && !uri.host.isNullOrEmpty() &&
+            (uri.port == -1 || uri.port in 1..65535) &&
             uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null,
-    ) { "not a usable engine URL; pass --url as http(s)://host[:port], without user, query or fragment" }
+    ) { "not a usable engine URL; pass --url as http(s)://host[:port], with a port from 1 to 65535 and without user, query or fragment" }
     require(scheme == "https" || isLoopbackHost(uri.host.removeSurrounding("[", "]"))) {
         "plain http to ${printable(uri.host)} would send the key and the note text unencrypted; use https"
     }
     return base
 }
 
+/** Characters drawn as nothing or as a blank although Unicode does not class them as format characters. */
+private fun isInvisible(cp: Int): Boolean =
+    cp in 0xE0000..0xE0FFF || // tags and variation selectors 17-256, which can spell out hidden text
+        cp in 0xFE00..0xFE0D || cp == 0x034F || cp == 0x115F || cp == 0x1160 || cp == 0x3164 || cp == 0xFFA0
+
 /**
- * [s] with control characters, line separators and invisible format characters (bidi, zero-width, BOM, tags) as visible
- * `\uXXXX`: everything the engine sends is a client's text and could repaint the terminal or hide words from the
- * reviewer. ZWJ and ZWNJ stay, as emoji and some scripts need them. With [body], newline and tab stay and CRLF is a
- * newline.
+ * [s] with control characters, line separators and invisible characters (bidi, zero-width, BOM, tags, variation
+ * selectors, blank fillers) as visible `\uXXXX`: everything the engine sends is a client's text and could repaint the
+ * terminal or hide words from the reviewer. ZWJ, ZWNJ and the text and emoji selectors (FE0E, FE0F) stay, as emoji and
+ * some scripts need them. With [body], newline and tab stay and CRLF is a newline.
  */
 internal fun printable(s: String, body: Boolean = false): String {
     val text = if (body) s.replace("\r\n", "\n") else s
     return buildString {
         text.codePoints().forEach { cp ->
-            val hidden = Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029 || cp in 0xE0000..0xE007F ||
+            val hidden = Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029 || isInvisible(cp) ||
                 (Character.getType(cp) == Character.FORMAT.toInt() && cp != 0x200C && cp != 0x200D)
             if (hidden && !(body && (cp == '\n'.code || cp == '\t'.code))) {
                 for (c in Character.toChars(cp)) append("\\u%04x".format(c.code))
@@ -175,7 +183,14 @@ private class ReviewClient(private val args: ReviewArgs, private val base: Strin
 
     private fun unreachable(e: IOException): String {
         val url = printable(base)
-        if (generateSequence<Throwable>(e) { it.cause }.take(20).any { it is javax.net.ssl.SSLException }) {
+        val causes = generateSequence<Throwable>(e) { it.cause }.take(20).toList()
+        if (causes.any { it is java.security.cert.CertPathBuilderException }) {
+            // A JVM or app-image reads JAVA_TOOL_OPTIONS; a native binary does not, so the property names come first.
+            return "the certificate of $url is not trusted; for a self-signed or private one, set the Java properties " +
+                "javax.net.ssl.trustStore and javax.net.ssl.trustStorePassword to a keystore that holds it " +
+                "(with the JVM build, as -D options in JAVA_TOOL_OPTIONS)"
+        }
+        if (causes.any { it is javax.net.ssl.SSLException }) {
             return "TLS to $url failed; pass --url with the host name in the engine's certificate"
         }
         if (e is HttpTimeoutException && e !is HttpConnectTimeoutException) {
