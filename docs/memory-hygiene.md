@@ -12,6 +12,8 @@ These front-matter fields decide whether a note is recalled and what lint report
 - `supersedes` / `superseded_by`: a newer note replaces an older one; the replaced note is hidden from recall. Write the new note with `supersedes` through `remember`, or approve a provisional procedure version (approving it revokes the version it supersedes; approving any other provisional note does not, unless `remember` with `mayReplace: false` marked it `supersede_on_approval: true`).
 - `contradicts`: a link to a note that says something incompatible. While both notes are active, lint reports a contradiction.
 
+These fields take a path (`memory/fact/a.md`), the same without `.md`, a file name only one note has, or a `[[link]]`. `move` updates them. Approving a procedure retires the version in `supersedes` only when it is named by its path.
+
 See the "Typed memory + two retrieval paths" item in the [README](../README.md) for what recall hides.
 
 ## Lint findings

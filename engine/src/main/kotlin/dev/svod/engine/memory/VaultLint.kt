@@ -4,6 +4,8 @@ import dev.svod.engine.core.Author
 import dev.svod.engine.core.ChangeEntry
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.graph.LinkGraph
+import dev.svod.engine.graph.LinkResolver
+import dev.svod.engine.graph.Relations
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.ParsedDoc
 import java.time.Instant
@@ -46,14 +48,11 @@ object VaultLint {
             }
         }
 
+        val resolver = LinkResolver(all.keys)
         for ((path, doc) in docs) {
             for (raw in contradictsTargets(doc)) {
                 // A target under messy/ exists (it is not missing), it is just not linted.
-                val target = when {
-                    raw in all -> raw
-                    "$raw.md" in all -> "$raw.md"
-                    else -> null
-                }
+                val target = resolver.resolveRelation(raw)
                 if (target == null) {
                     out += Finding(Kind.DANGLING_CONTRADICTS, path, "contradicts $raw (missing)")
                     continue
@@ -289,12 +288,8 @@ object VaultLint {
     private fun utcDate(epoch: Long): String =
         Instant.ofEpochSecond(epoch).atOffset(java.time.ZoneOffset.UTC).toLocalDate().toString()
 
-    /** The `contradicts` targets: one path, or a YAML list of paths. */
-    internal fun contradictsTargets(doc: ParsedDoc): List<String> = when (val v = doc.frontmatter["contradicts"]) {
-        null -> emptyList()
-        is Collection<*> -> v.mapNotNull { it?.toString()?.trim() }
-        else -> listOf(v.toString().trim())
-    }.filter { it.isNotEmpty() }
+    /** The `contradicts` targets: one note, or a YAML list of notes, as a path or a `[[link]]`. */
+    internal fun contradictsTargets(doc: ParsedDoc): List<String> = Relations.targets(doc.frontmatter["contradicts"])
 
     private fun isDigest(doc: ParsedDoc): Boolean =
         doc.frontmatter["generated"]?.toString()?.trim() == FolderDigest.MARKER.substringAfter(':').trim()

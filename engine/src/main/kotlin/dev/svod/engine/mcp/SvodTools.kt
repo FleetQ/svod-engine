@@ -815,7 +815,7 @@ class SvodTools(
         dev.svod.engine.memory.patchFrontmatter(text, mapOf("status" to "provisional"), emptySet())?.let { return it }
         val parsed = dev.svod.engine.index.MarkdownChunker.parse(text)
         if (parsed.frontmatter.isEmpty()) return "---\nstatus: provisional\n${if (parsed.private) "private: true\n" else ""}---\n$text"
-        val fm = LinkedHashMap<String, Any?>(parsed.frontmatter)
+        val fm = LinkedHashMap<String, Any?>(dev.svod.engine.index.MarkdownChunker.frontmatterForRewrite(text))
         fm["status"] = "provisional"
         return frontmatterFences(fm) + parsed.body
     }
@@ -1279,7 +1279,7 @@ class SvodTools(
     private fun revoke(oldText: String, newPath: String): String {
         dev.svod.engine.memory.patchFrontmatter(oldText, linkedMapOf("status" to "revoked", "superseded_by" to newPath), emptySet())?.let { return it }
         val parsed = dev.svod.engine.index.MarkdownChunker.parse(oldText)
-        val fm = LinkedHashMap<String, Any?>(parsed.frontmatter)
+        val fm = LinkedHashMap<String, Any?>(if (parsed.frontmatter.isEmpty()) emptyMap() else dev.svod.engine.index.MarkdownChunker.frontmatterForRewrite(oldText))
         fm["status"] = "revoked"
         fm["superseded_by"] = newPath
         if (parsed.private) fm.putIfAbsent("private", true) // unreadable frontmatter: the map is empty

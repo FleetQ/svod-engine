@@ -5,6 +5,8 @@ import dev.svod.engine.core.FileContent
 import dev.svod.engine.core.GuardedWrite
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.WriteOutcome
+import dev.svod.engine.graph.LinkResolver
+import dev.svod.engine.graph.Relations
 import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.ParsedDoc
@@ -153,7 +155,8 @@ object MemoryReview {
     suspend fun list(
         engine: SvodEngine, index: IndexService, limit: Int, nowEpoch: Long = System.currentTimeMillis() / 1000,
     ): Pair<List<ReviewItem>, Int> {
-        val items = queue(NoteCache(engine), index, nowEpoch).map { (path, revision, doc) -> itemOf(path, revision, doc) }.toMutableList()
+        val resolver = LinkResolver(engine.list().toSet())
+        val items = queue(NoteCache(engine), index, nowEpoch).map { (path, revision, doc) -> itemOf(path, revision, doc, resolver) }.toMutableList()
         items.sortWith(
             compareByDescending<ReviewItem> { it.needsReview || it.contradicts != null }
                 .thenByDescending { it.created?.let(java.time.Instant::parse) }
@@ -266,7 +269,7 @@ object MemoryReview {
         val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
         // The body is never touched: a review changes the memory's state, never what it says.
         val text = patchFrontmatter(current.text, set, remove)
-            ?: (frontmatterFences(LinkedHashMap<String, Any?>(doc.frontmatter).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
+            ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(current.text)).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
         val expected = expectedRevision ?: current.revision
 
         // Approving a procedure version, or a marked memory, replaces the live one it names, in the same commit.
@@ -295,18 +298,20 @@ object MemoryReview {
     }
 
     private fun supersedesOf(doc: ParsedDoc): String? =
-        doc.frontmatter["supersedes"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        Relations.targets(doc.frontmatter["supersedes"]).firstOrNull()
 
     /**
-     * The note named by [target] (the approved note's `supersedes`) when approving [path] should retire it:
+     * The note [named] (the approved note's `supersedes`) when approving [path] should retire it:
      * a live, reviewed memory of the approved note's [type]. Null — approval then only activates [path] — when
      * the target is missing, is [path] itself, has another type, is already retired (revoked or superseded_by),
      * or is still `provisional`: a version no person approved is never retired by another version's approval.
      */
     private suspend fun liveProcedure(
-        engine: SvodEngine, path: String, target: String?, type: String?,
+        engine: SvodEngine, path: String, named: String?, type: String?,
     ): Triple<String, FileContent, ParsedDoc>? {
-        if (target == null || target == path || type == null) return null
+        if (named == null || type == null) return null
+        val target = LinkResolver(engine.list().toSet()).resolvePath(named)
+        if (target == null || target == path) return null
         val file = engine.read(target) ?: return null
         val d = MarkdownChunker.parse(file.text)
         if (d.type != type) return null
@@ -318,7 +323,7 @@ object MemoryReview {
     private fun revoked(oldText: String, oldDoc: ParsedDoc, newPath: String): String {
         val set = linkedMapOf("status" to "revoked", "superseded_by" to newPath)
         return patchFrontmatter(oldText, set, emptySet())
-            ?: (frontmatterFences(LinkedHashMap<String, Any?>(oldDoc.frontmatter).apply { putAll(set) }) + oldDoc.body.trimStart('\n'))
+            ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(oldText)).apply { putAll(set) }) + oldDoc.body.trimStart('\n'))
     }
 
     /**
@@ -379,7 +384,7 @@ object MemoryReview {
 
     private fun expired(doc: ParsedDoc, now: Long): Boolean = doc.expiresAt != null && doc.expiresAt <= now
 
-    private fun itemOf(path: String, revision: String, doc: ParsedDoc): ReviewItem {
+    private fun itemOf(path: String, revision: String, doc: ParsedDoc, resolver: LinkResolver): ReviewItem {
         val masked = MarkdownChunker.stripPrivateSpans(doc.body)
         return ReviewItem(
             path = path,
@@ -395,11 +400,17 @@ object MemoryReview {
             },
             source = stringOf(doc, "source"),
             created = doc.created?.let { java.time.Instant.ofEpochSecond(it).toString() },
-            contradicts = stringOf(doc, "contradicts"),
-            supersedes = stringOf(doc, "supersedes"),
+            contradicts = relatedOf(doc, "contradicts", resolver::resolveRelation),
+            supersedes = relatedOf(doc, "supersedes", resolver::resolvePath),
             needsReview = doc.needsReview,
             revision = revision,
         )
+    }
+
+    /** The note [key] names, as the path clients open, or `[a.md, b.md]` for several; a missing one as written. */
+    private fun relatedOf(doc: ParsedDoc, key: String, resolve: (String) -> String?): String? {
+        val targets = Relations.targets(doc.frontmatter[key]).map { resolve(it) ?: it }
+        return targets.singleOrNull() ?: targets.takeIf { it.isNotEmpty() }?.toString()
     }
 
     private fun excerptOf(masked: String): String = masked.replace(WHITESPACE, " ").trim().take(EXCERPT_CHARS)

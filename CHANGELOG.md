@@ -39,6 +39,13 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Fixed
 
+- Moving a note now also updates `contradicts`, `supersedes` and `superseded_by` when they name it by plain path. Before,
+  only `[[links]]` followed the note, so `lint` reported a missing target, and approving a new procedure version left the
+  old one active if it had been moved while the new one waited.
+- `lint`, memory clusters and the review queue read those fields the same way whether they hold `note.md`, `note` or
+  `[[note]]`. Before, lint reported every `[[note]]` in `contradicts` as missing.
+- A frontmatter field that holds itself or grows without end through YAML aliases is ignored; the other fields of the
+  note are read as before. Before, such a field could stop indexing or `lint`.
 - A missing or invalid config, a busy port or a locked vault at start prints one line with the next step on stderr
   and exits 2, without a Java stack trace.
 - A mistyped command is reported as an unknown command, with a suggestion when one is close, instead of being read as
