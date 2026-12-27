@@ -103,12 +103,13 @@ import kotlin.system.exitProcess
  * engine stopped (see [RulesExport]).
  *
  * Vault lint: `svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]` reports
- * expired notes, dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes
+ * expired notes, active policy, preference and procedure notes expiring within 14 days (a warning),
+ * dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes
  * awaiting review for more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the
  * default vault (or the one `--vault` names), and with `--code-root` active notes naming a repo-relative file missing under DIR, or changed there
  * after the note (a warning), without writing anything, and with `--orphans` notes nothing links to (warnings only),
  * and with `--require-approved` active notes under FOLDER that no person's approval covers;
- * exits 1 when anything but a warning (orphan, changed code ref) is found, with the engine stopped (see [VaultLint]).
+ * exits 1 when anything but a warning (expiring soon, orphan, changed code ref) is found, with the engine stopped (see [VaultLint]).
  *
  * Agent report: `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--vault <id>] [--json]` prints, per agent, its
  * commits, notes created, changed, deleted, moved and restored, notes it last changed that await review and its audit-log
@@ -430,7 +431,7 @@ internal fun usageText(): String = """
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
     |  svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]
-    |      report expired notes, open contradictions, approved notes unchanged for N days (default 180), notes awaiting review for more than --review-days days (default 7) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
+    |      report expired notes, policy, preference and procedure notes expiring within 14 days (a warning), open contradictions, approved notes unchanged for N days (default 180), notes awaiting review for more than --review-days days (default 7) and broken wikilinks without changing anything; exits 1 on a failing finding, 0 when clean or on warnings alone (engine stopped)
     |      --vault <id> lints that configured vault; without it, the default vault
     |      --code-root DIR also reports active notes naming a backticked repo-relative file path that is missing under DIR, and warns when the file was committed more than a day after the note (needs a full git clone; warnings alone keep exit code 0)
     |      --orphans also reports active notes no other note links to, as warnings (they alone keep exit code 0)

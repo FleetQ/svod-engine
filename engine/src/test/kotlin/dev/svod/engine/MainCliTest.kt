@@ -701,6 +701,9 @@ class MainCliTest {
             "svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]" in u,
             u,
         )
+        assertTrue("policy, preference and procedure notes expiring within 14 days (a warning)" in u, u)
+        assertTrue("exits 1 on a failing finding, 0 when clean or on warnings alone" in u, u)
+        assertFalse("exits 1 when anything is found" in u, u)
     }
 
     @Test
