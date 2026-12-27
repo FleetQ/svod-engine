@@ -9,6 +9,7 @@ import dev.svod.engine.lifecycle.ConfigInit
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditLog
+import dev.svod.engine.memory.MemoryReview
 import dev.svod.engine.migrate.ChatMemoryImport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +109,113 @@ class MainCliTest {
         val block = lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("svod-engine ") }.joinToString("\n")
         assertTrue("works with the engine running" in block, block)
         assertFalse("engine stopped" in block, block)
+    }
+
+    @Test
+    fun `review-stats is parsed and listed in the usage`() {
+        assertEquals(
+            Command.ReviewStats(listOf("c.json", "--since", "2026-01-01", "--json")),
+            parseCommand(arrayOf("review-stats", "c.json", "--since", "2026-01-01", "--json")),
+        )
+        assertTrue("svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]" in usageText(), usageText())
+        val lines = usageText().lines()
+        val start = lines.indexOfFirst { "svod-engine review-stats " in it }
+        val block = lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("svod-engine ") }.joinToString("\n")
+        assertTrue("works with the engine running" in block, block)
+        assertFalse("engine stopped" in block, block)
+    }
+
+    private suspend fun SvodEngine.decline(path: String, reason: String) {
+        val out = MemoryReview.apply(this, path, MemoryReview.Action.DECLINE, null, Author("Pat", "pat@example.com"), reason)
+        assertTrue(out is MemoryReview.ReviewOutcome.Written && out.outcome is WriteOutcome.Success, "$out")
+    }
+
+    @Test
+    fun `reviewStatsReport works while an engine holds the vault and prints only counts and paths`(): Unit = runBlocking {
+        val vault = Files.createTempDirectory("svod-cli-rs-live-")
+        val broken = "a.md\n  bot  approved 9.md"
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            val out = engine.write(
+                "no.md", "---\nstatus: provisional\ntype: fact\n---\nsecret body words\n", null,
+                Author("bot", "bot@agents.svod.local"),
+            )
+            assertTrue(out is WriteOutcome.Success, "$out")
+            engine.decline("no.md", "private reason words")
+            engine.propose(broken)
+            engine.decline(broken, "other")
+            engine.propose("wait.md")
+
+            val (lines, code) = reviewStatsReport(digestConfig(vault), null)
+            val text = lines.joinToString("\n")
+            assertEquals(0, code)
+            assertTrue(lines.first().startsWith("review-stats: 0 approved, 2 declined, 1 waiting"), text)
+            assertTrue("waiting covers the whole queue" in lines.first(), text)
+            assertTrue("  bot  approved 0  declined 2  waiting 1" in lines, text)
+            assertTrue("    no.md" in lines, text)
+            assertEquals(4, lines.size, text)
+            assertTrue(lines.none { '\n' in it }, text)
+            assertFalse("secret body" in text || "private reason" in text, text)
+
+            val (json, _) = reviewStatsReport(digestConfig(vault), "2000-01-01", json = true)
+            val obj = Json.parseToJsonElement(json.single()).jsonObject
+            assertEquals("review-stats", obj["command"]!!.jsonPrimitive.content)
+            assertEquals(0, obj["exitCode"]!!.jsonPrimitive.int)
+            val summary = obj["summary"]!!.jsonObject
+            assertEquals("2000-01-01", summary["since"]!!.jsonPrimitive.content)
+            assertEquals(2, summary["declined"]!!.jsonPrimitive.int)
+            assertEquals(1, summary["waiting"]!!.jsonPrimitive.int)
+            val agent = obj["agents"]!!.jsonArray.single().jsonObject
+            assertEquals("bot", agent["agent"]!!.jsonPrimitive.content)
+            assertEquals(listOf(broken, "no.md"), agent["declinedPaths"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertFalse("secret body" in json.single() || "private reason" in json.single(), json.single())
+
+            // Without the agent in the config its author email names nobody.
+            val (none, _) = reviewStatsReport(SvodConfig(vaultPath = vault.toString()), null)
+            assertTrue("  (no agent)  approved 0  declined 2  waiting 1" in none, none.joinToString("\n"))
+        }
+    }
+
+    @Test
+    fun `reviewStatsReport reads the named vault and refuses a bad vault or since`() {
+        val pending = "---\nstatus: provisional\ntype: fact\n---\nbody\n"
+        val config = twoVaults(botVault("mine.md" to pending), botVault("a.md" to pending, "b.md" to pending))
+        val (json, _) = reviewStatsReport(config, null, json = true, vaultId = "other")
+        assertEquals("other", summaryOf(json)["vault"]!!.jsonPrimitive.content)
+        assertEquals(2, summaryOf(json)["waiting"]!!.jsonPrimitive.int)
+        val (plain, _) = reviewStatsReport(config, null, json = true)
+        assertEquals(1, summaryOf(plain)["waiting"]!!.jsonPrimitive.int)
+
+        assertFailsWith<IllegalArgumentException> { reviewStatsReport(config, null, vaultId = "nope") }
+        assertFailsWith<IllegalArgumentException> { reviewStatsReport(config, "yesterday") }
+        val missing = Files.createTempDirectory("svod-cli-rs-").resolve("nope")
+        assertFailsWith<IllegalArgumentException> { reviewStatsReport(SvodConfig(vaultPath = missing.toString()), null) }
+        assertFalse(Files.exists(missing))
+    }
+
+    @Test
+    fun `review-stats keeps log lines off stdout and config text out of a parse error`() {
+        val dir = Files.createTempDirectory("svod-cli-rs-out-")
+        val vault = botVault("one.md" to "---\nstatus: provisional\ntype: fact\n---\nbody\n")
+        val stale = dir.resolve("stale.json")
+        Files.writeString(
+            stale,
+            """{"vaults":[{"id":"main","path":"$vault"}],"agents":[{"token":"t","agentId":"bot","role":"WRITE","vaults":["main","gone"]}]}""",
+        )
+        val (code, out, err) = runCli(dir, "review-stats", "--json", stale.toString(), "--since", "2000-01-01", "--vault", "main")
+        assertEquals(0, code, err)
+        assertTrue("no longer exist" in err, err)
+        assertEquals("review-stats", Json.parseToJsonElement(out).jsonObject["command"]!!.jsonPrimitive.content)
+
+        val broken = dir.resolve("broken.json")
+        Files.writeString(broken, """{"agents":[{"token":"sva_do-not-print" "agentId":"bot"}]}""")
+        val (brokenCode, brokenOut, brokenErr) = runCli(dir, "review-stats", broken.toString())
+        assertEquals(2, brokenCode, brokenErr)
+        assertTrue("cannot parse" in brokenErr, brokenErr)
+        assertFalse("sva_do-not-print" in brokenOut + brokenErr, brokenErr)
+
+        val (noValue, _, noValueErr) = runCli(dir, "review-stats", stale.toString(), "--since")
+        assertEquals(2, noValue, noValueErr)
+        assertTrue("--since needs an ISO date or instant" in noValueErr, noValueErr)
     }
 
     /** A vault config for review-digest tests; `bot` is its only agent. */

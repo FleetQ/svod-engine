@@ -332,11 +332,12 @@ class GitRepo private constructor(
      * another one, the log of the old path from that commit's parent is included too. Not `git log --follow`, which
      * also takes a new note for a copy of any similar one. Each commit is read through jgit: [nativeLog] splits
      * fields on a byte a path may hold, which would cut off the `Svod-Agent` trailer. A read error propagates.
+     * The walk begins at the commit [start], or at HEAD when it is null.
      */
-    fun contributors(path: String): List<CommitInfo> {
-        val head = repo.resolve(Constants.HEAD) ?: return emptyList()
+    fun contributors(path: String, start: String? = null): List<CommitInfo> {
+        val head = start ?: headId() ?: return emptyList()
         val out = LinkedHashMap<String, CommitInfo>()
-        val pending = ArrayDeque(listOf(path to head.name))
+        val pending = ArrayDeque(listOf(path to head))
         val seen = pending.toHashSet()
         RevWalk(repo).use { rw ->
             DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { df ->
