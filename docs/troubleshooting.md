@@ -41,7 +41,9 @@ its fix line. To test whether search works at all, search for a word that appear
 **Likely cause:** the agent has `requireReview` set, so its writes wait in the review queue until a person
 approves them.
 
-**Fix:** open the Memory review pane in the viewer, or use the review API, and approve or decline the memory.
+**Fix:** open the Memory review pane in the viewer, use the review API, or run `svod-engine review <config.json> list`
+while the engine runs, and approve or decline the memory. If that command answers 401, set `SVOD_API_KEY` to your
+personal key. If it says the memory changed since it was shown, run `show` again and decide on the new text.
 `svod-engine lint <config.json>` only reports memories that have waited
 in review longer than `--review-days` (7 by default), so it will not show a memory written in the last hour. Guide:
 [Approve or decline](quickstart-reviewed-memory.md#6-approve-or-decline).

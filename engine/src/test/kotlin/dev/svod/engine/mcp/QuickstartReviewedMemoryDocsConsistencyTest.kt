@@ -183,6 +183,19 @@ class QuickstartReviewedMemoryDocsConsistencyTest {
     }
 
     @Test
+    fun `step 6 shows the terminal review with a revision on approve and decline`() {
+        val lines = codeOf(section(page, "6. Approve or decline", PAGE)).flatMap { it.lines() }
+            .filter { "svod-engine review " in it }
+        for (verb in listOf("list", "show", "approve", "decline")) {
+            val matching = lines.filter { Regex("""\s$verb(\s|$)""").containsMatchIn(it) }
+            assertTrue(matching.isNotEmpty(), "$PAGE step 6 must show `svod-engine review ... $verb`: $lines")
+            if (verb == "approve" || verb == "decline") {
+                assertTrue(matching.all { "--revision" in it }, "$PAGE step 6 $verb lines need --revision: $matching")
+            }
+        }
+    }
+
+    @Test
     fun `every relative link on the page resolves`() {
         val targets = linkTargets(page).filter(::isRelative)
         assertTrue(targets.isNotEmpty(), "$PAGE has no relative links")

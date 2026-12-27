@@ -127,6 +127,10 @@ import kotlin.system.exitProcess
  * state and takes no vault lock, so it works with the engine running; nothing is written and no note text is printed
  * (see [ReviewDigest]).
  *
+ * Review: `svod-engine review <config.json> list|show|approve|decline` is a terminal client of the running engine's
+ * Memory review API, with the personal key from `$SVOD_API_KEY`; approve and decline need the revision `show`
+ * printed. It takes no vault lock and does not open the vault (see [reviewReport]).
+ *
  * Evidence pack: `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]` writes a new dated
  * folder with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, a manifest.json and SHA256SUMS, with the
  * engine stopped; nothing is written into a vault and no note text is included (see [evidencePackReport]).
@@ -209,6 +213,7 @@ fun main(args: Array<String>) {
         is Command.AgentReport -> return runAgentReport(cmd.args)
         is Command.Agents -> return runAgents(cmd.args)
         is Command.ReviewDigest -> return runReviewDigest(cmd.args)
+        is Command.Review -> return runReview(cmd.args)
         is Command.EvidencePack -> return runEvidencePack(cmd.args)
         is Command.RestoreCheck -> return runRestoreCheck(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
@@ -269,6 +274,7 @@ internal sealed interface Command {
     data class AgentReport(val args: List<String>) : Command
     data class Agents(val args: List<String>) : Command
     data class ReviewDigest(val args: List<String>) : Command
+    data class Review(val args: List<String>) : Command
     data class EvidencePack(val args: List<String>) : Command
     data class RestoreCheck(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
@@ -304,6 +310,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "agent-report" -> Command.AgentReport(args.drop(1))
         first == "agents" -> Command.Agents(args.drop(1))
         first == "review-digest" -> Command.ReviewDigest(args.drop(1))
+        first == "review" -> Command.Review(args.drop(1))
         first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
         first == "restore-check" -> Command.RestoreCheck(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
@@ -453,6 +460,9 @@ internal fun usageText(): String = """
     |  svod-engine review-digest <config.json> [--since <date|instant>] [--vault <id>] [--json]
     |      list notes waiting in the Memory review queue with the agent that last changed each, its age and the oldest wait, for cron, mail or a chat webhook; --since lists only items changed since then; never writes; read-only, works with the engine running
     |      --vault <id> lists that configured vault's queue; without it, the default vault's
+    |  svod-engine review <config.json> list|show <path>|approve <path> --revision REV|decline <path> --revision REV [--reason TEXT] [--vault <id>] [--url URL]
+    |      read and decide the Memory review queue from a terminal, through the App API, with the engine running; approve and decline take the revision that show prints
+    |      personal key from SVOD_API_KEY; --url when the engine is not at the config's address
     |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
     |      write a new dated folder in dir with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine restore-check <config.json> [--vault <id>] [--json]
@@ -1306,6 +1316,17 @@ private fun runReviewDigest(rawArgs: List<String>) {
         exitProcess(2)
     }
     lines.forEach(out::println)
+    exitProcess(code)
+}
+
+/** `svod-engine review <config.json> list|show|approve|decline`: client of the running engine (see [reviewReport]). */
+private fun runReview(argv: List<String>) {
+    // Log lines stay off stdout; UTF-8, so a C locale does not turn the note's letters into `?`.
+    val out = java.io.PrintStream(System.out, true, Charsets.UTF_8)
+    val err = java.io.PrintStream(System.err, true, Charsets.UTF_8)
+    System.setOut(System.err)
+    val (lines, code) = reviewReport(argv)
+    lines.forEach(if (code == 0) out::println else err::println)
     exitProcess(code)
 }
 

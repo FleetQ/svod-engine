@@ -336,6 +336,42 @@ class MainCliTest {
     }
 
     @Test
+    fun `review is parsed and listed in the usage`() {
+        assertEquals(Command.Review(listOf("c.json", "list")), parseCommand(arrayOf("review", "c.json", "list")))
+        assertEquals(Command.Review(emptyList()), parseCommand(arrayOf("review")))
+        val u = usageText()
+        val from = u.indexOf("svod-engine review <config.json>")
+        assertTrue(from >= 0, u)
+        val entry = u.substring(from, u.indexOf("svod-engine review-digest").takeIf { it > from } ?: u.indexOf("svod-engine evidence-pack"))
+        assertTrue("SVOD_API_KEY" in entry && "engine running" in entry, entry)
+    }
+
+    @Test
+    fun `review prints Cyrillic note text as UTF-8 without a UTF-8 locale and keeps config text out of errors`() {
+        val dir = Files.createTempDirectory("svod-cli-review-")
+        dev.svod.engine.api.ApiFixture().use { fx ->
+            runBlocking {
+                val out = fx.engine.write("memory/fact/x.md", "---\ntype: fact\nstatus: provisional\n---\nЖивее в София\n", null, Author("bot", "bot@agents.svod.local"))
+                assertTrue(out is WriteOutcome.Success, "$out")
+            }
+            val config = dir.resolve("config.json")
+            val mcpPort = if (fx.port == 7518) 7519 else 7518
+            Files.writeString(config, """{"vaultPath":"${fx.root}","appApiPort":${fx.port},"mcpPort":$mcpPort,"embedder":{"provider":"none"}}""")
+            val env = mapOf("LC_ALL" to "C", "SVOD_API_KEY" to "")
+            val (code, out, err) = runCli(dir, "review", config.toString(), "show", "memory/fact/x.md", env = env)
+            assertEquals(0, code, err)
+            assertTrue("| Живее в София" in out, out)
+
+            val broken = dir.resolve("broken.json")
+            Files.writeString(broken, """{"agents":[{"token":"sva_do-not-print" "agentId":"bot"}]}""")
+            val (brokenCode, brokenOut, brokenErr) = runCli(dir, "review", broken.toString(), "list", env = env)
+            assertEquals(2, brokenCode, brokenErr)
+            assertTrue("cannot parse" in brokenErr, brokenErr)
+            assertFalse("sva_do-not-print" in brokenOut + brokenErr, brokenErr)
+        }
+    }
+
+    @Test
     fun `review-digest keeps log lines off stdout and config text out of a parse error`() {
         val dir = Files.createTempDirectory("svod-cli-rd-out-")
         val vault = dir.resolve("vault")

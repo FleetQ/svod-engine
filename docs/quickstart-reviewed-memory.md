@@ -114,6 +114,25 @@ curl -X POST http://127.0.0.1:7517/api/v1/memory/review \
 The reason is stored in the note as `review_reason`. An agent gets it back when it reads the note or remembers
 exactly the same text again.
 
+You can also do this from a terminal, while the engine runs. List the queue, then read one memory:
+
+```sh
+svod-engine review ~/svod/config.json list
+svod-engine review ~/svod/config.json show '‹path from the list›'
+```
+
+`show` prints the whole note, its revision and the approve and decline commands that hold that revision:
+
+```sh
+svod-engine review ~/svod/config.json approve '‹path›' --revision '‹revision from show›'
+svod-engine review ~/svod/config.json decline '‹path›' --revision '‹revision from show›' --reason 'Staging is reset on Sundays'
+```
+
+If the memory changed after `show`, nothing is written and you run `show` again. On a shared engine, set the
+`SVOD_API_KEY` environment variable to your personal key. With TLS, pass `--url` if the engine's certificate names
+a different host than the command uses. Like the App API, this command is not a barrier against an agent that has a
+shell on the same machine while `localAdmin` is on.
+
 ## 7. Undo, lint and verify
 
 `undo-agent` and `lint` run with the engine stopped. Stop it first.

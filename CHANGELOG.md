@@ -7,6 +7,8 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine review <config.json> list|show|approve|decline` reads and decides the Memory review queue of a running
+  engine from a terminal; the App API contract is unchanged.
 - `GET /api/v1/memory/review/decided` lists approved and declined memories, newest decision first (App API
   contract 0.46.0). The web viewer's Memory review pane shows them in a collapsed "Recently decided" section with a
   Reopen button that also works after a page reload.
