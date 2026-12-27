@@ -510,7 +510,8 @@ class SvodMcpServer(
             "tree",
             "The vault's folder structure: folders under 'pathPrefix' down to 'depth' (default 2, max 10), each with its " +
                 "recursive file count, plus the files directly at the prefix. Use it to orient in a vault before searching — " +
-                "'list' returns every path, which on a real vault is thousands. Give folders with a trailing slash, e.g. 'projects/'.",
+                "'list' returns every path, which on a real vault is thousands. Without 'pathPrefix' it also returns the memory " +
+                "'types' in use with their counts and 'instructions', the vault's own AGENTS.md when a person wrote it or moved it in from another vault. Give folders with a trailing slash, e.g. 'projects/'.",
             mapOf("pathPrefix" to "string", "depth" to "integer"),
             emptyList(),
         ) { req ->
@@ -557,7 +558,7 @@ class SvodMcpServer(
         tool("link", "Outgoing wikilinks for a note (resolved + unresolved).", mapOf("path" to "string"), listOf("path")) { req ->
             val (t, d) = routed(req, "link"); d ?: t!!.link(agent, req.str("path")!!).toCallToolResult()
         }
-        tool("graph_query", "1-hop link neighborhood (outlinks + backlinks).", mapOf("path" to "string"), listOf("path")) { req ->
+        tool("graph_query", "1-hop link neighborhood: outlinks and backlinks, plus 'relations' (the frontmatter fields of the note that name another, e.g. contradicts, supersedes or any field holding a [[link]]) and 'relatedFrom' (the notes whose fields name this one).", mapOf("path" to "string"), listOf("path")) { req ->
             val (t, d) = routed(req, "graph_query"); d ?: t!!.graphQuery(agent, req.str("path")!!).toCallToolResult()
         }
         tool("restore", "Bring a soft-deleted note back from .trash/ (the path `delete` returned). Restores to its original path, or to `to` when that path is taken now; a taken target is a conflict.", mapOf("trashPath" to "string", "to" to "string"), listOf("trashPath")) { req ->

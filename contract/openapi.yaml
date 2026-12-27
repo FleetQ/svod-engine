@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Svod App API
-  version: 0.46.0
+  version: 0.47.0
   description: >
     Local control + client API for the Svod engine. Binds to 127.0.0.1 by default; a shared
     engine may leave loopback only with TLS, personal keys (`Authorization: Bearer`) and
@@ -2304,6 +2304,27 @@ components:
           type: array
           description: Notes in OTHER vaults that link here, as global ids ("vault:path"). Qualified [[vault:note]] links.
           items: { type: string }
+        relations:
+          type: array
+          description: >
+            ADDED in 0.47.0. The frontmatter fields of this note that name another note: `contradicts`, `supersedes`,
+            `superseded_by` as a path or a [[link]], and any other field that holds a [[link]]. Empty for a private note.
+          items:
+            type: object
+            required: [relation, target]
+            properties:
+              relation: { type: string, description: "The field name", example: contradicts }
+              target: { type: string, description: "The note as written, without brackets, alias and heading" }
+              resolved: { type: string, nullable: true, description: "Its path, null when no such note exists" }
+        relatedFrom:
+          type: array
+          description: ADDED in 0.47.0. The notes of this vault whose `relations` name this one. Private notes are left out.
+          items:
+            type: object
+            required: [relation, path]
+            properties:
+              relation: { type: string, example: contradicts }
+              path: { type: string }
 
     Tags:
       type: object

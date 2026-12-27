@@ -3,10 +3,20 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## v1.40.0 — unreleased (App API contract 0.46.0, additive)
+## v1.40.0 — unreleased (App API contract 0.47.0, additive)
 
 ### Added
 
+- `graph_query` and `GET /api/v1/file/links` say how two notes are related (contract 0.47.0). `relations` lists the
+  frontmatter fields of the note that name another: `contradicts`, `supersedes`, `superseded_by`, and any other field that
+  holds a `[[link]]`, such as `blocked_by: "[[note]]"`. `relatedFrom` lists the notes whose fields name this one. A
+  `private: true` note gives none. `outlinks` and `backlinks` are unchanged.
+- MCP `tree` without a `pathPrefix` also returns `types`, the memory types in use with their counts, and `instructions`,
+  the text of the vault's root `AGENTS.md` (up to 6000 characters, without frontmatter). The text is given only when
+  git history shows a person wrote it, saved through the app or the App API or committed under their name; otherwise
+  `tree` says it is withheld. An edit on disk has no author, so it is withheld too. A file a
+  person moves in from another vault counts as written by that person. An agent that is no longer in the
+  config and had its own `email` cannot be told from a person.
 - `GET /api/v1/memory/review/decided` lists approved and declined memories, newest decision first (App API
   contract 0.46.0). The web viewer's Memory review pane shows them in a collapsed "Recently decided" section with a
   Reopen button that also works after a page reload.

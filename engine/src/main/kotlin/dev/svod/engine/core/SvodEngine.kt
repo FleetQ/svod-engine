@@ -216,6 +216,9 @@ class SvodEngine private constructor(
     /** Every commit since [since] (commit id/ref or ISO instant/date), oldest first, with its base. See [GitRepo.undoWindow]. */
     suspend fun undoWindow(since: String): UndoWindow = actor.submit { git.undoWindow(since) }
 
+    /** Every commit that gave [path] new content, merges included. See [GitRepo.introductions]. */
+    suspend fun introductions(path: String): List<ChangeEntry> = actor.submit { git.introductions(VaultPath.of(path).value) }
+
     /** Raw bytes of [path] at [revision] (history paths, `.trash/` included), or null if absent there. */
     suspend fun bytesAtRevision(path: String, revision: String): ByteArray? =
         actor.submit { git.readAtRevision(VaultPath.ofHistory(path).value, revision) }

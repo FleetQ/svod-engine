@@ -123,4 +123,28 @@ class RelationsTest {
         val sameName = LinkRewriter(setOf("p/deploy.md")).rewrite(fm("supersedes: deploy"), "p/deploy.md", "q/deploy.md")
         assertEquals(fm("supersedes: deploy"), sameName.first)
     }
+
+    private fun named(text: String) = Relations.of(text).map { it.name to it.target }
+
+    @Test
+    fun `a memory field in any form and any other field holding a link are relations`() {
+        assertEquals(
+            listOf("contradicts" to "a/b.md", "supersedes" to "c", "blocked_by" to "x/y", "people" to "ann", "people" to "bob", "area" to "ops"),
+            named(
+                "---\ntype: fact\ncontradicts: a/b.md\nsupersedes: \"[[c|old]]\"\nblocked_by: \"[[x/y#part]]\"\n" +
+                    "people:\n  - \"[[ann]]\"\n  - [[bob]]\narea: [[ops]]\n---\nsee [[body]]\n",
+            ),
+        )
+    }
+
+    @Test
+    fun `plain text, real nested lists, the body and unreadable or private notes give no relations`() {
+        for (fm in listOf("source: a/b.md", "matrix: [[1, 2], [3, 4]]", "matrix: [[a, b]]", "tags: [a, b]", "contradicts: x.md\nbad: [open", "contradicts: x.md\nprivate: true")) {
+            assertEquals(emptyList(), named("---\n$fm\n---\n[[body]]\n"), fm)
+        }
+        assertEquals(emptyList(), named("contradicts: x.md\n"))
+        assertEquals(listOf("contradicts" to "x.md"), named("---\n2024: \"[[y]]\"\non: push\ncontradicts: x.md\n---\n"))
+        assertEquals(listOf("contradicts" to "x.md"), named("---\nloop: &a [*a, *a]\ncontradicts: x.md\n---\n"))
+        assertEquals(listOf("a" to "seen"), named("---\na: \"[[seen]] <private>[[secret]]</private>\"\n---\n"))
+    }
 }

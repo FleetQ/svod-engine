@@ -23,6 +23,8 @@
 ## S3 Orientation
 - Types are counted without private, revoked, superseded, expired and provisional notes.
 - With a `pathPrefix` neither field is present.
+- An agent's `AGENTS.md` stays withheld after a person renames a note it links to; a person's stays available.
+- An agent's text that a person restores, reverts to, or moves in stays withheld.
 - `AGENTS.md`: last changed by a person gives the text; by an unbound agent, and by an agent bound to a person, it is
   withheld; missing or private gives no field; over the limit it is cut and marked.
 

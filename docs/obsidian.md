@@ -50,7 +50,8 @@ same link graph.
   The App API's file move does the same.
 - **Reading the graph.** The `link` tool returns a note's `outlinks` (resolved and unresolved). The
   `graph_query` tool returns its one-hop neighbourhood: `outlinks` plus `backlinks`, the notes that
-  link to it.
+  link to it. A link in a property, such as `blocked_by: "[[note]]"`, also comes back with the property's name, in
+  `relations` on this note and in `relatedFrom` on the other.
 - **Across vaults.** With several vaults on one engine, a qualified link such as `[[work:roadmap]]`
   points at a note in another vault. A move made through the App API also rewrites these links in
   the other vaults you may write to. That is a best-effort update that commits each changed note on

@@ -22,6 +22,7 @@ class LinkIndex(root: Path) : AutoCloseable {
     private val lock = Any()
 
     private val targets = HashMap<String, List<String>>()   // path → cleaned wikilink targets
+    private val relations = HashMap<String, List<Relations.Named>>() // path → named frontmatter relations
     private val tagsByPath = HashMap<String, List<String>>() // path → tags
     private var head: String? = null
     private var initialized = false
@@ -32,7 +33,7 @@ class LinkIndex(root: Path) : AutoCloseable {
 
     fun graph(): LinkGraph = synchronized(lock) {
         syncToHead()
-        cachedGraph ?: LinkGraph.buildFromTargets(targets).also { cachedGraph = it }
+        cachedGraph ?: LinkGraph.buildFromTargets(targets, relations).also { cachedGraph = it }
     }
 
     fun tagCounts(): List<TagCount> = synchronized(lock) {
@@ -63,7 +64,7 @@ class LinkIndex(root: Path) : AutoCloseable {
     }
 
     private fun fullScan(h: String?) {
-        targets.clear(); tagsByPath.clear()
+        targets.clear(); relations.clear(); tagsByPath.clear()
         if (h != null) for (path in reader.listMarkdown(h).keys) load(path, h)
         head = h
         initialized = true
@@ -74,10 +75,11 @@ class LinkIndex(root: Path) : AutoCloseable {
         val bytes = reader.readBlob(commit, path) ?: return remove(path)
         val content = String(bytes, Charsets.UTF_8)
         targets[path] = WikiLinks.extract(content)
+        relations[path] = Relations.of(content)
         tagsByPath[path] = MarkdownChunker.parse(content).tags
     }
 
-    private fun remove(path: String) { targets.remove(path); tagsByPath.remove(path) }
+    private fun remove(path: String) { targets.remove(path); relations.remove(path); tagsByPath.remove(path) }
 
     private fun invalidate() { cachedGraph = null; cachedTags = null }
 

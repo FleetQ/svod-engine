@@ -39,8 +39,12 @@ the links: `relations(path)` (outgoing, with the resolved path) and `relatedFrom
 
 - `types: [{type, notes}]`, notes recall shows by default, most used first.
 - `instructions`, when the vault has a root `AGENTS.md` that recall shows: `{path, content, truncated}` with at most
-  6000 characters, or `{path, withheld}` when the last commit that changed the file is not by a person. "By a person" is
-  the rule `lint --require-approved` uses (`VaultLint.byPerson`): no `Svod-Agent` trailer and not an agent's address.
+  6000 characters of the body, or `{path, withheld}` when a person did not write it. "A person" is the rule of
+  `lint --require-approved` (`VaultLint.byPerson`): no `Svod-Agent` trailer and not an agent's or the engine's address.
+  `VaultLint.bodyByPerson` looks at every commit that brought this body to the path (`GitRepo.introductions`), so an
+  agent's text that a person restores or reverts to stays withheld. A move onto the path, or a commit that changed only
+  link targets (moving a linked note makes one under the mover's name), does not show who wrote the text.
+  A move from another vault arrives as an ordinary write, so it counts as the mover's text. An edit on disk has no author and is withheld.
 
 ## S4 Comparison page
 
@@ -59,11 +63,11 @@ the links: `relations(path)` (outgoing, with the resolved path) and `relatedFrom
 - [x] T3 Lint, clusters and the review item read every form of a relation
 - [x] T4 Approval retires the superseded version whatever form names it, also after a move
 - [x] T5 Mutation test: revert T2, T3 and T4 one at a time, confirm a test fails, restore
-- [ ] T6 `graph_query` returns named relations in both directions
-- [ ] T7 `GET /api/v1/file/links` returns them; contract 0.47.0
-- [ ] T8 `tree` at the root returns the types in use
-- [ ] T9 `tree` at the root returns `AGENTS.md`, withheld when an agent changed it last
-- [ ] T10 Mutation test: revert the T9 guard and the private filter of T6, confirm a test fails, restore
+- [x] T6 `graph_query` returns named relations in both directions
+- [x] T7 `GET /api/v1/file/links` returns them; contract 0.47.0
+- [x] T8 `tree` at the root returns the types in use
+- [x] T9 `tree` at the root returns `AGENTS.md`, withheld when an agent changed it last
+- [x] T10 Mutation test: revert the T9 guard and the private filter of T6, confirm a test fails, restore
 - [ ] T11 `docs/compare-tolaria.md` with its links and consistency test
-- [ ] T12 README, tool descriptions and CHANGELOG
+- [x] T12 README, tool descriptions and CHANGELOG
 - [ ] T13 Issue for the macOS inspector in `svod-ui-macos`

@@ -20,6 +20,35 @@ object Relations {
     /** The notes a frontmatter [value] names: one, or a list of them. */
     fun targets(value: Any?): List<String> = flatten(value, depth = 0)
 
+    /** A frontmatter field [name] of a note and the note it points at, as written (see [targets]). */
+    data class Named(val name: String, val target: String)
+
+    /**
+     * The relations a note's frontmatter states: every [MEMORY_KEYS] value, and under any other key every `[[link]]`,
+     * so `blocked_by: "[[x]]"` is a relation with no list of allowed names. None for a `private: true` note, and
+     * `<private>` text is not read.
+     */
+    fun of(content: String): List<Named> {
+        if (!content.startsWith("---") && !content.startsWith("\uFEFF---")) return emptyList()
+        if (MarkdownChunker.isPrivateNote(content)) return emptyList()
+        // `2024:` or `on:` is not a text key; it names no relation, and reading it as one would throw.
+        val fields: Map<*, *> = MarkdownChunker.frontmatterOf(MarkdownChunker.stripPrivateSpans(content))
+        return fields.entries.filter { it.key is String }.flatMap { (key, value) ->
+            (if (key in MEMORY_KEYS) targets(value) else links(value)).map { Named(key as String, it) }
+        }.distinct()
+    }
+
+    private fun links(value: Any?): List<String> = when {
+        value is String -> WikiLinks.extract(value).map { it.substringBefore('#') }.filter { it.isNotEmpty() }
+        value !is Collection<*> -> emptyList()
+        isUnquotedLink(value) -> targets(value)
+        else -> value.flatMap { links(it) }
+    }
+
+    /** `[[note]]` without quotes, as YAML loads it; `[[1, 2], [3]]` is a real nested list. */
+    private fun isUnquotedLink(value: Collection<*>): Boolean =
+        ((value.singleOrNull() as? Collection<*>)?.singleOrNull() as? String)?.contains("[[") == false
+
     // YAML loads an unquoted `[[a/b]]` as a list in a list, so text at that depth is the inside of a link.
     private fun flatten(value: Any?, depth: Int): List<String> = when (value) {
         null -> emptyList()
