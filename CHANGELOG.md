@@ -26,6 +26,10 @@ independently of the engine; each entry notes the contract version it ships.
   configured vault. An unknown id or a missing value exits 2. Without the flag, behaviour and output are unchanged.
 - The web viewer's Agent activity feed starts with the latest 50 commits when it connects or switches vault, and
   after a reconnect adds those made meanwhile. The App API contract is unchanged by this.
+- Opt-in `memory.approvers` (vault folder to user ids, empty by default): in a listed folder, only those users and
+  engine admins can approve, decline or reopen a memory; others get 403 `not_approver`. The review queue carries
+  `approvers` and `canReview`, and the web viewer shows who can decide. It covers review actions only, not direct
+  frontmatter writes (App API contract 0.46.0).
 
 ### Changed
 

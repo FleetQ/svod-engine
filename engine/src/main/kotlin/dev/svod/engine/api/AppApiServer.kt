@@ -166,7 +166,11 @@ class AppApiServer(
         val bundledViewer: Boolean = false,
         /** `memory.separateReviewer`: a person cannot approve what their own agent wrote. */
         val memorySeparateReviewer: Boolean = false,
+        /** `memory.approvers`: vault folder -> user ids who, besides admins, may review its memories. */
+        val memoryApprovers: Map<String, List<String>> = emptyMap(),
     )
+
+    private val reviewApprovers = dev.svod.engine.memory.ReviewApprovers(config.memoryApprovers)
 
     /** TLS material for serving the App API over HTTPS (same shape as the MCP server's). */
     data class Tls(
@@ -1241,11 +1245,15 @@ class AppApiServer(
                 val vc = vault() ?: return@get call.notFound("vault")
                 val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: MemoryReview.DEFAULT_LIMIT
                 val (items, total) = MemoryReview.list(vc.engine, vc.index, limit)
+                val p = principal()
                 call.respond(MemoryReviewListDto(total, items.map {
+                    val approvers = reviewApprovers.approversOf(it.path)
                     MemoryReviewItemDto(
                         it.path, it.title, it.excerpt, it.type, it.status, it.subject, it.confidence, it.source,
                         it.created, it.contradicts, it.supersedes, it.needsReview, it.revision,
                         agent = it.agent, author = it.author, changedAt = it.changedAt, waitDays = it.waitDays,
+                        approvers = approvers,
+                        canReview = approvers?.let { _ -> p.canWrite(vc.id) && reviewApprovers.mayReview(it.path, p.userId, p.admin) },
                     )
                 }))
             }
@@ -1271,9 +1279,20 @@ class AppApiServer(
                 if ((MemoryReview.normalizeReason(req.reason)?.length ?: 0) > MemoryReview.REASON_MAX_CHARS) {
                     return@post call.badRequest("reason must be at most ${MemoryReview.REASON_MAX_CHARS} characters")
                 }
-                val author = principal().author
-                when (val r = MemoryReview.apply(vc.engine, req.path, action, req.expectedRevision, author, req.reason, config.memorySeparateReviewer)) {
+                val p = principal()
+                val author = p.author
+                val outcome = MemoryReview.apply(vc.engine, req.path, action, req.expectedRevision, author, req.reason, config.memorySeparateReviewer) {
+                    reviewApprovers.mayReview(it, p.userId, p.admin)
+                }
+                when (val r = outcome) {
                     is MemoryReview.ReviewOutcome.Missing -> call.notFound(r.path)
+                    is MemoryReview.ReviewOutcome.NotApprover -> call.respond(
+                        HttpStatusCode.Forbidden,
+                        ErrorDto(
+                            "not_approver",
+                            "Only ${reviewApprovers.approversOf(r.path).orEmpty().joinToString(", ")} or an engine admin can approve, decline or reopen ${r.path}.",
+                        ),
+                    )
                     is MemoryReview.ReviewOutcome.OwnAgentProposal -> call.respond(
                         HttpStatusCode.Forbidden,
                         ErrorDto("own_agent_proposal", "Your agent '${r.agent}' wrote or changed this memory, so another person must approve it. You can still decline it."),

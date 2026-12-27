@@ -111,6 +111,9 @@ data class MemoryReviewItemDto(
     val author: String? = null,
     val changedAt: String? = null,
     val waitDays: Long? = null,
+    /** User ids from `memory.approvers`; both null when no rule covers the note. */
+    val approvers: List<String>? = null,
+    val canReview: Boolean? = null,
 )
 
 @Serializable
