@@ -486,7 +486,8 @@ class SvodMcpServer(
             "Optional (needs memory.extractionProvider): hand a FINISHED conversation transcript to the configured model and " +
                 "store the durable memories it finds, each through the same gate as 'remember' (dedup, classification, " +
                 "contradiction/supersede links). Every result is stored 'provisional': hidden from search and context_pack " +
-                "until a person approves it in the Svod app's review queue. A transcript containing secrets is refused before " +
+                "until a person approves it in the Svod app's review queue. When an entry has 'reviewUrl', give that link to " +
+                "the person, who can approve or decline the memory there. A transcript containing secrets is refused before " +
                 "any model sees it. Not for scratch notes: write those under messy/. 'maxMemories' defaults to 10 (max 20). " +
                 "Without a configured model it returns an error and writes nothing. " +
                 "'format' may be 'langsmith' or 'braintrust' to pass a run export (JSON object, array or JSONL) instead of a " +
@@ -675,7 +676,8 @@ class SvodMcpServer(
                 (if (requireReview) {
                     "A fact, policy or procedure defaults to 'provisional', hidden from search and context_pack until a person approves it " +
                         "in the Svod app; a new procedure version replaces the active one only when a person approves it. " +
-                        "Do not pass status='active' for a fact or policy or procedure: that skips the person's review. "
+                        "Do not pass status='active' for a fact or policy or procedure: that skips the person's review. " +
+                        "When a result has 'reviewUrl', give that link to the person, who can approve or decline the memory there. "
                 } else {
                     "Your memories are stored 'active' and are found by search at once, without a person's review; one " +
                         "classified UNCERTAIN (or flagged by the self-containment check) carries 'needs-review: true' and a CONTRADICTION keeps a 'contradicts' link to the other side. "
@@ -692,10 +694,12 @@ class SvodMcpServer(
             if (requireReview) {
                 "fact/policy/procedure default to 'provisional': hidden from search and context_pack until a person approves them in the Svod app " +
                     "(the review queue has no MCP tool); a new procedure version replaces the active one only when a person approves it. " +
-                    "Do not pass status='active' for a fact or policy or procedure: that skips the person's review."
+                    "Do not pass status='active' for a fact or policy or procedure: that skips the person's review. " +
+                    "When the result has 'reviewUrl', give that link to the person, who can approve or decline the memory there."
             } else {
                 "fact/policy are stored 'active' (memory review is off for you): found by search at once. One classified UNCERTAIN " +
-                    "(or flagged by the self-containment check) also carries 'needs-review: true' so a person can look at it in the Svod app."
+                    "(or flagged by the self-containment check) also carries 'needs-review: true' so a person can look at it in the Svod app. " +
+                    "When the result has 'reviewUrl', give that link to the person, who can approve or decline the memory there."
             }
         private val log = org.slf4j.LoggerFactory.getLogger(SvodMcpServer::class.java)
     }

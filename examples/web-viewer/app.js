@@ -603,6 +603,35 @@
 
   let reviewSeq = 0;
   let reviewTimer = null;
+  let reviewTarget = null; // path from a #review=<path> link, not opened yet
+
+  // "#review" alone is the jump bar's link.
+  function readReviewLink() {
+    if (!location.hash.startsWith("#review=")) return;
+    try { reviewTarget = decodeURIComponent(location.hash.slice("#review=".length)); } catch (_) {}
+  }
+  window.addEventListener("hashchange", () => { readReviewLink(); loadReview(); });
+
+  // Only opens the linked row; deciding stays with the person.
+  function followReviewLink(total) {
+    if (reviewTarget === null) return;
+    const it = reviewItems.get(reviewTarget);
+    const li = it && reviewRowFor(reviewTarget);
+    if (!li) {
+      // Kept, so a later reload (the index catching up, a key entered, another vault picked) opens it.
+      reviewMsg.textContent = `${reviewTarget} is not in the list shown: it may be decided already, not indexed yet` +
+        (total > reviewItems.size ? ", beyond the rows shown" : "") +
+        (vaults.length > 1 ? ", or in another vault than the one picked" : "");
+      return;
+    }
+    reviewTarget = null;
+    if (openReview !== it.path) {
+      closeReviewRow();
+      openReviewRow(li, it);
+    }
+    li.scrollIntoView({ block: "nearest" });
+    li.querySelector("[data-review-toggle]").focus({ preventScroll: true });
+  }
 
   // The pending count in the tab title lets a reviewer notice waiting items from a background tab.
   const baseTitle = document.title;
@@ -630,7 +659,7 @@
         return;
       }
       const j = await r.json();
-      if (seq === reviewSeq) renderReview(j);
+      if (seq === reviewSeq) { renderReview(j); followReviewLink(typeof j.total === "number" ? j.total : 0); }
     } catch (err) {
       if (seq === reviewSeq) { reviewMsg.textContent = "review list failed: " + err; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; document.title = reviewTitle(0); setVaultCount(vaultId, null); }
     }
@@ -1420,6 +1449,7 @@
   }
 
   reviewList.addEventListener("click", (ev) => {
+    reviewTarget = null; // a late reload must not move someone working on another row
     const editBtn = ev.target.closest("button[data-review-edit]");
     if (editBtn) {
       const row = editBtn.closest(".review-item");
@@ -2433,5 +2463,6 @@
     if ($("searchQuery").value.trim()) runSearch();
   });
 
+  readReviewLink();
   connect();
 })();

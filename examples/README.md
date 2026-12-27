@@ -25,6 +25,10 @@ with that row's Approve or Decline and stored in the note as `review_reason` (Ap
 Ticked rows (or **Select all shown**, which skips needs-review and contradicting ones) can be approved
 or declined together after one confirmation; each is still its own request and commit. A memory with an
 unsaved correction cannot be approved, alone or in a batch, until the correction is saved or cancelled.
+A link ending in `#review=<path>` opens that memory's row and decides nothing; the engine returns it as
+`reviewUrl` from `remember` and `extract_memories` when the memory waits for review. The field is absent when
+no viewer is served, the engine binds a wildcard address, `publicMcpUrl` is set, or the memory is not in the
+default vault. If the row is not listed, the pane says so.
 
 ### Run it
 
