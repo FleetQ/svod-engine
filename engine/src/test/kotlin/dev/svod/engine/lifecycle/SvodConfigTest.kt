@@ -54,6 +54,29 @@ class SvodConfigTest {
     }
 
     @Test
+    fun `load errors never carry config text or a cause`() {
+        val secret = "sva_do-not-print"
+        fun failure(text: String): String {
+            val file = Files.createTempFile("svod-cfg", ".json")
+            Files.writeString(file, text)
+            val e = kotlin.test.assertFailsWith<kotlinx.serialization.SerializationException> { SvodConfig.load(file) }
+            Files.delete(file)
+            val message = e.message.orEmpty()
+            kotlin.test.assertFalse(secret in message, message)
+            kotlin.test.assertNull(e.cause)
+            return message
+        }
+        val syntax = failure("{\n  \"vaultPath\": \"$secret\" }}")
+        assertTrue("line 2" in syntax && "column" in syntax, syntax)
+        failure("""{"appApiPort":"$secret"}""")
+        failure("""{"agents":[{"token":"$secret","agentId":"a","role":"WRITE","vaults":{"x":1}}]}""")
+        val missing = failure("""{"agents":[{"token":"$secret","role":"WRITE"}]}""")
+        assertTrue("agentId" in missing, missing)
+        val entry = failure("""{"agents":[{"token":"t","agentId":"a","role":"WRITE","vaults":[{"name":"$secret"}]}]}""")
+        assertTrue("agents[].vaults entry must be" in entry, entry)
+    }
+
+    @Test
     fun `a sane config validates`() {
         assertEquals(emptyList(), base().validate())
     }

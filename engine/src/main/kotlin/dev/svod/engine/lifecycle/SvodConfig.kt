@@ -558,8 +558,8 @@ data class SvodConfig(
         val keyRefs = users.map { it.keyRef }
         if (keyRefs.any { it.isBlank() }) errors += "user keyRefs must be non-blank"
         // A bare value would be the key itself — and GET /users echoes keyRef, which must never be the key.
-        for (r in keyRefs) if (r.isNotBlank() && SECRET_REF_PREFIXES.none { r.startsWith(it) }) {
-            errors += "user keyRef '$r' must be a reference (env:, file: or keychain:), never the key itself"
+        for (u in users) if (u.keyRef.isNotBlank() && SECRET_REF_PREFIXES.none { u.keyRef.startsWith(it) }) {
+            errors += "user '${u.userId}' keyRef must be a reference (env:, file: or keychain:), never the key itself"
         }
         if (keyRefs.size != keyRefs.toSet().size) errors += "user keyRefs must be unique"
         for (u in users) {
@@ -899,8 +899,31 @@ data class SvodConfig(
 
         fun load(path: Path): SvodConfig {
             require(Files.isRegularFile(path)) { "config file not found: $path" }
-            return json.decodeFromString(serializer(), Files.readString(path))
+            val text = Files.readString(path)
+            return try {
+                json.decodeFromString(serializer(), text)
+            } catch (e: ConfigShapeException) {
+                throw e
+            } catch (e: SerializationException) {
+                // The parser's message quotes the input, which may hold a token: never carry it or the cause along.
+                throw SerializationException(safeParseMessage(e, text))
+            }
         }
+
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+        private fun safeParseMessage(e: SerializationException, text: String): String {
+            if (e is kotlinx.serialization.MissingFieldException) {
+                return "missing required field: " + e.missingFields.joinToString(", ")
+            }
+            val offset = PARSE_OFFSET.find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+            if (offset == null || offset !in 0..text.length) return "a value has the wrong type or form"
+            val before = text.substring(0, offset)
+            val line = before.count { it == '\n' } + 1
+            val column = offset - before.lastIndexOf('\n')
+            return "syntax or type error at line $line, column $column"
+        }
+
+        private val PARSE_OFFSET = Regex("""at offset (\d+)""")
 
         fun loadOrThrowValidated(path: Path): SvodConfig {
             val config = load(path)
@@ -914,6 +937,9 @@ data class SvodConfig(
         fun toJson(config: SvodConfig): String = json.encodeToString(serializer(), config)
     }
 }
+
+/** A config parse error written by the engine itself: it quotes no config text, so [SvodConfig.load] keeps it. */
+private class ConfigShapeException(message: String) : SerializationException(message)
 
 /**
  * `agents[].vaults` accepts a bare vault id or `{vault, role}` (ADR-0020). On read, objects become
@@ -933,7 +959,7 @@ object AgentSettingsSerializer : JsonTransformingSerializer<SvodConfig.AgentSett
         for (entry in vaults) {
             if (entry is JsonObject) {
                 val id = (entry["vault"] as? JsonPrimitive)?.contentOrNull
-                    ?: throw SerializationException("agents[].vaults entry must be a vault id or {\"vault\": id, \"role\": role}, was $entry")
+                    ?: throw ConfigShapeException("agents[].vaults entry must be a vault id or {\"vault\": id, \"role\": role}")
                 ids += JsonPrimitive(id)
                 roles[id] = entry["role"]?.jsonPrimitive ?: JsonPrimitive(GrantRole.WRITER.label)
             } else ids += entry
