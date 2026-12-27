@@ -57,6 +57,17 @@ class ReviewUrlTest {
     }
 
     @Test
+    fun `the link names the stored path when into uses backslashes`(): Unit = runBlocking {
+        Fixture(requireReview = true, viewer = base).use { fx ->
+            val r = fx.remember(fact, into = "team\\notes")
+            val file = str(r, "path")!!.substringAfterLast('/')
+            assertEquals("$base#review=team/notes/fact/$file", str(r, "reviewUrl"))
+            fx.index.waitIdle()
+            assertEquals(listOf("team/notes/fact/$file"), MemoryReview.list(fx.engine, fx.index, 10).first.map { it.path })
+        }
+    }
+
+    @Test
     fun `restating a waiting memory returns the link again, exactly or nearly`(): Unit = runBlocking {
         Fixture(requireReview = true, viewer = base).use { fx ->
             val first = fx.remember(fact, subject = "infra")
@@ -112,6 +123,12 @@ class ReviewUrlTest {
             val r = fx.remember(fact, into = "messy/sessions")
             assertEquals("written", str(r, "status"), r.data.toString())
             assertNull(str(r, "reviewUrl"))
+
+            val hidden = fx.remember("<private>The door code is on the blue card.</private>")
+            assertEquals("written", str(hidden, "status"), hidden.data.toString())
+            assertNull(str(hidden, "reviewUrl"), "text that is all private is not indexed")
+            fx.index.waitIdle()
+            assertEquals(0, MemoryReview.list(fx.engine, fx.index, 10).second)
         }
     }
 

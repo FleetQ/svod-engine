@@ -97,8 +97,12 @@ class SvodTools(
     private fun JsonObjectBuilder.putReviewUrl(path: String, noteText: String) {
         val base = reviewViewerUrl() ?: return
         val doc = dev.svod.engine.index.MarkdownChunker.parse(noteText)
-        if (!dev.svod.engine.memory.MemoryReview.awaitsReview(path, doc, System.currentTimeMillis() / 1000)) return
-        val encoded = java.net.URLEncoder.encode(path, Charsets.UTF_8).replace("+", "%20").replace("%2F", "/")
+        // Text that is all `<private>` is never indexed, so the queue cannot list it.
+        if (doc.chunks.isEmpty()) return
+        // The queue lists the stored path; a caller's `into` may use backslashes.
+        val stored = dev.svod.engine.core.VaultPath.ofOrNull(path)?.value ?: return
+        if (!dev.svod.engine.memory.MemoryReview.awaitsReview(stored, doc, System.currentTimeMillis() / 1000)) return
+        val encoded = java.net.URLEncoder.encode(stored, Charsets.UTF_8).replace("+", "%20").replace("%2F", "/")
         put("reviewUrl", "$base#review=$encoded")
     }
 

@@ -604,13 +604,21 @@
   let reviewSeq = 0;
   let reviewTimer = null;
   let reviewTarget = null; // path from a #review=<path> link, not opened yet
+  let reviewTargetMsg = ""; // the last "not in the list" message, taken back once the row opens
+  let reviewTargetShown = false; // whether that message was scrolled to, once per link
 
-  // "#review" alone is the jump bar's link.
+  // "#review" alone is the jump bar's link; its other links go to another pane, so a waiting target is dropped.
   function readReviewLink() {
-    if (!location.hash.startsWith("#review=")) return;
+    if (!location.hash.startsWith("#review=")) {
+      if (location.hash !== "#review") reviewTarget = null;
+      return;
+    }
+    reviewTargetShown = false;
     try { reviewTarget = decodeURIComponent(location.hash.slice("#review=".length)); } catch (_) {}
   }
   window.addEventListener("hashchange", () => { readReviewLink(); loadReview(); });
+  // A late reload must not take focus from someone typing. The header's key and vault fields help the link open.
+  document.addEventListener("input", (ev) => { if (!ev.target.closest(".bar")) reviewTarget = null; });
 
   // Only opens the linked row; deciding stays with the person.
   function followReviewLink(total) {
@@ -619,12 +627,17 @@
     const li = it && reviewRowFor(reviewTarget);
     if (!li) {
       // Kept, so a later reload (the index catching up, a key entered, another vault picked) opens it.
-      reviewMsg.textContent = `${reviewTarget} is not in the list shown: it may be decided already, not indexed yet` +
+      reviewTargetMsg = `${reviewTarget} is not in the list shown: it may be decided already, not indexed yet` +
         (total > reviewItems.size ? ", beyond the rows shown" : "") +
         (vaults.length > 1 ? ", or in another vault than the one picked" : "");
+      reviewMsg.textContent = reviewTargetMsg;
+      // Below 1500px the pane starts under the first screen. Later reloads leave the scroll position alone.
+      if (!reviewTargetShown) reviewMsg.scrollIntoView({ block: "nearest" });
+      reviewTargetShown = true;
       return;
     }
     reviewTarget = null;
+    if (reviewMsg.textContent === reviewTargetMsg) reviewMsg.textContent = "";
     if (openReview !== it.path) {
       closeReviewRow();
       openReviewRow(li, it);
@@ -1233,6 +1246,7 @@
     bulkRunning = true;
     const run = ++bulkSeq;
     reviewSeq++; // a list reply already in flight must not redraw
+    reviewTarget = null; // the reload at the end must keep the batch's summary
     reviewMsg.textContent = "";
     syncReviewRows();
     syncReviewBulk();
@@ -1449,7 +1463,8 @@
   }
 
   reviewList.addEventListener("click", (ev) => {
-    reviewTarget = null; // a late reload must not move someone working on another row
+    // A late reload must not move someone working on another row. "Enter API key" is in this list too: it keeps the target.
+    if (ev.target.closest(".review-item")) reviewTarget = null;
     const editBtn = ev.target.closest("button[data-review-edit]");
     if (editBtn) {
       const row = editBtn.closest(".review-item");

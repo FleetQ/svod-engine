@@ -59,7 +59,9 @@ class WebViewerReviewLinkTest {
             "if (seq === reviewSeq) { renderReview(j); followReviewLink(")
         val follow = functionBody(js, "function followReviewLink(")
         assertContains(follow, "reviewItems.get(reviewTarget)", "closeReviewRow()", "openReviewRow(li, it)",
-            "scrollIntoView(", ".focus(", "reviewMsg.textContent", "not in the list shown", "another vault")
+            "scrollIntoView(", ".focus(", "reviewMsg.textContent", "not in the list shown", "another vault",
+            "if (reviewMsg.textContent === reviewTargetMsg) reviewMsg.textContent = \"\";",
+            "if (!reviewTargetShown) reviewMsg.scrollIntoView(")
         assertTrue(follow.indexOf("return;") < follow.indexOf("reviewTarget = null"), "a missing target is kept")
     }
 
@@ -67,7 +69,9 @@ class WebViewerReviewLinkTest {
     fun `a click on the list drops the target and following a link decides nothing`() {
         val js = script()
         val click = js.substringAfter("reviewList.addEventListener(\"click\", (ev) => {").substringBefore("const editBtn")
-        assertContains(click, "reviewTarget = null;")
+        assertContains(click, "if (ev.target.closest(\".review-item\")) reviewTarget = null;")
+        assertContains(functionBody(js, "async function actOnSelected("), "reviewTarget = null;")
+        assertContains(js, "document.addEventListener(\"input\", (ev) => { if (!ev.target.closest(\".bar\")) reviewTarget = null; });")
         for (declaration in listOf("function readReviewLink(", "function followReviewLink(")) {
             val body = functionBody(js, declaration)
             for (forbidden in listOf("act(", "postReview(", "actOnSelected(", "api(", "send(", "fetch(", ".click()")) {
