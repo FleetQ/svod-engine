@@ -125,5 +125,46 @@ class WebViewerActivityHistoryTest {
         }
     }
 
+    @Test
+    fun `switching vaults refills the feed`() {
+        val js = script()
+        val start = js.indexOf("\$(\"vaultPicker\").addEventListener(\"change\"")
+        assertTrue(start >= 0, "the vault picker has a change handler")
+        val handler = js.substring(start, js.indexOf("\n  });", start))
+        val load = handler.indexOf("loadChanges()")
+        assertTrue(load >= 0, "the open socket does not fire onopen again, so the handler loads the feed")
+        assertTrue(load > handler.indexOf("showLoading()"), "loaded after the previous vault's rows are cleared")
+        assertTrue(load > handler.indexOf("if (!wasOnline) return;"), "offline, the next connect loads")
+    }
+
+    @Test
+    fun `a deleted note's row names the note and its diff opens`() {
+        val load = functionBody(script(), "async function loadChanges(")
+        assertContains(load, "p.kind === \"delete\" && p.oldPath ? p.oldPath : p.path")
+        assertContains(load, "path.startsWith(\".trash/\") ? null : c.commit")
+
+        serve().use { fx ->
+            val path = "notes/gone.md"
+            runBlocking { fx.tools.write(fx.writeAgent, path, "# Gone", expectedRevision = null) }
+            val revision = json(fx.get("/api/v1/file?path=${ApiFixture.enc(path)}").body())["revision"]!!.jsonPrimitive.content
+            runBlocking { fx.tools.delete(fx.writeAgent, path, revision) }
+
+            val top = json(fx.get("/api/v1/changes?max=50").body())["changes"]!!.jsonArray.first().jsonObject
+            val change = top["paths"]!!.jsonArray.single().jsonObject
+            assertEquals("delete", change["kind"]!!.jsonPrimitive.content)
+            assertEquals(path, change["oldPath"]!!.jsonPrimitive.content)
+            val trashPath = change["path"]!!.jsonPrimitive.content
+            assertTrue(trashPath.startsWith(".trash/"), trashPath)
+
+            val commit = top["commit"]!!.jsonPrimitive.content
+            fun diff(of: String) =
+                fx.get("/api/v1/file/diff?path=${ApiFixture.enc(of)}&from=${ApiFixture.enc("$commit~1")}&to=$commit")
+            assertEquals(400, diff(trashPath).statusCode(), "the trash path has no diff")
+            val r = diff(path)
+            assertEquals(200, r.statusCode(), r.body())
+            assertTrue(json(r.body())["diff"]!!.jsonPrimitive.content.contains("-# Gone"), r.body())
+        }
+    }
+
     private fun json(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
 }

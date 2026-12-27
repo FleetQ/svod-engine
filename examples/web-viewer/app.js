@@ -208,8 +208,13 @@
         feedEmpty?.remove();
         const agent = c.agent || c.author;
         const ts = c.epochSeconds * 1000;
-        const rows = c.paths.slice(0, 5).map((p) =>
-          feedRow({ agent, verb: KIND_VERBS[p.kind] || p.kind, path: p.path, commit: c.commit, ts }));
+        const rows = c.paths.slice(0, 5).map((p) => {
+          // A soft delete is listed under its .trash/ path: name the note itself, which the commit's parent holds.
+          const path = p.kind === "delete" && p.oldPath ? p.oldPath : p.path;
+          // The engine serves no diff inside .trash/ (a purge, for example): such a row is not clickable.
+          const commit = path.startsWith(".trash/") ? null : c.commit;
+          return feedRow({ agent, verb: KIND_VERBS[p.kind] || p.kind, path, commit, ts });
+        });
         const more = c.pathCount - rows.length;
         if (more > 0) {
           const li = document.createElement("li");
@@ -2241,6 +2246,7 @@
     // Offline, the next connect() loads. The socket stays: it already carries every readable vault.
     if (!wasOnline) return;
     refreshIndexInfo();
+    loadChanges(); // the socket stays open, so its onopen does not refill the feed
     loadReview();
     loadConflicts();
     loadTrash();
