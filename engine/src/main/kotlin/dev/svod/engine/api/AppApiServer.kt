@@ -1250,6 +1250,18 @@ class AppApiServer(
                 }))
             }
 
+            get("/api/v1/memory/review/decided") {
+                val vc = vault() ?: return@get call.notFound("vault")
+                val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: MemoryReview.DECIDED_DEFAULT_LIMIT
+                val (items, total) = MemoryReview.decided(vc.engine, vc.index, limit)
+                call.respond(MemoryDecidedListDto(total, items.map {
+                    MemoryDecidedItemDto(
+                        it.path, it.title, it.excerpt, it.type, it.status, it.subject, it.revision,
+                        it.reviewedAt, it.reviewedBy, it.reviewReason,
+                    )
+                }))
+            }
+
             // Readers never get here: AppApiAuth refuses every non-GET without a write grant.
             post("/api/v1/memory/review") {
                 val vc = vault() ?: return@post call.notFound("vault")

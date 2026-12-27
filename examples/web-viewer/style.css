@@ -293,6 +293,10 @@ button {
 .badge.warn { color: var(--accent); border-color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .badge.done { color: var(--ok); border-color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .review-item.open .excerpt { display: none; }
+/* Recently decided: scrolls on its own so it cannot push the queue out of the pane. */
+.review-decided { flex: 0 0 auto; max-height: 35vh; max-height: 35dvh; overflow: auto; border-top: 1px solid var(--line); }
+.review-decided summary { padding: 8px 16px; cursor: pointer; }
+.review-decided .reason { overflow-wrap: anywhere; }
 .review-detail { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .review-notice { color: var(--accent); font-size: 12px; }
 .review-edit { display: flex; flex-direction: column; gap: 6px; }
@@ -437,6 +441,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   .review-pick { min-height: 44px; min-width: 44px; justify-content: center; }
   .review-reason { min-height: 44px; font-size: 16px; }
   .review-bulk { gap: 8px; }
+  .review-decided summary { min-height: 44px; }
   .audit-filters input, .audit-filters select, .audit-filters button { min-height: 44px; font-size: 16px; }
   .audit-filters { gap: 8px; }
   .tag-chip { min-height: 44px; padding: 6px 12px; font-size: 13px; display: inline-flex; align-items: center; }

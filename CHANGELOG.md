@@ -7,6 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `GET /api/v1/memory/review/decided` lists approved and declined memories, newest decision first (App API
+  contract 0.46.0). The web viewer's Memory review pane shows them in a collapsed "Recently decided" section with a
+  Reopen button that also works after a page reload.
 - MCP `search` and `context_pack` take `folder`, matched on whole path segments.
 - `context_pack` takes `indexRest`: the matching notes that did not fit are listed as path and title inside the same
   `tokenBudget`.
@@ -36,6 +39,12 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Fixed
 
+- A missing or invalid config, a busy port or a locked vault at start prints one line with the next step on stderr
+  and exits 2, without a Java stack trace.
+- A mistyped command is reported as an unknown command, with a suggestion when one is close, instead of being read as
+  a config path. A word with `/`, `\` or `.`, or one that exists on disk, is still a config path.
+- Config parse errors no longer quote config text, in the engine start, `doctor` or any other command; neither does
+  the error for a user `keyRef` that is not a reference, which now names the user.
 - `svod-engine init` run from a release download (app-image or native binary) prints next-step commands and a Claude
   Desktop entry with the absolute path of the launcher, so they work as pasted. Paths in printed commands are quoted
   so that a POSIX shell takes them literally.

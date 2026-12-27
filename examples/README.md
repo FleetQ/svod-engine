@@ -29,6 +29,9 @@ A link ending in `#review=<path>` opens that memory's row and decides nothing; t
 `reviewUrl` from `remember` and `extract_memories` when the memory waits for review. The field is absent when
 no viewer is served, the engine binds a wildcard address, `publicMcpUrl` is set, or the memory is not in the
 default vault. If the row is not listed, the pane says so.
+A collapsed **Recently decided** section lists approved and declined memories, newest decision first, with
+status, reviewer, time and reason (`GET /api/v1/memory/review/decided`, App API contract 0.46.0). Its
+**Reopen** button also works after a page reload.
 
 ### Run it
 

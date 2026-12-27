@@ -646,6 +646,10 @@
     li.querySelector("[data-review-toggle]").focus({ preventScroll: true });
   }
 
+  const decidedBox = $("reviewDecided");
+  const decidedList = $("decidedList");
+  let decidedSeq = 0;
+
   // The pending count in the tab title lets a reviewer notice waiting items from a background tab.
   const baseTitle = document.title;
   function reviewTitle(n) { return typeof n === "number" && n > 0 ? `(${n}) ${baseTitle}` : baseTitle; }
@@ -659,6 +663,7 @@
     clearTimeout(reviewTimer);
     // Each commit of a batch fires events; the batch reloads once, when it ends.
     if (bulkRunning) return;
+    loadDecided();
     const seq = ++reviewSeq;
     try {
       const r = await api(`${base}/api/v1/memory/review?limit=100`, { cache: "no-store" });
@@ -677,6 +682,80 @@
       if (seq === reviewSeq) { reviewMsg.textContent = "review list failed: " + err; $("reviewCount").textContent = ""; $("jumpReviewCount").textContent = ""; document.title = reviewTitle(0); setVaultCount(vaultId, null); }
     }
   }
+
+  // Past decisions come from the engine, so Reopen still works after a page reload.
+  async function loadDecided() {
+    if (!decidedBox.open) {
+      $("decidedCount").textContent = ""; // it would go stale while closed
+      return;
+    }
+    const seq = ++decidedSeq;
+    const fail = (msg) => {
+      if (seq !== decidedSeq) return;
+      $("decidedCount").textContent = "";
+      setPlaceholder(decidedList, msg);
+    };
+    try {
+      const r = await api(`${base}/api/v1/memory/review/decided?limit=50`, { cache: "no-store" });
+      if (r.status === 401) {
+        if (seq === decidedSeq) showLocked();
+        return;
+      }
+      if (!r.ok) {
+        fail(r.status === 404
+          ? "This engine does not list past decisions (App API contract 0.46.0 needed)."
+          : await errorText(r, "decided list failed"));
+        return;
+      }
+      const j = await r.json();
+      if (seq === decidedSeq) renderDecided(j);
+    } catch (err) {
+      fail("decided list failed: " + err);
+    }
+  }
+
+  function renderDecided(j) {
+    const items = j.items || [];
+    const total = typeof j.total === "number" ? j.total : items.length;
+    $("decidedCount").textContent = total > items.length ? `${total} · showing ${items.length}` : String(total);
+    decidedList.removeAttribute("aria-busy");
+    if (!items.length) {
+      setPlaceholder(decidedList, "No approved or declined memories.");
+      return;
+    }
+    decidedList.replaceChildren(...items.map(decidedRow));
+  }
+
+  function decidedRow(it) {
+    const li = document.createElement("li");
+    li.className = "review-item done";
+    li.dataset.path = it.path;
+    const date = new Date(it.reviewedAt);
+    const when = Number.isNaN(date.getTime()) ? it.reviewedAt : date.toLocaleString();
+    const meta = [];
+    if (it.reviewedBy) meta.push("by " + esc(it.reviewedBy));
+    meta.push(esc(when));
+    li.innerHTML =
+      `<div class="result-head"><span class="review-title">${esc(it.title || it.path)}</span>` +
+      `<span class="badges"><span class="badge done">${esc(it.status)}</span></span></div>` +
+      `<div class="path">${esc(it.path)}</div>` +
+      (it.excerpt ? `<div class="excerpt">${esc(it.excerpt)}</div>` : "") +
+      `<div class="muted">${meta.join(" · ")}</div>` +
+      (it.reviewReason ? `<div class="muted reason">reason: ${esc(it.reviewReason)}</div>` : "") +
+      `<div class="review-actions"><button type="button" class="ghost" aria-label="Reopen ${esc(it.path)}">Reopen</button></div>`;
+    const button = li.querySelector("button");
+    button.addEventListener("click", async () => {
+      if (bulkRunning || reviewBusy.has(it.path)) return;
+      button.disabled = true;
+      await act(it.path, "reopen", it.revision, it, "");
+      await loadDecided(); // the reload act() started is not awaited
+      if ([...decidedList.children].some((row) => row.dataset.path === it.path)) button.disabled = false;
+      else if (document.activeElement === document.body) decidedBox.querySelector("summary").focus();
+    });
+    return li;
+  }
+
+  decidedBox.addEventListener("toggle", loadDecided);
 
   async function errorText(r, prefix) {
     try { const j = await r.json(); if (j && j.message) return j.message; } catch (_) {}
@@ -2335,6 +2414,8 @@
   // must not draw rows back over what replaces them.
   function resetLists() {
     reviewSeq++;
+    decidedSeq++;
+    $("decidedCount").textContent = "";
     conflictSeq++;
     trashSeq++;
     auditSeq++;
@@ -2376,7 +2457,7 @@
     statusEl.className = "status off";
     hideVaultPicker();
     resetLists();
-    for (const list of [reviewList, conflictList, trashList, auditList]) {
+    for (const list of [reviewList, decidedList, conflictList, trashList, auditList]) {
       list.removeAttribute("aria-busy");
       setPlaceholder(list, text + " ").append(keyButton());
     }
@@ -2388,7 +2469,7 @@
 
   function showLoading() {
     resetLists();
-    for (const list of [reviewList, conflictList, trashList, auditList]) {
+    for (const list of [reviewList, decidedList, conflictList, trashList, auditList]) {
       setPlaceholder(list, "Loading...");
       list.setAttribute("aria-busy", "true");
     }

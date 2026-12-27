@@ -55,7 +55,8 @@ class SharedEngineConfigTest {
             SvodConfig.UserSettings("twice", "T", keyRef = "env:T", grants = listOf(SvodConfig.VaultGrant("a", "reader"), SvodConfig.VaultGrant("a", "editor"))),
             SvodConfig.UserSettings("bare", "B", keyRef = "svk_pasted_key_itself"),
         )).validate()
-        assertTrue(errors.any { "must be a reference" in it }, errors.toString())
+        assertTrue(errors.any { "must be a reference" in it && "'bare'" in it }, errors.toString())
+        assertTrue(errors.none { "svk_pasted_key_itself" in it }, errors.toString())
         assertTrue(errors.any { "user ids must be unique" in it }, errors.toString())
         assertTrue(errors.any { "keyRefs must be unique" in it }, errors.toString())
         assertTrue(errors.any { "keyRefs must be non-blank" in it }, errors.toString())

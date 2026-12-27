@@ -83,7 +83,7 @@ class TroubleshootingDocsConsistencyTest {
 
         val SYMPTOMS = listOf(
             "MCP client does not connect", "Search returns nothing", "Note stuck in review",
-            "Obsidian", "Write refused", "Port or token wrong", "Vault is not a git repo",
+            "Obsidian", "Write refused", "Port or token wrong", "Vault is not a git repo", "Engine does not start",
         )
         val CHECKS = listOf("config", "agents", "secrets", "tls", "vault", "obsidian", "engine", "ports", "embedder", "grants")
 
@@ -100,6 +100,14 @@ class TroubleshootingDocsConsistencyTest {
         val headings = page.lines().filter { it.startsWith("## ") }.map { it.removePrefix("## ").trim() }
         val missing = SYMPTOMS.filter { s -> headings.none { it.contains(s, ignoreCase = true) } }
         assertTrue(missing.isEmpty(), "$PAGE is missing '## ' symptom sections: $missing")
+    }
+
+    @Test
+    fun `the engine start section names the four messages`() {
+        val start = section(page, "Engine does not start", PAGE)
+        listOf("unknown command", "config", "cannot listen on", "vault is locked").forEach {
+            assertTrue(it in start, "$PAGE 'Engine does not start' must mention '$it'")
+        }
     }
 
     @Test

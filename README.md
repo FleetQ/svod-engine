@@ -451,7 +451,8 @@ versioned single source of truth for every client — currently **0.46.0**):
   [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md)): `me` · `users` · `users/{id}` ·
   `users/{id}/key` · `agents` · `agents/{id}` · `stats` (engine admin only) ·
   `audit` (agent audit trail, engine admin only) · `lint` (vault health report, engine admin only)
-- **Memory:** `memory/review` (GET queue / POST approve, decline, reopen) · `memory/rulebook` ·
+- **Memory:** `memory/review` (GET queue / POST approve, decline, reopen) ·
+  `memory/review/decided` (approved and declined memories) · `memory/rulebook` ·
   `memory/clusters` ·
   `memory/capture` · `memory/sessions` · `memory/sessions/mark-distilled` · `memory/proposals` ·
   `memory/proposals/{id}` · `memory/dashboard`
