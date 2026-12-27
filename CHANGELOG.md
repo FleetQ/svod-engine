@@ -40,6 +40,7 @@ independently of the engine; each entry notes the contract version it ships.
   `#review=<path>` link that opens its row in the web viewer. It is absent when no viewer is served, the bind
   address is a wildcard, `publicMcpUrl` is set, or the memory is not in the default vault. The App API contract is
   unchanged by this.
+- New comparison page: [Svod vs Tolaria](docs/compare-tolaria.md).
 
 ### Changed
 

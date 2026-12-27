@@ -27,6 +27,7 @@ to keep Markdown as the truth, make writes git commits, and use AGPL and OpenAI 
 [Svod vs Hypermnesic](compare-hypermnesic.md). To choose among Markdown memory servers, see
 [Svod vs mnemonic and memory-mcp](compare-git-first-servers.md). For small git and Markdown memory
 projects, see [Svod vs saga, memgit, DiffMem, zircote/mnemonic, Krimto and OpenContext](compare-small-git-memory.md).
+For a notes app over Markdown and git that agents can also use, see [Svod vs Tolaria](compare-tolaria.md).
 Moving over from Letta? See
 [Moving from Letta](migrate-from-letta.md).
 
@@ -130,6 +131,7 @@ For a side-by-side of Svod with mnemonic and memory-mcp, see
 - [Svod vs saga, memgit, DiffMem, zircote/mnemonic, Krimto and OpenContext](compare-small-git-memory.md)
 - [Svod vs Statewave](compare-statewave.md)
 - [Svod vs Supermemory](compare-supermemory.md)
+- [Svod vs Tolaria](compare-tolaria.md)
 - [Svod vs Zep](compare-zep.md)
 - [Moving off Supermemory](migrate-from-supermemory.md)
 - [Moving from Basic Memory](migrate-from-basic-memory.md)

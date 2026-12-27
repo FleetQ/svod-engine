@@ -1,5 +1,7 @@
 # Test plan: ideas from Tolaria
 
+Result: PASS 2026-12-27
+
 ## S1 Relations survive a move
 - A plain, single-quoted, double-quoted, block-list and flow-list value each follow the move; the rest of the note is
   byte for byte the same, CRLF included.
