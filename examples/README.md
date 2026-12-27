@@ -25,6 +25,9 @@ with that row's Approve or Decline and stored in the note as `review_reason` (Ap
 Ticked rows (or **Select all shown**, which skips needs-review and contradicting ones) can be approved
 or declined together after one confirmation; each is still its own request and commit. A memory with an
 unsaved correction cannot be approved, alone or in a batch, until the correction is saved or cancelled.
+A collapsed **Recently decided** section lists approved and declined memories, newest decision first, with
+status, reviewer, time and reason (`GET /api/v1/memory/review/decided`, App API contract 0.46.0). Its
+**Reopen** button also works after a page reload.
 
 ### Run it
 

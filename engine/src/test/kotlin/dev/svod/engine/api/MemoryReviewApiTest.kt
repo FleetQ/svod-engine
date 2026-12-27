@@ -605,6 +605,128 @@ class MemoryReviewApiTest {
         }
     }
 
+    // ---- recently decided ----
+
+    private fun decided(fx: ApiFixture, query: String = ""): JsonObject {
+        val r = fx.get("/api/v1/memory/review/decided$query")
+        assertEquals(200, r.statusCode(), r.body())
+        return obj(r.body())
+    }
+
+    @Test
+    fun `D1 approved and declined memories are listed with who, when and why`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val yes = "memory/fact/yes.md"
+            val no = "memory/fact/no.md"
+            note(fx, yes, "type: fact\nstatus: provisional\nsubject: infra\ntitle: Kept", "Approved fact.")
+            note(fx, no, "type: fact\nstatus: provisional", "Declined fact.")
+            assertEquals(200, act(fx, yes, "approve").statusCode())
+            assertEquals(200, actWithReason(fx, no, "decline", "out of date").statusCode())
+            fx.index.waitIdle()
+
+            val list = decided(fx)
+            assertEquals(2, list["total"]!!.jsonPrimitive.int)
+            val rows = items(list).associateBy { it.s("path") }
+            val approved = rows[yes]!!
+            assertEquals("active", approved.s("status"))
+            assertEquals("Kept", approved.s("title"))
+            assertEquals("infra", approved.s("subject"))
+            assertEquals("fact", approved.s("type"))
+            assertEquals("Approved fact.", approved.s("excerpt"))
+            assertEquals("svod-ui", approved.s("reviewedBy"))
+            assertEquals(frontmatter(fx, yes)["reviewed_at"].toString(), approved.s("reviewedAt"))
+            assertFalse("reviewReason" in approved, "no reason was given")
+            assertEquals(fx.engine.read(yes)!!.revision, approved.s("revision"))
+            val declined = rows[no]!!
+            assertEquals("revoked", declined.s("status"))
+            assertEquals("out of date", declined.s("reviewReason"))
+            assertEquals(fx.engine.read(no)!!.revision, declined.s("revision"))
+        }
+    }
+
+    @Test
+    fun `D2 reopen with the listed revision moves a decision back to the queue`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/again.md"
+            note(fx, path, "type: fact\nstatus: provisional", "Think again.")
+            assertEquals(200, act(fx, path, "decline").statusCode())
+            fx.index.waitIdle()
+            val row = items(decided(fx)).single()
+
+            val r = act(fx, path, "reopen", row.s("revision"))
+            assertEquals(200, r.statusCode(), r.body())
+            fx.index.waitIdle()
+            assertEquals(emptyList(), paths(decided(fx)))
+            assertEquals(listOf(path), paths(review(fx)))
+        }
+    }
+
+    @Test
+    fun `D3 decisions are ordered newest first then by path, and the limit keeps the total`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            note(fx, "memory/fact/old.md", "type: fact\nstatus: active\nreviewed_at: '2026-01-01T00:00:00Z'", "Old.")
+            note(fx, "memory/fact/b.md", "type: fact\nstatus: revoked\nreviewed_at: '2026-03-01T00:00:00Z'", "B.")
+            note(fx, "memory/fact/a.md", "type: fact\nstatus: active\nreviewed_at: '2026-03-01T00:00:00Z'", "A.")
+            note(fx, "memory/fact/yaml.md", "type: fact\nstatus: active\nreviewed_at: 2026-05-01T10:00:00Z", "Unquoted.")
+            note(fx, "memory/fact/bad.md", "type: fact\nstatus: active\nreviewed_at: last tuesday", "Unreadable.")
+            fx.index.waitIdle()
+
+            val list = decided(fx)
+            val order = listOf("yaml", "a", "b", "old", "bad").map { "memory/fact/$it.md" }
+            assertEquals(order, paths(list))
+            assertEquals("2026-05-01T10:00:00Z", items(list).first().s("reviewedAt"))
+            assertEquals("last tuesday", items(list).last().s("reviewedAt"))
+
+            val cut = decided(fx, "?limit=2")
+            assertEquals(order.take(2), paths(cut))
+            assertEquals(5, cut["total"]!!.jsonPrimitive.int)
+        }
+    }
+
+    @Test
+    fun `D4 only current decisions that can be reopened are listed`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val at = "reviewed_at: '2026-01-01T00:00:00Z'"
+            note(fx, "memory/fact/never-a.md", "type: fact\nstatus: active", "x")
+            note(fx, "memory/fact/never-r.md", "type: fact\nstatus: revoked", "x")
+            note(fx, "memory/fact/prov.md", "type: fact\nstatus: provisional\n$at", "x")
+            note(fx, "memory/fact/sup.md", "type: fact\nstatus: revoked\nsuperseded_by: memory/fact/ok.md\n$at", "x")
+            note(fx, "memory/fact/exp.md", "type: fact\nstatus: active\nexpires_at: 2001-01-01T00:00:00Z\n$at", "x")
+            note(fx, "memory/fact/priv.md", "type: fact\nstatus: active\nprivate: true\n$at", "x")
+            note(fx, "messy/sessions/2026/s.md", "type: fact\nstatus: active\n$at", "x")
+            note(fx, "memory/fact/flag.md", "type: fact\nstatus: active\nneeds-review: true\n$at", "x")
+            note(fx, "memory/fact/ok.md", "type: fact\nstatus: active\n$at", "x")
+            note(fx, "memory/fact/late.md", "type: fact\nstatus: active\n$at", "x")
+            fx.index.waitIdle()
+            assertEquals(listOf("memory/fact/late.md", "memory/fact/ok.md"), paths(decided(fx)))
+            assertTrue("memory/fact/flag.md" in paths(review(fx)))
+
+            // Behind the engine's back, so the index still lists it as a public active note.
+            Files.writeString(fx.root.resolve("memory/fact/late.md"), "---\ntype: fact\nstatus: active\nprivate: true\n$at\n---\nx")
+            val list = decided(fx)
+            assertEquals(listOf("memory/fact/ok.md"), paths(list))
+            assertEquals(1, list["total"]!!.jsonPrimitive.int)
+        }
+    }
+
+    @Test
+    fun `D5 private spans are removed from a decided row`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val hidden = "<private>HIDDEN</private>"
+            note(
+                fx, "memory/fact/m.md",
+                "type: fact\nstatus: active\ntitle: \"T $hidden\"\nsubject: \"s $hidden\"\nreviewed_at: '2026-01-01T00:00:00Z'\nreview_reason: \"why $hidden\"",
+                "Body $hidden end.",
+            )
+            fx.index.waitIdle()
+            val row = items(decided(fx)).single()
+            assertFalse("HIDDEN" in row.toString(), row.toString())
+            assertEquals("T", row.s("title"))
+            assertEquals("s", row.s("subject"))
+            assertEquals("why", row.s("reviewReason"))
+        }
+    }
+
     // ---- rule book ----
 
     private fun rulebook(fx: ApiFixture, query: String = ""): JsonObject {
