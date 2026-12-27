@@ -54,7 +54,8 @@ object MemoryClusters {
             .take(SCAN_CAP)
             .map { (path, doc) -> Note(path, doc, index.noteVector(path)) }
 
-        val clusters = notes.groupBy { it.doc.type!! }.flatMap { (type, group) -> clustersOf(type, group, minSimilarity) }
+        val resolver = LinkResolver(engine.list().toSet())
+        val clusters = notes.groupBy { it.doc.type!! }.flatMap { (type, group) -> clustersOf(type, group, minSimilarity, resolver) }
         return Report(
             notes.size,
             clusters.sortedWith(compareByDescending<Cluster> { it.members.size }.thenByDescending { it.similarity }.thenBy { it.members.first().path }),
@@ -62,7 +63,7 @@ object MemoryClusters {
     }
 
     /** Greedy: the memory with the most close ones takes them all, then again among what is left. */
-    private fun clustersOf(type: String, notes: List<Note>, min: Double): List<Cluster> {
+    private fun clustersOf(type: String, notes: List<Note>, min: Double, resolver: LinkResolver): List<Cluster> {
         // Bit sets, not maps: at a low threshold nearly every pair is close.
         val close = Array(notes.size) { BitSet(notes.size) }
         for (i in notes.indices) for (j in 0 until i) {
@@ -78,11 +79,11 @@ object MemoryClusters {
             val all = listOf(seed) + members.entries.sortedByDescending { it.value }.map { it.key }
             val taken = BitSet().apply { all.forEach(::set) }
             for (i in notes.indices) if (taken[i]) close[i].clear() else close[i].andNot(taken)
-            val resolver = LinkResolver(all.map { notes[it].path }.toSet())
+            val paths = all.map { notes[it].path }.toSet()
             out += Cluster(
                 type,
                 members.values.min(),
-                all.any { i -> VaultLint.contradictsTargets(notes[i].doc).any { resolver.resolveRelation(it) != null } },
+                all.any { i -> VaultLint.contradictsTargets(notes[i].doc).any { resolver.resolveRelation(it) in paths } },
                 all.map { i -> notes[i].let { Member(it.path, MemoryReview.titleOf(it.path, it.doc), MemoryReview.subjectOf(it.doc)) } },
             )
         }

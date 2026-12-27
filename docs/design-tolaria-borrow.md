@@ -25,7 +25,7 @@ Svod is Apache-2.0, so only ideas are taken, never code. Compared on 2026-12-27.
 
 - **D1. The fields stay plain paths.** Vaults, the macOS app and the review pane already read them so. Reading both
   forms and rewriting both on a move needs no migration.
-- **D2. Any frontmatter key that holds a `[[wikilink]]` is a relation named after the key** (Tolaria's rule), plus the
+- **D2. Any top-level frontmatter key whose value, or list of values, holds a `[[wikilink]]` is a relation named after the key** (Tolaria's rule), plus the
   three memory fields in either form. No list of allowed names and no configuration.
 - **D3. Relations are a new field.** `outlinks` and `backlinks` keep their meaning, so graph expansion, orphans and
   existing clients do not change.
@@ -44,4 +44,4 @@ Svod is Apache-2.0, so only ideas are taken, never code. Compared on 2026-12-27.
 ## For the macOS app
 
 It shows a note's own `contradicts` / `supersedes` / `superseded_by`, but not who points at it. With S2 the inspector
-can show "contradicted by". Filed as an issue in `svod-ui-macos`.
+can show "contradicted by".

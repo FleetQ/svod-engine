@@ -1,7 +1,13 @@
 package dev.svod.engine.graph
 
 import dev.svod.engine.index.MarkdownChunker
+import org.yaml.snakeyaml.DumperOptions.ScalarStyle
 import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.nodes.MappingNode
+import org.yaml.snakeyaml.nodes.ScalarNode
+import org.yaml.snakeyaml.nodes.SequenceNode
+import org.yaml.snakeyaml.nodes.Tag
+import java.io.StringReader
 
 /**
  * The frontmatter fields by which one memory names another. The engine writes them as plain paths, people and
@@ -32,32 +38,30 @@ object Relations {
      */
     fun rewritePlain(content: String, newTarget: (String) -> String?): String {
         val block = FRONTMATTER.find(content)?.groups?.get(1) ?: return content
-        var inRelation = false
-        var changed = false
-        fun edit(value: String, flow: Boolean): String {
-            val out = rewriteScalar(value, flow, newTarget) ?: return value
-            changed = true
-            return out
+        if (MEMORY_KEYS.none { it in block.value }) return content
+        // The YAML parser says where each value starts and ends, so quotes, comments and line breaks are its problem.
+        val root = runCatching { Yaml().compose(StringReader(block.value)) }.getOrNull() as? MappingNode ?: return content
+        val edits = root.value
+            .filter { (it.keyNode as? ScalarNode)?.value in MEMORY_KEYS }
+            .flatMap { (it.valueNode as? SequenceNode)?.value ?: listOf(it.valueNode) }
+            .filterIsInstance<ScalarNode>().filter { it.tag == Tag.STR }
+            .mapNotNull { node -> newTarget(node.value)?.let { node to it } }
+            .distinctBy { it.first.startMark.index }
+            .sortedByDescending { it.first.startMark.index }
+        if (edits.isEmpty()) return content
+        val text = StringBuilder(block.value)
+        for ((node, new) in edits) {
+            val start = block.value.offsetByCodePoints(0, node.startMark.index)
+            val end = block.value.offsetByCodePoints(0, node.endMark.index)
+            val lineEnd = block.value.substring(start, end).takeLastWhile { it == '\n' || it == '\r' }
+            text.replace(start, end, scalar(new, node.scalarStyle) + lineEnd)
         }
-        val lines = block.value.split("\n").map { line ->
-            val key = KEY_LINE.matchEntire(line)
-            val item = if (key == null && inRelation) ITEM_LINE.matchEntire(line) else null
-            if (key != null) inRelation = key.groupValues[2] in MEMORY_KEYS
-            val (prefix, value) = when {
-                key != null && inRelation -> key.groupValues[1] to key.groupValues[3]
-                item != null -> item.groupValues[1] to item.groupValues[2]
-                else -> return@map line
-            }
-            val list = FLOW_LIST.matchEntire(value)
-            if (list == null || value.trimStart().startsWith("[[")) prefix + edit(value, flow = false)
-            else prefix + list.groupValues[1] + FLOW_ITEM.replace(list.groupValues[2]) { edit(it.value, flow = true) } + list.groupValues[3]
-        }
-        if (!changed) return content
-        val out = content.replaceRange(block.range, lines.joinToString("\n"))
+        val out = content.replaceRange(block.range, text)
         val before = MarkdownChunker.parse(content)
         val after = MarkdownChunker.parse(out)
-        val expected = before.frontmatter.mapValues { (k, v) -> if (k in MEMORY_KEYS) mapTargets(v, newTarget) else v }
-        return if (before.frontmatter.isNotEmpty() && after.frontmatter == expected && after.body == before.body) out else content
+        // YAML keys need not be text (`2024:`, `on:`), so a typed read of one would throw.
+        val expected = (before.frontmatter as Map<*, *>).mapValues { (k, v) -> if (k in MEMORY_KEYS) mapTargets(v, newTarget) else v }
+        return if (after.frontmatter == expected && after.body == before.body) out else content
     }
 
     private fun mapTargets(value: Any?, newTarget: (String) -> String?): Any? = when (value) {
@@ -66,28 +70,16 @@ object Relations {
         else -> value
     }
 
-    /** One YAML scalar with its surrounding blanks and comment, in the quoting it had; null when it is not mapped. */
-    private fun rewriteScalar(raw: String, flow: Boolean, newTarget: (String) -> String?): String? {
-        val m = SCALAR.matchEntire(raw) ?: return null
-        val (lead, token, tail) = m.destructured
-        val old = runCatching { Yaml().load<Any?>(token) }.getOrNull() as? String ?: return null
-        val new = newTarget(old) ?: return null
-        return lead + when {
-            token.startsWith('"') -> "\"" + new.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-            token.startsWith('\'') || !plainSafe(new, flow) -> "'" + new.replace("'", "''") + "'"
-            else -> new
-        } + tail
+    /** [v] as a one-line YAML scalar, in the quoting [style] had; a plain one is quoted when it has to be. */
+    private fun scalar(v: String, style: ScalarStyle): String = when {
+        style == ScalarStyle.DOUBLE_QUOTED -> "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        style == ScalarStyle.SINGLE_QUOTED || !plainSafe(v) -> "'" + v.replace("'", "''") + "'"
+        else -> v
     }
 
-    private fun plainSafe(v: String, flow: Boolean): Boolean = runCatching {
-        if (flow) Yaml().load<Any?>("k: [$v]") == mapOf("k" to listOf(v)) else Yaml().load<Any?>("k: $v") == mapOf("k" to v)
-    }.getOrDefault(false)
+    private fun plainSafe(v: String): Boolean =
+        runCatching { Yaml().load<Any?>("k: [$v]") == mapOf("k" to listOf(v)) }.getOrDefault(false)
 
     private val WHOLE_LINK = Regex("\\[\\[([^\\[\\]]+)]]")
     private val FRONTMATTER = Regex("^\\uFEFF?---\\r?\\n(.*?)\\r?\\n---\\r?\\n?", RegexOption.DOT_MATCHES_ALL)
-    private val KEY_LINE = Regex("(([A-Za-z_][A-Za-z0-9_-]*)\\s*:)(.*)", RegexOption.DOT_MATCHES_ALL)
-    private val ITEM_LINE = Regex("(\\s*-)(\\s.*)", RegexOption.DOT_MATCHES_ALL)
-    private val FLOW_LIST = Regex("(\\s*\\[)(.*)(](?:\\s+#.*|\\s*))", RegexOption.DOT_MATCHES_ALL)
-    private val FLOW_ITEM = Regex("(?:\\s*(?:'(?:[^']|'')*'|\"(?:[^\"\\\\]|\\\\.)*\")\\s*|[^,]+)")
-    private val SCALAR = Regex("(\\s*)('(?:[^']|'')*'|\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s'\"](?:.*?\\S)??)(\\s+#.*|\\s*)", RegexOption.DOT_MATCHES_ALL)
 }

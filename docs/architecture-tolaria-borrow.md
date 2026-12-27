@@ -14,12 +14,15 @@ New `graph/Relations.kt`:
   and a unique file name only for a bare name. Approval retires the note it returns, so a wrong folder is missing, not a guess.
 
 `LinkRewriter.rewrite` keeps rewriting `[[links]]` everywhere and now also the plain values of `MEMORY_KEYS` inside the
-frontmatter block. It compares whole scalars (plain, quoted, block list, flow list), never substrings, and keeps the
-quoting and the `.md` or its absence. The result is parsed; if the frontmatter is not exactly the old one with the
-targets replaced, the plain values stay as they were and lint reports them. A move to another vault writes `vault:path`.
+frontmatter block. The YAML parser gives the position of each value, so whole values are compared, never substrings, and
+the quoting and the `.md` or its absence stay. The result is parsed; if the frontmatter is not exactly the old one with
+the targets replaced, the plain values stay as they were and lint reports them. A move to another vault writes `vault:path`.
 
 Readers that go through `Relations`: `VaultLint.contradictsTargets` (also used by `MemoryClusters`),
 `MemoryReview.supersedesOf` + `liveProcedure`, and `ReviewItem.contradicts` / `supersedes`, which clients open by path.
+
+A bare name whose new file name another note already has is replaced with the path, in `[[links]]` too. A plain
+`vault:path` in another vault follows a later move the way a qualified link does (`crossVaultRelink`).
 
 ## S2 Named relations
 
@@ -48,8 +51,6 @@ the links: `relations(path)` (outgoing, with the resolved path) and `relatedFrom
 1. S1 (fix) and these documents.
 2. S2 and S3, on top of 1.
 3. S4.
-
-Merge consent: the owner answered "Слей" on 2026-12-27 (each PR only after a verifier PASS and green CI; no release).
 
 ## Tasks
 

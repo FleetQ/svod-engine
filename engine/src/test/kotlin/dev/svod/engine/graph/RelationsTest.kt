@@ -47,6 +47,13 @@ class RelationsTest {
             "contradicts:\n  - a.md\n  - memory/fact/old.md" to "contradicts:\n  - a.md\n  - archive/new.md",
             "contradicts:\n- 'memory/fact/old.md'" to "contradicts:\n- 'archive/new.md'",
             "contradicts: [a.md, memory/fact/old.md, 'memory/fact/old']" to "contradicts: [a.md, archive/new.md, 'archive/new']",
+            "contradicts: [memory/fact/old.md] # see [x]" to "contradicts: [archive/new.md] # see [x]",
+            "contradicts: [a.md,\n  memory/fact/old.md]" to "contradicts: [a.md,\n  archive/new.md]",
+            "contradicts:\n  memory/fact/old.md" to "contradicts:\n  archive/new.md",
+            "contradicts: >-\n  memory/fact/old.md\nsupersedes: old" to "contradicts: archive/new.md\nsupersedes: new",
+            "2024: x\non: push\ncontradicts: memory/fact/old.md" to "2024: x\non: push\ncontradicts: archive/new.md",
+            "\"contradicts\": memory/fact/old.md" to "\"contradicts\": archive/new.md",
+            "title: \uD83D\uDE80 go\ncontradicts: memory/fact/old.md" to "title: \uD83D\uDE80 go\ncontradicts: archive/new.md",
             "contradicts: \"[[memory/fact/old]]\"" to "contradicts: \"[[archive/new]]\"",
             "contradicts: [[memory/fact/old]]" to "contradicts: [[archive/new]]",
         )) {
@@ -80,5 +87,26 @@ class RelationsTest {
     fun `a move to another vault writes the qualified path`() {
         assertEquals(fm("contradicts: work:archive/new.md"), move(fm("contradicts: memory/fact/old.md"), qualifier = "work"))
         assertEquals(fm("contradicts: work:archive/new"), move(fm("contradicts: old"), qualifier = "work"))
+    }
+
+    @Test
+    fun `a very long value does not break the move of another note`() {
+        for (q in listOf("'", "\"", "")) {
+            val long = q + "a".repeat(100_000) + q
+            for (v in listOf(long, "[$long]")) assertEquals(fm("contradicts: $v") to false, LinkRewriter(paths).rewrite(fm("contradicts: $v"), "memory/fact/old.md", "x.md"))
+        }
+    }
+
+    @Test
+    fun `a bare name becomes the path when another note already has the new file name`() {
+        for (other in listOf("x/Setup.md", "setup.md")) {
+            val rw = LinkRewriter(setOf("p/deploy.md", other))
+            assertEquals(
+                fm("supersedes: q/setup\ncontradicts: \"[[q/setup]]\"", "[[q/setup|s]]\n"),
+                rw.rewrite(fm("supersedes: deploy\ncontradicts: \"[[deploy]]\"", "[[deploy|s]]\n"), "p/deploy.md", "q/setup.md").first,
+            )
+        }
+        val sameName = LinkRewriter(setOf("p/deploy.md")).rewrite(fm("supersedes: deploy"), "p/deploy.md", "q/deploy.md")
+        assertEquals(fm("supersedes: deploy"), sameName.first)
     }
 }

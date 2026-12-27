@@ -407,10 +407,10 @@ object MemoryReview {
         )
     }
 
-    /** The note [key] names, as the path clients open; as written when it names several notes or a missing one. */
+    /** The note [key] names, as the path clients open, or `[a.md, b.md]` for several; a missing one as written. */
     private fun relatedOf(doc: ParsedDoc, key: String, resolver: LinkResolver): String? {
-        val target = Relations.targets(doc.frontmatter[key]).singleOrNull() ?: return stringOf(doc, key)
-        return resolver.resolveRelation(target) ?: stringOf(doc, key)
+        val targets = Relations.targets(doc.frontmatter[key]).map { resolver.resolveRelation(it) ?: it }
+        return targets.singleOrNull() ?: targets.takeIf { it.isNotEmpty() }?.toString()
     }
 
     private fun excerptOf(masked: String): String = masked.replace(WHITESPACE, " ").trim().take(EXCERPT_CHARS)

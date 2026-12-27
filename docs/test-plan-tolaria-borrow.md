@@ -3,6 +3,8 @@
 ## S1 Relations survive a move
 - A plain, single-quoted, double-quoted, block-list and flow-list value each follow the move; the rest of the note is
   byte for byte the same, CRLF included.
+- So does a value on its own line, in a list over several lines, under a quoted key, or before a comment with brackets.
+- A value of 100,000 characters in one note does not stop the move of another.
 - A value without `.md` stays without it. `[[note]]`, quoted or not, follows the move.
 - `old.md` moving does not touch `very/old.md`, `my old.md`, or the same text in the body or under another key.
 - A new path that needs YAML quoting is quoted. A Cyrillic path works.
@@ -28,4 +30,4 @@
 - The consistency test passes and every link resolves.
 
 ## Acceptance
-- `./gradlew test` green, CI green, `adversarial-verifier` PASS on each pull request.
+- `./gradlew test` and CI green on each pull request.

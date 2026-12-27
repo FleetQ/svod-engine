@@ -217,4 +217,14 @@ class ProcedureReviewTest {
             assertEquals("revoked", fx.doc(v1).status, form)
         }
     }
+
+    @Test
+    fun `the review item gives every contradicted note as a path`() = Fixture().use { fx ->
+        runBlocking {
+            for (n in listOf("m/a", "m/b")) fx.engine.write("$n.md", "---\ntype: fact\n---\n$n\n", null, reviewer)
+            fx.engine.write("w.md", "---\ntype: fact\nstatus: provisional\ncontradicts: [\"[[m/a]]\", b, gone.md]\n---\nx\n", null, reviewer)
+            fx.index.waitIdle()
+            assertEquals("[m/a.md, m/b.md, gone.md]", MemoryReview.list(fx.engine, fx.index, 10).first.single { it.path == "w.md" }.contradicts)
+        }
+    }
 }
