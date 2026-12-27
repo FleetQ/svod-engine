@@ -187,4 +187,34 @@ class ProcedureReviewTest {
             assertEquals(before, runBlocking { fx.engine.read(v1) }, "an already retired version is left alone")
         }
     }
+
+    @Test
+    fun `approval retires the old version after it moved while the new one waited`() = Fixture().use { fx ->
+        val (v1, v2) = seed(fx)
+        runBlocking {
+            val moved = fx.engine.moveWithLinks(v1, "archive/deploy.md", fx.engine.read(v1)!!.revision, reviewer)
+            assertTrue(moved.outcome is WriteOutcome.Success)
+            assertEquals("archive/deploy.md", MemoryReview.list(fx.engine, fx.index.also { it.waitIdle() }, 10).first.single { it.path == v2 }.supersedes)
+            MemoryReview.apply(fx.engine, v2, MemoryReview.Action.APPROVE, null, reviewer)
+        }
+        assertEquals("active", fx.doc(v2).status)
+        assertEquals("revoked", fx.doc("archive/deploy.md").status)
+        assertEquals(v2, fx.doc("archive/deploy.md").supersededBy)
+    }
+
+    @Test
+    fun `approval retires the old version whatever form names it`() {
+        for (form in listOf("\"[[%s]]\"", "[[%s]]", "%s")) Fixture().use { fx ->
+            val (v1, v2) = seed(fx)
+            runBlocking {
+                val cur = fx.engine.read(v2)!!
+                val text = cur.text.replace(Regex("supersedes: .*"), "supersedes: " + form.format(v1.removeSuffix(".md")))
+                assertTrue(fx.engine.write(v2, text, cur.revision, reviewer) is WriteOutcome.Success)
+                fx.index.waitIdle()
+                assertEquals(v1, MemoryReview.list(fx.engine, fx.index, 10).first.single { it.path == v2 }.supersedes)
+                MemoryReview.apply(fx.engine, v2, MemoryReview.Action.APPROVE, null, reviewer)
+            }
+            assertEquals("revoked", fx.doc(v1).status, form)
+        }
+    }
 }

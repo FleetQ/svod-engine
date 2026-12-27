@@ -9,6 +9,8 @@ package dev.svod.engine.graph
  *    is unambiguous across the vault (otherwise we leave it, since it wasn't resolving to a
  *    single note anyway).
  *
+ * The memory fields of the frontmatter ([Relations.MEMORY_KEYS]) also hold plain paths, which follow the note too.
+ *
  * Constructed from the pre-move set of note paths so ambiguity is judged against reality.
  */
 class LinkRewriter(allPaths: Set<String>) {
@@ -39,7 +41,20 @@ class LinkRewriter(allPaths: Set<String>) {
                 m.value
             }
         }
-        return out to changed
+        val text = Relations.rewritePlain(out) { plainTarget(it, fromPath, toPath, qualifier) }
+        return text to (changed || text != out)
+    }
+
+    /** The new value of a plain relation [value] that names [fromPath], with or without `.md` as before; else null. */
+    private fun plainTarget(value: String, fromPath: String, toPath: String, qualifier: String?): String? {
+        val byPath = value == fromPath || "$value.md" == fromPath
+        if (!byPath && !pointsTo(value.removeSuffix(".md"), fromPath)) return null
+        val target = when {
+            qualifier != null -> "$qualifier:$toPath"
+            byPath || value.contains('/') -> toPath
+            else -> toPath.substringAfterLast('/')
+        }
+        return if (value.endsWith(".md")) target else target.removeSuffix(".md")
     }
 
     private fun pointsTo(target: String, fromPath: String): Boolean {

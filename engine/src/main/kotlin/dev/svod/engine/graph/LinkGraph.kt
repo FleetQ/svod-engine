@@ -51,31 +51,40 @@ class LinkGraph private constructor(
          */
         fun buildFromTargets(targetsByPath: Map<String, List<String>>): LinkGraph {
             val paths = targetsByPath.keys
-            val byPath = HashSet(paths)
-            val byBasename = HashMap<String, MutableList<String>>()
-            for (p in paths) {
-                val base = p.substringAfterLast('/').removeSuffix(".md").lowercase()
-                byBasename.getOrPut(base) { mutableListOf() }.add(p)
-            }
-
-            fun resolve(rawTarget: String): String? {
-                val target = rawTarget.substringBefore('#').substringBefore('|').trim().replace('\\', '/').trimStart('/')
-                if (target.isEmpty()) return null
-                if (target in byPath) return target
-                if ("$target.md" in byPath) return "$target.md"
-                val matches = byBasename[target.substringAfterLast('/').removeSuffix(".md").lowercase()]
-                return if (matches != null && matches.size == 1) matches.single() else null
-            }
-
+            val resolver = LinkResolver(paths)
             val out = HashMap<String, List<ResolvedLink>>()
             val back = HashMap<String, MutableList<String>>()
             for ((path, targets) in targetsByPath) {
-                val links = targets.map { ResolvedLink(it, resolve(it)) }
+                val links = targets.map { ResolvedLink(it, resolver.resolve(it)) }
                 out[path] = links
                 for (l in links) if (l.resolvedPath != null) back.getOrPut(l.resolvedPath) { mutableListOf() }.add(path)
             }
             return LinkGraph(out, back)
         }
+    }
+}
+
+/** Which of [paths] a link target names: the exact path with or without `.md`, else a file name only one note has. */
+class LinkResolver(private val paths: Set<String>) {
+    private val byBasename: Map<String, List<String>> = paths.groupBy { it.substringAfterLast('/').removeSuffix(".md").lowercase() }
+
+    fun resolve(rawTarget: String): String? {
+        val target = rawTarget.substringBefore('#').substringBefore('|').trim().replace('\\', '/').trimStart('/')
+        if (target.isEmpty()) return null
+        if (target in paths) return target
+        if ("$target.md" in paths) return "$target.md"
+        return byBasename[target.substringAfterLast('/').removeSuffix(".md").lowercase()]?.singleOrNull()
+    }
+
+    /**
+     * The note a [Relations] target names. Stricter than a link, because approving a memory retires the note this
+     * returns: only a bare name may match by file name, so a path whose folder is wrong is missing, not a guess.
+     */
+    fun resolveRelation(target: String): String? = when {
+        target in paths -> target
+        "$target.md" in paths -> "$target.md"
+        '/' in target -> null
+        else -> resolve(target)
     }
 }
 

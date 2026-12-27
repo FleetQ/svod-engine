@@ -78,4 +78,18 @@ class LinkIntegrityTest {
         val (plain, _) = rw.rewrite(src, "notes/b.md", "inbox/c.md")
         assertEquals("see [[c]], [[inbox/c]], [[inbox/c#sec]], [[c|alias]], [[c#h|al]] and [[a]]", plain)
     }
+
+    @Test
+    fun `a move carries the plain memory fields that name the note, in the same commit`() = runBlocking {
+        VaultFixture.create().use { fx ->
+            val e = fx.open()
+            e.write("memory/fact/old.md", "---\ntype: fact\n---\nPort is 80.\n", expectedRevision = null, author = MOVER)
+            e.write("memory/fact/new.md", "---\ntype: fact\ncontradicts: memory/fact/old.md\n---\nPort is 81.\n", expectedRevision = null, author = MOVER)
+            val moved = e.moveWithLinks("memory/fact/old.md", "archive/old.md", e.read("memory/fact/old.md")!!.revision, MOVER)
+            assertEquals(listOf("memory/fact/new.md"), moved.rewrittenBacklinks)
+            assertEquals("---\ntype: fact\ncontradicts: archive/old.md\n---\nPort is 81.\n", e.read("memory/fact/new.md")!!.text)
+            assertEquals((moved.outcome as WriteOutcome.Success).commit, e.history("memory/fact/new.md").first().commit)
+            assertTrue(GitCli.isWorkingTreeClean(fx.root))
+        }
+    }
 }

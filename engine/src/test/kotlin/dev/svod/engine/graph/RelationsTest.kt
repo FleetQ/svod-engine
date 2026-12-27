@@ -1,0 +1,84 @@
+package dev.svod.engine.graph
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/** The memory fields that name another note: read in every form, and rewritten when that note moves. */
+class RelationsTest {
+
+    private val paths = setOf("memory/fact/old.md", "memory/fact/very/old2.md", "memory/fact/my old.md", "a.md")
+
+    private fun move(text: String, to: String = "archive/new.md", qualifier: String? = null) =
+        LinkRewriter(paths).rewrite(text, "memory/fact/old.md", to, qualifier).first
+
+    private fun fm(lines: String, body: String = "Body.\n") = "---\ntype: fact\n$lines\ncreated: 2026-09-01T10:00:00Z # when\n---\n$body"
+
+    @Test
+    fun `targets reads a path, a link and lists of both`() {
+        assertEquals(listOf("a/b.md"), Relations.targets(" a/b.md "))
+        assertEquals(listOf("a/b"), Relations.targets("[[a/b|Label]]"))
+        assertEquals(listOf("a/b"), Relations.targets("[[a/b#Part]]"))
+        assertEquals(listOf("a/b"), Relations.targets(listOf(listOf("a/b|Label")))) // unquoted [[a/b|Label]]
+        assertEquals(listOf("a.md", "b"), Relations.targets(listOf("a.md", "[[b]]")))
+        assertEquals(emptyList(), Relations.targets(null))
+        assertEquals(emptyList(), Relations.targets(""))
+    }
+
+    @Test
+    fun `a bare name resolves by file name, a path with the wrong folder does not`() {
+        val r = LinkResolver(setOf("x/old.md", "c#1.md"))
+        assertEquals("x/old.md", r.resolveRelation("old"))
+        assertEquals("x/old.md", r.resolveRelation("x/old"))
+        assertEquals("c#1.md", r.resolveRelation("c#1.md"))
+        assertNull(r.resolveRelation("y/old.md"))
+        assertNull(LinkResolver(setOf("x/old.md", "y/old.md")).resolveRelation("old"))
+    }
+
+    @Test
+    fun `every way to write a plain path follows the move and nothing else changes`() {
+        for ((before, after) in listOf(
+            "contradicts: memory/fact/old.md" to "contradicts: archive/new.md",
+            "supersedes: memory/fact/old" to "supersedes: archive/new",
+            "superseded_by:   'memory/fact/old.md'  # why" to "superseded_by:   'archive/new.md'  # why",
+            "supersededBy: \"memory/fact/old.md\"" to "supersededBy: \"archive/new.md\"",
+            "contradicts: old" to "contradicts: new",
+            "contradicts: old.md" to "contradicts: new.md",
+            "contradicts:\n  - a.md\n  - memory/fact/old.md" to "contradicts:\n  - a.md\n  - archive/new.md",
+            "contradicts:\n- 'memory/fact/old.md'" to "contradicts:\n- 'archive/new.md'",
+            "contradicts: [a.md, memory/fact/old.md, 'memory/fact/old']" to "contradicts: [a.md, archive/new.md, 'archive/new']",
+            "contradicts: \"[[memory/fact/old]]\"" to "contradicts: \"[[archive/new]]\"",
+            "contradicts: [[memory/fact/old]]" to "contradicts: [[archive/new]]",
+        )) {
+            assertEquals(fm(after), move(fm(before)))
+            assertEquals(fm(after).replace("\n", "\r\n"), move(fm(before).replace("\n", "\r\n")))
+        }
+    }
+
+    @Test
+    fun `other paths, other keys, the body and broken YAML are left alone`() {
+        for (text in listOf(
+            fm("contradicts: memory/fact/very/old2.md"),
+            fm("contradicts: memory/fact/my old.md"),
+            fm("contradicts: x/memory/fact/old.md"),
+            fm("source: memory/fact/old.md\nfiles:\n  - memory/fact/old.md"),
+            fm("subject: s", "contradicts: memory/fact/old.md\n"),
+            fm("contradicts: memory/fact/old.md\nbad: [unclosed"),
+            "contradicts: memory/fact/old.md\n",
+        )) assertEquals(text to false, LinkRewriter(paths).rewrite(text, "memory/fact/old.md", "archive/new.md"))
+    }
+
+    @Test
+    fun `a new path is quoted when YAML needs it, and Cyrillic works`() {
+        assertEquals(fm("contradicts: 'a: b #1.md'"), move(fm("contradicts: memory/fact/old.md"), "a: b #1.md"))
+        assertEquals(fm("contradicts: 'it''s.md'"), move(fm("contradicts: 'memory/fact/old.md'"), "it's.md"))
+        assertEquals(fm("contradicts: ['a, b.md']"), move(fm("contradicts: [memory/fact/old.md]"), "a, b.md"))
+        assertEquals(fm("contradicts: \u0430\u0440\u0445\u0438\u0432/\u0441\u0442\u0430\u0440\u043e.md"), move(fm("contradicts: memory/fact/old.md"), "\u0430\u0440\u0445\u0438\u0432/\u0441\u0442\u0430\u0440\u043e.md"))
+    }
+
+    @Test
+    fun `a move to another vault writes the qualified path`() {
+        assertEquals(fm("contradicts: work:archive/new.md"), move(fm("contradicts: memory/fact/old.md"), qualifier = "work"))
+        assertEquals(fm("contradicts: work:archive/new"), move(fm("contradicts: old"), qualifier = "work"))
+    }
+}

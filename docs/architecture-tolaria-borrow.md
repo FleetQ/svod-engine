@@ -1,0 +1,68 @@
+# Architecture: ideas from Tolaria (App API contract 0.47.0, additive)
+
+Design: [design-tolaria-borrow.md](design-tolaria-borrow.md). Tests: [test-plan-tolaria-borrow.md](test-plan-tolaria-borrow.md).
+Everything runs inside the engine; no config, no index schema change, no migration.
+
+## S1 Relations survive a move
+
+New `graph/Relations.kt`:
+
+- `MEMORY_KEYS` = `contradicts`, `supersedes`, `superseded_by`, `supersededBy`.
+- `targets(value)` flattens a frontmatter value to note targets: a scalar, a list, or an unquoted `[[a/b]]`, which YAML
+  loads as a list in a list. Brackets, `|alias` and `#heading` are dropped.
+- `LinkResolver` is the resolution of `LinkGraph`, now shared. Its `resolveRelation` is stricter: exact path, path + `.md`,
+  and a unique file name only for a bare name. Approval retires the note it returns, so a wrong folder is missing, not a guess.
+
+`LinkRewriter.rewrite` keeps rewriting `[[links]]` everywhere and now also the plain values of `MEMORY_KEYS` inside the
+frontmatter block. It compares whole scalars (plain, quoted, block list, flow list), never substrings, and keeps the
+quoting and the `.md` or its absence. The result is parsed; if the frontmatter is not exactly the old one with the
+targets replaced, the plain values stay as they were and lint reports them. A move to another vault writes `vault:path`.
+
+Readers that go through `Relations`: `VaultLint.contradictsTargets` (also used by `MemoryClusters`),
+`MemoryReview.supersedesOf` + `liveProcedure`, and `ReviewItem.contradicts` / `supersedes`, which clients open by path.
+
+## S2 Named relations
+
+`Relations.of(text)` gives `(name, target)` pairs: `MEMORY_KEYS` in either form, and every other key whose value holds a
+`[[wikilink]]`. A `private: true` note has none and `<private>` spans are removed first. `LinkGraph` holds them beside
+the links: `relations(path)` (outgoing, with the resolved path) and `relatedFrom(path)` (incoming).
+
+- MCP `graph_query`: `relations: [{relation, target, resolved}]`, `relatedFrom: [{relation, path}]`.
+- `GET /api/v1/file/links`: the same two arrays. `LinkIndex` caches relations per note like targets.
+
+## S3 Orientation
+
+`SvodTools.tree` with an empty `pathPrefix` adds:
+
+- `types: [{type, notes}]`, notes recall shows by default, most used first.
+- `instructions`, when the vault has a root `AGENTS.md` that recall shows: `{path, content, truncated}` with at most
+  6000 characters, or `{path, withheld}` when the last commit that changed the file is not by a person. "By a person" is
+  the rule `lint --require-approved` uses (`VaultLint.byPerson`): no `Svod-Agent` trailer and not an agent's address.
+
+## S4 Comparison page
+
+`docs/compare-tolaria.md`, linked like its siblings, with a `CompareTolariaDocsConsistencyTest`.
+
+## Pull requests
+
+1. S1 (fix) and these documents.
+2. S2 and S3, on top of 1.
+3. S4.
+
+Merge consent: the owner answered "Слей" on 2026-12-27 (each PR only after a verifier PASS and green CI; no release).
+
+## Tasks
+
+- [x] T1 `Relations` and shared `LinkResolver`; `LinkGraph` uses it
+- [x] T2 `move` rewrites plain relation values in the frontmatter, same vault and cross vault
+- [x] T3 Lint, clusters and the review item read every form of a relation
+- [x] T4 Approval retires the superseded version whatever form names it, also after a move
+- [x] T5 Mutation test: revert T2, T3 and T4 one at a time, confirm a test fails, restore
+- [ ] T6 `graph_query` returns named relations in both directions
+- [ ] T7 `GET /api/v1/file/links` returns them; contract 0.47.0
+- [ ] T8 `tree` at the root returns the types in use
+- [ ] T9 `tree` at the root returns `AGENTS.md`, withheld when an agent changed it last
+- [ ] T10 Mutation test: revert the T9 guard and the private filter of T6, confirm a test fails, restore
+- [ ] T11 `docs/compare-tolaria.md` with its links and consistency test
+- [ ] T12 README, tool descriptions and CHANGELOG
+- [ ] T13 Issue for the macOS inspector in `svod-ui-macos`

@@ -1,6 +1,7 @@
 package dev.svod.engine.memory
 
 import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.graph.LinkResolver
 import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.ParsedDoc
@@ -77,11 +78,11 @@ object MemoryClusters {
             val all = listOf(seed) + members.entries.sortedByDescending { it.value }.map { it.key }
             val taken = BitSet().apply { all.forEach(::set) }
             for (i in notes.indices) if (taken[i]) close[i].clear() else close[i].andNot(taken)
-            val paths = all.map { notes[it].path }.toSet()
+            val resolver = LinkResolver(all.map { notes[it].path }.toSet())
             out += Cluster(
                 type,
                 members.values.min(),
-                all.any { i -> VaultLint.contradictsTargets(notes[i].doc).any { it in paths } },
+                all.any { i -> VaultLint.contradictsTargets(notes[i].doc).any { resolver.resolveRelation(it) != null } },
                 all.map { i -> notes[i].let { Member(it.path, MemoryReview.titleOf(it.path, it.doc), MemoryReview.subjectOf(it.doc)) } },
             )
         }

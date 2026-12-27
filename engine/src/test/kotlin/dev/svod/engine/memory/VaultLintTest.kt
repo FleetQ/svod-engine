@@ -779,4 +779,22 @@ class VaultLintTest {
             kinds,
         )
     }
+
+    @Test
+    fun `contradicts is read as a path, a bare name or a link`() = runBlocking {
+        write("x/b.md", note("type: fact\nstatus: revoked\n"))
+        for ((i, form) in listOf("x/b.md", "x/b", "b", "\"[[x/b]]\"", "[[x/b]]", "\"[[b|the old one]]\"").withIndex()) {
+            write("a$i.md", note("type: fact\ncontradicts: $form\n", "body $i"))
+        }
+        assertEquals(emptyList(), lint())
+        write("gone.md", note("type: fact\ncontradicts: \"[[y/b]]\"\n", "gone"))
+        assertTrue(Finding(Kind.DANGLING_CONTRADICTS, "gone.md", "contradicts y/b (missing)") in lint())
+    }
+
+    @Test
+    fun `two active notes that contradict through a link are unresolved`() = runBlocking {
+        write("a.md", note("type: fact\ncontradicts: \"[[b]]\"\n", "one"))
+        write("b.md", note("type: fact\n", "two"))
+        assertEquals(listOf(Finding(Kind.UNRESOLVED_CONTRADICTION, "a.md", "contradicts b.md (both active)")), lint())
+    }
 }
