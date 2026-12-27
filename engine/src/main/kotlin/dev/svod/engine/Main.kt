@@ -1290,9 +1290,18 @@ internal fun reviewStatsReport(
     val vault = vaultPathFor(config, vaultId)
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
+    // In a shallow clone the boundary commit seems to have written every older note, so its author would get them all.
+    require(!CodeHistory.isShallow(vault)) { "review-stats needs the full git history; the vault is a shallow clone" }
     val sinceEpoch = sinceEpochSecond(since)
-    val identify = commitAgent(config)
-    val stats = VaultReader.open(vault).use { ReviewStats.build(it, identify, sinceEpoch, nowEpoch) }
+    val byCommit = commitAgent(config)
+    // What an agent wrote before it was bound to a person has no trailer, but is still its proposal. An address that a
+    // person uses too names nobody, as in [agentEmails].
+    val userEmails = config.users.mapNotNull { it.email?.trim()?.lowercase() }.toSet()
+    val beforeBinding = config.agents.filter { it.user != null }
+        .associate { (it.email ?: "${it.agentId}@agents.svod.local") to it.agentId }
+        .filterKeys { it.trim().lowercase() !in userEmails }
+    val identify: (dev.svod.engine.core.CommitInfo) -> String? = { c -> byCommit(c) ?: beforeBinding[c.authorEmail] }
+    val stats =VaultReader.open(vault).use { ReviewStats.build(it, identify, sinceEpoch, nowEpoch) }
     if (json) {
         val obj = buildJsonObject {
             put("command", "review-stats")

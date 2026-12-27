@@ -89,6 +89,34 @@ class ReviewStatsTest {
     }
 
     @Test
+    fun `a superseded note keeps its decline, and a reopened one was never decided`() = runBlocking {
+        // What `remember` with `supersedes` writes on the note it replaces.
+        suspend fun supersede(path: String, status: String) =
+            write(path, engine.read(path)!!.text.replace("status: $status", "status: revoked\nsuperseded_by: new.md"), scout)
+        write("declined.md", proposal, helper)
+        review("declined.md", MemoryReview.Action.DECLINE)
+        write("reopened.md", proposal, helper)
+        review("reopened.md", MemoryReview.Action.DECLINE)
+        review("reopened.md", MemoryReview.Action.REOPEN)
+        Thread.sleep(1100)
+        supersede("declined.md", "revoked")
+        supersede("reopened.md", "provisional")
+
+        assertEquals(listOf(row("helper", declined = 1, paths = listOf("declined.md"))), build().rows)
+    }
+
+    @Test
+    fun `a review dated with a bare date covers a proposal made that day`() = runBlocking {
+        write("a.md", proposal, helper)
+        val day = Instant.ofEpochSecond(engine.history("a.md", 1).first().epochSeconds).toString().take(10)
+        write("a.md", proposal.replace("status: provisional", "status: active\nreviewed_at: $day"), person)
+        write("b.md", proposal, helper)
+        write("b.md", proposal.replace("status: provisional", "status: revoked\nreviewed_at: \"$day\""), person)
+
+        assertEquals(listOf(row("helper", approved = 1, declined = 1, paths = listOf("b.md"))), build().rows)
+    }
+
+    @Test
     fun `private, session, unreviewed revoked and expired notes are not counted`() = runBlocking {
         write("p.md", "---\nstatus: provisional\nprivate: true\n---\nx\n", helper)
         write("pd.md", "---\nstatus: revoked\nreviewed_at: 2026-01-01\nprivate: true\n---\nx\n", helper)

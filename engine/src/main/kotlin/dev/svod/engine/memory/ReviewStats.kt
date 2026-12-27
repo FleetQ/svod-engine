@@ -10,10 +10,11 @@ import dev.svod.engine.index.ParsedDoc
  * of the declined ones. It reads the committed state through a [VaultReader], so it works beside a running engine.
  * Nothing is written, and no note text or review reason leaves this object.
  *
- * Limits: only the latest decision stored on a note is known. A reviewed note later revoked by hand counts as declined,
- * and a declined note given `superseded_by` by hand counts as approved. Deleted notes and notes whose frontmatter cannot
- * be parsed are not counted. The proposer is the newest agent commit no later than `reviewed_at`, so host clocks that
- * disagree can leave a note without an agent.
+ * Limits: only the latest decision stored on a note is known. A reviewed note later revoked by hand counts as declined.
+ * A superseded note counts as what it was before that, read from its history at its current path; when that path has no
+ * earlier version (it was moved afterwards) it counts as approved. Deleted notes and notes whose frontmatter cannot be
+ * parsed are not counted. The proposer is the newest agent commit no later than `reviewed_at`, so host clocks that
+ * disagree can leave a note without an agent, and an agent that moved the note or one it links to counts as its proposer.
  */
 object ReviewStats {
 
@@ -37,12 +38,18 @@ object ReviewStats {
             if (path.startsWith(SESSIONS_PREFIX)) return@note
             val doc = MarkdownChunker.parse(text)
             if (doc.private) return@note
-            val group = groupOf(doc, nowEpoch) ?: return@note
-            val reviewedAt = if (group == Group.WAITING) null else reviewedEpoch(doc)
-            if (group != Group.WAITING && sinceEpoch != null && (reviewedAt == null || reviewedAt < sinceEpoch)) return@note
+            val current = groupOf(doc, nowEpoch) ?: return@note
+            val reviewedAt = if (current == Group.WAITING) null else reviewedEpoch(doc)
+            if (current != Group.WAITING && sinceEpoch != null && (reviewedAt == null || reviewedAt < sinceEpoch)) return@note
+            val commits = vault.contributors(path)
+            val group = if (current == Group.APPROVED && doc.status == "revoked") {
+                groupBeforeSuperseded(vault, path, doc, commits) ?: return@note
+            } else current
+            // A bare date (midnight UTC) does not say when on that day the review was, so the whole day counts.
+            val decidedBy = reviewedAt?.let { if (it % DAY_SECONDS == 0L) it + DAY_SECONDS - 1 else it }
             // Not the latest commit: after a review that is the reviewer's, and a later agent may have superseded the note.
-            val agent = vault.contributors(path)
-                .filter { (reviewedAt == null || it.epochSeconds <= reviewedAt) && identify(it) != null }
+            val agent = commits
+                .filter { (decidedBy == null || it.epochSeconds <= decidedBy) && identify(it) != null }
                 .maxByOrNull { it.epochSeconds }
                 ?.let(identify)
             val counts = byAgent.getOrPut(agent) { Counts() }
@@ -63,11 +70,28 @@ object ReviewStats {
     private fun groupOf(doc: ParsedDoc, nowEpoch: Long): Group? = when {
         VaultLint.awaitsReview(doc, nowEpoch) -> Group.WAITING
         MemoryReview.isDeclined(doc) -> Group.DECLINED
-        // Revoked with superseded_by: approved, then replaced.
+        // Revoked with superseded_by: approved, then replaced, unless [groupBeforeSuperseded] finds otherwise.
         doc.frontmatter["reviewed_at"] != null && doc.status != "provisional" &&
             (doc.status != "revoked" || doc.supersededBy != null) -> Group.APPROVED
         else -> null
     }
+
+    /**
+     * What the superseded [doc] was under the same review before it was replaced. `remember` with `supersedes` also
+     * retires a declined note, or a reopened one (null: nobody decided on it), and overwrites its status.
+     */
+    private fun groupBeforeSuperseded(vault: VaultReader, path: String, doc: ParsedDoc, commits: List<CommitInfo>): Group? {
+        val before = commits.asSequence()
+            .mapNotNull { vault.textAt(path, it.commit)?.let(MarkdownChunker::parse) }
+            .firstOrNull { it.supersededBy == null && it.frontmatter["reviewed_at"] == doc.frontmatter["reviewed_at"] }
+        return when (before?.status) {
+            "provisional" -> null
+            "revoked" -> Group.DECLINED
+            else -> Group.APPROVED
+        }
+    }
+
+    private const val DAY_SECONDS = 86_400L
 
     /** `reviewed_at` in epoch seconds: an unquoted YAML timestamp, an ISO instant or an ISO date; else null. */
     private fun reviewedEpoch(doc: ParsedDoc): Long? {

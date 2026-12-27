@@ -193,6 +193,35 @@ class MainCliTest {
     }
 
     @Test
+    fun `reviewStatsReport credits an agent for what it wrote before it was bound to a person`() {
+        val config = digestConfig(botVault("a.md" to "---\nstatus: provisional\ntype: fact\n---\nbody\n"))
+        val bound = config.copy(agents = config.agents.map { it.copy(user = "pat") })
+        val (lines, _) = reviewStatsReport(bound, null)
+        assertTrue("  bot  approved 0  declined 0  waiting 1" in lines, lines.joinToString("\n"))
+
+        // An address a person uses too does not say which of the two wrote the note.
+        val shared = bound.copy(
+            users = listOf(SvodConfig.UserSettings(userId = "pat", name = "Pat", email = "Bot@agents.svod.local", keyRef = "k")),
+        )
+        val (sharedLines, _) = reviewStatsReport(shared, null)
+        assertTrue("  (no agent)  approved 0  declined 0  waiting 1" in sharedLines, sharedLines.joinToString("\n"))
+    }
+
+    @Test
+    fun `reviewStatsReport refuses a shallow clone, where the boundary commit seems to have written every note`() {
+        val pending = "---\nstatus: provisional\ntype: fact\n---\nbody\n"
+        val vault = botVault("a.md" to pending, "b.md" to pending)
+        val shallow = Files.createTempDirectory("svod-cli-rs-shallow-").resolve("vault")
+        val clone = ProcessBuilder("git", "clone", "-q", "--depth", "1", vault.toUri().toString(), shallow.toString())
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        assertEquals(0, clone.waitFor(), "shallow clone failed")
+        val refused = assertFailsWith<IllegalArgumentException> { reviewStatsReport(digestConfig(shallow), null) }
+        assertTrue("shallow clone" in refused.message!!, refused.message)
+    }
+
+    @Test
     fun `review-stats keeps log lines off stdout and config text out of a parse error`() {
         val dir = Files.createTempDirectory("svod-cli-rs-out-")
         val vault = botVault("one.md" to "---\nstatus: provisional\ntype: fact\n---\nbody\n")

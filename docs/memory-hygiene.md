@@ -81,8 +81,11 @@ What the numbers do not tell:
 
 - Only the latest decision on each note is known: a declined note that was reopened and approved counts as approved.
 - A reviewed note later revoked by hand counts as declined.
-- A declined note given `superseded_by` by hand counts as approved.
+- A note that another memory replaced counts as what it was before that. If it was moved after it was replaced, that is not known and it counts as approved.
 - Deleted notes and notes whose frontmatter cannot be parsed are not counted.
+- The proposing agent is the one with the last commit to the note before the decision (for a waiting note, the last one at all). An agent that edited or moved the note, or moved a note it links to, takes it over from the agent that wrote it.
+- An agent not bound to a person is recognised by its email in the config the command reads. Once it is removed from that config, its notes count under `(no agent)`.
+- The counts need the full git history: on a shallow clone the command exits 2.
 - The proposing agent is found by comparing commit times with `reviewed_at`, so host clocks that disagree can move a note to `(no agent)`.
 
 ## What lint does not do
