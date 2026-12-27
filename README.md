@@ -204,6 +204,10 @@ enforced *before* the engine is touched.
 - `remember` is the **promotion gate**: it turns an observation into a durable typed memory note —
   dedups by content, sets `status` by type (fact/policy/procedure enter `provisional` under review), and `supersedes` an
   older memory by revoking + linking it — so an agent-written KB doesn't poison its own recall.
+  When the memory waits in the review queue (`provisional`, or `needs-review`), the result also carries
+  `reviewUrl`, a link ending in `#review=<path>` that opens its row in the web viewer's Memory review pane.
+  The field is absent when no viewer is served, the engine binds a wildcard address, `publicMcpUrl` is set,
+  or the memory is not in the default vault.
   Review of agent-written memory is chosen per agent. By default (since 1.30.0) there is none: every
   memory enters `active` at once, an `UNCERTAIN` one with `needs-review: true` so a person can still
   look at it, and a `CONTRADICTION` with its `contradicts:` link to the other side. An agent with
@@ -231,7 +235,8 @@ enforced *before* the engine is touched.
   model (`"memory": { "extractionProvider": "ollama", "extractionModel": … }`, endpoint defaulting to
   the embedder's Ollama endpoint) proposes candidate memories, and each goes through the `remember`
   gate. Its output is **always `provisional`**, whatever `requireReview` says, so it waits in the
-  Memory review queue and stays out of recall until a person approves it. A transcript with secrets
+  Memory review queue and stays out of recall until a person approves it. Each such entry in `memories`
+  has its own `reviewUrl` (`#review=<path>`), absent in the same cases as for `remember`. A transcript with secrets
   is refused before any model sees it. With no provider configured (the default) the tool answers
   "not configured" and writes nothing. Pass `format: "langsmith"` or `format: "braintrust"` to hand
   it a run export (JSON object, array or JSONL) instead of a plain transcript: it is converted to a

@@ -81,6 +81,8 @@ class SvodTools(
     private val contentRuleScanner: ContentRuleScanner = ContentRuleScanner.OFF,
     /** `memory.protectReviewed`: an agent may not change a note a person approved or declined. */
     private val protectReviewed: Boolean = false,
+    /** The web viewer's address for `reviewUrl`; null when there is none to link to. Read per call. */
+    private val reviewViewerUrl: () -> String? = { null },
 ) {
     /** Classifies an incoming memory against existing memory of the same type/subject. */
     private val classifier = FactClassifier(engine, index, adjudicator)
@@ -90,6 +92,19 @@ class SvodTools(
     }
 
     private fun JsonObjectBuilder.putVault() { vaultId?.let { put("vault", it) } }
+
+    /** `reviewUrl`: the viewer link to the memory at [path], only while the review queue lists it. */
+    private fun JsonObjectBuilder.putReviewUrl(path: String, noteText: String) {
+        val base = reviewViewerUrl() ?: return
+        val doc = dev.svod.engine.index.MarkdownChunker.parse(noteText)
+        // Text that is all `<private>` is never indexed, so the queue cannot list it.
+        if (doc.chunks.isEmpty()) return
+        // The queue lists the stored path; a caller's `into` may use backslashes.
+        val stored = dev.svod.engine.core.VaultPath.ofOrNull(path)?.value ?: return
+        if (!dev.svod.engine.memory.MemoryReview.awaitsReview(stored, doc, System.currentTimeMillis() / 1000)) return
+        val encoded = java.net.URLEncoder.encode(stored, Charsets.UTF_8).replace("+", "%20").replace("%2F", "/")
+        put("reviewUrl", "$base#review=$encoded")
+    }
 
     // ---- read-only tools ----
 
@@ -1101,6 +1116,7 @@ class SvodTools(
                     put("memoryStatus", statusOf(existing.text) ?: st)
                     put("classification", Classification.DUPLICATE.name)
                     put("relatedNote", path); put("confidence", 1.0); putReview(existing.text)
+                    putReviewUrl(path, existing.text)
                     if (dev.svod.engine.memory.MemoryReview.isDeclined(dev.svod.engine.index.MarkdownChunker.parse(existing.text))) {
                         put("declined", true); put("message", DECLINED_MESSAGE)
                     }
@@ -1122,7 +1138,8 @@ class SvodTools(
 
             if (plan.classification == Classification.DUPLICATE && plan.related != null) {
                 val dup = plan.related
-                val dupStatus = engine.read(dup.path)?.let { statusOf(it.text) } ?: st
+                val dupText = engine.read(dup.path)?.text
+                val dupStatus = dupText?.let { statusOf(it) } ?: st
                 audit.record(agent.agentId, "remember", "deduped", dup.path)
                 return ToolResult.ok {
                     put("status", "deduped"); put("path", dup.path); put("type", t)
@@ -1130,6 +1147,7 @@ class SvodTools(
                     put("classification", Classification.DUPLICATE.name)
                     put("relatedNote", dup.path); put("confidence", plan.confidence)
                     put("rationale", plan.rationale)
+                    dupText?.let { putReviewUrl(dup.path, it) }
                 }
             }
 
@@ -1194,6 +1212,7 @@ class SvodTools(
                     return ToolResult.ok {
                         put("status", "written"); put("path", path); put("type", t); put("memoryStatus", memoryStatus)
                         put("revision", outcome.revisions[path]); put("commit", outcome.commit)
+                        putReviewUrl(path, note)
                         put("classification", plan.classification.name)
                         put("confidence", plan.confidence); put("rationale", plan.rationale)
                         related?.let { put("relatedNote", it.path) }

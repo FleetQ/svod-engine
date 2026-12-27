@@ -369,7 +369,7 @@ object MemoryReview {
     private fun words(s: String): String =
         s.lowercase().replace(NON_WORD, " ").trim().let { if (it.isEmpty()) "" else " $it " }
 
-    private fun awaitsReview(path: String, doc: ParsedDoc, now: Long): Boolean =
+    internal fun awaitsReview(path: String, doc: ParsedDoc, now: Long): Boolean =
         !path.startsWith(SESSIONS_PREFIX) && !doc.private &&
             (doc.status == "provisional" || doc.needsReview) &&
             doc.status != "revoked" && doc.supersededBy == null && !expired(doc, now)

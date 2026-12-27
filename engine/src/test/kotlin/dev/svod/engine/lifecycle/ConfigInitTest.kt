@@ -502,6 +502,36 @@ class ConfigInitTest {
     }
 
     @Test
+    fun `reviewViewerUrl follows the bind address, TLS and the port passed in`() {
+        val base = sample()
+        assertEquals("http://127.0.0.1:4321/", ConfigInit.reviewViewerUrl(base, 4321))
+        assertEquals("http://localhost:4321/", ConfigInit.reviewViewerUrl(base.copy(host = "localhost"), 4321))
+        assertEquals("http://[::1]:4321/", ConfigInit.reviewViewerUrl(base.copy(host = "::1"), 4321))
+        assertEquals("http://[::1]:4321/", ConfigInit.reviewViewerUrl(base.copy(host = "[::1]"), 4321))
+        val tls = SvodConfig.TlsSettings("ks.p12", "env:KS_PASS", "svod", "env:KEY_PASS")
+        assertEquals(
+            "https://memory.example.com:4321/",
+            ConfigInit.reviewViewerUrl(base.copy(host = "memory.example.com", appApiTls = tls), 4321),
+        )
+    }
+
+    @Test
+    fun `reviewViewerUrl is null when the public address is unknown or no viewer is served`() {
+        val base = sample()
+        for (host in listOf("0.0.0.0", "::", "[::]", "0:0:0:0:0:0:0:0", "", " ", "*")) {
+            assertNull(ConfigInit.reviewViewerUrl(base.copy(host = host), 4321), "host '$host'")
+        }
+        assertNull(ConfigInit.reviewViewerUrl(base.copy(publicMcpUrl = "https://memory.example.com/mcp"), 4321))
+        assertNull(ConfigInit.reviewViewerUrl(base.copy(webViewer = false), 4321))
+        assertNull(ConfigInit.reviewViewerUrl(base.copy(localAdmin = false), 4321))
+
+        val dir = Files.createTempDirectory("svod-viewer").toString()
+        assertEquals("http://127.0.0.1:4321/", ConfigInit.reviewViewerUrl(base.copy(localAdmin = false, webViewerPath = dir), 4321))
+        assertNull(ConfigInit.reviewViewerUrl(base.copy(webViewer = false, webViewerPath = dir), 4321))
+        assertNull(ConfigInit.reviewViewerUrl(base.copy(webViewerPath = "$dir/missing"), 4321))
+    }
+
+    @Test
     fun `claude code line quotes a url with shell metacharacters`() {
         val base = sample()
         assertTrue(" http://127.0.0.1:7518/mcp --header" in ConfigInit.claudeCodeLine(base, "t"))

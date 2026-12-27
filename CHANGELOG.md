@@ -26,6 +26,10 @@ independently of the engine; each entry notes the contract version it ships.
   configured vault. An unknown id or a missing value exits 2. Without the flag, behaviour and output are unchanged.
 - The web viewer's Agent activity feed starts with the latest 50 commits when it connects or switches vault, and
   after a reconnect adds those made meanwhile. The App API contract is unchanged by this.
+- `remember` and `extract_memories` return `reviewUrl` for a memory that waits in the review queue: a
+  `#review=<path>` link that opens its row in the web viewer. It is absent when no viewer is served, the bind
+  address is a wildcard, `publicMcpUrl` is set, or the memory is not in the default vault. The App API contract is
+  unchanged by this.
 
 ### Changed
 

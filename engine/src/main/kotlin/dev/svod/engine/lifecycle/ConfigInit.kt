@@ -188,6 +188,22 @@ object ConfigInit {
     }
 
     /**
+     * The web viewer's address for `reviewUrl` links, with the App API's bound [port]. Null when it is unknown or
+     * useless: behind a proxy (`publicMcpUrl` set), a blank or wildcard bind address, or no viewer served (the
+     * same rule as the App API's).
+     */
+    fun reviewViewerUrl(config: SvodConfig, port: Int): String? {
+        if (!config.publicMcpUrl.isNullOrBlank()) return null
+        if (config.webViewer == false) return null
+        val served = config.webViewerPath?.let { java.io.File(it).isDirectory } ?: config.bundledViewerEnabled()
+        if (!served) return null
+        val host = config.host.removeSurrounding("[", "]")
+        if (host.isBlank() || host in setOf("0.0.0.0", "::", "0:0:0:0:0:0:0:0", "*")) return null
+        val authority = if (':' in host) "[$host]" else host
+        return "${if (config.appApiTls != null) "https" else "http"}://$authority:$port/"
+    }
+
+    /**
      * A JSON MCP client entry: `{ <root>: { svod-memory: { [type], <urlKey>: url, headers: { Authorization } } } }`.
      * The clients differ only in the root key, the URL key name and whether they want `type`.
      */

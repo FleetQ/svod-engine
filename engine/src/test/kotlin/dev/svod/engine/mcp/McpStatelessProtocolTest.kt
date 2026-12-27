@@ -332,6 +332,10 @@ class McpStatelessProtocolTest {
                     assertTrue("grep" in description("search"), description("search"))
                     assertTrue("search each part on its own" in description("search"), description("search"))
                     assertTrue("'selfContainment'" in description("remember"), description("remember"))
+                    assertTrue("'reviewUrl'" in description("remember"), description("remember"))
+                    assertTrue("'reviewUrl'" in description("extract_memories"), description("extract_memories"))
+                    assertTrue("'reviewUrl'" in SvodMcpServer.INSTRUCTIONS)
+                    assertTrue("'reviewUrl'" in SvodMcpServer.rememberReviewText(requireReview = false))
                     assertTrue("tree" in description("list"), description("list"))
                 }
             } finally { server.stop() }
