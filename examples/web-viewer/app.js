@@ -101,8 +101,9 @@
   function settleFocus(list, mark, refresh) {
     if (!mark) return;
     const focused = document.activeElement;
-    // Focus that someone has moved elsewhere stays there. Browsers differ on a disabled button.
-    if (focused && focused !== document.body && !focused.disabled) return;
+    // Focus that someone has moved elsewhere stays there. Some browsers keep it on a disabled button:
+    // one in this list counts as lost, one in another pane is waiting for its own action.
+    if (focused && focused !== document.body && !(focused.disabled && list.contains(focused))) return;
     const rows = [...list.querySelectorAll("li[data-path]")];
     const rowFor = (path) => rows.find((li) => li.dataset.path === path);
     let row = rowFor(mark.path);
@@ -124,6 +125,8 @@
     }
     if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
     row.focus({ preventScroll: true });
+    // A tall open row that is gone leaves the list scrolled past the row that takes over.
+    if (!same) row.scrollIntoView({ block: "nearest" });
   }
 
   // Must match style.css's stacking breakpoint (@media (max-width: 1100px)).
@@ -1283,7 +1286,8 @@
       view.edit = { focused: focused === edit, start: edit.selectionStart, end: edit.selectionEnd,
         top: edit.scrollTop, height: edit.style.height };
     }
-    if (focused && li.contains(focused)) {
+    // Focus on the row itself (settleFocus puts it there) is not on a button: view.mark restores it.
+    if (focused && focused !== li && li.contains(focused)) {
       if (focused.closest(".review-detail")) view.inside = focused;
       else if (!view.pick && !view.reason) {
         view.button = focused.dataset.action ? `[data-action="${focused.dataset.action}"]`

@@ -70,7 +70,9 @@ class WebViewerListFocusTest {
 
     @Test
     fun `review actions and reloads keep focus`() {
-        assertContains(functionBody("function reviewView("), "mark: rowFocus(reviewList)")
+        // A focused open row must stay focused on a reload, not hand focus to its Close button.
+        assertContains(functionBody("function reviewView("), "mark: rowFocus(reviewList)",
+            "focused !== li && li.contains(focused)")
         assertContains(functionBody("function restoreReviewRow("),
             "settleFocus(reviewList, view.mark, \$(\"reviewRefresh\"))")
         assertInOrder(functionBody("function renderReview("), "Nothing is waiting for review.",
@@ -108,8 +110,11 @@ class WebViewerListFocusTest {
     @Test
     fun `focus is never stolen and a neighbouring row gets it, not its button`() {
         val settle = functionBody("function settleFocus(")
-        assertContains(settle, "if (!mark) return;", "document.body", ".disabled", "mark.done", "mark.after",
+        assertContains(settle, "if (!mark) return;", "document.body",
+            "!(focused.disabled && list.contains(focused))", "mark.done", "mark.after",
             "mark.before", ".empty button", "refresh", "if (!row.hasAttribute(\"tabindex\")) row.tabIndex = -1;")
+        // Focus on another row must be visible; the same row keeps the reader's scroll position.
+        assertContains(settle, "if (!same) row.scrollIntoView({ block: \"nearest\" });")
         // The only control looked up in a row is the recorded one, on the same row.
         assertInOrder(settle, "const same = ", "same.querySelector(mark.selector)", "mark.after")
         assertEquals(1, Regex("""mark\.selector\)""").findAll(settle).count())
