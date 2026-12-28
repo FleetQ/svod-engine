@@ -7,6 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer's Sync conflicts pane marks the lines each side changed from base: added lines in ours and theirs, and
+  removed lines in base, labelled with the side that removed them. Keep ours and Take theirs ask for confirmation
+  before they discard a merge you typed.
 - `svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]` prints, per proposing agent, how many memories are approved, declined and waiting, and the declined paths; read-only, works with the engine running.
 - `graph_query` and `GET /api/v1/file/links` say how two notes are related (contract 0.47.0). `relations` lists the
   frontmatter fields of the note that name another: `contradicts`, `supersedes`, `superseded_by`, and any other field that

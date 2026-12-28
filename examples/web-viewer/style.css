@@ -353,6 +353,14 @@ button:disabled { opacity: 0.5; cursor: default; }
   font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
 }
 .merge3 pre.absent { color: var(--ink-faint); font-style: italic; }
+/* The text prefixes carry the meaning without colour. */
+.merge3 ins { color: var(--add); text-decoration: none; }
+.merge3 del { color: var(--del); text-decoration: none; }
+.merge3 ins::before { content: "+ "; }
+.merge3 del::before { content: "- "; }
+.merge3 del[data-by="ours"]::before { content: "- ours: "; }
+.merge3 del[data-by="theirs"]::before { content: "- theirs: "; }
+.merge3 del[data-by="both"]::before { content: "- both: "; }
 .merge-edit {
   width: 100%; min-height: 10em; resize: vertical; padding: 8px 10px; border-radius: 8px;
   background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);

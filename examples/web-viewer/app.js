@@ -1747,6 +1747,7 @@
 
     const grid = document.createElement("div");
     grid.className = "merge3";
+    const pres = {};
     for (const [label, side, text] of [["base", "Base", c.base], ["ours (this machine)", "Ours", c.ours], ["theirs (incoming)", "Theirs", c.theirs]]) {
       const col = document.createElement("div");
       const h = document.createElement("div");
@@ -1762,14 +1763,21 @@
       else pre.textContent = text;
       col.append(h, pre);
       grid.append(col);
+      pres[side] = pre;
     }
+    const tooLong = markMerge(c, pres);
 
     const edit = document.createElement("textarea");
     edit.className = "merge-edit";
     edit.spellcheck = false;
     edit.setAttribute("aria-label", "Merged content for " + c.path);
-    edit.value = conflictDrafts.has(c.path) ? conflictDrafts.get(c.path).text : (c.ours ?? c.theirs ?? "");
-    edit.addEventListener("input", () => conflictDrafts.set(c.path, { ts: c.ts, text: edit.value }));
+    edit.value = c.ours ?? c.theirs ?? "";
+    const initial = edit.value; // read back: a textarea normalises line endings
+    if (conflictDrafts.has(c.path)) edit.value = conflictDrafts.get(c.path).text;
+    edit.addEventListener("input", () => {
+      if (edit.value === initial) conflictDrafts.delete(c.path);
+      else conflictDrafts.set(c.path, { ts: c.ts, text: edit.value });
+    });
 
     const actions = document.createElement("div");
     actions.className = "conflict-actions";
@@ -1792,7 +1800,37 @@
     if (conflictBusy.has(c.path)) actions.querySelectorAll("button").forEach((b) => { b.disabled = true; });
 
     detail.append(grid, edit, actions);
+    if (tooLong.length) {
+      const notice = document.createElement("div");
+      notice.className = "review-notice";
+      notice.textContent = `Too long to mark the changed lines: ${tooLong.join(", ")}`;
+      edit.before(notice);
+    }
     li.append(detail);
+  }
+
+  // Marks what each side changed from base. Returns the names of the sides too long to compare.
+  function markMerge(c, pres) {
+    const tooLong = [];
+    if (c.base == null || looksBinary(c)) return tooLong;
+    const removed = {};
+    for (const [side, text] of [["Ours", c.ours], ["Theirs", c.theirs]]) {
+      if (text == null) continue;
+      const marks = markLines(c.base, text);
+      if (!marks) { tooLong.push(side.toLowerCase()); continue; }
+      renderLines(pres[side], text, marks.added, "ins");
+      removed[side] = marks.removed;
+    }
+    if (!Object.keys(removed).length) return tooLong;
+    const union = new Set(Object.values(removed).flatMap((lines) => [...lines]));
+    renderLines(pres.Base, c.base, union, "del");
+    const order = [...union].sort((x, y) => x - y); // renderLines emits the marks in line order
+    pres.Base.querySelectorAll("del").forEach((mark, i) => {
+      const ours = removed.Ours?.has(order[i]);
+      const theirs = removed.Theirs?.has(order[i]);
+      mark.dataset.by = ours && theirs ? "both" : ours ? "ours" : "theirs";
+    });
+    return tooLong;
   }
 
   async function resolveConflict(path, resolution, content, ack) {
@@ -1855,6 +1893,10 @@
     const path = li.dataset.path;
     const resolution = btn.dataset.conflictAction;
     const edit = li.querySelector(".merge-edit");
+    if (resolution !== "content" && conflictDrafts.has(path) &&
+        !window.confirm(`${btn.textContent} for ${path}?\n\nThe merge you typed will be discarded.`)) {
+      return;
+    }
     resolveConflict(path, resolution, resolution === "content" && edit ? edit.value : null, false);
   });
 
