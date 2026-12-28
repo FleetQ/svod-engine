@@ -1002,7 +1002,8 @@
     li.querySelectorAll(".review-edit textarea").forEach((t) => { t.readOnly = locked; });
     const item = reviewItems.get(path) || reviewed.get(path)?.item;
     if (item?.canReview === false) {
-      li.querySelectorAll(".review-actions button[data-action], [data-review-edit], .review-edit button").forEach((b) => {
+      // Cancel stays: a correction kept from another key must still be possible to discard.
+      li.querySelectorAll(".review-actions button[data-action], [data-review-edit], .review-edit button[data-edit-action='save']").forEach((b) => {
         b.disabled = true;
         b.title = "Only the folder's approvers or an admin can decide this";
       });
@@ -1425,8 +1426,9 @@
       $("reviewSelected").textContent = `${succeeded + changed.length + refused.length + failed + 1 + waiting.length + barred.length} of ${order.length}`;
       const { revision, item } = picked.get(path);
       // Approved now, it would not retire the refused version it supersedes, and both could end up active.
-      // Declining retires nothing, so it never waits.
-      if (action === "approve" && relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path) || barred.includes(n.path)))) {
+      // Declining retires nothing, so it never waits. Select all leaves out a version this caller cannot decide: wait for that one too.
+      if (action === "approve" && relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path) || barred.includes(n.path) ||
+          reviewItems.get(n.path)?.canReview === false))) {
         waiting.push(path);
         reviewSelected.delete(path);
         continue;
@@ -1669,7 +1671,8 @@
       reviewEdits.delete(path);
       row.querySelector(".review-edit").remove();
       syncReviewButtons(row);
-      row.querySelector("[data-review-edit]").focus();
+      const edit = row.querySelector("[data-review-edit]");
+      (edit.disabled ? row.querySelector("[data-review-toggle]") : edit).focus();
       return;
     }
 

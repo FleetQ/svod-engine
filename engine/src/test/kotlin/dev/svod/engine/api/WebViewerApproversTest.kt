@@ -43,8 +43,15 @@ class WebViewerApproversTest {
     fun `the buttons of a row the caller cannot decide are disabled with a reason`() {
         assertContains(functionBody("function syncReviewButtons("),
             "reviewItems.get(path)", "reviewed.get(path)", "canReview === false",
-            ".review-actions button[data-action], [data-review-edit], .review-edit button", "b.disabled = true;",
+            ".review-actions button[data-action], [data-review-edit], .review-edit button[data-edit-action='save']", "b.disabled = true;",
             "Only the folder's approvers or an admin can decide this")
+    }
+
+    @Test
+    fun `a kept correction can be cancelled by a caller who cannot decide`() {
+        val barred = functionBody("function syncReviewButtons(").substringAfter("canReview === false")
+        assertTrue(".review-edit button\"" !in barred, "Cancel must not be disabled")
+        assertContains(js, "(edit.disabled ? row.querySelector(\"[data-review-toggle]\") : edit).focus();")
     }
 
     @Test
@@ -79,6 +86,8 @@ class WebViewerApproversTest {
     fun `only an approval waits for the memory it supersedes`() {
         val held = functionBody("async function actOnSelected(")
             .substringAfter("for (const path of order)").substringBefore("waiting.push(path)")
-        assertContains(held, "if (action === \"approve\" && relatedNotes(item).some(")
+        assertContains(held, "if (action === \"approve\" && relatedNotes(item).some(",
+            // Select all skips a barred version, so it is not in the batch to be refused.
+            "reviewItems.get(n.path)?.canReview === false")
     }
 }
