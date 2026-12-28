@@ -103,6 +103,7 @@ class Mem0ImportTest {
             val doc = MarkdownChunker.parse(engine.read("mem0/a1b2-c3.md")!!.text)
             assertEquals("fact", doc.frontmatter["type"])
             assertEquals("provisional", doc.frontmatter["status"])
+            assertEquals("import", doc.frontmatter["review_cause"])
             assertEquals("Prefers window seats", doc.frontmatter["title"])
             assertEquals("mem0", doc.frontmatter["source"])
             assertEquals("a1b2-c3", doc.frontmatter["mem0_id"])
@@ -118,6 +119,7 @@ class Mem0ImportTest {
             val before = engine.read("mem0/a1b2-c3.md")!!.text
             val doc = MarkdownChunker.parse(before)
             assertTrue("type" !in doc.frontmatter && "status" !in doc.frontmatter, doc.frontmatter.toString())
+            assertTrue("review_cause" !in doc.frontmatter, doc.frontmatter.toString())
             val head = engine.head()
 
             val again = Mem0Import.import(src, engine, review = true)

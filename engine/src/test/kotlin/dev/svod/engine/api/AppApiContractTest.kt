@@ -423,6 +423,12 @@ class AppApiContractTest {
             val ap = "/api/v1/memory"
 
             validate("$ap/review", Request.Method.GET, 200, fx.get("$ap/review").body())
+            fx.engine.write("memory/fact/cause.md", "---\ntype: fact\nstatus: provisional\nreview_cause: 'review-required,personal-data:email'\n---\nHeld.", null, ui)
+            fx.index.waitIdle()
+            val caused = fx.get("$ap/review").body()
+            assertTrue("\"reviewCauses\":[\"review-required\",\"personal-data:email\"]" in caused, caused)
+            validate("$ap/review", Request.Method.GET, 200, caused)
+            assertTrue("reviewCauses:" in Files.readString(specPath), "the contract declares the field")
             validate("$ap/rulebook", Request.Method.GET, 200, fx.get("$ap/rulebook?types=policy,preference&limit=5").body())
             validate("$ap/dashboard", Request.Method.GET, 200, fx.get("$ap/dashboard").body())
             fx.engine.write("memory/policy/b.md", "---\ntype: policy\nstatus: active\n---\nWrite the tests first.", null, ui)

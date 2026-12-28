@@ -3,6 +3,16 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased (App API contract 0.48.0, additive)
+
+### Added
+
+- The memory review queue says why each item waits. When the engine holds a note it records the cause in its
+  `review_cause` frontmatter line: fixed codes plus rule names, never matched text. `GET /api/v1/memory/review` returns
+  it as optional `reviewCauses` (contract 0.48.0) and the web viewer shows it in plain words. Approve and decline remove
+  it. Notes that already wait get no cause. The `--review` imports record `import`, so re-running a `--review` import
+  made by an older engine reports those notes as skipped instead of unchanged.
+
 ## v1.41.0 — 2026-12-28 (App API contract 0.47.0, additive)
 
 Folders can name who approves their memories, the web viewer lists the rules agents follow, and an emoji on the edge of a

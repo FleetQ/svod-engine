@@ -15,6 +15,7 @@ import dev.svod.engine.memory.ClassificationPlan
 import dev.svod.engine.memory.FactClassifier
 import dev.svod.engine.memory.MemoryAdjudicator
 import dev.svod.engine.memory.MemoryCandidate
+import dev.svod.engine.memory.ReviewCauses
 import dev.svod.engine.memory.TraceTranscripts
 import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.memory.frontmatterFences
@@ -796,7 +797,7 @@ class SvodTools(
             val rules = contentRuleGate(path, content, prev?.text)
             contentRuleRejection(agent, "write", path, rules)?.let { return@guarded it }
             val personal = personalDataGate(content, prev?.text)
-            val text = if (personal.isEmpty() && rules.isEmpty()) content else markProvisional(content)
+            val text = if (personal.isEmpty() && rules.isEmpty()) content else markProvisional(content, personal, rules)
             // Without a caller revision, pin the write to the read the gates judged: a change since is a conflict.
             val expected = expectedRevision ?: prev?.revision
             outcomeResult("write", agent, engine.write(path, text, expected, agent.author), path, personalData = personal, contentRules = rules)
@@ -822,10 +823,36 @@ class SvodTools(
      */
     private fun contentRuleGate(path: String, newContent: String, previousContent: String?): List<ContentRuleScanner.Finding> =
         if (!contentRuleScanner.enabled) emptyList() else addedFindings(
-            contentRuleScanner.scan(path, newContent), newContent, previousContent,
+            contentRuleScanner.scan(path, withoutReviewCause(newContent)), newContent, previousContent,
             sticky = { it.action == ContentRuleScanner.Action.REVIEW },
-            rescan = { contentRuleScanner.scan(path, it) }, key = { it.rule to it.value },
+            rescan = { contentRuleScanner.scan(path, withoutReviewCause(it)) }, key = { it.rule to it.value },
         )
+
+    /**
+     * [content] with the engine's own `review_cause` frontmatter line blanked (the line stays, so reported line
+     * numbers do not move), so a rule cannot fire on a rule name the engine recorded. Only a line holding
+     * nothing but known codes and rule names that exist here is blanked: any other value is scanned, so the
+     * field cannot hide text from a rule.
+     */
+    private fun withoutReviewCause(content: String): String {
+        val block = FRONTMATTER.find(content)?.groups?.get(1) ?: return content
+        val blanked = block.value.split("\n").joinToString("\n") { line ->
+            val value = REVIEW_CAUSE_LINE.matchEntire(line.removeSuffix("\r"))?.groupValues?.get(2)
+            if (value == null || !value.split(',').all(::isOwnCause)) line else if (line.endsWith("\r")) "\r" else ""
+        }
+        return content.replaceRange(block.range, blanked)
+    }
+
+    private fun isOwnCause(token: String): Boolean {
+        if (!ReviewCauses.isKnown(token)) return false
+        val rule = token.substringAfter(':', "")
+        return when (token.substringBefore(':')) {
+            ReviewCauses.CONTENT_RULE -> rule in contentRuleScanner.ruleNames
+            ReviewCauses.PERSONAL_DATA -> rule in PERSONAL_DATA_RULES
+            ReviewCauses.SELF_CONTAINMENT -> rule in SELF_CONTAINMENT_RULES
+            else -> true
+        }
+    }
 
     /**
      * [found] minus findings whose [key] [previousContent] already held. A [sticky] finding is kept
@@ -857,17 +884,37 @@ class SvodTools(
     }
 
     /**
-     * [text] with frontmatter `status: provisional`; other keys and the body kept as written. Frontmatter
-     * that does not parse is kept verbatim below the new header (it becomes body text), never dropped.
+     * [text] with frontmatter `status: provisional` and a `review_cause` naming the findings' rules; other keys
+     * and the body kept as written. Causes already there stay, except the gate ones, which the current findings
+     * replace. Frontmatter that does not parse is kept verbatim below the new header (it becomes body text),
+     * never dropped.
      */
-    private fun markProvisional(text: String): String {
-        dev.svod.engine.memory.patchFrontmatter(text, mapOf("status" to "provisional"), emptySet())?.let { return it }
+    private fun markProvisional(
+        text: String,
+        personal: List<dev.svod.engine.security.PersonalDataScanner.Finding>,
+        rules: List<ContentRuleScanner.Finding>,
+    ): String {
         val parsed = dev.svod.engine.index.MarkdownChunker.parse(text)
-        if (parsed.frontmatter.isEmpty()) return "---\nstatus: provisional\n${if (parsed.private) "private: true\n" else ""}---\n$text"
+        val kept = ReviewCauses.parse(parsed.frontmatter[ReviewCauses.KEY]).filterNot {
+            it.substringBefore(':') == ReviewCauses.PERSONAL_DATA || it.substringBefore(':') == ReviewCauses.CONTENT_RULE
+        }
+        val cause = ReviewCauses.encode(kept + gateCauses(personal, rules))
+        val set = linkedMapOf("status" to "provisional", ReviewCauses.KEY to cause)
+        dev.svod.engine.memory.patchFrontmatter(text, set, emptySet())?.let { return it }
+        if (parsed.frontmatter.isEmpty()) {
+            val private = if (parsed.private) "private: true\n" else ""
+            return "---\nstatus: provisional\n${ReviewCauses.KEY}: '$cause'\n$private---\n$text"
+        }
         val fm = LinkedHashMap<String, Any?>(dev.svod.engine.index.MarkdownChunker.frontmatterForRewrite(text))
-        fm["status"] = "provisional"
+        fm.putAll(set)
         return frontmatterFences(fm) + parsed.body
     }
+
+    private fun gateCauses(
+        personal: List<dev.svod.engine.security.PersonalDataScanner.Finding>,
+        rules: List<ContentRuleScanner.Finding>,
+    ): List<String> = personal.map { ReviewCauses.cause(ReviewCauses.PERSONAL_DATA, it.rule) } +
+        rules.map { ReviewCauses.cause(ReviewCauses.CONTENT_RULE, it.rule) }
 
     /**
      * Partial edit: replace an exact substring in place of resending the whole note (large
@@ -913,7 +960,7 @@ class SvodTools(
                     val rules = contentRuleGate(path, newContent, cur.text)
                     contentRuleRejection(agent, "edit", path, rules)?.let { return@guarded it }
                     val personal = personalDataGate(newContent, cur.text)
-                    val text = if (personal.isEmpty() && rules.isEmpty()) newContent else markProvisional(newContent)
+                    val text = if (personal.isEmpty() && rules.isEmpty()) newContent else markProvisional(newContent, personal, rules)
                     outcomeResult("edit", agent, engine.write(path, text, cur.revision, agent.author), path, personalData = personal, contentRules = rules)
                 }
             }
@@ -1073,7 +1120,7 @@ class SvodTools(
             }
         val src = source?.trim()?.takeIf { it.isNotEmpty() } ?: fmt ?: "extract_memories"
         val results = candidates.take(max).map { c ->
-            rememberUnguarded(agent, c.content, c.type, c.subject, confidence = null, source = src, status = "provisional", into = null, supersedes = null)
+            rememberUnguarded(agent, c.content, c.type, c.subject, confidence = null, source = src, status = "provisional", into = null, supersedes = null, extracted = true)
         }
         audit.record(agent.agentId, "extract_memories", "ok", detail = "${results.size} candidate(s)")
         ToolResult.ok {
@@ -1096,6 +1143,8 @@ class SvodTools(
         outcome: String? = null,
         files: List<String>? = null,
         mayReplace: Boolean = true,
+        /** The candidate comes from [extractMemories], whose `provisional` is not a caller's request. */
+        extracted: Boolean = false,
     ): ToolResult {
         if (content.isBlank()) return ToolResult.badRequest("content must not be blank")
         if (!mayReplace && !supersedes.isNullOrBlank()) {
@@ -1227,13 +1276,27 @@ class SvodTools(
             val isUpdate = plan.classification == Classification.UPDATE && related != null
             val defer = isUpdate && (deferSupersede || !mayReplace)
             val memoryStatus = if (!mayReplace && plan.classification == Classification.UPDATE) "provisional" else st
+            val needsReview = plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty()
+            val causes = if (memoryStatus != "provisional" && !needsReview) emptyList() else buildList {
+                addAll(gateCauses(personal, rules))
+                if (callerStatus == "provisional") {
+                    add(if (extracted) ReviewCauses.EXTRACTED else ReviewCauses.REQUESTED)
+                } else if (callerStatus == null && defaultStatusFor(t, agent) == "provisional") {
+                    add(ReviewCauses.REVIEW_REQUIRED)
+                }
+                if (!mayReplace && plan.classification == Classification.UPDATE) add(ReviewCauses.NO_REPLACE)
+                if (plan.classification == Classification.UNCERTAIN) add(ReviewCauses.UNCERTAIN)
+                if (plan.classification == Classification.CONTRADICTION) add(ReviewCauses.CONTRADICTION)
+                selfFindings.forEach { add(ReviewCauses.cause(ReviewCauses.SELF_CONTAINMENT, it.rule)) }
+            }
             val note = buildMemoryNote(
                 t, memoryStatus, subject, confidence, source, content.trim(),
+                causes = causes,
                 // Approving a fact or policy revokes nothing unless it carries this; a procedure needs no marker.
                 supersedeOnApproval = !mayReplace && defer && t != FactClassifier.PROCEDURE_TYPE,
                 contradicts = related?.path?.takeIf { plan.classification == Classification.CONTRADICTION },
                 supersedes = related?.path?.takeIf { plan.classification == Classification.UPDATE },
-                needsReview = plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty(),
+                needsReview = needsReview,
                 expiresAt = expires,
                 outcome = result,
                 refs = refs,
@@ -1355,10 +1418,13 @@ class SvodTools(
         refs: List<String> = emptyList(),
         /** Approving this note revokes the one [supersedes] names (MemoryReview.apply). */
         supersedeOnApproval: Boolean = false,
+        /** Why the note waits ([ReviewCauses]); empty when it does not. */
+        causes: List<String> = emptyList(),
     ): String {
         val fm = LinkedHashMap<String, Any?>()
         fm["type"] = type
         fm["status"] = status
+        if (causes.isNotEmpty()) fm[ReviewCauses.KEY] = ReviewCauses.encode(causes)
         subject?.takeIf { it.isNotBlank() }?.let { fm["subject"] = it }
         confidence?.let { fm["confidence"] = it }
         source?.takeIf { it.isNotBlank() }?.let { fm["source"] = it }
@@ -1489,7 +1555,7 @@ class SvodTools(
         val rules = contentRuleGate(to, text, null)
         contentRuleRejection(agent, "move", to, rules)?.let { return null to it }
         val personal = personalDataGate(text, null)
-        val stored = if (personal.isEmpty() && rules.isEmpty()) text else markProvisional(text)
+        val stored = if (personal.isEmpty() && rules.isEmpty()) text else markProvisional(text, personal, rules)
         return Incoming(stored, personal, rules) to null
     }
 
@@ -1754,6 +1820,14 @@ class SvodTools(
         val TRASH_COPY_SUFFIX = Regex("""\.\d+$""")
 
         const val CONTENT_RULE_MESSAGE = "the note matched a content rule and waits for a person's review in the Memory review queue"
+
+        /** The top-of-file frontmatter block; group 1 is its content. */
+        val FRONTMATTER = Regex("^\\uFEFF?---\\r?\\n(.*?)\\r?\\n---\\r?\\n?", RegexOption.DOT_MATCHES_ALL)
+        val REVIEW_CAUSE_LINE = Regex("review_cause: *(['\"]?)([A-Za-z0-9._:,-]+)\\1 *")
+
+        /** The rule names PersonalDataScanner and SelfContainmentScanner report. */
+        val PERSONAL_DATA_RULES = setOf("email", "phone", "iban", "payment-card")
+        val SELF_CONTAINMENT_RULES = setOf("leading-pronoun", "relative-time", "context-reference")
 
         const val SIMILAR_SUBJECTS_HINT =
             "Close memories are filed under other subjects. If one of them is the same subject, set that subject in " +

@@ -40,6 +40,9 @@ class ContentRuleScanner(private val rules: List<Rule>) {
 
     val enabled: Boolean get() = rules.isNotEmpty()
 
+    /** The names of the configured rules. */
+    val ruleNames: Set<String> = rules.mapTo(HashSet()) { it.name }
+
     fun scan(path: String, content: String): List<Finding> {
         val active = rules.filter { it.appliesTo(path) }
         if (active.isEmpty()) return emptyList()

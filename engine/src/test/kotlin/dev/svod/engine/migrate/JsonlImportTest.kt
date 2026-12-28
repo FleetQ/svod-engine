@@ -81,6 +81,12 @@ class JsonlImportTest {
             assertTrue("type: policy" in a && "status: provisional" in a, a)
             val b = assertNotNull(engine.read("jsonl/b.md")).text
             assertTrue("type: fact" in b && "status: provisional" in b, b)
+            assertTrue("review_cause: import" in a && "review_cause: import" in b, a + b)
+        }
+        engineOn().use { engine ->
+            JsonlImport.import(src, engine)
+            val plain = assertNotNull(engine.read("jsonl/a.md")).text
+            assertTrue("review_cause" !in plain, plain)
         }
     }
 
