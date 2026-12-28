@@ -146,7 +146,8 @@
       back.row = from;
       const btn = $(back.btn);
       btn.textContent = from.closest("#rulesList") ? "Back to rules"
-        : from.closest("#searchResults") ? "Back to results"
+        : from.closest("#healthList") ? "Back to vault health"
+        :from.closest("#searchResults") ? "Back to results"
         : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
       btn.hidden = false;
     }
@@ -2212,6 +2213,128 @@
     restoreTrash(li.dataset.path, li.dataset.to);
   });
 
+  // ── vault health ──────────────────────────────────────────────────────
+  // GET /api/v1/lint is engine-admin only and read-only. Paths and link targets are agent-supplied, so
+  // rows are built with textContent only. Not reloaded on live events: a lint run is costly on a big vault.
+  const healthList = $("healthList");
+  const healthMsg = $("healthMsg");
+  const HEALTH_LABELS = {
+    "expired": "Expired",
+    "dangling-contradicts": "Missing contradicted note",
+    "contradiction": "Contradiction",
+    "stale": "Stale",
+    "pending-review": "Waiting for review",
+    "broken-link": "Broken link",
+    "duplicate": "Duplicate",
+  };
+  const healthLabel = (check) => HEALTH_LABELS[check] || String(check);
+  const HEALTH_ROWS = 200; // drawn at first; "Show all" draws the rest
+
+  let healthSeq = 0;
+  let healthLoaded = false; // the engine answered (a report, or no access), so a reconnect does not ask again
+
+  function showHealth(visible) {
+    $("health").hidden = !visible;
+    $("jumpHealth").hidden = !visible;
+  }
+
+  // Drop the rows and the count: an error must never read as a healthy vault.
+  function healthFailed(msg) {
+    healthList.replaceChildren();
+    $("healthCount").textContent = "";
+    healthMsg.textContent = msg;
+  }
+
+  async function loadHealth() {
+    const seq = ++healthSeq;
+    $("healthRefresh").disabled = true;
+    try {
+      const r = await api(`${base}/api/v1/lint`, { cache: "no-store" });
+      if (seq !== healthSeq) return;
+      if (r.status === 401) { showLocked(); return; }
+      // Not an engine admin, or an engine without the route.
+      if (r.status === 403 || r.status === 404) {
+        showHealth(false);
+        healthLoaded = true;
+        return;
+      }
+      if (!r.ok) {
+        const msg = await errorText(r, "vault health failed");
+        if (seq !== healthSeq) return;
+        showHealth(true);
+        healthFailed(msg);
+        return;
+      }
+      const j = await r.json();
+      if (seq !== healthSeq) return;
+      healthLoaded = true;
+      showHealth(true);
+      renderHealth(j);
+    } catch (err) {
+      if (seq !== healthSeq) return;
+      // A pane still hidden stays hidden: the caller may not be an admin.
+      healthFailed("vault health failed: " + err + " ");
+      healthMsg.append(retryButton(() => { healthMsg.textContent = ""; loadHealth(); }));
+    } finally {
+      if (seq === healthSeq) $("healthRefresh").disabled = false;
+    }
+  }
+
+  function healthRow(f) {
+    const li = document.createElement("li");
+    li.className = "result";
+    const path = document.createElement("span");
+    path.className = "path";
+    path.textContent = String(f.path);
+    const badge = document.createElement("span");
+    badge.className = "badge warn";
+    badge.textContent = healthLabel(f.check);
+    const head = document.createElement("div");
+    head.className = "result-head";
+    head.append(path, badge);
+    const message = document.createElement("div");
+    message.className = "snippet";
+    message.textContent = String(f.message);
+    const fix = document.createElement("div");
+    fix.className = "heading";
+    fix.textContent = "Fix: " + f.fix;
+    li.append(head, message, fix);
+    activatable(li, () => {
+      document.querySelectorAll(".result.active").forEach((x) => x.classList.remove("active"));
+      li.classList.add("active");
+      openNote(f.path, li);
+      // Multi-column: the pane is below the first screen, so bring the note into view without moving focus.
+      if (!oneColumn.matches) $("noteHeading").scrollIntoView({ block: "center" });
+    });
+    return li;
+  }
+
+  function renderHealth(j) {
+    const findings = j.findings || [];
+    const counts = new Map();
+    for (const f of findings) counts.set(healthLabel(f.check), (counts.get(healthLabel(f.check)) || 0) + 1);
+    $("healthCount").textContent = `${findings.length} finding${findings.length === 1 ? "" : "s"}`;
+    healthMsg.textContent = [...counts].map(([label, n]) => `${label}: ${n}`).join(" · ");
+    healthList.replaceChildren();
+    if (!findings.length) {
+      setPlaceholder(healthList, "No problems found.");
+      return;
+    }
+    for (const f of findings.slice(0, HEALTH_ROWS)) healthList.append(healthRow(f));
+    if (findings.length <= HEALTH_ROWS) return;
+    const more = document.createElement("li");
+    more.className = "empty";
+    more.textContent = `Showing ${HEALTH_ROWS} of ${findings.length} findings. `;
+    more.append(linkButton("Show all", () => {
+      const rest = findings.slice(HEALTH_ROWS).map(healthRow);
+      more.replaceWith(...rest);
+      rest[0].focus(); // the clicked button is gone
+    }));
+    healthList.append(more);
+  }
+
+  $("healthRefresh").addEventListener("click", () => { healthMsg.textContent = ""; loadHealth(); });
+
   // ── audit log ─────────────────────────────────────────────────────────
   // GET /api/v1/audit is admin-only and read-only: newest first, filtered by agent, outcome and since,
   // paged with the `before` cursor. Agent ids, paths, targets and details are agent-supplied, so rows
@@ -2606,6 +2729,7 @@
     loadTrash();
     loadRules();
     loadAudit(false);
+    loadHealth();
     loadVaultCounts();
     if (currentSearch) runSearch(null, true);
   });
@@ -2650,6 +2774,13 @@
     clearTimeout(rulesTimer);
     $("rulesCount").textContent = "";
     auditSeq++;
+    healthSeq++;
+    healthLoaded = false;
+    healthList.replaceChildren();
+    $("healthCount").textContent = "";
+    healthMsg.textContent = "";
+    $("healthRefresh").disabled = false;
+    showHealth(false);
     changesSeq++;
     auditCursor = null;
     auditShown = 0;
@@ -2739,6 +2870,7 @@
       loadReview();
       loadConflicts();
       loadAudit(false);
+      if (!healthLoaded) loadHealth();
       loadTrash();
       loadRules();
       loadVaultCounts();

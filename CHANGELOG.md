@@ -3,6 +3,14 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased
+
+### Added
+
+- The web viewer has a read-only Vault health pane for engine admins: the findings of `GET /api/v1/lint`, each with
+  its fix hint and opening its note. It follows the vault picker and loads on connect, vault switch and Refresh. The
+  engine and the App API contract are unchanged by this.
+
 ## v1.41.0 — 2026-12-28 (App API contract 0.47.0, additive)
 
 Folders can name who approves their memories, the web viewer lists the rules agents follow, and an emoji on the edge of a
