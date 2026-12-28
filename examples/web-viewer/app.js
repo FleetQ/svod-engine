@@ -147,7 +147,7 @@
       const btn = $(back.btn);
       btn.textContent = from.closest("#rulesList") ? "Back to rules"
         : from.closest("#healthList") ? "Back to vault health"
-        :from.closest("#searchResults") ? "Back to results"
+        : from.closest("#searchResults") ? "Back to results"
         : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
       btn.hidden = false;
     }
@@ -2300,7 +2300,7 @@
     fix.textContent = "Fix: " + f.fix;
     li.append(head, message, fix);
     activatable(li, () => {
-      document.querySelectorAll(".result.active").forEach((x) => x.classList.remove("active"));
+      document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
       li.classList.add("active");
       openNote(f.path, li);
       // Multi-column: the pane is below the first screen, so bring the note into view without moving focus.

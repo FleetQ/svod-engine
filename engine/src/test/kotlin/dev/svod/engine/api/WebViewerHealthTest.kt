@@ -146,6 +146,7 @@ class WebViewerHealthTest {
         assertTrue(section.contains("openNote(f.path, li)"))
         assertTrue(section.contains("if (!oneColumn.matches) $(\"noteHeading\").scrollIntoView({ block: \"center\" });"))
         assertTrue(section.contains("li.className = \"result\""), "the search handler clears the active mark too")
+        assertTrue(section.contains("querySelectorAll(\".result.active, .rule-item.active\")"), "a finding clears the active search or rule row")
         assertTrue(block(js, "function revealPane(headingId, from)").contains("from.closest(\"#healthList\") ? \"Back to vault health\""))
     }
 
