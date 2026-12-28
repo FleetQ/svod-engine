@@ -1,5 +1,6 @@
 package dev.svod.engine.lifecycle
 
+import dev.svod.engine.core.takeWhole
 import dev.svod.engine.index.EmbedderConfig
 import dev.svod.engine.index.EmbedderProvider
 import dev.svod.engine.index.OnnxConfig
@@ -677,8 +678,8 @@ data class SvodConfig(
                 errors += "contentRules entries must have a non-blank name"
                 continue
             }
-            if (!CONTENT_RULE_NAME.matches(r.name)) errors += "contentRules name '${r.name.take(64)}' must match ${CONTENT_RULE_NAME.pattern}"
-            val label = "contentRules '${r.name.take(64)}'"
+            if (!CONTENT_RULE_NAME.matches(r.name)) errors += "contentRules name '${r.name.takeWhole(64)}' must match ${CONTENT_RULE_NAME.pattern}"
+            val label = "contentRules '${r.name.takeWhole(64)}'"
             if (r.pattern.isBlank()) {
                 errors += "$label pattern must be non-blank"
             } else {
@@ -690,7 +691,7 @@ data class SvodConfig(
                 }
             }
             if (CONTENT_RULE_ACTIONS.none { it.equals(r.action, ignoreCase = true) }) {
-                errors += "$label action must be one of $CONTENT_RULE_ACTIONS, was '${r.action.take(32)}'"
+                errors += "$label action must be one of $CONTENT_RULE_ACTIONS, was '${r.action.takeWhole(32)}'"
             }
             r.paths?.let { p ->
                 if (p.isEmpty()) errors += "$label paths must list at least one folder (omit it for all paths)"

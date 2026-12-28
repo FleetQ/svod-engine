@@ -115,6 +115,53 @@ class McpHttpIntegrationTest {
             }
         }
     }
+
+    @Test
+    fun `an emoji on the edge of a cut text does not fail a tool call`() = runBlocking {
+        McpFixture().use { fx ->
+            // Repeated runs, and one letter more or less in front: some cut of each tool falls inside an emoji.
+            fx.engine.write("AGENTS.md", "x" + "😀".repeat(4000), null, dev.svod.engine.core.Author("ui", "ui@svod.local"))
+            for (pad in listOf("", "x")) {
+                val emoji = ("😀".repeat(400) + " ").repeat(4)
+                fx.engine.write("e/hit$pad.md", "${pad}needle $emoji", null, dev.svod.engine.core.Author("ui", "ui@svod.local"))
+                fx.engine.write("e/mid$pad.md", "$pad$emoji${pad}z haystack $emoji", null, dev.svod.engine.core.Author("ui", "ui@svod.local"))
+            }
+            fx.index.waitIdle()
+            val server = SvodMcpServer(fx.tools, fx.registry).start(0)
+            try {
+                val c = connect(server.port, "write-token")
+                try {
+                    val failed = mutableListOf<String>()
+                    for ((tool, args) in listOf(
+                        "tree" to emptyMap(),
+                        "search" to mapOf("query" to "needle", "mode" to "keyword"),
+                        "search" to mapOf("query" to "haystack", "mode" to "keyword"),
+                        "grep" to mapOf("pattern" to "needle"),
+                        "grep" to mapOf("pattern" to "haystack"),
+                    )) {
+                        val text = runCatching { c.callTool(tool, args).text() }.getOrElse { failed += "$tool $args: ${it.message}"; continue }
+                        assertTrue("😀" in text, "$tool $args: ${text.take(300)}")
+                        if ('?' in text || '\uFFFD' in text) failed += "$tool $args"
+                    }
+                    // Errors repeat the start of a wrong argument.
+                    val long = "x" + "😀".repeat(200)
+                    for ((tool, args) in listOf(
+                        "context_pack" to mapOf("query" to "needle", "file" to "$long/.."),
+                        "context_pack" to mapOf("query" to "needle", "folder" to "../$long"),
+                        "context_pack" to mapOf("query" to "needle", "folder" to ".../$long/.."),
+                        "extract_memories" to mapOf("transcript" to "x", "format" to long),
+                        "remember" to mapOf("content" to "x", "outcome" to long),
+                        "remember" to mapOf("content" to "x", "outcome" to "failed", "type" to long),
+                        "remember" to mapOf("content" to "x", "outcome" to "failed", "files" to listOf("$long/..")),
+                    )) runCatching { c.callTool(tool, args).text() }.fold(
+                        { if ("😀" !in it || '\uFFFD' in it) failed += "$tool $args: $it" },
+                        { failed += "$tool $args: ${it.message}" },
+                    )
+                    assertEquals(emptyList(), failed, "calls with half an emoji")
+                } finally { c.close() }
+            } finally { server.stop() }
+        }
+    }
 }
 
 /** How a call to [tool] fails, with the tool name blanked so two names can be compared. */

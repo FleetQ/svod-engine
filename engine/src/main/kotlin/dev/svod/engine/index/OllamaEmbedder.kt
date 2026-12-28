@@ -1,5 +1,6 @@
 package dev.svod.engine.index
 
+import dev.svod.engine.core.takeWhole
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -105,7 +106,7 @@ class OllamaEmbedder(
                     return json.decodeFromString(EmbedResponse.serializer(), resp.body()).embeddings.map { it.toFloatArray() }
                 }
                 if (code != 429 && code < 500) {
-                    throw IllegalStateException("ollama embed failed: HTTP $code: ${resp.body().take(300)}")
+                    throw IllegalStateException("ollama embed failed: HTTP $code: ${resp.body().takeWhole(300)}")
                 }
                 lastError = IllegalStateException("ollama embed HTTP $code")
             } catch (e: java.io.IOException) {

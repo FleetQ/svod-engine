@@ -1,6 +1,7 @@
 package dev.svod.engine.graphrag
 
 import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.takeWhole
 import dev.svod.engine.graph.LinkIndex
 import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.MarkdownChunker
@@ -315,7 +316,7 @@ class GraphService(
         for (child in children.sortedByDescending { it.size }) {
             if (body.length >= config.summaryInputChars) break
             body.append("--- ").append(child.title).append(" (").append(child.size).append(" бележки)\n")
-            child.summary?.let { body.append(it.take(PER_CHILD_CHARS)).append('\n') }
+            child.summary?.let { body.append(it.takeWhole(PER_CHILD_CHARS)).append('\n') }
             body.append('\n')
             included++
         }
@@ -414,7 +415,7 @@ class GraphService(
             val remaining = (budget - body.length).coerceAtLeast(0)
             if (remaining < 80) break
             body.append("--- ").append(p).append('\n')
-            body.append(text.take(remaining.coerceAtMost(PER_NOTE_CHARS))).append("\n\n")
+            body.append(text.takeWhole(remaining.coerceAtMost(PER_NOTE_CHARS))).append("\n\n")
             included++
         }
 

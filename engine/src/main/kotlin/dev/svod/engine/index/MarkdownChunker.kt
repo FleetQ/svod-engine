@@ -1,5 +1,6 @@
 package dev.svod.engine.index
 
+import dev.svod.engine.core.sliceWhole
 import org.yaml.snakeyaml.Yaml
 import java.security.MessageDigest
 
@@ -300,7 +301,7 @@ object MarkdownChunker {
             if (word.length > MAX_CHUNK_CHARS) {
                 emit()
                 var i = 0
-                while (i < word.length) { out.add(word.substring(i, minOf(i + MAX_CHUNK_CHARS, word.length))); i += MAX_CHUNK_CHARS }
+                while (i < word.length) word.sliceWhole(i, minOf(i + MAX_CHUNK_CHARS, word.length)).let { out.add(it); i += it.length }
             } else {
                 if (cur.isNotEmpty()) cur.append(' ')
                 cur.append(word)

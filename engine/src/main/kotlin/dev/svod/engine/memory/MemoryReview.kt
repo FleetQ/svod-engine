@@ -5,6 +5,7 @@ import dev.svod.engine.core.FileContent
 import dev.svod.engine.core.GuardedWrite
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.WriteOutcome
+import dev.svod.engine.core.takeWhole
 import dev.svod.engine.graph.LinkResolver
 import dev.svod.engine.graph.Relations
 import dev.svod.engine.index.IndexService
@@ -355,7 +356,7 @@ object MemoryReview {
                 // The first line usually IS the title of a memory note; repeating it as the summary says nothing.
                 val summary = lines.filterNot { HEADING.matches(it) }.map(::plain)
                     .firstOrNull { it != title }
-                    .orEmpty().take(SUMMARY_CHARS)
+                    .orEmpty().takeWhole(SUMMARY_CHARS)
                 items += RulebookItem(path, title, type, subjectOf(doc), summary)
                 if (name != null) {
                     created[path] = doc.created ?: 0L
@@ -418,7 +419,7 @@ object MemoryReview {
         return targets.singleOrNull() ?: targets.takeIf { it.isNotEmpty() }?.toString()
     }
 
-    private fun excerptOf(masked: String): String = masked.replace(WHITESPACE, " ").trim().take(EXCERPT_CHARS)
+    private fun excerptOf(masked: String): String = masked.replace(WHITESPACE, " ").trim().takeWhole(EXCERPT_CHARS)
 
     private fun maskedStringOf(doc: ParsedDoc, key: String): String? =
         stringOf(doc, key)?.let(MarkdownChunker::stripPrivateSpans)?.trim()?.takeIf { it.isNotEmpty() }
@@ -441,7 +442,7 @@ object MemoryReview {
         doc.title?.let(MarkdownChunker::stripPrivateSpans)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         val first = lines.firstOrNull() ?: return path.substringAfterLast('/').removeSuffix(".md")
         HEADING.find(first)?.groupValues?.get(1)?.trim()?.takeIf(String::isNotEmpty)?.let { return it }
-        return plain(first).take(TITLE_CHARS)
+        return plain(first).takeWhole(TITLE_CHARS)
     }
 
     internal fun subjectOf(doc: ParsedDoc): String? =

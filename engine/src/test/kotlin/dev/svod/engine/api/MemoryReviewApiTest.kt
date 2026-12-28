@@ -916,4 +916,28 @@ class MemoryReviewApiTest {
             assertEquals("Разгръщане на код не пресъздава данните.", items(review(fx)).single().s("title"))
         }
     }
+
+    // ---- cut texts ----
+
+    @Test
+    fun `an emoji on the edge of a cut text does not fail the lists`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            // With one letter more or less in front, one of each pair is cut inside an emoji.
+            for (pad in listOf("", "x")) {
+                val body = pad + "😀".repeat(200)
+                note(fx, "memory/fact/wait$pad.md", "type: fact\nstatus: provisional", body)
+                note(fx, "memory/fact/done$pad.md", "type: fact\nstatus: active\nreviewed_at: 2026-12-01T10:00:00Z", body)
+                note(fx, "memory/policy/rule$pad.md", "type: policy\nstatus: active", "$body\n\n$body second")
+            }
+            fx.index.waitIdle()
+            val urls = listOf("/api/v1/memory/review", "/api/v1/memory/review/decided", "/api/v1/memory/rulebook")
+            val failed = urls.map { it to fx.get(it) }.filter { (_, r) -> r.statusCode() != 200 }
+            assertEquals(emptyList(), failed.map { (url, r) -> "$url ${r.body()}" })
+            for (url in urls) {
+                val texts = items(obj(fx.get(url).body())).flatMap { listOfNotNull(it.s("title"), it.s("excerpt"), it.s("summary")) }
+                assertEquals(4, texts.size, url)
+                texts.forEach { assertTrue(Regex("x?(😀)+").matches(it), "$url: $it") }
+            }
+        }
+    }
 }

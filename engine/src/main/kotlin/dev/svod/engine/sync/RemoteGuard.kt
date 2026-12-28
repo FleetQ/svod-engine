@@ -1,5 +1,6 @@
 package dev.svod.engine.sync
 
+import dev.svod.engine.core.takeWhole
 import org.eclipse.jgit.transport.URIish
 import org.eclipse.jgit.transport.http.HttpConnection
 import org.eclipse.jgit.transport.http.HttpConnectionFactory
@@ -101,7 +102,7 @@ class RemoteGuard(
             .replace(URL_IN_TEXT) { it.groupValues[1] }
             .replace(TOKEN_AFTER_WORD) { it.groupValues[1] + it.groupValues[2] + "***" }
             .replace(TOKEN_SHAPED, "***")
-            .take(500)
+            .takeWhole(500)
 
         internal fun blocked(a: InetAddress): Boolean {
             if (a.isLoopbackAddress || a.isAnyLocalAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isMulticastAddress) return true
