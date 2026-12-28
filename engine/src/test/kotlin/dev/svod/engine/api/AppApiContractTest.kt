@@ -507,7 +507,14 @@ class AppApiContractTest {
             assertEquals(403, refused.statusCode(), refused.body())
             assertTrue("not_approver" in refused.body(), refused.body())
             validate("/api/v1/memory/review", Request.Method.POST, 403, refused.body())
-            assertTrue("not_approver" in Files.readString(specPath), "the contract names the error code")
+            val spec = Files.readString(specPath)
+            assertTrue("not_approver" in spec, "the contract names the error code")
+            // v1.40.0 shipped contract 0.47.0 without this feature, so a contract version cannot say when it was added.
+            for (field in listOf("approvers", "canReview")) {
+                val line = spec.lines().single { it.trim().startsWith("$field: {") }
+                assertTrue("Added after engine v1.40.0" in line, line)
+            }
+            assertTrue("`error: not_approver` (added after engine v1.40.0)" in spec, "the 403 says when it was added")
         } finally {
             node.close()
             vault.toFile().deleteRecursively()
