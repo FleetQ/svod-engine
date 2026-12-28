@@ -31,6 +31,9 @@ Notes say how they relate and keep that when one moves; reviewers get past decis
 - `remember` takes `mayReplace` (default true). With false it never changes an existing note, and a classified UPDATE
   waits as `provisional` until a person's approval does the replacing (`supersede_on_approval` on facts and policies).
 - New page `docs/project-notes-for-agents.md`.
+- The web viewer has a read-only Rules pane: the active policies, preferences and procedures, grouped by type, up to
+  200, each opening its note. It follows the vault picker and reloads after commits, sync and index updates. The engine
+  and the App API contract do not change for it.
 - The web viewer has a vault picker, shown when the caller can read more than one vault, with each vault's number of
   memories waiting for review; search, history, review, conflicts, trash and audit follow the choice.
 - The web viewer's search says how many matching notes are hidden (revoked, superseded, expired or provisional) and
