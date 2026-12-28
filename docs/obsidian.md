@@ -64,11 +64,18 @@ To copy an existing Obsidian vault into Svod, use the command line with the engi
 vault lock is exclusive):
 
 ```bash
-svod-engine import <config.json> <obsidian-dir> [into]
+svod-engine import <config.json> <obsidian-dir> [into] [--dry-run]
 ```
 
-`into` is an optional folder inside the Svod vault; leave it out to import at the top level. While
-the engine is running, use the App API instead:
+`into` is an optional folder inside the Svod vault; leave it out to import at the top level.
+
+With `--dry-run` (`svod-engine import <config.json> <obsidian-dir> --dry-run`) nothing is written
+and the engine may be running. It prints what would be imported, what is unchanged, what would be
+skipped and why, and which notes secret scanning would block. The preview is a snapshot of the
+vault at that moment, non-Markdown files are not scanned, and the exit code is 0 even when notes
+would be blocked.
+
+To import while the engine is running, use the App API instead:
 
 ```bash
 curl -X POST http://127.0.0.1:7517/api/v1/import \

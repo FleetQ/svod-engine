@@ -10,7 +10,10 @@ import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditLog
 import dev.svod.engine.memory.MemoryReview
+import dev.svod.engine.migrate.BasicMemoryImport
 import dev.svod.engine.migrate.ChatMemoryImport
+import dev.svod.engine.migrate.NotionImport
+import dev.svod.engine.migrate.ObsidianImport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -1563,6 +1566,188 @@ class MainCliTest {
         assertEquals("import: 0 imported, 2 unchanged, 0 skipped", again.first(), again.joinToString("\n"))
         val e = assertFailsWith<IllegalArgumentException> { importJsonlReport(config, exportDir, "", review = false) }
         assertTrue("export is not a file" in (e.message ?: ""), e.message)
+    }
+
+    /** Every file and folder under [root] with its bytes (null for folders). */
+    private fun snapshot(root: java.nio.file.Path): Map<String, List<Byte>?> = Files.walk(root).use { paths ->
+        paths.toList().associate {
+            root.relativize(it).toString() to if (Files.isRegularFile(it)) Files.readAllBytes(it).toList() else null
+        }
+    }
+
+    private class DryRunSources(val folder: java.nio.file.Path, val mem0: java.nio.file.Path, val chat: java.nio.file.Path, val jsonl: java.nio.file.Path)
+
+    private fun dryRunSources(): DryRunSources {
+        val dir = Files.createTempDirectory("svod-cli-dry-src-")
+        val folder = Files.createDirectories(dir.resolve("folder"))
+        Files.writeString(folder.resolve("a.md"), "Likes tea\n")
+        val mem0 = Files.writeString(dir.resolve("e.json"), """[{"id":"m1","memory":"Likes tea"}]""")
+        val chat = Files.writeString(dir.resolve("m.txt"), "- Likes tea\n")
+        val jsonl = Files.writeString(dir.resolve("m.jsonl"), "{\"id\":\"a1\",\"text\":\"Likes tea\"}\n")
+        return DryRunSources(folder, mem0, chat, jsonl)
+    }
+
+    /** The seven import reports, all as dry runs, by command name. */
+    private fun dryRuns(config: SvodConfig, s: DryRunSources): Map<String, () -> Pair<List<String>, Int>> = mapOf(
+        "import" to { importFolderReport(config, s.folder, "", true) { src, w, into -> ObsidianImport.import(src, w, into = into) } },
+        "import-basic-memory" to { importFolderReport(config, s.folder, "", true) { src, w, into -> BasicMemoryImport.import(src, w, into = into) } },
+        "import-notion" to { importFolderReport(config, s.folder, "", true) { src, w, into -> NotionImport.import(src, w, into = into.ifEmpty { "notion" }) } },
+        "import-claude-memory" to { importClaudeMemoryReport(config, s.folder, "", review = false, dryRun = true) },
+        "import-mem0" to { importMem0Report(config, s.mem0, "", review = false, dryRun = true) },
+        "import-chat-memory" to { importChatMemoryReport(config, s.chat, ChatMemoryImport.Source.CLAUDE, "", review = false, dryRun = true) },
+        "import-jsonl" to { importJsonlReport(config, s.jsonl, "", review = false, dryRun = true) },
+    )
+
+    @Test
+    fun `a dry run writes nothing into the vault`() {
+        val dir = Files.createTempDirectory("svod-cli-dry-vault-")
+        runBlocking {
+            SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use {
+                it.write("a.md", "committed\n", null, dev.svod.engine.core.Author("t", "t@x"))
+            }
+        }
+        Files.writeString(dir.resolve("a.md"), "uncommitted edit\n")
+        Files.writeString(dir.resolve("orphan.svod-tmp"), "x")
+        Files.delete(dir.resolve(".trash/.gitkeep"))
+        val before = snapshot(dir)
+
+        for ((name, run) in dryRuns(SvodConfig(vaultPath = dir.toString()), dryRunSources())) {
+            val (lines, code) = run()
+            assertEquals(0, code, name)
+            assertTrue(lines.first().startsWith("dry run: "), "$name: $lines")
+            assertEquals(before, snapshot(dir), name)
+        }
+    }
+
+    @Test
+    fun `a dry run succeeds while another engine holds the vault lock`() {
+        val dir = Files.createTempDirectory("svod-cli-dry-lock-")
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use {
+            for ((name, run) in dryRuns(SvodConfig(vaultPath = dir.toString()), dryRunSources())) {
+                assertEquals(0, run().second, name)
+            }
+        }
+    }
+
+    @Test
+    fun `dry run output has the summary, the reasons and a cut list`() {
+        val dir = Files.createTempDirectory("svod-cli-dry-out-")
+        SvodEngine.open(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { }
+        Files.writeString(dir.resolve("same.md"), "same\n")
+        Files.writeString(dir.resolve("changed.md"), "local\n")
+        val source = Files.createTempDirectory("svod-cli-dry-out-src-")
+        Files.writeString(source.resolve("same.md"), "same\n")
+        Files.writeString(source.resolve("changed.md"), "incoming\n")
+        Files.writeString(source.resolve("secret.md"), "one\nkey $plantedToken\n")
+        for (i in 10..32) Files.writeString(source.resolve("n$i.md"), "n$i\n")
+        Files.createSymbolicLink(source.resolve("link.md"), source.resolve("same.md"))
+        val config = SvodConfig(vaultPath = dir.toString(), secretScanning = true)
+
+        val (lines, code) = importClaudeMemoryReport(config, source, "claude-memory", review = true, dryRun = true)
+        val text = lines.joinToString("\n")
+        assertEquals(0, code)
+        assertEquals("dry run: 25 would be imported, 0 unchanged, 2 skipped (nothing was written)", lines.first(), text)
+        assertTrue("    and 5 more" in lines, text)
+        assertEquals(20, lines.dropWhile { it != "  would import:" }.drop(1).takeWhile { it.startsWith("    claude-memory/") }.size, text)
+        assertTrue("25 memories would await review" in text, text)
+        assertTrue("symlink or unreadable" in text, text)
+        assertFalse(plantedToken in text, text)
+
+        val (plain, _) = importFolderReport(config, source, "", true) { s, w, into -> ObsidianImport.import(s, w, into = into) }
+        val out = plain.joinToString("\n")
+        assertEquals("dry run: 23 would be imported, 1 unchanged, 3 skipped (nothing was written)", plain.first(), out)
+        fun after(header: String) = plain[plain.indexOfFirst { header in it }.also { assertTrue(it >= 0, out) } + 1]
+        assertTrue("secret.md: github-token (line 2)" in after("blocked by secret scanning"), out)
+        assertTrue("changed.md" in after("already in the vault with different content:"), out)
+        assertTrue("link.md" in after("not importable:"), out)
+        assertTrue("as it would be written" in out, out)
+
+        val (off, _) = importFolderReport(config.copy(secretScanning = false), source, "", true) { s, w, into ->
+            ObsidianImport.import(s, w, into = into)
+        }
+        assertTrue(off.any { "warning: secret scanning is off" in it }, off.joinToString("\n"))
+        assertFalse(plantedToken in off.joinToString("\n"))
+
+        val jsonl = Files.writeString(source.resolve("m.jsonl"), "not json\n")
+        val (bad, _) = importJsonlReport(config, jsonl, "", review = false, dryRun = true)
+        assertTrue(bad.any { it.trim() == "line 1: not valid JSON" }, bad.joinToString("\n"))
+    }
+
+    @Test
+    fun `dry run of a missing vault`() {
+        val out = Files.createTempDirectory("svod-cli-dry-missing-")
+        val vault = out.resolve("no-such-vault")
+        val config = SvodConfig(vaultPath = vault.toString())
+        for ((name, run) in dryRuns(config, dryRunSources())) {
+            if (name in setOf("import-mem0", "import-chat-memory", "import-jsonl")) {
+                val e = assertFailsWith<IllegalArgumentException>(name) { run() }
+                assertTrue("vault not found" in (e.message ?: ""), e.message)
+            } else {
+                val (lines, code) = run()
+                assertEquals(0, code, name)
+                assertTrue(lines.any { "the import would create it" in it }, "$name: $lines")
+            }
+            assertFalse(Files.exists(vault), name)
+        }
+    }
+
+    @Test
+    fun `folder import arguments refuse unknown options and extra arguments`() {
+        assertEquals(listOf("c", "d"), parseFolderImportArgs(listOf("c", "d")))
+        assertEquals(listOf("c", "d", "into"), parseFolderImportArgs(listOf("c", "d", "into")))
+        assertEquals(listOf("c", "-home/x"), parseFolderImportArgs(listOf("c", "-home/x")))
+        assertNull(parseFolderImportArgs(listOf("c", "d", "--dry-rnu")))
+        assertNull(parseFolderImportArgs(listOf("c", "d", "--review")))
+        assertNull(parseFolderImportArgs(listOf("c", "d", "e", "f")))
+        assertNull(parseFolderImportArgs(listOf("c")))
+    }
+
+    @Test
+    fun `--dry-run is accepted in any position and a mistyped option is a usage error`() {
+        val dir = Files.createTempDirectory("svod-cli-dry-args-")
+        val config = startConfig(dir)
+        val s = dryRunSources()
+        val folder = s.folder.toString()
+        val calls = listOf(
+            listOf("import", "--dry-run", config, folder),
+            listOf("import-basic-memory", config, "--dry-run", folder),
+            listOf("import-notion", config, folder, "--dry-run"),
+            listOf("import-claude-memory", "--dry-run", config, folder),
+        )
+        for (call in calls) {
+            val (code, out, err) = runCli(dir, *call.toTypedArray())
+            assertEquals(0, code, "$call $out $err")
+            assertTrue(out.startsWith("dry run: "), "$call $out")
+        }
+        assertFalse(Files.exists(dir.resolve("vault")))
+        SvodEngine.open(dir.resolve("vault"), CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { }
+        val others = listOf(
+            listOf("import-mem0", "--dry-run", config, s.mem0.toString()),
+            listOf("import-chat-memory", config, s.chat.toString(), "--from", "--dry-run", "claude"),
+            listOf("import-jsonl", config, s.jsonl.toString(), "--dry-run"),
+        )
+        for (call in others) {
+            val (code, out, err) = runCli(dir, *call.toTypedArray())
+            assertEquals(0, code, "$call $out $err")
+            assertTrue(out.startsWith("dry run: "), "$call $out")
+        }
+        for (bad in listOf(
+            listOf("import", config, folder, "--dry-rnu"),
+            listOf("import-basic-memory", config, folder, "--review"),
+            listOf("import-notion", config, folder, "into", "extra"),
+        )) {
+            val (code, out, err) = runCli(dir, *bad.toTypedArray())
+            assertEquals(2, code, "$bad $out $err")
+            assertTrue(err.lines().single { it.isNotBlank() }.startsWith("usage: svod-engine ${bad[0]} "), err)
+        }
+        assertFalse(Files.exists(dir.resolve("vault/--dry-rnu")))
+    }
+
+    @Test
+    fun `usage lists --dry-run on all seven import lines`() {
+        val lines = usageText().lines().map { it.trim() }.filter { it.startsWith("svod-engine import") }
+        assertEquals(7, lines.size, lines.joinToString("\n"))
+        assertTrue(lines.all { it.endsWith(" [--dry-run]") }, lines.joinToString("\n"))
     }
 
     @Test

@@ -61,6 +61,8 @@ With the engine stopped (the vault lock is exclusive), use the CLI:
 svod-engine import-mem0 /path/to/config.json /path/to/mem0-export.json [into] [--review]
 ```
 
+- To preview first, run `svod-engine import-mem0 /path/to/config.json /path/to/mem0-export.json --dry-run`.
+  It writes nothing, works with the engine running and shows what would be imported and skipped.
 - The notes go into the config's default vault.
 - `into` is the folder in your vault the notes land in. The default is `mem0`.
 - Add `--review` to mark every imported memory for review (see below). Only the CLI has it.
