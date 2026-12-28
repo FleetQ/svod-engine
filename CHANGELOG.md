@@ -12,6 +12,8 @@ independently of the engine; each entry notes the contract version it ships.
   it as optional `reviewCauses` (contract 0.48.0) and the web viewer shows it in plain words. Approve and decline remove
   it. Notes that already wait get no cause. The `--review` imports record `import`, so re-running a `--review` import
   made by an older engine reports those notes as skipped instead of unchanged.
+- The web viewer lists an open note's relations, the notes that name it, its links and its backlinks under the text, and
+  a click opens the linked note. The App API contract is unchanged by this.
 
 ## v1.41.0 — 2026-12-28 (App API contract 0.47.0, additive)
 

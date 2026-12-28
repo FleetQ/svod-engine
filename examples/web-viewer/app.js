@@ -600,6 +600,9 @@
     $("noteContent").setAttribute("aria-busy", "true");
     const history = $("noteHistory");
     history.innerHTML = "";
+    $("noteLinks").textContent = "";
+    $("noteLinks").hidden = true;
+    loadNoteLinks(path, seq); // not awaited: slow or failed links must not hold back the note
     try {
       const [fr, hr] = await Promise.all([
         api(`${base}/api/v1/file?path=${p}`),
@@ -639,6 +642,80 @@
     } finally {
       if (seq === noteSeq) $("noteContent").removeAttribute("aria-busy");
     }
+  }
+
+  async function loadNoteLinks(path, seq) {
+    try {
+      const r = await api(`${base}/api/v1/file/links?path=${encodeURIComponent(path)}`);
+      if (seq !== noteSeq) return;
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      if (seq !== noteSeq) return;
+      renderNoteLinks(path, j);
+    } catch (err) {
+      if (seq !== noteSeq) return;
+      console.error("note links failed", err);
+      const box = $("noteLinks");
+      box.textContent = "Could not load linked notes. ";
+      box.append(retryButton(() => loadNoteLinks(path, seq)));
+      box.hidden = false;
+    }
+  }
+
+  // DOM calls and textContent only: link targets and field names are note text, which is untrusted.
+  function renderNoteLinks(path, j) {
+    // A link is the note it resolves to, or else its target without the #heading.
+    const keyOf = ({ target, resolved }) => resolved || target.split("#")[0];
+    const elsewhere = (link) => !link.target.startsWith("#") && keyOf(link) !== path;
+    const once = (items, idOf) => [...new Map(items.map((item) => [idOf(item), item])).values()];
+    const relations = once((j.relations || []).filter(elsewhere), (l) => JSON.stringify([l.relation, keyOf(l)]));
+    const namedBy = once((j.relatedFrom || []).filter((f) => f.path !== path), (f) => JSON.stringify([f.relation, f.path]));
+    const related = new Set(relations.map(keyOf));
+    const outlinks = once((j.outlinks || []).filter((l) => elsewhere(l) && !related.has(keyOf(l))), keyOf);
+    const namers = new Set(namedBy.map((f) => f.path));
+    const backlinks = [...new Set(j.backlinks || [])].filter((p) => p !== path && !namers.has(p));
+    const otherVaults = [...new Set(j.crossVaultBacklinks || [])];
+
+    const toTarget = (l) => (l.resolved ? { note: l.resolved } : { text: l.target, missing: true });
+    const groups = [
+      ["Relations", relations.map((l) => ({ badge: l.relation, ...toTarget(l) }))],
+      ["Named by", namedBy.map((f) => ({ badge: f.relation, note: f.path }))],
+      ["Links to", outlinks.map(toTarget)],
+      // Another vault's note is text only: opening it would need a vault switch.
+      ["Linked from", [...backlinks.map((p) => ({ note: p })), ...otherVaults.map((id) => ({ text: id }))]],
+    ];
+
+    const LIMIT = 50;
+    const el = (tag, text, className = "") => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = className;
+      return node;
+    };
+    const box = $("noteLinks");
+    box.textContent = "";
+    for (const [title, rows] of groups) {
+      if (!rows.length) continue;
+      const list = document.createElement("ul");
+      for (const row of rows.slice(0, LIMIT)) {
+        const li = document.createElement("li");
+        if (row.badge) li.append(el("span", row.badge, "badge"), " ");
+        li.append(row.note ? linkButton(row.note, () => openLinkedNote(row.note)) : row.text);
+        if (row.missing) li.append(" ", el("span", "not found in this vault", "muted"));
+        list.append(li);
+      }
+      if (rows.length > LIMIT) list.append(el("li", `and ${rows.length - LIMIT} more`, "muted"));
+      box.append(el("h3", title), list);
+    }
+    box.hidden = !box.childElementCount;
+  }
+
+  // No source row, so "Back to results" still returns to where the reader started. openNote removes
+  // the clicked button, so focus moves to the note's heading.
+  function openLinkedNote(path) {
+    document.querySelectorAll(".result.active").forEach((x) => x.classList.remove("active"));
+    openNote(path);
+    $("noteHeading").focus({ preventScroll: true });
   }
 
   // ── memory review ─────────────────────────────────────────────────────
@@ -2582,6 +2659,8 @@
     $("noteContent").setAttribute("aria-label", "Note content");
     $("noteContent").removeAttribute("aria-busy");
     $("noteHistory").innerHTML = "";
+    $("noteLinks").textContent = "";
+    $("noteLinks").hidden = true;
     $("diff").innerHTML = diffPlaceholder;
     $("diff").setAttribute("aria-label", "Diff");
     $("diff").removeAttribute("aria-busy");
