@@ -450,6 +450,11 @@ The engine makes no outbound connections except these:
   engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
   in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)
   ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)).
+- **Review command.** `svod-engine review` (run by a person in a terminal) does not run an engine: it reads the
+  review queue and notes from a running engine's App API and sends approve and decline decisions to it, with the
+  key from `SVOD_API_KEY` when that is set. The address comes from the config, or from `--url`. It refuses plain
+  `http://` to a host that is not loopback and does not follow redirects
+  ([`ReviewCli.kt`](../engine/src/main/kotlin/dev/svod/engine/ReviewCli.kt)).
 - **Endpoint checks.** `SvodConfig.validate()` does not restrict the embedder, reranker, summary
   or extraction endpoints to loopback, and it does not require HTTPS for them. Ollama endpoints
   are plain `http://` by default, so pointing one at another host sends note text unencrypted
