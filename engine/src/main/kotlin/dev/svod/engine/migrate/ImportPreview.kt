@@ -6,9 +6,11 @@ import dev.svod.engine.core.BatchResult
 import dev.svod.engine.core.BatchWriter
 import dev.svod.engine.core.VaultPath
 import dev.svod.engine.security.SecretScanner
+import java.io.IOException
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.security.MessageDigest
 
@@ -60,8 +62,7 @@ class ImportPreview(private val root: Path, private val secretScanning: Boolean)
             }
             val target = vp.resolveAgainst(root)
             val hash = digest(incoming)
-            val current = planned[vp.value]
-                ?: if (Files.isRegularFile(target)) digest(Files.readAllBytes(target)) else null
+            val current = planned[vp.value] ?: liveBytes(vp, target)?.let(::digest)
             if (current == hash) { unchanged.add(vp.value); continue }
             if (current != null) {
                 differing.add(vp.value)
@@ -84,8 +85,27 @@ class ImportPreview(private val root: Path, private val secretScanning: Boolean)
     private fun digest(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    /** The real import fails when the target is a folder or one of its parents is a file. */
+    /**
+     * The vault file at [target], or null when there is none. No lock is held, so a running engine can remove the
+     * file between the check and the read; a file this user cannot read is a one-line error, not a stack trace.
+     */
+    private fun liveBytes(vp: VaultPath, target: Path): ByteArray? {
+        if (!Files.isRegularFile(target)) return null
+        return try {
+            Files.readAllBytes(target)
+        } catch (_: NoSuchFileException) {
+            null
+        } catch (e: IOException) {
+            throw IllegalArgumentException("cannot read ${vp.value} in the vault $root (${e.javaClass.simpleName})", e)
+        }
+    }
+
+    /**
+     * The real import fails when the vault itself or a parent of the target is a file, or the target is a folder. A
+     * target this user cannot look up is refused too: it may exist, so "would be imported" would be a guess.
+     */
     private fun requireWritable(vp: VaultPath, target: Path) {
+        require(!Files.exists(root) || Files.isDirectory(root)) { "the vault $root is not a folder" }
         require(vp.value !in plannedDirs && !Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
             "cannot write ${vp.value}: it is a folder"
         }
@@ -101,6 +121,10 @@ class ImportPreview(private val root: Path, private val secretScanning: Boolean)
                 "cannot write ${vp.value}: ${base.relativize(parent)} is a file"
             }
             parent = parent.parent
+        }
+        // Both are false when the lookup itself fails (permission denied, name too long).
+        require(Files.exists(target, LinkOption.NOFOLLOW_LINKS) || Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) {
+            "cannot look up ${vp.value} in the vault $root"
         }
     }
 }

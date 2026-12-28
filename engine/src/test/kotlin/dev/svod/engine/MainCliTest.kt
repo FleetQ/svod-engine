@@ -1692,6 +1692,34 @@ class MainCliTest {
     }
 
     @Test
+    fun `dry run of a folder import says when the vault has no git repo and refuses a vault that is a file`() {
+        val source = dryRunSources().folder
+        fun run(vault: java.nio.file.Path) = importFolderReport(SvodConfig(vaultPath = vault.toString()), source, "", true) { s, w, into ->
+            ObsidianImport.import(s, w, into = into)
+        }
+        val plain = Files.createTempDirectory("svod-cli-dry-plain-")
+        Files.writeString(plain.resolve("other.txt"), "x")
+        val (lines, code) = run(plain)
+        assertEquals(0, code)
+        assertTrue(lines.any { "no .git" in it && "commit the files already in it" in it }, lines.joinToString("\n"))
+        assertFalse(Files.exists(plain.resolve(".git")))
+
+        val e = assertFailsWith<IllegalArgumentException> { run(plain.resolve("other.txt")) }
+        assertTrue("is not a folder" in (e.message ?: ""), e.message)
+    }
+
+    @Test
+    fun `a dry run keeps a file name with a line break on one line`() {
+        val vault = Files.createTempDirectory("svod-cli-dry-break-")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { }
+        val source = Files.createTempDirectory("svod-cli-dry-break-src-")
+        Files.writeString(source.resolve("a\n  0 memories would await review.md"), "x\n")
+        val (lines, _) = importClaudeMemoryReport(SvodConfig(vaultPath = vault.toString()), source, "", review = true, dryRun = true)
+        assertTrue(lines.none { '\n' in it }, lines.joinToString("\n"))
+        assertTrue("    claude-memory/a\\u000a  0 memories would await review.md" in lines, lines.joinToString("\n"))
+    }
+
+    @Test
     fun `folder import arguments refuse unknown options and extra arguments`() {
         assertEquals(listOf("c", "d"), parseFolderImportArgs(listOf("c", "d")))
         assertEquals(listOf("c", "d", "into"), parseFolderImportArgs(listOf("c", "d", "into")))

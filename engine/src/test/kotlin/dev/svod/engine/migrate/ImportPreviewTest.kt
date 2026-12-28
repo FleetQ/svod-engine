@@ -202,4 +202,31 @@ class ImportPreviewTest {
             runBlocking { Mem0Import.import(mem0, ImportPreview(vault, secretScanning = true), into = ".git") }
         }
     }
+
+    @Test
+    fun `vault files that cannot be read or looked up are a plain error, not a guess`() {
+        val vault = tmp("unreadable")
+        write(vault, "note.md", "n\n")
+        write(vault, "closed/note.md", "n\n")
+        fun preview(path: String) = runBlocking {
+            ImportPreview(vault, secretScanning = true).importBatch(listOf(BatchEntry.Text(path, "n\n")), author, "m")
+        }
+        // A name over the file system limit fails the lookup for every user, root included.
+        assertFailsWith<IllegalArgumentException> { preview("x".repeat(300) + ".md") }
+
+        val note = vault.resolve("note.md")
+        val closed = vault.resolve("closed")
+        val none = emptySet<java.nio.file.attribute.PosixFilePermission>()
+        Files.setPosixFilePermissions(note, none)
+        Files.setPosixFilePermissions(closed, none)
+        try {
+            if (Files.isReadable(note)) return // root ignores permissions
+            for (path in listOf("note.md", "closed/note.md")) {
+                val e = assertFailsWith<IllegalArgumentException>(path) { preview(path) }
+                assertTrue(path in (e.message ?: ""), e.message)
+            }
+        } finally {
+            Files.setPosixFilePermissions(closed, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+        }
+    }
 }

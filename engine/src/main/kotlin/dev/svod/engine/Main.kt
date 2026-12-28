@@ -2108,7 +2108,11 @@ private fun dryRunReport(
     }
     val lineNote = "line numbers refer to the note as it would be written"
     add("dry run: ${r.imported.size} would be imported, ${r.unchanged.size} unchanged, ${r.skipped.size} skipped (nothing was written)")
-    if (!Files.exists(vault)) add("  the vault folder $vault does not exist; the import would create it")
+    if (!Files.exists(vault)) {
+        add("  the vault folder $vault does not exist; the import would create it")
+    } else if (!Files.exists(vault.resolve(".git"))) {
+        add("  the folder $vault is not a vault yet (no .git); the import would make it one and commit the files already in it")
+    }
     if (r.imported.isNotEmpty()) {
         add("  would import:")
         r.imported.take(DRY_RUN_LIST).forEach { add("    $it") }
@@ -2134,4 +2138,4 @@ private fun dryRunReport(
     // Only Markdown notes reach the review queue.
     val queued = r.imported.count { it.endsWith(".md") }
     if (review && queued > 0) add("  $queued memories would await review")
-}
+}.map(::onOneLine)
