@@ -32,6 +32,7 @@ If you want a fully hosted service with zero ops, Svod is not it: it is self-hos
 | Looking at small git/Markdown memory projects | [Svod vs saga, memgit, DiffMem, zircote/mnemonic, Krimto and OpenContext](compare-small-git-memory.md) |
 | Wanting git-audited shared memory, one commit per change | [Svod vs Medha](compare-medha.md) |
 | Wanting git-first memory where writes are reviewable commits | [Svod vs Hypermnesic](compare-hypermnesic.md) |
+| Choosing between a notes app and an agent memory | [Svod vs Tolaria](compare-tolaria.md) |
 | Wanting correctable, git-versioned Markdown memory | [Svod vs Palinode](compare-palinode.md) |
 | Sharing one vault between several agents or people | [Svod vs Engram](compare-engram.md) |
 | Weighing git-backed agent memory | [Svod vs Letta Context Repositories](compare-letta.md) |

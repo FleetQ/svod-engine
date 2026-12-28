@@ -7,6 +7,7 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]` prints, per proposing agent, how many memories are approved, declined and waiting, and the declined paths; read-only, works with the engine running.
 - `graph_query` and `GET /api/v1/file/links` say how two notes are related (contract 0.47.0). `relations` lists the
   frontmatter fields of the note that name another: `contradicts`, `supersedes`, `superseded_by`, and any other field that
   holds a `[[link]]`, such as `blocked_by: "[[note]]"`. `relatedFrom` lists the notes whose fields name this one. A
@@ -43,6 +44,7 @@ independently of the engine; each entry notes the contract version it ships.
   `#review=<path>` link that opens its row in the web viewer. It is absent when no viewer is served, the bind
   address is a wildcard, `publicMcpUrl` is set, or the memory is not in the default vault. The App API contract is
   unchanged by this.
+- New comparison page: [Svod vs Tolaria](docs/compare-tolaria.md).
 
 ### Changed
 
@@ -52,6 +54,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Fixed
 
+- The web viewer's review, conflicts and trash panes keep keyboard focus after an action or a list reload, moving to
+  the next row when the row is gone. This includes the "Recently decided" list; when the engine refuses the API key,
+  focus moves to that pane's "Enter API key" button.
 - Moving a note now also updates `contradicts`, `supersedes` and `superseded_by` when they name it by plain path. Before,
   only `[[links]]` followed the note, so `lint` reported a missing target, and approving a new procedure version left the
   old one active if it had been moved while the new one waited.

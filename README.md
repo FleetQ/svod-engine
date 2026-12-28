@@ -908,6 +908,8 @@ Buying on governance (access policies, audit receipts, tenant isolation)? See [S
 
 Want correctable, git-versioned Markdown memory with diff/blame/rollback? See [Svod vs Palinode](docs/compare-palinode.md).
 
+Looking at a Markdown and git notes app with an MCP server? See [Svod vs Tolaria](docs/compare-tolaria.md).
+
 Sharing one memory vault between several agents or people? See [Svod vs Engram](docs/compare-engram.md).
 
 Want git-audited shared memory with one commit per change? See [Svod vs Medha](docs/compare-medha.md).
