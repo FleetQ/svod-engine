@@ -72,6 +72,60 @@
     });
   }
 
+  // The attributes that tell a row's controls apart.
+  const ROW_CONTROLS = ["data-action", "data-review-edit", "data-review-toggle", "data-review-select",
+    "data-review-reason", "data-edit-action", "data-conflict-action", "data-trash-action", "data-merge-side"];
+
+  // Where focus is in a list's rows, taken before an action or a redraw removes it. Paths are untrusted
+  // text, so they are compared through dataset.path and never put into a selector.
+  function rowFocus(list) {
+    const focused = document.activeElement;
+    const li = focused && focused.closest("li[data-path]");
+    if (!li || !list.contains(li)) return null;
+    const rows = [...list.querySelectorAll("li[data-path]")];
+    const at = rows.indexOf(li);
+    const attribute = ROW_CONTROLS.find((a) => focused.hasAttribute(a));
+    const value = attribute && focused.getAttribute(attribute);
+    return {
+      path: li.dataset.path,
+      done: li.classList.contains("done"),
+      selector: attribute ? (value ? `[${attribute}="${value}"]` : `[${attribute}]`) : null,
+      top: focused.scrollTop,
+      after: rows.slice(at + 1).map((r) => r.dataset.path),
+      before: rows.slice(0, at).reverse().map((r) => r.dataset.path),
+    };
+  }
+
+  // Puts lost focus back. Another row gets it on the row itself, never on a button, so a repeated
+  // Enter cannot decide the next item.
+  function settleFocus(list, mark, refresh) {
+    if (!mark) return;
+    const focused = document.activeElement;
+    // Focus that someone has moved elsewhere stays there. Browsers differ on a disabled button.
+    if (focused && focused !== document.body && !focused.disabled) return;
+    const rows = [...list.querySelectorAll("li[data-path]")];
+    const rowFor = (path) => rows.find((li) => li.dataset.path === path);
+    let row = rowFor(mark.path);
+    // A row just decided has moved to the end of the list: it counts as gone.
+    const same = row && (mark.done || !row.classList.contains("done")) ? row : null;
+    if (same) {
+      const control = mark.selector && same.querySelector(mark.selector);
+      if (control && !control.disabled) {
+        control.focus({ preventScroll: true });
+        control.scrollTop = mark.top;
+        return;
+      }
+    } else {
+      row = [...mark.after, ...mark.before].map(rowFor).find((r) => r && !r.classList.contains("done"));
+    }
+    if (!row) {
+      (list.querySelector(".empty button") || refresh).focus({ preventScroll: true });
+      return;
+    }
+    if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+    row.focus({ preventScroll: true });
+  }
+
   // Must match style.css's stacking breakpoint (@media (max-width: 1100px)).
   const oneColumn = window.matchMedia("(max-width: 1100px)");
 
@@ -797,6 +851,7 @@
       li.className = "empty";
       li.textContent = "Nothing is waiting for review.";
       reviewList.append(li);
+      settleFocus(reviewList, view.mark, $("reviewRefresh"));
       return;
     }
     for (const it of items) reviewList.append(reviewRow(it, null));
@@ -1211,7 +1266,8 @@
 
   // What a redraw of the list would lose: scroll positions and the focused control in the open row.
   function reviewView() {
-    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null, pick: null, reason: null };
+    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null, pick: null, reason: null,
+      mark: rowFocus(reviewList) };
     const focused = document.activeElement;
     if (focused && reviewList.contains(focused) && focused.matches("[data-review-reason]")) {
       view.reason = { path: focused.closest(".review-item").dataset.path, start: focused.selectionStart, end: focused.selectionEnd };
@@ -1268,6 +1324,7 @@
       reason.setSelectionRange(view.reason.start, view.reason.end);
     }
     reviewList.scrollTop = view.top;
+    settleFocus(reviewList, view.mark, $("reviewRefresh"));
   }
 
   async function postReview(path, action, revision, reason) {
@@ -1414,6 +1471,7 @@
   async function act(path, action, revision, item, reason) {
     const row = reviewRowFor(path);
     const buttons = row ? row.querySelectorAll(".review-actions button") : [];
+    const mark = rowFocus(reviewList);
     buttons.forEach((b) => { b.disabled = true; });
     reviewBusy.add(path);
     if (row) syncReviewButtons(row); // locks an open editor: text typed now would be lost
@@ -1468,6 +1526,7 @@
     // A failed list reload redraws nothing: unlock the editor here.
     const drawn = reviewRowFor(path);
     if (drawn) syncReviewButtons(drawn);
+    settleFocus(reviewList, mark, $("reviewRefresh"));
     return ok;
   }
 
@@ -1496,6 +1555,7 @@
       if (row) syncReviewButtons(row);
     };
     const engine = base, vault = vaultId;
+    const mark = rowFocus(reviewList); // closing the editor removes the pressed button before act() looks
     reviewBusy.add(path);
     sync();
     reviewMsg.textContent = `saving ${path}…`;
@@ -1526,6 +1586,7 @@
       await loadReview();
       if (base !== engine || vaultId !== vault) return;
       sync();
+      settleFocus(reviewList, mark, $("reviewRefresh"));
       reviewMsg.textContent = failure;
       return;
     }
@@ -1536,6 +1597,7 @@
     if (openReview === path) closeReviewRow();
     const approved = await act(path, "approve", saved, item, reviewReasons.get(path));
     if (base !== engine || vaultId !== vault) return;
+    settleFocus(reviewList, mark, $("reviewRefresh"));
     if (!approved) {
       reviewMsg.textContent = "Your correction is saved but not approved: " + reviewMsg.textContent;
     }
@@ -1683,12 +1745,14 @@
 
     $("conflictCount").textContent = items.length ? `${items.length} open` : "";
     conflictList.removeAttribute("aria-busy");
+    const mark = rowFocus(conflictList);
     conflictList.innerHTML = "";
     if (!items.length) {
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "No open sync conflicts.";
       conflictList.append(li);
+      settleFocus(conflictList, mark, $("conflictRefresh"));
       return;
     }
     for (const c of items) conflictList.append(conflictRow(c));
@@ -1700,6 +1764,7 @@
       edit.setSelectionRange(caret.start, caret.end);
       edit.scrollTop = caret.top;
     }
+    settleFocus(conflictList, mark, $("conflictRefresh"));
   }
 
   // Binary files cannot take the incoming version as is (the server answers 422 unsupported).
@@ -1755,6 +1820,7 @@
       const pre = document.createElement("pre");
       // Focusable and named so keyboard users can scroll it; setAttribute keeps the path as plain text.
       pre.tabIndex = 0;
+      pre.dataset.mergeSide = side;
       pre.setAttribute("role", "region");
       pre.setAttribute("aria-label", `${side} for ${c.path}`);
       // textContent only: a conflict's text is untrusted note content.
@@ -1795,7 +1861,7 @@
     li.append(detail);
   }
 
-  async function resolveConflict(path, resolution, content, ack) {
+  async function resolveConflict(path, resolution, content, ack, mark = rowFocus(conflictList)) {
     const row = [...conflictList.querySelectorAll(".conflict-item")].find((li) => li.dataset.path === path);
     (row ? row.querySelectorAll("button") : []).forEach((b) => { b.disabled = true; });
     conflictBusy.add(path); // a reload mid-request redraws the row: keep its buttons disabled
@@ -1826,7 +1892,7 @@
         conflictMsg.textContent = msg;
         if (j && j.error === "secrets_detected" && !ack &&
             window.confirm(msg + "\n\nTake the incoming version anyway? The override is recorded in the audit log.")) {
-          return resolveConflict(path, resolution, content, true);
+          return resolveConflict(path, resolution, content, true, mark);
         }
       } else if (r.status === 409) {
         conflictMsg.textContent = `${path} changed since you loaded it, reloaded`;
@@ -1846,6 +1912,7 @@
     }
     conflictBusy.delete(path);
     await loadConflicts();
+    if (base === engine && vaultId === vault) settleFocus(conflictList, mark, $("conflictRefresh"));
   }
 
   conflictList.addEventListener("click", (ev) => {
@@ -1920,12 +1987,15 @@
     });
     $("trashCount").textContent = `${items.length} in trash`;
     trashList.removeAttribute("aria-busy");
+    const mark = rowFocus(trashList);
+    const listTop = trashList.scrollTop;
     trashList.innerHTML = "";
     if (!items.length) {
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "Trash is empty. Deleted notes land here and can be restored.";
       trashList.append(li);
+      settleFocus(trashList, mark, $("trashRefresh"));
       return;
     }
     for (const t of items) {
@@ -1943,10 +2013,13 @@
       if (trashBusy.has(t.path)) li.querySelectorAll("button").forEach((b) => { b.disabled = true; });
       trashList.append(li);
     }
+    trashList.scrollTop = listTop;
+    settleFocus(trashList, mark, $("trashRefresh"));
   }
 
   async function restoreTrash(trashPath, to) {
     const row = [...trashList.querySelectorAll(".trash-item")].find((li) => li.dataset.path === trashPath);
+    const mark = rowFocus(trashList);
     (row ? row.querySelectorAll("button") : []).forEach((b) => { b.disabled = true; });
     trashBusy.add(trashPath);
     trashMsg.textContent = `restoring ${to || trashPath}…`;
@@ -1982,6 +2055,7 @@
       trashMsg.textContent = "restore failed: " + err;
     }
     await loadTrash();
+    if (base === engine && vaultId === vault) settleFocus(trashList, mark, $("trashRefresh"));
   }
 
   trashList.addEventListener("click", (ev) => {
