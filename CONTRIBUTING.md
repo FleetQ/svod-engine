@@ -14,6 +14,9 @@ Run the full test suite from the repository root:
 cd engine && JAVA_HOME=$(/usr/libexec/java_home -v 20) ./gradlew test
 ```
 
+On a machine with memory to spare, `./gradlew -Psvod.testForks=3 test` runs the same
+suite in three JVMs, each with a heap of up to 2 GB.
+
 The suite is self-contained. Tests that depend on optional local services
 (ONNX embedding models, a running Ollama instance) auto-skip when the model or
 service is absent, so a clean checkout runs green without extra setup.
