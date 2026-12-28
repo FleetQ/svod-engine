@@ -12,6 +12,8 @@ These front-matter fields decide whether a note is recalled and what lint report
 - `supersedes` / `superseded_by`: a newer note replaces an older one; the replaced note is hidden from recall. Write the new note with `supersedes` through `remember`, or approve a provisional procedure version (approving it revokes the version it supersedes; approving any other provisional note does not, unless `remember` with `mayReplace: false` marked it `supersede_on_approval: true`).
 - `contradicts`: a link to a note that says something incompatible. While both notes are active, lint reports a contradiction.
 
+These fields take a path (`memory/fact/a.md`), the same without `.md`, a file name only one note has, or a `[[link]]`. `move` updates them. Approving a procedure retires the version in `supersedes` only when it is named by its path.
+
 See the "Typed memory + two retrieval paths" item in the [README](../README.md) for what recall hides.
 
 ## Lint findings
@@ -70,6 +72,21 @@ A cron line that mails the text output, using the engine's own config (here `/sr
 ```
 
 The JSON output can be posted to a chat webhook by the same cron line. To run it on a different host, use a `git clone` of the vault remote with the minimal config from [Vault CI](vault-ci.md), and pull that clone before each run or the digest keeps reporting the queue as it was when you cloned. To query a running engine over HTTP instead, use `GET /api/v1/memory/review`.
+
+## Review stats
+
+To see how each agent's proposals fare in review, run `svod-engine review-stats ‹config› --since ‹date› --vault ‹id› --json`; everything after the config is optional. For each proposing agent it counts the memories that are approved, declined and waiting, and lists the paths of the declined ones. It prints only counts and paths, never note text or review reasons. It never writes and takes no vault lock, so it works with the engine running or stopped, and it reads the last committed state. The since date applies to decisions (approved and declined, by their `reviewed_at`); waiting is always the whole queue. Without a vault id it reads the config's default vault. Without the JSON flag it prints text.
+
+What the numbers do not tell:
+
+- Only the latest decision on each note is known: a declined note that was reopened and approved counts as approved.
+- A reviewed note later revoked by hand counts as declined.
+- A note that another memory replaced counts as what it was before that. If it was moved after it was replaced, that is not known and it counts as approved.
+- Deleted notes and notes whose frontmatter cannot be parsed are not counted.
+- The proposing agent is the one with the last commit to the note before the decision (for a waiting note, the last one at all). An agent that edited or moved the note, or moved a note it links to, takes it over from the agent that wrote it.
+- An agent not bound to a person is recognised by its email in the config the command reads. Once it is removed from that config, its notes count under `(no agent)`.
+- The counts need the full git history: on a shallow clone the command exits 2.
+- The proposing agent is found by comparing commit times with `reviewed_at`, so host clocks that disagree can move a note to `(no agent)`.
 
 ## What lint does not do
 

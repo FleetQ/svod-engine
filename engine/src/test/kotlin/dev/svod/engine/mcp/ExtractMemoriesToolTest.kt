@@ -41,6 +41,7 @@ class ExtractMemoriesToolTest {
 
     private class Fixture(
         val extractor: MemoryExtractor, maxTranscriptChars: Int = 20_000, selfContainmentCheck: Boolean = false,
+        viewer: String? = null,
     ) : AutoCloseable {
         val root: Path = Files.createTempDirectory("svod-extract-")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -51,6 +52,7 @@ class ExtractMemoriesToolTest {
             engine, index, AuditLog(root.resolve(".svod").resolve("audit").resolve("audit.log")), RateLimiter.default(),
             requireReview = false, extractor = extractor, maxTranscriptChars = maxTranscriptChars,
             selfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner(selfContainmentCheck),
+            reviewViewerUrl = { viewer },
         )
 
         init { engine.onCommit { index.onCommit(it) } }
@@ -93,6 +95,25 @@ class ExtractMemoriesToolTest {
             fx.index.waitIdle()
             val hits = fx.index.search(SearchQuery("Tuesdays")).hits
             assertTrue(hits.none { it.path.startsWith("memory/") }, hits.toString())
+        }
+    }
+
+    @Test
+    fun `each written entry has its own reviewUrl only when a viewer is served`(): Unit = runBlocking {
+        val candidates = listOf(
+            ExtractedMemory("Deploys happen on Tuesdays only.", "policy", "deploy"),
+            ExtractedMemory("The user prefers short answers.", "preference"),
+        )
+        val base = "http://127.0.0.1:7517/"
+        for (viewer in listOf(base, null)) {
+            Fixture(FakeExtractor(candidates), viewer = viewer).use { fx ->
+                val memories = fx.tools.extractMemories(fx.write, transcript, null).data["memories"]!!.jsonArray
+                assertEquals(2, memories.size)
+                for (m in memories.map { it.jsonObject }) {
+                    val expected = viewer?.let { "$it#review=${m["path"]!!.jsonPrimitive.content}" }
+                    assertEquals(expected, m["reviewUrl"]?.jsonPrimitive?.content, m.toString())
+                }
+            }
         }
     }
 

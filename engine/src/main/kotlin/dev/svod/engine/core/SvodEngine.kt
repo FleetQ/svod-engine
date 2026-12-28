@@ -216,6 +216,9 @@ class SvodEngine private constructor(
     /** Every commit since [since] (commit id/ref or ISO instant/date), oldest first, with its base. See [GitRepo.undoWindow]. */
     suspend fun undoWindow(since: String): UndoWindow = actor.submit { git.undoWindow(since) }
 
+    /** Every commit that gave [path] new content, merges included. See [GitRepo.introductions]. */
+    suspend fun introductions(path: String): List<ChangeEntry> = actor.submit { git.introductions(VaultPath.of(path).value) }
+
     /** Raw bytes of [path] at [revision] (history paths, `.trash/` included), or null if absent there. */
     suspend fun bytesAtRevision(path: String, revision: String): ByteArray? =
         actor.submit { git.readAtRevision(VaultPath.ofHistory(path).value, revision) }
@@ -631,21 +634,21 @@ class SvodEngine private constructor(
 
         // Snapshot every note BEFORE moving so backlink detection sees pre-move content/paths.
         val notes = readAllNotesOnActor()
+        // Every new text is ready before the first file moves, so a failure here leaves the vault as it was.
         val rewriter = LinkRewriter(notes.keys)
+        val updates = LinkedHashMap<String, String>()
+        for ((path, content) in notes) {
+            if (path == fromP.value) continue
+            val (updated, changed) = rewriter.rewrite(content, fromP.value, toP.value)
+            if (changed) updates[path] = updated
+        }
 
         Files.createDirectories(to.parent)
         Files.move(from, to, StandardCopyOption.ATOMIC_MOVE)
         cleanupEmptyParents(from.parent)
 
-        val rewritten = ArrayList<String>()
-        for ((path, content) in notes) {
-            if (path == fromP.value) continue
-            val (updated, changed) = rewriter.rewrite(content, fromP.value, toP.value)
-            if (changed) {
-                AtomicFile.write(root.resolve(path), updated.toByteArray(UTF_8), crash)
-                rewritten.add(path)
-            }
-        }
+        for ((path, updated) in updates) AtomicFile.write(root.resolve(path), updated.toByteArray(UTF_8), crash)
+        val rewritten = updates.keys.toList()
 
         val message = if (rewritten.isEmpty()) {
             "move: ${fromP.value} -> ${toP.value}"
@@ -677,7 +680,14 @@ class SvodEngine private constructor(
                 if (text != null) notes[rel] = text
             }
         }
+        // Every new text is ready before the first file moves, so a failure here leaves the vault as it was.
         val rewriter = LinkRewriter(notePaths)
+        val updates = LinkedHashMap<String, String>()
+        for ((path, content) in notes) {
+            if (path == fromP.value) continue
+            val (updated, changed) = rewriter.rewrite(content, fromP.value, toP.value, qualifier = toVault)
+            if (changed) updates[path] = updated
+        }
 
         val trashTarget = uniqueTrashTarget(fromP)
         Files.createDirectories(trashTarget.parent)
@@ -685,15 +695,8 @@ class SvodEngine private constructor(
         cleanupEmptyParents(from.parent)
         val trashRel = root.relativize(trashTarget).toString().replace('\\', '/')
 
-        val rewritten = ArrayList<String>()
-        for ((path, content) in notes) {
-            if (path == fromP.value) continue
-            val (updated, changed) = rewriter.rewrite(content, fromP.value, toP.value, qualifier = toVault)
-            if (changed) {
-                AtomicFile.write(root.resolve(path), updated.toByteArray(UTF_8), crash)
-                rewritten.add(path)
-            }
-        }
+        for ((path, updated) in updates) AtomicFile.write(root.resolve(path), updated.toByteArray(UTF_8), crash)
+        val rewritten = updates.keys.toList()
         val suffix = if (rewritten.isEmpty()) "" else " (+${rewritten.size} backlinks)"
         val message = "move-out: ${fromP.value} -> $toVault:${toP.value} (trash: $trashRel)$suffix"
         val commit = git.commitPaths(listOf(fromP.value, trashRel) + rewritten, message, author) ?: git.headId()!!

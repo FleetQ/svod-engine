@@ -118,6 +118,8 @@ class SvodNode private constructor(
                 // Built once; constructing it does no network I/O, so a stopped model cannot affect startup.
                 val extractionConfig = config.toMemoryExtractorConfig()
                 val extractor = dev.svod.engine.memory.MemoryExtractors.create(extractionConfig)
+                // Set once the App API has bound its port, which may be 0 in the config.
+                val reviewViewer = java.util.concurrent.atomic.AtomicReference<String?>(null)
                 fun toolsFor(vc: VaultContext): SvodTools {
                     val audit = AuditLog(vc.engine.root.resolve(".svod").resolve("audit").resolve("audit.log"))
                     return SvodTools(
@@ -128,6 +130,9 @@ class SvodNode private constructor(
                         contentRuleScanner = dev.svod.engine.security.ContentRuleScanner.from(config.contentRules),
                         selfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner(config.memory.selfContainmentCheck),
                         protectReviewed = config.memory.protectReviewed,
+                        // A review link names no vault: it is for the default one, which the viewer opens first.
+                        reviewViewerUrl = { if (vc.id == defaultId) reviewViewer.get() else null },
+                        agentEmails = dev.svod.engine.agentEmails(config),
                     )
                 }
                 for (vc in vaults.contexts()) toolsByVault[vc.id] = toolsFor(vc)
@@ -330,6 +335,7 @@ class SvodNode private constructor(
                     syncEngineOf = { vc -> (vc as? VaultContext)?.syncEngine?.takeIf { backup.isSynced(vc.id) } },
                     mcpLiveSessions = mcpServer::liveSessions,
                 ).start(config.appApiPort)
+                reviewViewer.set(ConfigInit.reviewViewerUrl(config, api.port))
 
                 val mcpTls = config.mcpTls?.let { t ->
                     val ks = dev.svod.engine.security.Keystores.load(

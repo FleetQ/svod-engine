@@ -19,6 +19,12 @@ class VaultReader private constructor(private val git: GitRepo, private val head
     /** The latest commit that touched [path], or null when there is none. */
     fun lastCommit(path: String): CommitInfo? = head?.let { git.latestCommitFrom(it, path) }
 
+    /** Every commit that changed [path], renames followed (see [GitRepo.contributors]); empty when there is none. */
+    fun contributors(path: String): List<CommitInfo> = head?.let { git.contributors(path, it) }.orEmpty()
+
+    /** The text of [path] in the tree of [commit], or null when it was not there. */
+    fun textAt(path: String, commit: String): String? = git.readAtRevision(path, commit)?.toString(Charsets.UTF_8)
+
     override fun close() = git.close()
 
     companion object {

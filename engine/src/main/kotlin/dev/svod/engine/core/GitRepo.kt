@@ -332,11 +332,12 @@ class GitRepo private constructor(
      * another one, the log of the old path from that commit's parent is included too. Not `git log --follow`, which
      * also takes a new note for a copy of any similar one. Each commit is read through jgit: [nativeLog] splits
      * fields on a byte a path may hold, which would cut off the `Svod-Agent` trailer. A read error propagates.
+     * The walk begins at the commit [start], or at HEAD when it is null.
      */
-    fun contributors(path: String): List<CommitInfo> {
-        val head = repo.resolve(Constants.HEAD) ?: return emptyList()
+    fun contributors(path: String, start: String? = null): List<CommitInfo> {
+        val head = start ?: headId() ?: return emptyList()
         val out = LinkedHashMap<String, CommitInfo>()
-        val pending = ArrayDeque(listOf(path to head.name))
+        val pending = ArrayDeque(listOf(path to head))
         val seen = pending.toHashSet()
         RevWalk(repo).use { rw ->
             DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { df ->
@@ -730,6 +731,25 @@ class GitRepo private constructor(
             }
         }
         return UndoWindow(head.name, base, out.asReversed().toList())
+    }
+
+    /** Every commit reachable from HEAD in which [path] has content that none of its parents have there, oldest first. */
+    fun introductions(path: String): List<ChangeEntry> {
+        val head = repo.resolve(Constants.HEAD) ?: return emptyList()
+        val out = ArrayList<ChangeEntry>()
+        DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { df ->
+            df.setRepository(repo)
+            df.setDetectRenames(true)
+            RevWalk(repo).use { rw ->
+                fun blob(c: org.eclipse.jgit.revwalk.RevCommit) = TreeWalk.forPath(rw.objectReader, path, c.tree)?.use { it.getObjectId(0) }
+                rw.markStart(rw.parseCommit(head))
+                for (c in rw) {
+                    val here = blob(c) ?: continue
+                    if (c.parents.none { blob(rw.parseCommit(it)) == here }) out += changeEntry(rw, df, c, Int.MAX_VALUE)
+                }
+            }
+        }
+        return out.asReversed()
     }
 
     private fun sinceEpoch(raw: String): Long =

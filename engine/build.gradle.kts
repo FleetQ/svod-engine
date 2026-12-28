@@ -14,7 +14,7 @@ plugins {
 }
 
 group = "dev.svod"
-version = "1.39.2"
+version = "1.40.0"
 
 repositories {
     mavenCentral()
@@ -246,6 +246,8 @@ tasks.processResources {
 tasks.test {
     useJUnitPlatform()
     maxHeapSize = "2g"
+    // Test classes split over this many JVMs, each with a heap of up to 2 GB: ./gradlew -Psvod.testForks=3 test
+    maxParallelForks = (findProperty("svod.testForks") as String?)?.toInt() ?: 1
     testLogging {
         events("passed", "skipped", "failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

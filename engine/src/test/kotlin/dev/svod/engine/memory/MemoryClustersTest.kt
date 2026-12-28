@@ -124,4 +124,15 @@ class MemoryClustersTest {
         }
         assertEquals(1, report.clusters.count { it.members.size == 3 })
     }
+
+    @Test
+    fun `a contradiction counts in every link form, and only when it names a member`() {
+        fun contradicts(value: String): Boolean = find(NoneEmbedder) { fx ->
+            seed(fx, "memory/fact/a.md", "type: fact\nstatus: active", a)
+            seed(fx, "memory/fact/b.md", "type: fact\nstatus: active\ncontradicts: $value", b)
+            seed(fx, "x/c.md", "type: fact\nstatus: active", "Invoices are sent on Mondays by email.")
+        }.clusters.single().contradiction
+        for (v in listOf("\"[[memory/fact/a]]\"", "[[a]]", "a", "[x/c.md, a]")) assertTrue(contradicts(v), v)
+        assertEquals(false, contradicts("c"))
+    }
 }

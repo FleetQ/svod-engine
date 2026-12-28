@@ -77,6 +77,25 @@ class VaultReaderTest {
     }
 
     @Test
+    fun `contributors follows a rename and stays at the commit it was opened on`(): Unit = runBlocking {
+        VaultFixture.create().use { fx ->
+            val engine = fx.open()
+            engine.put("old.md", "a note long enough to be taken as a rename\nwith a second line\n")
+            val first = engine.history("old.md", 1).first()
+            val moved = engine.move("old.md", "new.md", engine.read("old.md")!!.revision, Author("Pat", "pat@example.com"))
+            assertTrue(moved is WriteOutcome.Success, "$moved")
+            VaultReader.open(fx.root).use { reader ->
+                val before = reader.contributors("new.md")
+                assertTrue(before.any { it.commit == first.commit && it.agent == "helper" }, "$before")
+
+                engine.put("new.md", "changed after the reader was opened\n")
+                assertEquals(before, reader.contributors("new.md"))
+                assertEquals(before.size + 1, engine.contributors("new.md").size)
+            }
+        }
+    }
+
+    @Test
     fun `a separator byte in a path does not hide the agent of its commit`(): Unit = runBlocking {
         VaultFixture.create().use { fx ->
             val engine = fx.open()
@@ -132,6 +151,7 @@ class VaultReaderTest {
         VaultReader.open(dir).use { reader ->
             assertTrue(notes(reader).isEmpty())
             assertNull(reader.lastCommit("a.md"))
+            assertTrue(reader.contributors("a.md").isEmpty())
         }
     }
 }

@@ -162,7 +162,8 @@ enforced *before* the engine is touched.
   provisional, superseded or expired memories, and `<private>` spans are removed. An agent sees them
   only if it may call `read` (role, `tools` allowlist, vault grant); a hidden note reads as not found.
 
-- `tree` shows the folder structure with recursive file counts; `grep` finds exact text or a regex
+- `tree` shows the folder structure with recursive file counts, and at the vault root the memory types in use and the
+  vault's `AGENTS.md` when git history shows a person wrote it or moved it in from another vault (an edit on disk has no author); `grep` finds exact text or a regex
   and returns line hits. `grep` obeys recall's visibility: captured sessions never, `messy/` drafts
   only with a `messy/` prefix, `<private>` content never.
 - `recent_changes` is the vault-wide change feed for catching up at session start: commits newest
@@ -204,6 +205,10 @@ enforced *before* the engine is touched.
 - `remember` is the **promotion gate**: it turns an observation into a durable typed memory note —
   dedups by content, sets `status` by type (fact/policy/procedure enter `provisional` under review), and `supersedes` an
   older memory by revoking + linking it — so an agent-written KB doesn't poison its own recall.
+  When the memory waits in the review queue (`provisional`, or `needs-review`), the result also carries
+  `reviewUrl`, a link ending in `#review=<path>` that opens its row in the web viewer's Memory review pane.
+  The field is absent when no viewer is served, the engine binds a wildcard address, `publicMcpUrl` is set,
+  or the memory is not in the default vault.
   Review of agent-written memory is chosen per agent. By default (since 1.30.0) there is none: every
   memory enters `active` at once, an `UNCERTAIN` one with `needs-review: true` so a person can still
   look at it, and a `CONTRADICTION` with its `contradicts:` link to the other side. An agent with
@@ -234,7 +239,8 @@ enforced *before* the engine is touched.
   model (`"memory": { "extractionProvider": "ollama", "extractionModel": … }`, endpoint defaulting to
   the embedder's Ollama endpoint) proposes candidate memories, and each goes through the `remember`
   gate. Its output is **always `provisional`**, whatever `requireReview` says, so it waits in the
-  Memory review queue and stays out of recall until a person approves it. A transcript with secrets
+  Memory review queue and stays out of recall until a person approves it. Each such entry in `memories`
+  has its own `reviewUrl` (`#review=<path>`), absent in the same cases as for `remember`. A transcript with secrets
   is refused before any model sees it. With no provider configured (the default) the tool answers
   "not configured" and writes nothing. Pass `format: "langsmith"` or `format: "braintrust"` to hand
   it a run export (JSON object, array or JSONL) instead of a plain transcript: it is converted to a
@@ -415,7 +421,8 @@ Recall first, then answer:
 - Before answering anything that might rely on earlier knowledge, call `context_pack` with a short
   query and a token budget (e.g. 1500) to pull the relevant notes assembled into one cited block.
   Use `search` (mode=hybrid) when you want raw hits to inspect, or filter-only (tags/pathPrefix) to
-  browse. Use `link` / `graph_query` to follow connections between notes.
+  browse. Use `link` / `graph_query` to follow connections between notes; `graph_query` also
+  names them (`contradicts`, `supersedes` or any frontmatter field that holds a `[[link]]`).
 
 Write durable facts as you learn them:
 - Use `write` to save a note as Markdown. Put it under a clear path (e.g. `projects/<x>/decisions.md`).
@@ -437,7 +444,7 @@ For read-only, reviewed-write and multi-vault variants and where to put them (AG
 ## The UI interface — local App API
 
 Loopback HTTP/JSON, validated against [`contract/openapi.yaml`](contract/openapi.yaml) (the
-versioned single source of truth for every client — currently **0.46.0**):
+versioned single source of truth for every client — currently **0.47.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
@@ -904,6 +911,8 @@ Buying on governance (access policies, audit receipts, tenant isolation)? See [S
 
 Want correctable, git-versioned Markdown memory with diff/blame/rollback? See [Svod vs Palinode](docs/compare-palinode.md).
 
+Looking at a Markdown and git notes app with an MCP server? See [Svod vs Tolaria](docs/compare-tolaria.md).
+
 Sharing one memory vault between several agents or people? See [Svod vs Engram](docs/compare-engram.md).
 
 Want git-audited shared memory with one commit per change? See [Svod vs Medha](docs/compare-medha.md).
@@ -1030,7 +1039,7 @@ person-authored commits) → trash listing/purge → SSRF
 guard for hosted engines (`denyPrivateRemotes`) → admin-only `GET /stats` counters.
 Full suite green;
 CI gates every change; packaged as self-contained app-images **and** GraalVM `native-image` single
-binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.46.0**
+binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.47.0**
 (versioned independently of the engine). See [`docs/adr/`](docs/adr/) (ADR-0001 through 0022) for the decision record.
 
 Deferred (documented, not hidden): encryption built into the engine. Encryption at rest is handled by host volume encryption with a key the customer holds ([ADR-0021](docs/adr/0021-encryption-at-rest.md), [paths to put on the volume](docs/security-overview.md#encryption-at-rest)).

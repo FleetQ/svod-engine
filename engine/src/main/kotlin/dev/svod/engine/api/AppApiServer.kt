@@ -8,6 +8,7 @@ import dev.svod.engine.events.EventBus
 import dev.svod.engine.events.EventTypes
 import dev.svod.engine.events.SvodEvent
 import dev.svod.engine.graph.LinkGraph
+import dev.svod.engine.graph.Relations
 import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.SearchFilters
 import dev.svod.engine.index.SearchMode
@@ -601,6 +602,8 @@ class AppApiServer(
                     backlinks = g.backlinks(path),
                     unresolved = g.unresolved(path),
                     crossVaultBacklinks = cross,
+                    relations = g.relations(path).map { RelationDto(it.relation, it.target, it.resolvedPath) },
+                    relatedFrom = g.relatedFrom(path).map { RelatedFromDto(it.relation, it.path) },
                 ))
             }
 
@@ -1603,12 +1606,16 @@ class AppApiServer(
             for (path in v.engine.list()) {
                 if (!path.endsWith(".md")) continue
                 val fc = v.engine.read(path) ?: continue
-                val updated = qualifiedLink.replace(fc.text) { m ->
+                val relinked = qualifiedLink.replace(fc.text) { m ->
                     val tgtVault = m.groupValues[1].trim()
                     val tgt = m.groupValues[2].trim().removeSuffix(".md")
                     val suffix = m.groupValues[3]
                     if (tgtVault == movedVault && (tgt == fromNorm || tgt.substringAfterLast('/') == fromBase))
                         "[[$toVault:$toRef$suffix]]" else m.value
+                }
+                val updated = Relations.rewritePlain(relinked) {
+                    if (it.removeSuffix(".md") != "$movedVault:$fromNorm") null
+                    else "$toVault:" + if (it.endsWith(".md")) to else to.removeSuffix(".md")
                 }
                 if (updated != fc.text) runCatching { v.engine.write(path, updated, fc.revision, author) }
             }
