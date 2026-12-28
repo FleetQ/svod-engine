@@ -5,8 +5,17 @@ independently of the engine; each entry notes the contract version it ships.
 
 ## Unreleased (App API contract 0.48.0, additive)
 
+### Changed
+
+- `svod-engine import`, `import-basic-memory` and `import-notion` now refuse unknown options and extra arguments with
+  exit code 2, as the other import commands do. Before, a mistyped flag became the `into` folder and started a real
+  import.
+
 ### Added
 
+- All seven import commands take `--dry-run`. It prints what would be imported, what is unchanged, what would be
+  skipped and why, and which notes secret scanning would block. It takes no vault lock and writes nothing to the vault,
+  so it works with the engine running. The App API contract does not change for it.
 - The memory review queue says why each item waits. When the engine holds a note it records the cause in its
   `review_cause` frontmatter line: fixed codes plus rule names, never matched text. `GET /api/v1/memory/review` returns
   it as optional `reviewCauses` (contract 0.48.0) and the web viewer shows it in plain words. Approve and decline remove

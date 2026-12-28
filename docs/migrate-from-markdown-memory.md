@@ -74,6 +74,8 @@ svod-engine import <config.json> <folder> [into]
 
 - The optional last argument is the folder inside your vault the notes land in, for example
   `memory-import/`.
+- To preview first, run `svod-engine import <config.json> <folder> [into] --dry-run`. It writes
+  nothing and works with the engine running.
 - The files are copied as they are, committed to git in batches and indexed for search.
 - Running the import again is safe: a note whose content is unchanged is left alone, and a note
   whose content differs is skipped and never overwritten.
