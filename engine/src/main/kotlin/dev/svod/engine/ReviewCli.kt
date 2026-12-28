@@ -44,6 +44,10 @@ private val REVIEW_OPTIONS = setOf("--vault", "--url", "--revision", "--reason")
 
 /** Throws [IllegalArgumentException] on a usage error. The argument after show, approve or decline is always the path. */
 internal fun parseReviewArgs(argv: List<String>): ReviewArgs {
+    // Without a UTF-8 locale the JVM decodes other letters to U+FFFD, and a --reason would be committed that way.
+    require(argv.none { '\uFFFD' in it }) {
+        "an argument holds characters this locale cannot read; set LC_ALL=C.UTF-8 (or another UTF-8 locale) and run it again"
+    }
     val config = requireNotNull(argv.getOrNull(0)?.takeIf { !it.startsWith("-") }) { REVIEW_USAGE }
     val verb = requireNotNull(argv.getOrNull(1)?.takeIf { it in setOf("list", "show", "approve", "decline") }) { REVIEW_USAGE }
     // In vault form: the review API compares and stores the path as sent, so `/memory/x.md` must not reach it.
@@ -99,7 +103,10 @@ internal fun reviewBaseUrl(config: SvodConfig, url: String?): String {
 /** Characters drawn as nothing or as a blank although Unicode does not class them as format characters. */
 private fun isInvisible(cp: Int): Boolean =
     cp in 0xE0000..0xE0FFF || // tags and variation selectors 17-256, which can spell out hidden text
-        cp in 0xFE00..0xFE0D || cp == 0x034F || cp == 0x115F || cp == 0x1160 || cp == 0x3164 || cp == 0xFFA0
+        cp in 0xFE00..0xFE0D || cp in 0x180B..0x180D || cp == 0x180F || // other variation selectors
+        cp == 0x034F || cp == 0x115F || cp == 0x1160 || cp == 0x3164 || cp == 0xFFA0 ||
+        cp == 0x17B4 || cp == 0x17B5 || cp == 0x2800 || // Khmer inherent vowels, blank Braille cell
+        cp == 0x2065 || cp in 0xFFF0..0xFFF8 // unassigned, but ignored when drawn
 
 /**
  * [s] with control characters, line separators and invisible characters (bidi, zero-width, BOM, tags, variation

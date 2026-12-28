@@ -498,6 +498,15 @@ class MainCliTest {
             val (code, out, err) = runCli(dir, "review", config.toString(), "show", "memory/fact/x.md", env = env)
             assertEquals(0, code, err)
             assertTrue("| Живее в София" in out, out)
+            // This JVM can pass the letters on only when its own locale is UTF-8.
+            if (System.getProperty("sun.jnu.encoding").equals("UTF-8", ignoreCase = true)) {
+                val rev = runBlocking { fx.engine.read("memory/fact/x.md")!!.revision }
+                val (declineCode, _, declineErr) = runCli(dir, "review", config.toString(), "decline", "memory/fact/x.md", "--revision", rev, "--reason", "Остаряло", env = env)
+                val stored = runBlocking { fx.engine.read("memory/fact/x.md")!!.text }
+                // Linux cannot decode the argument in the C locale and refuses; macOS decodes it as UTF-8.
+                if (declineCode == 0) assertTrue("Остаряло" in stored, stored)
+                else assertTrue(declineCode == 2 && "LC_ALL" in declineErr && "review_reason" !in stored, declineErr + stored)
+            }
 
             val broken = dir.resolve("broken.json")
             Files.writeString(broken, """{"agents":[{"token":"sva_do-not-print" "agentId":"bot"}]}""")

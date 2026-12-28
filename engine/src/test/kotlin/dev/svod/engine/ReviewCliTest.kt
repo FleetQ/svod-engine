@@ -314,7 +314,19 @@ class ReviewCliTest {
     @Test
     fun `variation selectors and blank fillers that could carry hidden text are escaped, emoji ones stay`() {
         assertEquals("a\\udb40\\udd00b\\ufe00c\\u3164d\\u034f", printable("a\uDB40\uDD00b\uFE00c\u3164d\u034F"))
+        assertEquals("a\\u180bb\\u180fc\\u17b4d\\u2800e\\ufff0", printable("a\u180Bb\u180Fc\u17B4d\u2800e\uFFF0"))
         assertEquals("❤\uFE0F", printable("❤\uFE0F"))
+    }
+
+    @Test
+    fun `an argument the locale could not decode is refused and sends nothing`() {
+        Stub().use { stub ->
+            val r = review(stub.port, "decline", path, "--revision", "a", "--reason", "\uFFFD\uFFFD")
+            assertEquals(2, r.second, r.text())
+            assertTrue("LC_ALL" in r.text(), r.text())
+            assertEquals(2, review(stub.port, "show", "memory/\uFFFD.md").second)
+            assertEquals(emptyList(), stub.requests.toList())
+        }
     }
 
     @Test
