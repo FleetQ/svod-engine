@@ -7,6 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer has a read-only Similar memories pane: on a button press it lists the groups of near-duplicate active
+  memories from `GET /api/v1/memory/clusters`, marks groups that hold a contradiction, and opens any member's note. It
+  does not merge, delete or review anything. The App API contract is unchanged by this.
 - The memory review queue says why each item waits. When the engine holds a note it records the cause in its
   `review_cause` frontmatter line: fixed codes plus rule names, never matched text. `GET /api/v1/memory/review` returns
   it as optional `reviewCauses` (contract 0.48.0) and the web viewer shows it in plain words. Approve and decline remove

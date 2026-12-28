@@ -111,6 +111,13 @@ class WebViewerTouchTargetsTest {
     }
 
     @Test
+    fun `similar memory rows get a 44px tap target on touch screens`() {
+        val (_, block, end) = touchBlock(css())
+        assertTrue(rule(block, ".similar-member").contains("min-height: 44px"), "a similar memory is at least 44px tall")
+        assertTrue(css().substring(end + 1).isBlank(), "the touch block stays the last rule")
+    }
+
+    @Test
     fun `the vault picker gets a 44px tap target on touch screens`() {
         val (_, block, end) = touchBlock(css())
         val picker = rule(block, ".vault-picker")

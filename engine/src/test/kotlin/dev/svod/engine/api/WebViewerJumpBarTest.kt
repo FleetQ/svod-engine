@@ -68,7 +68,7 @@ class WebViewerJumpBarTest {
     fun `every jump link targets an existing section id`() {
         val html = page("/")
         val hrefs = Regex("href=\"#([a-z]+)\"").findAll(nav(html)).map { it.groupValues[1] }.toList()
-        assertEquals(listOf("search", "activity", "review", "rules", "conflicts", "trash", "audit"), hrefs)
+        assertEquals(listOf("search", "activity", "review", "similar", "rules", "conflicts", "trash", "audit"), hrefs)
         for (id in hrefs) {
             assertTrue(Regex("<section [^>]*id=\"$id\"").containsMatchIn(html), "a <section> has id=\"$id\"")
         }

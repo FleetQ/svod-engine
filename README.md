@@ -224,7 +224,8 @@ enforced *before* the engine is touched.
 - **Subjects.** When `remember` stores a memory under a subject no other memory of its type has, and close ones use
   another subject, it returns them as `similarSubjects` with a `subjectHint`. The agent decides; nothing is merged.
 - **Close memories.** `GET /api/v1/memory/clusters` lists active memories of one type that say nearly the same thing,
-  as a starting point for consolidating them by hand. It writes nothing and calls no model.
+  as a starting point for consolidating them by hand. It writes nothing and calls no model. The web viewer's
+  Similar memories pane lists these groups on request.
 - `"memory": { "selfContainmentCheck": true }` (default `false`) stores a remembered memory that only makes
   sense inside its conversation (relative time, "as discussed above", a leading pronoun) with
   `needs-review: true` and returns `selfContainment` findings plus a `hint` to rewrite it.
