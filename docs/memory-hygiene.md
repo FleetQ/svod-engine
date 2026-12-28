@@ -8,6 +8,7 @@ These front-matter fields decide whether a note is recalled and what lint report
 
 - `status`: `active` (approved, recalled), `provisional` (written by a reviewed agent, waiting for approval) or `revoked` (withdrawn, never recalled).
 - `needs-review`: marks a note that a human should look at again; it waits in the Memory review queue.
+- `review_cause`: why the engine held the note for review, as fixed codes and rule names, never matched text. Approving or declining removes it. It is information, not a security boundary: an agent's `write` or `edit` can change frontmatter.
 - `expires_at`: after this date the note is expired and recall hides it.
 - `supersedes` / `superseded_by`: a newer note replaces an older one; the replaced note is hidden from recall. Write the new note with `supersedes` through `remember`, or approve a provisional procedure version (approving it revokes the version it supersedes; approving any other provisional note does not, unless `remember` with `mayReplace: false` marked it `supersede_on_approval: true`).
 - `contradicts`: a link to a note that says something incompatible. While both notes are active, lint reports a contradiction.

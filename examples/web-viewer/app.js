@@ -875,6 +875,27 @@
     restoreReviewRow(view);
   }
 
+  // The engine's `reviewCauses` codes in plain words; `code:rule` shows the rule name in brackets.
+  const REVIEW_CAUSES = {
+    "review-required": "review is required for this type",
+    "requested": "the agent asked for review",
+    "extracted": "extracted from a conversation",
+    "uncertain": "unclear how it relates to another memory",
+    "contradiction": "contradicts another memory",
+    "no-replace": "would replace a memory without permission",
+    "import": "imported for review",
+    "self-containment": "unclear out of context",
+    "personal-data": "personal data",
+    "content-rule": "content rule",
+  };
+
+  function causeText(cause) {
+    const at = cause.indexOf(":");
+    const code = at < 0 ? cause : cause.slice(0, at);
+    if (!Object.prototype.hasOwnProperty.call(REVIEW_CAUSES, code)) return cause;
+    return at < 0 ? REVIEW_CAUSES[code] : `${REVIEW_CAUSES[code]} (${cause.slice(at + 1)})`;
+  }
+
   function reviewRow(it, done) {
     const li = document.createElement("li");
     const flagged = !done && (it.needsReview || it.contradicts);
@@ -906,6 +927,7 @@
       : `<button type="button" data-action="approve" aria-label="Approve ${esc(it.path)}">Approve</button>` +
         `<button type="button" class="ghost" data-action="decline" aria-label="Decline ${esc(it.path)}">Decline</button>` +
         `<button type="button" class="ghost" data-review-edit aria-label="Edit ${esc(it.path)}">Edit</button>`;
+    const causes = !done && Array.isArray(it.reviewCauses) ? it.reviewCauses : [];
     let toggle = "";
     if (!done) {
       const label = relatedNotes(it).length ? "Read and compare" : "Read in full";
@@ -920,6 +942,7 @@
       `<div class="path">${esc(it.path)}</div>` +
       (it.excerpt ? `<div class="excerpt">${esc(it.excerpt)}</div>` : "") +
       (meta.length ? `<div class="muted">${meta.join(" · ")}</div>` : "") +
+      (causes.length ? `<div class="muted">Why it waits: ${causes.map((c) => esc(causeText(c))).join(" · ")}</div>` : "") +
       (it.contradicts ? `<div class="muted link">contradicts <span class="mono">${esc(it.contradicts)}</span></div>` : "") +
       (it.supersedes ? `<div class="muted link">supersedes <span class="mono">${esc(it.supersedes)}</span></div>` : "") +
       (done ? "" : `<input type="text" class="review-reason" data-review-reason maxlength="500" ` +

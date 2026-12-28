@@ -72,11 +72,14 @@ class ChatMemoryImportTest {
             assertEquals("claude-ai", doc.frontmatter["source"])
             assertEquals("fact", doc.frontmatter["type"])
             assertEquals("provisional", doc.frontmatter["status"])
+            assertEquals("import", doc.frontmatter["review_cause"])
             assertTrue("2026-01-02T10:00:00Z" in note.text, note.text)
         }
         val arr = export("a.json", """["One","Two"]""")
         engineOn().use { engine ->
-            assertEquals(2, ChatMemoryImport.import(arr, engine, ChatMemoryImport.Source.CHATGPT, into = "x").imported.size)
+            val plain = ChatMemoryImport.import(arr, engine, ChatMemoryImport.Source.CHATGPT, into = "x")
+            assertEquals(2, plain.imported.size)
+            assertTrue("review_cause" !in engine.read(plain.imported.first())!!.text)
         }
     }
 
