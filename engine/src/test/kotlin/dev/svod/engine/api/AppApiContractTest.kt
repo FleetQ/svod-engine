@@ -472,6 +472,56 @@ class AppApiContractTest {
         }
     }
 
+    @Test
+    fun `folder approvers in the queue and the not-approver refusal conform to the contract`() = runBlocking {
+        val users = listOf(SvodConfig.UserSettings("ivan", "Ivan", keyRef = "env:K", grants = listOf(SvodConfig.VaultGrant("default", "EDITOR"))))
+        ApiFixture(apiConfig = AppApiServer.Config(memoryApprovers = mapOf("memory" to users.map { it.userId }))).use { fx ->
+            val path = "memory/fact/barred.md"
+            fx.engine.write(path, "---\ntype: fact\nstatus: provisional\n---\nA fact.", null, Author("ui", "ui@svod.local"))
+            fx.index.waitIdle()
+            val queue = fx.get("/api/v1/memory/review")
+            assertTrue("\"approvers\":[\"ivan\"]" in queue.body() && "\"canReview\":true" in queue.body(), queue.body())
+            validate("/api/v1/memory/review", Request.Method.GET, 200, queue.body())
+        }
+        // The fixture's caller is the keyless admin; a refusal needs a person with a key.
+        val vault = Files.createTempDirectory("svod-contract-approvers-")
+        val keyFile = Files.createTempFile("svod-contract-key-", ".key").also { Files.writeString(it, "k-maria") }
+        val node = SvodNode.start(SvodConfig(
+            vaultPath = vault.toString(), appApiPort = 0, mcpPort = 0,
+            embedder = SvodConfig.EmbedderSettings(provider = "none"),
+            reranker = SvodConfig.RerankerSettings(provider = "none"),
+            users = users + SvodConfig.UserSettings("maria", "Maria", keyRef = "file:$keyFile", grants = listOf(SvodConfig.VaultGrant("default", "EDITOR"))),
+            memory = SvodConfig.MemorySettings(approvers = mapOf("memory" to listOf("ivan"))),
+        ))
+        try {
+            val path = "memory/fact/barred.md"
+            node.engine.write(path, "---\ntype: fact\nstatus: provisional\n---\nA fact.", null, Author("ui", "ui@svod.local"))
+            val refused = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:${node.appApiPort}/api/v1/memory/review"))
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer k-maria")
+                    .POST(HttpRequest.BodyPublishers.ofString("""{"path":"$path","action":"approve"}"""))
+                    .build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+            assertEquals(403, refused.statusCode(), refused.body())
+            assertTrue("not_approver" in refused.body(), refused.body())
+            validate("/api/v1/memory/review", Request.Method.POST, 403, refused.body())
+            val spec = Files.readString(specPath)
+            assertTrue("not_approver" in spec, "the contract names the error code")
+            // v1.40.0 shipped contract 0.47.0 without this feature, so a contract version cannot say when it was added.
+            for (field in listOf("approvers", "canReview")) {
+                val line = spec.lines().single { it.trim().startsWith("$field: {") }
+                assertTrue("Added after engine v1.40.0" in line, line)
+            }
+            assertTrue("`error: not_approver` (added after engine v1.40.0)" in spec, "the 403 says when it was added")
+        } finally {
+            node.close()
+            vault.toFile().deleteRecursively()
+            Files.deleteIfExists(keyFile)
+        }
+    }
+
     /**
      * 0.35.0: POST /sync/now answers 202 + SyncRunStatus at once when the client opts in
      * (`?wait=false` or `Prefer: respond-async`), GET /sync/status follows the cycle, and without the

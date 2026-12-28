@@ -888,6 +888,7 @@
     const meta = [it.type, done ? null : it.status].filter(Boolean).map(esc);
     if (typeof it.confidence === "number") meta.push("confidence " + esc(it.confidence.toFixed(2)));
     if (it.source) meta.push("source " + esc(it.source));
+    if (it.approvers) meta.push("can be decided by " + esc(it.approvers.join(", ")) + " or an admin");
     if (!done) {
       if (it.agent) {
         const person = it.author && it.author !== it.agent ? " (" + esc(it.author) + ")" : "";
@@ -937,7 +938,7 @@
 
   // Select all leaves out the rows that ask for a closer look; they can still be ticked by hand.
   function bulkEligible(it) {
-    return !it.needsReview && !it.contradicts;
+    return !it.needsReview && !it.contradicts && it.canReview !== false;
   }
 
   function syncReviewBulk() {
@@ -999,6 +1000,14 @@
     const locked = !shown || busy;
     li.querySelectorAll(".review-edit button").forEach((b) => { b.disabled = locked; });
     li.querySelectorAll(".review-edit textarea").forEach((t) => { t.readOnly = locked; });
+    const item = reviewItems.get(path) || reviewed.get(path)?.item;
+    if (item?.canReview === false) {
+      // Cancel stays: a correction kept from another key must still be possible to discard.
+      li.querySelectorAll(".review-actions button[data-action], [data-review-edit], .review-edit button[data-edit-action='save']").forEach((b) => {
+        b.disabled = true;
+        b.title = "Only the folder's approvers or an admin can decide this";
+      });
+    }
   }
 
   // A textarea holds \n line endings only.
@@ -1382,7 +1391,7 @@
       return;
     }
     const items = [...picked.values()].map((p) => p.item);
-    const flagged = items.filter((it) => !bulkEligible(it)).length;
+    const flagged = items.filter((it) => it.needsReview || it.contradicts).length;
     const replacing = action === "approve" ? items.filter((it) => it.supersedes).length : 0;
     let question = `${action === "approve" ? "Approve" : "Decline"} ${picked.size} ` +
       `${picked.size === 1 ? "memory" : "memories"}? Each is saved as its own commit.`;
@@ -1407,16 +1416,19 @@
     const changed = [];
     const refused = [];
     const waiting = [];
+    const barred = [];
     let succeeded = 0;
     let failed = 0;
     let stopped = "";
     for (const path of order) {
       // resetLists() has already reset everything for the new engine or key.
       if (run !== bulkSeq) return;
-      $("reviewSelected").textContent = `${succeeded + changed.length + refused.length + failed + 1 + waiting.length} of ${order.length}`;
+      $("reviewSelected").textContent = `${succeeded + changed.length + refused.length + failed + 1 + waiting.length + barred.length} of ${order.length}`;
       const { revision, item } = picked.get(path);
       // Approved now, it would not retire the refused version it supersedes, and both could end up active.
-      if (relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path)))) {
+      // Declining retires nothing, so it never waits. Select all leaves out a version this caller cannot decide: wait for that one too.
+      if (action === "approve" && relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path) || barred.includes(n.path) ||
+          reviewItems.get(n.path)?.canReview === false))) {
         waiting.push(path);
         reviewSelected.delete(path);
         continue;
@@ -1431,6 +1443,11 @@
         if (run !== bulkSeq) return;
         if (e && e.error === "own_agent_proposal") {
           refused.push(path);
+          reviewSelected.delete(path);
+          continue;
+        }
+        if (e && e.error === "not_approver") {
+          barred.push(path);
           reviewSelected.delete(path);
           continue;
         }
@@ -1477,8 +1494,13 @@
         `${waiting.length === 1 ? "it" : "each"} has to be approved first: ${waiting.slice(0, 5).join(", ")}` +
         (waiting.length > 5 ? ` and ${waiting.length - 5} more.` : ".");
     }
+    if (barred.length) {
+      summary += ` ${barred.length} skipped because only a folder's approvers or an admin can decide ` +
+        `${barred.length === 1 ? "it or the memory it replaces" : "them or the memories they replace"}: ` +
+        barred.slice(0, 5).join(", ") + (barred.length > 5 ? ` and ${barred.length - 5} more.` : ".");
+    }
     if (failed) summary += ` ${failed} failed.`;
-    const rest = order.length - succeeded - changed.length - refused.length - waiting.length - failed;
+    const rest = order.length - succeeded - changed.length - refused.length - waiting.length - barred.length - failed;
     if (rest) summary += ` ${rest} not decided. ${stopped}`;
     reviewMsg.textContent = summary;
     await loadReview();
@@ -1524,7 +1546,7 @@
         let j = null;
         if (r.status === 403) { try { j = await r.json(); } catch (_) {} }
         if (base !== engine || vaultId !== vault) return;
-        reviewMsg.textContent = j && j.error === "own_agent_proposal" && j.message
+        reviewMsg.textContent = j && (j.error === "own_agent_proposal" || j.error === "not_approver") && j.message
           ? j.message
           : "This engine needs a writer or admin to review memories.";
       } else {
@@ -1552,7 +1574,8 @@
   async function saveAndApprove(path) {
     const entry = reviewEdits.get(path);
     const item = reviewItems.get(path);
-    if (!entry || !item || bulkRunning || reviewBusy.has(path)) return;
+    // A refused approval must not leave a saved correction behind.
+    if (!entry || !item || item.canReview === false || bulkRunning || reviewBusy.has(path)) return;
     if (openReview !== path || !reviewDetail || reviewDetail.revision !== item.revision) return;
     const { revision, content } = reviewDetail.proposal;
     const { head, body } = splitNote(content);
@@ -1648,7 +1671,8 @@
       reviewEdits.delete(path);
       row.querySelector(".review-edit").remove();
       syncReviewButtons(row);
-      row.querySelector("[data-review-edit]").focus();
+      const edit = row.querySelector("[data-review-edit]");
+      (edit.disabled ? row.querySelector("[data-review-toggle]") : edit).focus();
       return;
     }
 

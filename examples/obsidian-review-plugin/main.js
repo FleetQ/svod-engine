@@ -177,6 +177,9 @@ class ReviewView extends ItemView {
     } else if (res.status === 403 && res.json && res.json.error === "own_agent_proposal") {
       new Notice(res.json.message);
       return;
+    } else if (res.status === 403 && res.json && res.json.error === "not_approver") {
+      new Notice(res.json.message);
+      return;
     } else if (res.status === 401 || res.status === 403) {
       new Notice("Approving needs an API key with write access to this vault. Set one in the plugin settings.");
       return;

@@ -96,6 +96,24 @@ class UserAdminTest {
     }
 
     @Test
+    fun `a user named in memory approvers cannot be deleted`(): Unit = runBlocking {
+        val dir = Files.createTempDirectory("svod-users-")
+        val config = SvodConfig(
+            vaults = listOf(SvodConfig.VaultSettings("a", dir.resolve("a").toString())),
+            memory = SvodConfig.MemorySettings(approvers = mapOf("security" to listOf("maria"))),
+        )
+        val registry = UserRegistry(emptyList())
+        val ctrl = UserController(ConfigStore(config, null), registry, dir.resolve("secrets"))
+        val maria = ctrl.create(CreateUserRequest("maria", "Maria"))
+        ctrl.create(CreateUserRequest("ivan", "Ivan"))
+        val refused = assertFailsWith<UserAdmin.Conflict> { ctrl.delete("maria") }
+        assertTrue("security" in refused.message!!, refused.message)
+        assertNotNull(registry.authenticate(maria.key), "the user stays")
+        ctrl.delete("ivan")
+        assertEquals(listOf("maria"), ctrl.list().map { it.userId })
+    }
+
+    @Test
     fun `validation - bad id, bad role, unknown vault, duplicate`(): Unit = runBlocking {
         val (ctrl, _, _) = controller()
         assertFailsWith<UserAdmin.InvalidRequest> { ctrl.create(CreateUserRequest("Bad Id", "x")) }

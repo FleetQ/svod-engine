@@ -3,6 +3,15 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased
+
+### Added
+
+- Opt-in `memory.approvers` (vault folder to user ids, empty by default): in a listed folder, only those users and
+  engine admins can approve, decline or reopen a memory; others get 403 `not_approver`. The review queue carries
+  `approvers` and `canReview`, and the web viewer shows who can decide. It covers review actions only, not direct
+  frontmatter writes (additive; the App API contract version stays 0.47.0).
+
 ## v1.40.0 — 2026-12-28 (App API contract 0.47.0, additive)
 
 Notes say how they relate and keep that when one moves; reviewers get past decisions, a vault picker and per-agent stats.

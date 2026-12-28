@@ -129,6 +129,8 @@ object MemoryReview {
         data class Superseded(val path: String, val supersededBy: String) : ReviewOutcome
         /** [agent], bound to the reviewer, wrote or changed the note. */
         data class OwnAgentProposal(val path: String, val agent: String) : ReviewOutcome
+        /** The reviewer is not an approver of [path]'s folder. */
+        data class NotApprover(val path: String) : ReviewOutcome
     }
 
     const val DEFAULT_LIMIT = 200
@@ -241,14 +243,15 @@ object MemoryReview {
      * revokes the live, reviewed memory of the same type its `supersedes` names ([liveProcedure]) with
      * superseded_by=[path], in the same commit; declining or reopening never touches it.
      * With [separateReviewer], approving is refused when an agent acting for [author] ever changed the note.
+     * [mayReview] refuses every action on a note, and an approval that would revoke a note, it answers false for.
      */
     suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String? = null,
-        separateReviewer: Boolean = false,
-    ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false)
+        separateReviewer: Boolean = false, mayReview: (String) -> Boolean = { true },
+    ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false, mayReview = mayReview)
 
     private suspend fun apply(
         engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String?,
-        separateReviewer: Boolean, retried: Boolean,
+        separateReviewer: Boolean, retried: Boolean, mayReview: (String) -> Boolean = { true },
     ): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
         val doc = MarkdownChunker.parse(current.text)
@@ -256,6 +259,7 @@ object MemoryReview {
             return ReviewOutcome.NotMemory(path)
         }
         doc.supersededBy?.let { return ReviewOutcome.Superseded(path, it) }
+        if (!mayReview(path)) return ReviewOutcome.NotApprover(path)
         // Read after the note, and the write is guarded by its revision: a commit landing in between conflicts.
         if (separateReviewer && action == Action.APPROVE) {
             // git trims the email it stores, so one configured with a stray space must be trimmed here too.
@@ -277,6 +281,7 @@ object MemoryReview {
         val live = if (action == Action.APPROVE && replaces) {
             liveProcedure(engine, path, supersedesOf(doc), doc.type)
         } else null
+        if (live != null && !mayReview(live.first)) return ReviewOutcome.NotApprover(live.first)
         if (live != null) {
             val (target, old, oldDoc) = live
             val files = linkedMapOf(path to text, target to revoked(old.text, oldDoc, path))
@@ -286,7 +291,7 @@ object MemoryReview {
                 // Only the old version moved, not the note under review: re-read it once rather than
                 // answering with a conflict on a path the reviewer never sent.
                 is GuardedWrite.Stale -> if (w.path == target && !retried) {
-                    return apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = true)
+                    return apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = true, mayReview = mayReview)
                 } else {
                     WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
                 }
