@@ -160,6 +160,26 @@ class ClaudeMemoryImportTest {
     }
 
     @Test
+    fun `review records the import cause and the plain import does not`(): Unit = runBlocking {
+        val source = memoryDir()
+        java.nio.file.Files.writeString(source.resolve("plain.md"), "No frontmatter here.\n")
+        engineOn().use { engine ->
+            ClaudeMemoryImport.import(source, engine, review = true)
+            for (p in listOf("claude-memory/feedback_testing.md", "claude-memory/plain.md")) {
+                assertEquals("import", MarkdownChunker.parse(engine.read(p)!!.text).frontmatter["review_cause"], p)
+            }
+            val again = ClaudeMemoryImport.import(source, engine, review = true)
+            assertTrue(again.imported.isEmpty() && again.skipped.isEmpty(), again.toString())
+        }
+        engineOn().use { engine ->
+            ClaudeMemoryImport.import(source, engine)
+            for (p in listOf("claude-memory/feedback_testing.md", "claude-memory/plain.md")) {
+                assertTrue("review_cause" !in engine.read(p)!!.text, p)
+            }
+        }
+    }
+
+    @Test
     fun `review marks a note provisional with a reviewable type and keeps the Claude type`(): Unit = runBlocking {
         val source = memoryDir()
         engineOn().use { engine ->

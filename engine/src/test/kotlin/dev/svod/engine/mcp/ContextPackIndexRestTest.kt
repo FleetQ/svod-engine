@@ -51,6 +51,17 @@ class ContextPackIndexRestTest {
     }
 
     @Test
+    fun `a long title is not cut inside an emoji`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            // With one letter in front, the cut at 120 falls inside an emoji.
+            fx.seed(12) { "# x${"😀".repeat(100)}\n$filler$it" }
+            val titles = fx.tools.contextPack(fx.read, q, 1500, indexRest = true).data["index"]!!.jsonArray
+                .map { it.jsonObject["title"]!!.jsonPrimitive.content }
+            assertEquals(setOf("x" + "😀".repeat(59)), titles.toSet())
+        }
+    }
+
+    @Test
     fun `matches beyond the retrieved hits are counted`(): Unit = runBlocking {
         McpFixture().use { fx ->
             fx.seed(80)

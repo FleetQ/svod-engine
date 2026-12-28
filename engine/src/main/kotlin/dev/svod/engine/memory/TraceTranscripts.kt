@@ -1,5 +1,6 @@
 package dev.svod.engine.memory
 
+import dev.svod.engine.core.takeWhole
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -40,7 +41,7 @@ object TraceTranscripts {
 
     fun toTranscript(format: String, export: String): Result<String> = runCatching {
         val fmt = format.trim().lowercase()
-        if (fmt !in FORMATS) fail("unknown format '${format.trim().take(40)}'; use $formatList")
+        if (fmt !in FORMATS) fail("unknown format '${format.trim().takeWhole(40)}'; use $formatList")
         val records = parseRecords(export)
         if (fmt == "github-pr") {
             val lines = records.flatMap { githubPr(it) }

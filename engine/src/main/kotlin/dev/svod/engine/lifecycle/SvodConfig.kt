@@ -1,5 +1,6 @@
 package dev.svod.engine.lifecycle
 
+import dev.svod.engine.core.takeWhole
 import dev.svod.engine.index.EmbedderConfig
 import dev.svod.engine.index.EmbedderProvider
 import dev.svod.engine.index.OnnxConfig
@@ -244,6 +245,12 @@ data class SvodConfig(
          * not limited. Not a security boundary.
          */
         val separateReviewer: Boolean = false,
+        /**
+         * Opt-in: vault folder -> `users[].userId`. In a listed folder only those people and engine admins
+         * may approve, decline or reopen through POST /api/v1/memory/review (403 `not_approver`). The most
+         * specific folder wins; the map applies to every vault. Review actions only: not a security boundary.
+         */
+        val approvers: Map<String, List<String>> = emptyMap(),
     )
     /**
      * [sessionIdleMinutes]: a 2025-11-25 (session-based) MCP session with no request for this long is
@@ -633,6 +640,18 @@ data class SvodConfig(
                 else if (p.any { dev.svod.engine.core.VaultPath.ofOrNull(it) == null }) errors += "$label must be valid vault folders (no '.' or '..', no reserved top level)"
             }
         }
+        for ((folder, ids) in memory.approvers) {
+            val label = "memory.approvers folder '$folder'"
+            if (folder.isBlank()) errors += "memory.approvers folders must be non-blank"
+            else if (folder != folder.trim()) errors += "$label must not start or end with spaces"
+            else if (folder.any { it in "*?[" }) errors += "$label: keys must be folders, not globs"
+            else if (dev.svod.engine.core.VaultPath.ofOrNull(folder) == null) errors += "$label: keys must be valid vault folders (no '.' or '..', no reserved top level)"
+            if (ids.isEmpty()) errors += "$label must list at least one user (omit it for anyone)"
+            for (id in ids) if (id !in userIds) errors += "$label names unknown user '$id'"
+        }
+        memory.approvers.keys.groupBy { dev.svod.engine.memory.ReviewApprovers.normalize(it) }
+            .filter { it.key != null && it.value.size > 1 }
+            .forEach { errors += "memory.approvers keys ${it.value} name the same folder" }
         if (syncRemotes.isNotEmpty() && hostId.isBlank()) errors += "hostId must be set when syncRemotes is configured"
         if (mcp.sessionIdleMinutes < 1) errors += "mcp.sessionIdleMinutes must be >= 1, was ${mcp.sessionIdleMinutes}"
         backup?.let { b ->
@@ -659,8 +678,8 @@ data class SvodConfig(
                 errors += "contentRules entries must have a non-blank name"
                 continue
             }
-            if (!CONTENT_RULE_NAME.matches(r.name)) errors += "contentRules name '${r.name.take(64)}' must match ${CONTENT_RULE_NAME.pattern}"
-            val label = "contentRules '${r.name.take(64)}'"
+            if (!CONTENT_RULE_NAME.matches(r.name)) errors += "contentRules name '${r.name.takeWhole(64)}' must match ${CONTENT_RULE_NAME.pattern}"
+            val label = "contentRules '${r.name.takeWhole(64)}'"
             if (r.pattern.isBlank()) {
                 errors += "$label pattern must be non-blank"
             } else {
@@ -672,7 +691,7 @@ data class SvodConfig(
                 }
             }
             if (CONTENT_RULE_ACTIONS.none { it.equals(r.action, ignoreCase = true) }) {
-                errors += "$label action must be one of $CONTENT_RULE_ACTIONS, was '${r.action.take(32)}'"
+                errors += "$label action must be one of $CONTENT_RULE_ACTIONS, was '${r.action.takeWhole(32)}'"
             }
             r.paths?.let { p ->
                 if (p.isEmpty()) errors += "$label paths must list at least one folder (omit it for all paths)"

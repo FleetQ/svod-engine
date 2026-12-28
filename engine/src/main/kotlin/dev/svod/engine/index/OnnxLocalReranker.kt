@@ -10,6 +10,7 @@ import ai.djl.translate.Translator
 import ai.djl.translate.TranslatorContext
 import ai.djl.util.PairList
 import ai.djl.util.StringPair
+import dev.svod.engine.core.takeWhole
 import java.nio.file.Path
 
 /**
@@ -46,7 +47,7 @@ class OnnxLocalReranker private constructor(
     override fun rerank(query: String, docs: List<String>): List<Float> {
         if (docs.isEmpty()) return emptyList()
         return synchronized(lock) {
-            predictor.batchPredict(docs.map { StringPair(query, it.take(MAX_PASSAGE_CHARS)) }).map { it[0] }
+            predictor.batchPredict(docs.map { StringPair(query, it.takeWhole(MAX_PASSAGE_CHARS)) }).map { it[0] }
         }
     }
 

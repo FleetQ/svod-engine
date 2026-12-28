@@ -1,5 +1,6 @@
 package dev.svod.engine.index
 
+import dev.svod.engine.core.takeWhole
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.net.URI
@@ -89,9 +90,9 @@ class OpenAiEmbedder(
                 }
                 // 429 / 5xx are transient (cold start, rate limit) → retry; 4xx is fatal → stop.
                 if (code != 429 && code < 500) {
-                    throw IllegalStateException("openai-compatible embed failed: HTTP $code: ${resp.body().take(300)}")
+                    throw IllegalStateException("openai-compatible embed failed: HTTP $code: ${resp.body().takeWhole(300)}")
                 }
-                lastError = IllegalStateException("openai-compatible embed HTTP $code: ${resp.body().take(200)}")
+                lastError = IllegalStateException("openai-compatible embed HTTP $code: ${resp.body().takeWhole(200)}")
             } catch (e: java.io.IOException) {
                 lastError = e // connect/read timeout, connection refused — typical cold start
             } catch (e: InterruptedException) {

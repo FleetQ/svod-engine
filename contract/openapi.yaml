@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Svod App API
-  version: 0.47.0
+  version: 0.48.0
   description: >
     Local control + client API for the Svod engine. Binds to 127.0.0.1 by default; a shared
     engine may leave loopback only with TLS, personal keys (`Authorization: Bearer`) and
@@ -345,6 +345,8 @@ paths:
         `remember` with `mayReplace: false` also writes `supersede_on_approval: true` on a fact or policy that
         waits to replace another memory: approving it in the review queue revokes the one `supersedes` names.
         This endpoint does not filter on it.
+        A note the engine holds for review also carries `review_cause` (since 0.48.0), purely informational to
+        this endpoint as well.
       operationId: search
       parameters:
         - { name: q, in: query, required: false, schema: { type: string }, description: "Query text; optional when a filter is given." }
@@ -1668,6 +1670,12 @@ paths:
         removed from `excerpt` (≤ 280 characters). `total` counts the whole queue, not just `items`.
         `agent`, `author`, `changedAt` and `waitDays` describe each note's latest commit and are absent when it has none
         or its history cannot be read.
+        A note in a folder listed in the opt-in `memory.approvers` config also carries `approvers` (user ids) and
+        `canReview`. Both are absent when no rule covers the note. `canReview` describes the listed note only; a
+        refusal caused by a superseded procedure in another folder appears when approving. Added after engine v1.40.0;
+        that release also reports contract 0.47.0 but does not have these fields.
+        Since 0.48.0 `reviewCauses` says why the engine held a note, read from its `review_cause` frontmatter line;
+        it is absent when nothing is recorded.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
         - name: limit
@@ -1688,7 +1696,7 @@ paths:
       operationId: memoryReviewAction
       description: >
         A frontmatter rewrite committed as the calling person; the body is not changed. approve →
-        `status: active`, decline → `status: revoked` (both drop `needs-review`), reopen →
+        `status: active`, decline → `status: revoked` (both drop `needs-review` and, since 0.48.0, `review_cause`), reopen →
         `status: provisional` (the undo of either). Every action stamps `reviewed_at` and `reviewed_by`.
         Since 0.44.0 an optional `reason` is stored as `review_reason` in the same commit; an action without
         one removes `review_reason`. A reason longer than 500 characters gets 400.
@@ -1701,6 +1709,10 @@ paths:
         Since 0.46.0, with the opt-in `memory.separateReviewer` (off by default), approve gets 403
         `own_agent_proposal` when any commit in the note's history was made by an agent bound to the caller.
         Decline and reopen are not limited.
+        Added after engine v1.40.0 (that release also reports contract 0.47.0 but does not have this rule):
+        with the opt-in `memory.approvers` config (vault folder to user ids, empty by default), approve, decline
+        and reopen of a note in a listed folder get 403 `not_approver` from anyone but those users and engine admins; so does an approval that would revoke a superseded procedure in such a folder.
+        The most specific folder wins. This covers review actions only and is not a security boundary.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
       requestBody:
@@ -1718,7 +1730,8 @@ paths:
         "403":
           description: >
             The caller has no write access to the vault, or `error: own_agent_proposal`: `memory.separateReviewer`
-            is on and the caller's own agent wrote or changed the memory, so another person must approve it.
+            is on and the caller's own agent wrote or changed the memory, so another person must approve it,
+            or `error: not_approver` (added after engine v1.40.0): `memory.approvers` names other people for the note's folder.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2957,7 +2970,7 @@ components:
       properties:
         total: { type: integer }
         expired: { type: integer }
-        expiringSoon: { type: integer, description: "ADDITIVE in 0.47.0. Active, non-private policy, preference and procedure notes expiring within 14 days; older engines do not send it." }
+        expiringSoon: { type: integer, description: "ADDITIVE in 0.48.0. Active, non-private policy, preference and procedure notes expiring within 14 days; older engines do not send it." }
         contradictions: { type: integer }
         stale: { type: integer }
         pendingReview: { type: integer }
@@ -3311,6 +3324,17 @@ components:
         author: { type: string, nullable: true, description: Author name of the latest commit }
         changedAt: { type: string, nullable: true, description: ISO-8601 instant of the latest commit }
         waitDays: { type: integer, format: int64, nullable: true, description: Whole days since the latest commit }
+        approvers: { type: array, items: { type: string }, nullable: true, description: "Added after engine v1.40.0: user ids from `memory.approvers` for the note's folder; absent when no rule covers it" }
+        canReview: { type: boolean, nullable: true, description: "Added after engine v1.40.0: whether the caller may approve, decline or reopen this note; absent when no rule covers it" }
+        reviewCauses:
+          type: array
+          items: { type: string }
+          description: >
+            ADDED in 0.48.0. Why the engine held the note, in stored order; absent when nothing is recorded. Each
+            entry is a code or `code:rule`, naming a rule and never the matched text. Codes: `review-required`,
+            `requested`, `extracted`, `uncertain`, `contradiction`, `no-replace`, `import`; with a rule name:
+            `self-containment`, `personal-data`, `content-rule`. Clients must accept unknown codes. It is
+            information, not a security boundary: an agent's write or edit can change the frontmatter it is read from.
 
     MemoryReviewList:
       type: object

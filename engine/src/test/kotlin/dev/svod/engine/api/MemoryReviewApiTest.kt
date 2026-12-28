@@ -61,6 +61,43 @@ class MemoryReviewApiTest {
         return fx.index.search(SearchQuery(text, SearchFilters(), SearchMode.KEYWORD, 20)).hits.map { it.path }.toSet()
     }
 
+    // ---- review causes ----
+
+    @Test
+    fun `the list returns recorded causes in order and omits the field without them`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            note(fx, "memory/fact/c.md", "type: fact\nstatus: provisional\nreview_cause: 'review-required,content-rule:customer-ref'", "A.")
+            note(fx, "memory/fact/n.md", "type: fact\nstatus: provisional", "B.")
+            fx.index.waitIdle()
+
+            val byPath = items(review(fx)).associateBy { it.s("path")!! }
+            assertEquals(
+                listOf("review-required", "content-rule:customer-ref"),
+                byPath.getValue("memory/fact/c.md")["reviewCauses"]?.jsonArray?.map { it.jsonPrimitive.content },
+            )
+            assertFalse("reviewCauses" in byPath.getValue("memory/fact/n.md"))
+        }
+    }
+
+    @Test
+    fun `approve and decline remove review_cause and nothing else, and reopen does not restore it`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            for (action in listOf("approve", "decline")) {
+                val path = "memory/fact/$action.md"
+                note(fx, path, "type: fact\n# keep me\nstatus: provisional\nreview_cause: 'requested'\nsource: chat", "Body of $action.\n")
+                assertEquals(200, act(fx, path, action).statusCode())
+                val decided = fx.engine.read(path)!!.text
+                assertFalse("review_cause" in decided, decided)
+                for (line in listOf("type: fact", "# keep me", "source: chat", "Body of $action.")) {
+                    assertTrue(line in decided.lines(), "$line in $decided")
+                }
+                assertEquals(200, act(fx, path, "reopen").statusCode())
+                val reopened = fx.engine.read(path)!!.text
+                assertFalse("review_cause" in reopened, reopened)
+            }
+        }
+    }
+
     // ---- review list ----
 
     @Test
@@ -914,6 +951,30 @@ class MemoryReviewApiTest {
             note(fx, "memory/fact/q.md", "type: fact\nstatus: provisional", body)
             fx.index.waitIdle()
             assertEquals("Разгръщане на код не пресъздава данните.", items(review(fx)).single().s("title"))
+        }
+    }
+
+    // ---- cut texts ----
+
+    @Test
+    fun `an emoji on the edge of a cut text does not fail the lists`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            // With one letter more or less in front, one of each pair is cut inside an emoji.
+            for (pad in listOf("", "x")) {
+                val body = pad + "😀".repeat(200)
+                note(fx, "memory/fact/wait$pad.md", "type: fact\nstatus: provisional", body)
+                note(fx, "memory/fact/done$pad.md", "type: fact\nstatus: active\nreviewed_at: 2026-12-01T10:00:00Z", body)
+                note(fx, "memory/policy/rule$pad.md", "type: policy\nstatus: active", "$body\n\n$body second")
+            }
+            fx.index.waitIdle()
+            val urls = listOf("/api/v1/memory/review", "/api/v1/memory/review/decided", "/api/v1/memory/rulebook")
+            val failed = urls.map { it to fx.get(it) }.filter { (_, r) -> r.statusCode() != 200 }
+            assertEquals(emptyList(), failed.map { (url, r) -> "$url ${r.body()}" })
+            for (url in urls) {
+                val texts = items(obj(fx.get(url).body())).flatMap { listOfNotNull(it.s("title"), it.s("excerpt"), it.s("summary")) }
+                assertEquals(4, texts.size, url)
+                texts.forEach { assertTrue(Regex("x?(😀)+").matches(it), "$url: $it") }
+            }
         }
     }
 }

@@ -72,6 +72,65 @@
     });
   }
 
+  // The attributes that tell a row's controls apart.
+  const ROW_CONTROLS = ["data-action", "data-review-edit", "data-review-toggle", "data-review-select",
+    "data-review-reason", "data-edit-action", "data-conflict-action", "data-trash-action", "data-merge-side"];
+
+  // Where focus is in a list's rows, taken before an action or a redraw removes it. Paths are untrusted
+  // text, so they are compared through dataset.path and never put into a selector.
+  function rowFocus(list) {
+    const focused = document.activeElement;
+    const li = focused && focused.closest("li[data-path]");
+    if (!li || !list.contains(li)) return null;
+    const rows = [...list.querySelectorAll("li[data-path]")];
+    const at = rows.indexOf(li);
+    const attribute = ROW_CONTROLS.find((a) => focused.hasAttribute(a));
+    const value = attribute && focused.getAttribute(attribute);
+    return {
+      path: li.dataset.path,
+      done: li.classList.contains("done"),
+      selector: attribute ? (value ? `[${attribute}="${value}"]` : `[${attribute}]`) : null,
+      top: focused.scrollTop,
+      after: rows.slice(at + 1).map((r) => r.dataset.path),
+      before: rows.slice(0, at).reverse().map((r) => r.dataset.path),
+    };
+  }
+
+  // Puts lost focus back. Another row gets it on the row itself, never on a button, so a repeated
+  // Enter cannot decide the next item.
+  function settleFocus(list, mark, refresh) {
+    if (!mark) return;
+    const focused = document.activeElement;
+    // Focus that someone has moved elsewhere stays there. Some browsers keep it on a disabled button:
+    // one in this list counts as lost, one in another pane is waiting for its own action.
+    if (focused && focused !== document.body && !(focused.disabled && list.contains(focused))) return;
+    const rows = [...list.querySelectorAll("li[data-path]")];
+    const rowFor = (path) => rows.find((li) => li.dataset.path === path);
+    let row = rowFor(mark.path);
+    // A row just decided has moved to the end of the list: it counts as gone.
+    const same = row && (mark.done || !row.classList.contains("done")) ? row : null;
+    if (same) {
+      const control = mark.selector && same.querySelector(mark.selector);
+      if (control && !control.disabled) {
+        control.focus({ preventScroll: true });
+        control.scrollTop = mark.top;
+        return;
+      }
+    } else {
+      // Every row of "Recently decided" is done; in the queue a done row is not the next one to decide.
+      row = [...mark.after, ...mark.before].map(rowFor)
+        .find((r) => r && (list === decidedList || !r.classList.contains("done")));
+    }
+    if (!row) {
+      (list.querySelector(".empty button") || refresh).focus({ preventScroll: true });
+      return;
+    }
+    if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+    row.focus({ preventScroll: true });
+    // A tall open row that is gone leaves the list scrolled past the row that takes over.
+    if (!same) row.scrollIntoView({ block: "nearest" });
+  }
+
   // Must match style.css's stacking breakpoint (@media (max-width: 1100px)).
   const oneColumn = window.matchMedia("(max-width: 1100px)");
 
@@ -86,7 +145,8 @@
     if (from) {
       back.row = from;
       const btn = $(back.btn);
-      btn.textContent = from.closest("#searchResults") ? "Back to results"
+      btn.textContent = from.closest("#rulesList") ? "Back to rules"
+        : from.closest("#searchResults") ? "Back to results"
         : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
       btn.hidden = false;
     }
@@ -517,7 +577,7 @@
           runSearch();
           return;
         }
-        document.querySelectorAll(".result.active").forEach((x) => x.classList.remove("active"));
+        document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
         li.classList.add("active");
         openNote(h.path, li);
       });
@@ -693,7 +753,9 @@
     const fail = (msg) => {
       if (seq !== decidedSeq) return;
       $("decidedCount").textContent = "";
+      const mark = rowFocus(decidedList);
       setPlaceholder(decidedList, msg);
+      settleFocus(decidedList, mark, $("reviewRefresh"));
     };
     try {
       const r = await api(`${base}/api/v1/memory/review/decided?limit=50`, { cache: "no-store" });
@@ -719,11 +781,14 @@
     const total = typeof j.total === "number" ? j.total : items.length;
     $("decidedCount").textContent = total > items.length ? `${total} · showing ${items.length}` : String(total);
     decidedList.removeAttribute("aria-busy");
+    const mark = rowFocus(decidedList);
     if (!items.length) {
       setPlaceholder(decidedList, "No approved or declined memories.");
+      settleFocus(decidedList, mark, $("reviewRefresh"));
       return;
     }
     decidedList.replaceChildren(...items.map(decidedRow));
+    settleFocus(decidedList, mark, $("reviewRefresh"));
   }
 
   function decidedRow(it) {
@@ -742,15 +807,20 @@
       (it.excerpt ? `<div class="excerpt">${esc(it.excerpt)}</div>` : "") +
       `<div class="muted">${meta.join(" · ")}</div>` +
       (it.reviewReason ? `<div class="muted reason">reason: ${esc(it.reviewReason)}</div>` : "") +
-      `<div class="review-actions"><button type="button" class="ghost" aria-label="Reopen ${esc(it.path)}">Reopen</button></div>`;
+      `<div class="review-actions"><button type="button" class="ghost" data-action="reopen" aria-label="Reopen ${esc(it.path)}">Reopen</button></div>`;
     const button = li.querySelector("button");
     button.addEventListener("click", async () => {
       if (bulkRunning || reviewBusy.has(it.path)) return;
+      const engine = base, vault = vaultId;
+      const mark = rowFocus(decidedList);
       button.disabled = true;
       await act(it.path, "reopen", it.revision, it, "");
       await loadDecided(); // the reload act() started is not awaited
-      if ([...decidedList.children].some((row) => row.dataset.path === it.path)) button.disabled = false;
-      else if (document.activeElement === document.body) decidedBox.querySelector("summary").focus();
+      if (base !== engine || vaultId !== vault) return;
+      const listed = [...decidedList.children].some((row) => row.dataset.path === it.path);
+      if (listed) button.disabled = false; // still the drawn one when the reload failed
+      settleFocus(decidedList, mark, $("reviewRefresh"));
+      if (!listed && document.activeElement === document.body) decidedBox.querySelector("summary").focus();
     });
     return li;
   }
@@ -797,11 +867,33 @@
       li.className = "empty";
       li.textContent = "Nothing is waiting for review.";
       reviewList.append(li);
+      settleFocus(reviewList, view.mark, $("reviewRefresh"));
       return;
     }
     for (const it of items) reviewList.append(reviewRow(it, null));
     for (const [, done] of reviewed) reviewList.append(reviewRow(done.item, done));
     restoreReviewRow(view);
+  }
+
+  // The engine's `reviewCauses` codes in plain words; `code:rule` shows the rule name in brackets.
+  const REVIEW_CAUSES = {
+    "review-required": "review is required for this type",
+    "requested": "the agent asked for review",
+    "extracted": "extracted from a conversation",
+    "uncertain": "unclear how it relates to another memory",
+    "contradiction": "contradicts another memory",
+    "no-replace": "would replace a memory without permission",
+    "import": "imported for review",
+    "self-containment": "unclear out of context",
+    "personal-data": "personal data",
+    "content-rule": "content rule",
+  };
+
+  function causeText(cause) {
+    const at = cause.indexOf(":");
+    const code = at < 0 ? cause : cause.slice(0, at);
+    if (!Object.prototype.hasOwnProperty.call(REVIEW_CAUSES, code)) return cause;
+    return at < 0 ? REVIEW_CAUSES[code] : `${REVIEW_CAUSES[code]} (${cause.slice(at + 1)})`;
   }
 
   function reviewRow(it, done) {
@@ -817,6 +909,7 @@
     const meta = [it.type, done ? null : it.status].filter(Boolean).map(esc);
     if (typeof it.confidence === "number") meta.push("confidence " + esc(it.confidence.toFixed(2)));
     if (it.source) meta.push("source " + esc(it.source));
+    if (it.approvers) meta.push("can be decided by " + esc(it.approvers.join(", ")) + " or an admin");
     if (!done) {
       if (it.agent) {
         const person = it.author && it.author !== it.agent ? " (" + esc(it.author) + ")" : "";
@@ -834,6 +927,7 @@
       : `<button type="button" data-action="approve" aria-label="Approve ${esc(it.path)}">Approve</button>` +
         `<button type="button" class="ghost" data-action="decline" aria-label="Decline ${esc(it.path)}">Decline</button>` +
         `<button type="button" class="ghost" data-review-edit aria-label="Edit ${esc(it.path)}">Edit</button>`;
+    const causes = !done && Array.isArray(it.reviewCauses) ? it.reviewCauses : [];
     let toggle = "";
     if (!done) {
       const label = relatedNotes(it).length ? "Read and compare" : "Read in full";
@@ -848,6 +942,7 @@
       `<div class="path">${esc(it.path)}</div>` +
       (it.excerpt ? `<div class="excerpt">${esc(it.excerpt)}</div>` : "") +
       (meta.length ? `<div class="muted">${meta.join(" · ")}</div>` : "") +
+      (causes.length ? `<div class="muted">Why it waits: ${causes.map((c) => esc(causeText(c))).join(" · ")}</div>` : "") +
       (it.contradicts ? `<div class="muted link">contradicts <span class="mono">${esc(it.contradicts)}</span></div>` : "") +
       (it.supersedes ? `<div class="muted link">supersedes <span class="mono">${esc(it.supersedes)}</span></div>` : "") +
       (done ? "" : `<input type="text" class="review-reason" data-review-reason maxlength="500" ` +
@@ -866,7 +961,7 @@
 
   // Select all leaves out the rows that ask for a closer look; they can still be ticked by hand.
   function bulkEligible(it) {
-    return !it.needsReview && !it.contradicts;
+    return !it.needsReview && !it.contradicts && it.canReview !== false;
   }
 
   function syncReviewBulk() {
@@ -928,6 +1023,14 @@
     const locked = !shown || busy;
     li.querySelectorAll(".review-edit button").forEach((b) => { b.disabled = locked; });
     li.querySelectorAll(".review-edit textarea").forEach((t) => { t.readOnly = locked; });
+    const item = reviewItems.get(path) || reviewed.get(path)?.item;
+    if (item?.canReview === false) {
+      // Cancel stays: a correction kept from another key must still be possible to discard.
+      li.querySelectorAll(".review-actions button[data-action], [data-review-edit], .review-edit button[data-edit-action='save']").forEach((b) => {
+        b.disabled = true;
+        b.title = "Only the folder's approvers or an admin can decide this";
+      });
+    }
   }
 
   // A textarea holds \n line endings only.
@@ -1211,7 +1314,8 @@
 
   // What a redraw of the list would lose: scroll positions and the focused control in the open row.
   function reviewView() {
-    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null, pick: null, reason: null };
+    const view = { top: reviewList.scrollTop, pres: [], inside: null, button: null, pick: null, reason: null,
+      mark: rowFocus(reviewList) };
     const focused = document.activeElement;
     if (focused && reviewList.contains(focused) && focused.matches("[data-review-reason]")) {
       view.reason = { path: focused.closest(".review-item").dataset.path, start: focused.selectionStart, end: focused.selectionEnd };
@@ -1227,7 +1331,8 @@
       view.edit = { focused: focused === edit, start: edit.selectionStart, end: edit.selectionEnd,
         top: edit.scrollTop, height: edit.style.height };
     }
-    if (focused && li.contains(focused)) {
+    // Focus on the row itself (settleFocus puts it there) is not on a button: view.mark restores it.
+    if (focused && focused !== li && li.contains(focused)) {
       if (focused.closest(".review-detail")) view.inside = focused;
       else if (!view.pick && !view.reason) {
         view.button = focused.dataset.action ? `[data-action="${focused.dataset.action}"]`
@@ -1268,6 +1373,7 @@
       reason.setSelectionRange(view.reason.start, view.reason.end);
     }
     reviewList.scrollTop = view.top;
+    settleFocus(reviewList, view.mark, $("reviewRefresh"));
   }
 
   async function postReview(path, action, revision, reason) {
@@ -1308,7 +1414,7 @@
       return;
     }
     const items = [...picked.values()].map((p) => p.item);
-    const flagged = items.filter((it) => !bulkEligible(it)).length;
+    const flagged = items.filter((it) => it.needsReview || it.contradicts).length;
     const replacing = action === "approve" ? items.filter((it) => it.supersedes).length : 0;
     let question = `${action === "approve" ? "Approve" : "Decline"} ${picked.size} ` +
       `${picked.size === 1 ? "memory" : "memories"}? Each is saved as its own commit.`;
@@ -1333,16 +1439,19 @@
     const changed = [];
     const refused = [];
     const waiting = [];
+    const barred = [];
     let succeeded = 0;
     let failed = 0;
     let stopped = "";
     for (const path of order) {
       // resetLists() has already reset everything for the new engine or key.
       if (run !== bulkSeq) return;
-      $("reviewSelected").textContent = `${succeeded + changed.length + refused.length + failed + 1 + waiting.length} of ${order.length}`;
+      $("reviewSelected").textContent = `${succeeded + changed.length + refused.length + failed + 1 + waiting.length + barred.length} of ${order.length}`;
       const { revision, item } = picked.get(path);
       // Approved now, it would not retire the refused version it supersedes, and both could end up active.
-      if (relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path)))) {
+      // Declining retires nothing, so it never waits. Select all leaves out a version this caller cannot decide: wait for that one too.
+      if (action === "approve" && relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path) || barred.includes(n.path) ||
+          reviewItems.get(n.path)?.canReview === false))) {
         waiting.push(path);
         reviewSelected.delete(path);
         continue;
@@ -1357,6 +1466,11 @@
         if (run !== bulkSeq) return;
         if (e && e.error === "own_agent_proposal") {
           refused.push(path);
+          reviewSelected.delete(path);
+          continue;
+        }
+        if (e && e.error === "not_approver") {
+          barred.push(path);
           reviewSelected.delete(path);
           continue;
         }
@@ -1403,8 +1517,13 @@
         `${waiting.length === 1 ? "it" : "each"} has to be approved first: ${waiting.slice(0, 5).join(", ")}` +
         (waiting.length > 5 ? ` and ${waiting.length - 5} more.` : ".");
     }
+    if (barred.length) {
+      summary += ` ${barred.length} skipped because only a folder's approvers or an admin can decide ` +
+        `${barred.length === 1 ? "it or the memory it replaces" : "them or the memories they replace"}: ` +
+        barred.slice(0, 5).join(", ") + (barred.length > 5 ? ` and ${barred.length - 5} more.` : ".");
+    }
     if (failed) summary += ` ${failed} failed.`;
-    const rest = order.length - succeeded - changed.length - refused.length - waiting.length - failed;
+    const rest = order.length - succeeded - changed.length - refused.length - waiting.length - barred.length - failed;
     if (rest) summary += ` ${rest} not decided. ${stopped}`;
     reviewMsg.textContent = summary;
     await loadReview();
@@ -1414,6 +1533,7 @@
   async function act(path, action, revision, item, reason) {
     const row = reviewRowFor(path);
     const buttons = row ? row.querySelectorAll(".review-actions button") : [];
+    const mark = rowFocus(reviewList);
     buttons.forEach((b) => { b.disabled = true; });
     reviewBusy.add(path);
     if (row) syncReviewButtons(row); // locks an open editor: text typed now would be lost
@@ -1449,7 +1569,7 @@
         let j = null;
         if (r.status === 403) { try { j = await r.json(); } catch (_) {} }
         if (base !== engine || vaultId !== vault) return;
-        reviewMsg.textContent = j && j.error === "own_agent_proposal" && j.message
+        reviewMsg.textContent = j && (j.error === "own_agent_proposal" || j.error === "not_approver") && j.message
           ? j.message
           : "This engine needs a writer or admin to review memories.";
       } else {
@@ -1468,6 +1588,7 @@
     // A failed list reload redraws nothing: unlock the editor here.
     const drawn = reviewRowFor(path);
     if (drawn) syncReviewButtons(drawn);
+    settleFocus(reviewList, mark, $("reviewRefresh"));
     return ok;
   }
 
@@ -1476,7 +1597,8 @@
   async function saveAndApprove(path) {
     const entry = reviewEdits.get(path);
     const item = reviewItems.get(path);
-    if (!entry || !item || bulkRunning || reviewBusy.has(path)) return;
+    // A refused approval must not leave a saved correction behind.
+    if (!entry || !item || item.canReview === false || bulkRunning || reviewBusy.has(path)) return;
     if (openReview !== path || !reviewDetail || reviewDetail.revision !== item.revision) return;
     const { revision, content } = reviewDetail.proposal;
     const { head, body } = splitNote(content);
@@ -1496,6 +1618,7 @@
       if (row) syncReviewButtons(row);
     };
     const engine = base, vault = vaultId;
+    const mark = rowFocus(reviewList); // closing the editor removes the pressed button before act() looks
     reviewBusy.add(path);
     sync();
     reviewMsg.textContent = `saving ${path}…`;
@@ -1526,6 +1649,7 @@
       await loadReview();
       if (base !== engine || vaultId !== vault) return;
       sync();
+      settleFocus(reviewList, mark, $("reviewRefresh"));
       reviewMsg.textContent = failure;
       return;
     }
@@ -1536,6 +1660,7 @@
     if (openReview === path) closeReviewRow();
     const approved = await act(path, "approve", saved, item, reviewReasons.get(path));
     if (base !== engine || vaultId !== vault) return;
+    settleFocus(reviewList, mark, $("reviewRefresh"));
     if (!approved) {
       reviewMsg.textContent = "Your correction is saved but not approved: " + reviewMsg.textContent;
     }
@@ -1569,7 +1694,8 @@
       reviewEdits.delete(path);
       row.querySelector(".review-edit").remove();
       syncReviewButtons(row);
-      row.querySelector("[data-review-edit]").focus();
+      const edit = row.querySelector("[data-review-edit]");
+      (edit.disabled ? row.querySelector("[data-review-toggle]") : edit).focus();
       return;
     }
 
@@ -1617,6 +1743,112 @@
   });
   $("reviewApproveSelected").addEventListener("click", () => actOnSelected("approve"));
   $("reviewDeclineSelected").addEventListener("click", () => actOnSelected("decline"));
+
+  // ── rules ─────────────────────────────────────────────────────────────
+  // GET /api/v1/memory/rulebook lists the active rules, one line each; a row only opens its note.
+  const rulesList = $("rulesList");
+  const rulesMsg = $("rulesMsg");
+  const RULE_GROUPS = [["policy", "Policies"], ["preference", "Preferences"], ["procedure", "Procedures"]];
+
+  let rulesSeq = 0;
+  let rulesTimer = null;
+  let rulesShown = null; // the items and total on screen, as JSON
+
+  function scheduleRules() {
+    clearTimeout(rulesTimer);
+    rulesTimer = setTimeout(loadRules, 500);
+  }
+
+  async function loadRules() {
+    clearTimeout(rulesTimer);
+    const seq = ++rulesSeq;
+    const fail = (msg) => {
+      if (seq !== rulesSeq) return;
+      rulesMsg.textContent = msg;
+      // Rows already drawn stay; otherwise the pane must not look empty or still loading.
+      if (rulesList.querySelector(".rule-item")) return;
+      rulesShown = null;
+      $("rulesCount").textContent = "";
+      rulesList.removeAttribute("aria-busy");
+      setPlaceholder(rulesList, "The rules could not be loaded. ").append(retryButton(() => loadRules()));
+    };
+    try {
+      const r = await api(`${base}/api/v1/memory/rulebook?types=policy,preference,procedure&limit=200`, { cache: "no-store" });
+      if (r.status === 401) {
+        if (seq === rulesSeq) showLocked();
+        return;
+      }
+      if (!r.ok) {
+        fail(await errorText(r, "rule list failed"));
+        return;
+      }
+      const j = await r.json();
+      if (seq === rulesSeq) renderRules(j);
+    } catch (err) {
+      fail("rule list failed: " + err);
+    }
+  }
+
+  function renderRules(j) {
+    const items = j.items || [];
+    const total = typeof j.total === "number" ? j.total : items.length;
+    const cut = total > items.length;
+    $("rulesCount").textContent = cut ? `${items.length} of ${total}` : `${total} active`;
+    // The engine sorts by type, then title, before it applies the limit.
+    rulesMsg.textContent = cut ? "The list is cut in type order, so procedures are left out first." : "";
+    rulesList.removeAttribute("aria-busy");
+    // Most events change no rule: leave the rows, scroll and focus alone.
+    const shown = JSON.stringify([items, total]);
+    if (shown === rulesShown) return;
+    rulesShown = shown;
+
+    const scroll = rulesList.scrollTop;
+    const activePath = rulesList.querySelector(".rule-item.active")?.dataset.path;
+    const focusedPath = rulesList.contains(document.activeElement) ? document.activeElement.dataset.path : undefined;
+    const back = backFor.noteHeading.row;
+    const backPath = back && rulesList.contains(back) ? back.dataset.path : undefined;
+
+    if (!items.length) {
+      setPlaceholder(rulesList, "No active policies, preferences or procedures.");
+      return;
+    }
+    rulesList.replaceChildren(...RULE_GROUPS.flatMap(([type, label]) => {
+      const rules = items.filter((rule) => rule.type === type);
+      return rules.length ? [ruleGroup(label, rules)] : [];
+    }));
+    const rows = [...rulesList.querySelectorAll(".rule-item")];
+    const rowFor = (path) => rows.find((li) => li.dataset.path === path);
+    rowFor(activePath)?.classList.add("active");
+    rulesList.scrollTop = scroll;
+    rowFor(focusedPath)?.focus({ preventScroll: true });
+    if (backPath !== undefined) backFor.noteHeading.row = rowFor(backPath) || back;
+  }
+
+  function ruleGroup(label, rules) {
+    const group = document.createElement("li");
+    group.className = "rules-group";
+    const heading = document.createElement("h3");
+    heading.textContent = label;
+    const list = document.createElement("ol");
+    for (const rule of rules) {
+      const li = document.createElement("li");
+      li.className = "rule-item";
+      li.dataset.path = rule.path;
+      li.innerHTML =
+        `<div class="rule-title">${esc(rule.title)}</div>` +
+        (rule.subject ? `<div class="muted">${esc(rule.subject)}</div>` : "") +
+        (rule.summary ? `<div class="rule-summary">${esc(rule.summary)}</div>` : "") +
+        `<div class="path">${esc(rule.path)}</div>`;
+      activatable(li, () => {
+        document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
+        li.classList.add("active");
+        openNote(rule.path, li);
+      });
+      list.append(li);
+    }
+    group.append(heading, list);
+    return group;
+  }
 
   // ── sync conflicts ────────────────────────────────────────────────────
   // GET /api/v1/conflicts lists what sync could not merge, with base/ours/theirs for a 3-way view.
@@ -1683,12 +1915,14 @@
 
     $("conflictCount").textContent = items.length ? `${items.length} open` : "";
     conflictList.removeAttribute("aria-busy");
+    const mark = rowFocus(conflictList);
     conflictList.innerHTML = "";
     if (!items.length) {
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "No open sync conflicts.";
       conflictList.append(li);
+      settleFocus(conflictList, mark, $("conflictRefresh"));
       return;
     }
     for (const c of items) conflictList.append(conflictRow(c));
@@ -1700,6 +1934,7 @@
       edit.setSelectionRange(caret.start, caret.end);
       edit.scrollTop = caret.top;
     }
+    settleFocus(conflictList, mark, $("conflictRefresh"));
   }
 
   // Binary files cannot take the incoming version as is (the server answers 422 unsupported).
@@ -1755,6 +1990,7 @@
       const pre = document.createElement("pre");
       // Focusable and named so keyboard users can scroll it; setAttribute keeps the path as plain text.
       pre.tabIndex = 0;
+      pre.dataset.mergeSide = side;
       pre.setAttribute("role", "region");
       pre.setAttribute("aria-label", `${side} for ${c.path}`);
       // textContent only: a conflict's text is untrusted note content.
@@ -1795,7 +2031,7 @@
     li.append(detail);
   }
 
-  async function resolveConflict(path, resolution, content, ack) {
+  async function resolveConflict(path, resolution, content, ack, mark = rowFocus(conflictList)) {
     const row = [...conflictList.querySelectorAll(".conflict-item")].find((li) => li.dataset.path === path);
     (row ? row.querySelectorAll("button") : []).forEach((b) => { b.disabled = true; });
     conflictBusy.add(path); // a reload mid-request redraws the row: keep its buttons disabled
@@ -1826,7 +2062,7 @@
         conflictMsg.textContent = msg;
         if (j && j.error === "secrets_detected" && !ack &&
             window.confirm(msg + "\n\nTake the incoming version anyway? The override is recorded in the audit log.")) {
-          return resolveConflict(path, resolution, content, true);
+          return resolveConflict(path, resolution, content, true, mark);
         }
       } else if (r.status === 409) {
         conflictMsg.textContent = `${path} changed since you loaded it, reloaded`;
@@ -1846,6 +2082,7 @@
     }
     conflictBusy.delete(path);
     await loadConflicts();
+    if (base === engine && vaultId === vault) settleFocus(conflictList, mark, $("conflictRefresh"));
   }
 
   conflictList.addEventListener("click", (ev) => {
@@ -1920,12 +2157,15 @@
     });
     $("trashCount").textContent = `${items.length} in trash`;
     trashList.removeAttribute("aria-busy");
+    const mark = rowFocus(trashList);
+    const listTop = trashList.scrollTop;
     trashList.innerHTML = "";
     if (!items.length) {
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "Trash is empty. Deleted notes land here and can be restored.";
       trashList.append(li);
+      settleFocus(trashList, mark, $("trashRefresh"));
       return;
     }
     for (const t of items) {
@@ -1943,10 +2183,13 @@
       if (trashBusy.has(t.path)) li.querySelectorAll("button").forEach((b) => { b.disabled = true; });
       trashList.append(li);
     }
+    trashList.scrollTop = listTop;
+    settleFocus(trashList, mark, $("trashRefresh"));
   }
 
   async function restoreTrash(trashPath, to) {
     const row = [...trashList.querySelectorAll(".trash-item")].find((li) => li.dataset.path === trashPath);
+    const mark = rowFocus(trashList);
     (row ? row.querySelectorAll("button") : []).forEach((b) => { b.disabled = true; });
     trashBusy.add(trashPath);
     trashMsg.textContent = `restoring ${to || trashPath}…`;
@@ -1982,6 +2225,7 @@
       trashMsg.textContent = "restore failed: " + err;
     }
     await loadTrash();
+    if (base === engine && vaultId === vault) settleFocus(trashList, mark, $("trashRefresh"));
   }
 
   trashList.addEventListener("click", (ev) => {
@@ -2146,15 +2390,19 @@
         // Sync's own conflict events carry no path (addItem drops them), so reload the pane on any.
         if (ev.type === "conflict" || (ev.type === "commit.created" && tool === "resolve")) scheduleConflicts();
         if (touchesTrash(ev)) scheduleTrash();
+        scheduleRules();
         break;
       case "sync.finished":
         scheduleConflicts();
+        scheduleRules();
         // A pull publishes no commit.created: a delete or restore made on another device lands here.
         scheduleTrash();
         break;
       case "index.updated":
         refreshIndexInfo();
         scheduleReview();
+        // The rule book is read from the search index, which trails the commit.
+        scheduleRules();
         break;
       case "engine.status":
         // no-op visual; connection pill already reflects it
@@ -2320,6 +2568,7 @@
     reviewMsg.textContent = "";
     conflictMsg.textContent = "";
     trashMsg.textContent = "";
+    rulesMsg.textContent = "";
     auditMsg.textContent = "";
     hideRevert();
     // Replies still in flight for the note, diff and search must not draw.
@@ -2378,6 +2627,7 @@
     loadReview();
     loadConflicts();
     loadTrash();
+    loadRules();
     loadAudit(false);
     loadVaultCounts();
     if (currentSearch) runSearch(null, true);
@@ -2410,7 +2660,7 @@
     return linkButton("Enter API key", () => keyEl.focus());
   }
 
-  // Drop the review, conflict, trash and audit lists' rows and counts. A list reply still in flight (for the previous engine or key)
+  // Drop the review, conflict, trash, rules and audit lists' rows and counts. A list reply still in flight (for the previous engine or key)
   // must not draw rows back over what replaces them.
   function resetLists() {
     reviewSeq++;
@@ -2418,6 +2668,10 @@
     $("decidedCount").textContent = "";
     conflictSeq++;
     trashSeq++;
+    rulesSeq++;
+    rulesShown = null; // a reconnect draws again
+    clearTimeout(rulesTimer);
+    $("rulesCount").textContent = "";
     auditSeq++;
     changesSeq++;
     auditCursor = null;
@@ -2457,9 +2711,11 @@
     statusEl.className = "status off";
     hideVaultPicker();
     resetLists();
-    for (const list of [reviewList, decidedList, conflictList, trashList, auditList]) {
+    for (const list of [reviewList, decidedList, conflictList, trashList, rulesList, auditList]) {
       list.removeAttribute("aria-busy");
+      const mark = rowFocus(list);
       setPlaceholder(list, text + " ").append(keyButton());
+      settleFocus(list, mark, keyEl); // lands on the key button just added
     }
     if (feedEmpty && feedEmpty.isConnected) {
       feedEmpty.textContent = text + " ";
@@ -2469,7 +2725,7 @@
 
   function showLoading() {
     resetLists();
-    for (const list of [reviewList, decidedList, conflictList, trashList, auditList]) {
+    for (const list of [reviewList, decidedList, conflictList, trashList, rulesList, auditList]) {
       setPlaceholder(list, "Loading...");
       list.setAttribute("aria-busy", "true");
     }
@@ -2507,6 +2763,7 @@
       loadConflicts();
       loadAudit(false);
       loadTrash();
+      loadRules();
       loadVaultCounts();
       // An empty status means a vault or engine switch cleared the search and nothing has repeated it
       // yet: the switch was made offline, or this engine lists no vaults.
@@ -2529,6 +2786,7 @@
     apiKey = sessionStorage.getItem(keyStoreKey()) || "";
     keyEl.value = apiKey;
     vaultId = ""; // the new engine's vaults are not known yet
+    rulesMsg.textContent = "";
     hideVaultPicker();
     hideRevert(); // the shown version belongs to the previous engine
     resetVaultState(); // so do acted-on rows, drafts, messages and whatever is open
@@ -2555,6 +2813,7 @@
   $("reviewRefresh").addEventListener("click", () => { reviewMsg.textContent = ""; loadReview(); loadVaultCounts(); });
   $("conflictRefresh").addEventListener("click", () => { conflictMsg.textContent = ""; loadConflicts(); });
   $("trashRefresh").addEventListener("click", () => { trashMsg.textContent = ""; loadTrash(); });
+  $("rulesRefresh").addEventListener("click", () => { rulesMsg.textContent = ""; loadRules(); });
   $("searchMode").addEventListener("change", () => {
     if ($("searchQuery").value.trim()) runSearch();
   });

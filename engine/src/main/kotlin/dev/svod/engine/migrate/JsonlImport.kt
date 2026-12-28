@@ -145,6 +145,7 @@ object JsonlImport {
         if (review) {
             fm["type"] = p.type ?: "fact"
             fm["status"] = "provisional"
+            fm[dev.svod.engine.memory.ReviewCauses.KEY] = dev.svod.engine.memory.ReviewCauses.IMPORT
         } else if (p.type != null) {
             fm["type"] = p.type
         }

@@ -108,6 +108,7 @@ object Mem0Import {
         if (review) {
             fm["type"] = "fact"
             fm["status"] = "provisional"
+            fm[dev.svod.engine.memory.ReviewCauses.KEY] = dev.svod.engine.memory.ReviewCauses.IMPORT
         }
         str(obj["created_at"])?.let { fm["created"] = it }
         str(obj["updated_at"])?.let { fm["updated"] = it }

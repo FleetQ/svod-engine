@@ -1,5 +1,6 @@
 package dev.svod.engine.memory
 
+import dev.svod.engine.core.takeWhole
 import dev.svod.engine.index.MarkdownChunker
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -56,7 +57,7 @@ object SessionNotes {
     }
 
     fun pathFor(endedAt: Long, project: String?, sessionId: String): String =
-        "$SESSIONS_PREFIX$endedAt-${slug(project)}-${sessionId.take(8).ifEmpty { "session" }}.md"
+        "$SESSIONS_PREFIX$endedAt-${slug(project)}-${sessionId.takeWhole(8).ifEmpty { "session" }}.md"
 
     /** Frontmatter + RAW transcript. `bytes` is the transcript's UTF-8 size (captured-byte accounting). */
     fun buildNote(project: String?, sessionId: String, startedAt: Long, endedAt: Long, transcript: String): String {

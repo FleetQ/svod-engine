@@ -154,6 +154,7 @@ object ChatMemoryImport {
         if (review) {
             fm["type"] = "fact"
             fm["status"] = "provisional"
+            fm[dev.svod.engine.memory.ReviewCauses.KEY] = dev.svod.engine.memory.ReviewCauses.IMPORT
         }
         p.created?.let { fm["created"] = it }
         fm["tags"] = listOf("chat-memory", source.label)
