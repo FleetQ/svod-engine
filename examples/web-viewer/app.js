@@ -713,7 +713,7 @@
   // No source row, so "Back to results" still returns to where the reader started. openNote removes
   // the clicked button, so focus moves to the note's heading.
   function openLinkedNote(path) {
-    document.querySelectorAll(".result.active").forEach((x) => x.classList.remove("active"));
+    document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
     openNote(path);
     $("noteHeading").focus({ preventScroll: true });
   }
