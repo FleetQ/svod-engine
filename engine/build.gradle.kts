@@ -14,7 +14,7 @@ plugins {
 }
 
 group = "dev.svod"
-version = "1.40.0"
+version = "1.41.0"
 
 repositories {
     mavenCentral()
