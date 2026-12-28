@@ -3,10 +3,14 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## v1.40.0 — unreleased (App API contract 0.47.0, additive)
+## v1.40.0 — 2026-12-28 (App API contract 0.47.0, additive)
+
+Notes say how they relate and keep that when one moves; reviewers get past decisions, a vault picker and per-agent stats.
 
 ### Added
 
+- Opt-in `memory.separateReviewer` (off by default): a person cannot approve a memory that their own agent wrote or
+  changed. Approve then returns 403 `own_agent_proposal`; decline and reopen are not limited (App API contract 0.46.0).
 - `svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]` prints, per proposing agent, how many memories are approved, declined and waiting, and the declined paths; read-only, works with the engine running.
 - `graph_query` and `GET /api/v1/file/links` say how two notes are related (contract 0.47.0). `relations` lists the
   frontmatter fields of the note that name another: `contradicts`, `supersedes`, `superseded_by`, and any other field that
