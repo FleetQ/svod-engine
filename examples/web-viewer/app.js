@@ -117,7 +117,9 @@
         return;
       }
     } else {
-      row = [...mark.after, ...mark.before].map(rowFor).find((r) => r && !r.classList.contains("done"));
+      // Every row of "Recently decided" is done; in the queue a done row is not the next one to decide.
+      row = [...mark.after, ...mark.before].map(rowFor)
+        .find((r) => r && (list === decidedList || !r.classList.contains("done")));
     }
     if (!row) {
       (list.querySelector(".empty button") || refresh).focus({ preventScroll: true });
@@ -750,7 +752,9 @@
     const fail = (msg) => {
       if (seq !== decidedSeq) return;
       $("decidedCount").textContent = "";
+      const mark = rowFocus(decidedList);
       setPlaceholder(decidedList, msg);
+      settleFocus(decidedList, mark, $("reviewRefresh"));
     };
     try {
       const r = await api(`${base}/api/v1/memory/review/decided?limit=50`, { cache: "no-store" });
@@ -776,11 +780,14 @@
     const total = typeof j.total === "number" ? j.total : items.length;
     $("decidedCount").textContent = total > items.length ? `${total} · showing ${items.length}` : String(total);
     decidedList.removeAttribute("aria-busy");
+    const mark = rowFocus(decidedList);
     if (!items.length) {
       setPlaceholder(decidedList, "No approved or declined memories.");
+      settleFocus(decidedList, mark, $("reviewRefresh"));
       return;
     }
     decidedList.replaceChildren(...items.map(decidedRow));
+    settleFocus(decidedList, mark, $("reviewRefresh"));
   }
 
   function decidedRow(it) {
@@ -799,15 +806,20 @@
       (it.excerpt ? `<div class="excerpt">${esc(it.excerpt)}</div>` : "") +
       `<div class="muted">${meta.join(" · ")}</div>` +
       (it.reviewReason ? `<div class="muted reason">reason: ${esc(it.reviewReason)}</div>` : "") +
-      `<div class="review-actions"><button type="button" class="ghost" aria-label="Reopen ${esc(it.path)}">Reopen</button></div>`;
+      `<div class="review-actions"><button type="button" class="ghost" data-action="reopen" aria-label="Reopen ${esc(it.path)}">Reopen</button></div>`;
     const button = li.querySelector("button");
     button.addEventListener("click", async () => {
       if (bulkRunning || reviewBusy.has(it.path)) return;
+      const engine = base, vault = vaultId;
+      const mark = rowFocus(decidedList);
       button.disabled = true;
       await act(it.path, "reopen", it.revision, it, "");
       await loadDecided(); // the reload act() started is not awaited
-      if ([...decidedList.children].some((row) => row.dataset.path === it.path)) button.disabled = false;
-      else if (document.activeElement === document.body) decidedBox.querySelector("summary").focus();
+      if (base !== engine || vaultId !== vault) return;
+      const listed = [...decidedList.children].some((row) => row.dataset.path === it.path);
+      if (listed) button.disabled = false; // still the drawn one when the reload failed
+      settleFocus(decidedList, mark, $("reviewRefresh"));
+      if (!listed && document.activeElement === document.body) decidedBox.querySelector("summary").focus();
     });
     return li;
   }
@@ -2537,7 +2549,9 @@
     resetLists();
     for (const list of [reviewList, decidedList, conflictList, trashList, auditList]) {
       list.removeAttribute("aria-busy");
+      const mark = rowFocus(list);
       setPlaceholder(list, text + " ").append(keyButton());
+      settleFocus(list, mark, keyEl); // lands on the key button just added
     }
     if (feedEmpty && feedEmpty.isConnected) {
       feedEmpty.textContent = text + " ";

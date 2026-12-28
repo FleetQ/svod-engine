@@ -52,7 +52,8 @@ independently of the engine; each entry notes the contract version it ships.
 ### Fixed
 
 - The web viewer's review, conflicts and trash panes keep keyboard focus after an action or a list reload, moving to
-  the next row when the row is gone.
+  the next row when the row is gone. This includes the "Recently decided" list; when the engine refuses the API key,
+  focus moves to that pane's "Enter API key" button.
 - Moving a note now also updates `contradicts`, `supersedes` and `superseded_by` when they name it by plain path. Before,
   only `[[links]]` followed the note, so `lint` reported a missing target, and approving a new procedure version left the
   old one active if it had been moved while the new one waited.

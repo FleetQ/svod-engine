@@ -86,6 +86,28 @@ class WebViewerListFocusTest {
     }
 
     @Test
+    fun `the recently decided list keeps focus`() {
+        val settle = "settleFocus(decidedList, mark, \$(\"reviewRefresh\"))"
+        assertInOrder(functionBody("function renderDecided("), "const mark = rowFocus(decidedList);",
+            "setPlaceholder(decidedList,", settle, "return;", "decidedList.replaceChildren(", settle)
+        assertInOrder(functionBody("async function loadDecided("), "const mark = rowFocus(decidedList);",
+            "setPlaceholder(decidedList, msg)", settle)
+        // The button is enabled again before the settle, so a refused Reopen gets focus back.
+        assertInOrder(functionBody("function decidedRow("), "data-action=\"reopen\"",
+            "const mark = rowFocus(decidedList);", "button.disabled = true", "await act(", "await loadDecided()",
+            "if (base !== engine || vaultId !== vault) return;", "button.disabled = false", settle)
+        // All its rows are done, so a done neighbour can take focus there, but not in the queue.
+        assertContains(functionBody("function settleFocus("),
+            "(list === decidedList || !r.classList.contains(\"done\"))")
+    }
+
+    @Test
+    fun `a reload refused for its key moves focus to the key button`() {
+        assertInOrder(functionBody("function showLocked("), "const mark = rowFocus(list);",
+            ".append(keyButton())", "settleFocus(list, mark, keyEl)")
+    }
+
+    @Test
     fun `the conflicts pane keeps focus`() {
         val settle = "settleFocus(conflictList, mark, \$(\"conflictRefresh\"))"
         assertInOrder(functionBody("function renderConflicts("), "const mark = rowFocus(conflictList);",
