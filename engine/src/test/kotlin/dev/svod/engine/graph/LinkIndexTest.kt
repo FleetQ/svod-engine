@@ -16,9 +16,9 @@ class LinkIndexTest {
     fun `incremental index matches a full rebuild across add, modify, rename and delete`() = runBlocking {
         VaultFixture.create().use { fx ->
             val e = fx.open()
-            e.write("a.md", "---\ntags: [x]\n---\n# A\n[[b]] and [[projects/c/|alias]]", null, A)
+            e.write("a.md", "---\ntags: [x]\ncontradicts: projects/c.md\nabout: \"[[b]]\"\n---\n# A\n[[b]] and [[projects/c/|alias]]", null, A)
             e.write("b.md", "# B", null, A)
-            e.write("projects/c.md", "# C", null, A)
+            e.write("projects/c.md", "---\nsupersedes: b\n---\n# C", null, A)
 
             LinkIndex(fx.root).use { li ->
                 assertMatches(li, e)
@@ -54,6 +54,8 @@ class LinkIndexTest {
                 "outlinks of $p",
             )
             assertEquals(expected.backlinks(p).toSet(), actual.backlinks(p).toSet(), "backlinks of $p")
+            assertEquals(expected.relations(p), actual.relations(p), "relations of $p")
+            assertEquals(expected.relatedFrom(p), actual.relatedFrom(p), "relatedFrom of $p")
         }
         // tag counts match the full parse
         val expectedTags = HashMap<String, Int>()

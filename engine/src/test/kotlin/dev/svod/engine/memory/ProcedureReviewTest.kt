@@ -187,4 +187,68 @@ class ProcedureReviewTest {
             assertEquals(before, runBlocking { fx.engine.read(v1) }, "an already retired version is left alone")
         }
     }
+
+    @Test
+    fun `approval retires the old version after it moved while the new one waited`() = Fixture().use { fx ->
+        val (v1, v2) = seed(fx)
+        runBlocking {
+            val moved = fx.engine.moveWithLinks(v1, "archive/deploy.md", fx.engine.read(v1)!!.revision, reviewer)
+            assertTrue(moved.outcome is WriteOutcome.Success)
+            assertEquals("archive/deploy.md", MemoryReview.list(fx.engine, fx.index.also { it.waitIdle() }, 10).first.single { it.path == v2 }.supersedes)
+            MemoryReview.apply(fx.engine, v2, MemoryReview.Action.APPROVE, null, reviewer)
+        }
+        assertEquals("active", fx.doc(v2).status)
+        assertEquals("revoked", fx.doc("archive/deploy.md").status)
+        assertEquals(v2, fx.doc("archive/deploy.md").supersededBy)
+    }
+
+    @Test
+    fun `approval retires the old version whatever form names it`() {
+        for (form in listOf("\"[[%s]]\"", "[[%s]]", "%s")) Fixture().use { fx ->
+            val (v1, v2) = seed(fx)
+            runBlocking {
+                val cur = fx.engine.read(v2)!!
+                val text = cur.text.replace(Regex("supersedes: .*"), "supersedes: " + form.format(v1.removeSuffix(".md")))
+                assertTrue(fx.engine.write(v2, text, cur.revision, reviewer) is WriteOutcome.Success)
+                fx.index.waitIdle()
+                assertEquals(v1, MemoryReview.list(fx.engine, fx.index, 10).first.single { it.path == v2 }.supersedes)
+                MemoryReview.apply(fx.engine, v2, MemoryReview.Action.APPROVE, null, reviewer)
+            }
+            assertEquals("revoked", fx.doc(v1).status, form)
+        }
+    }
+
+    @Test
+    fun `the review item gives every contradicted note as a path`() = Fixture().use { fx ->
+        runBlocking {
+            for (n in listOf("m/a", "m/b")) fx.engine.write("$n.md", "---\ntype: fact\n---\n$n\n", null, reviewer)
+            fx.engine.write("w.md", "---\ntype: fact\nstatus: provisional\ncontradicts: [\"[[m/a]]\", b, gone.md]\n---\nx\n", null, reviewer)
+            fx.index.waitIdle()
+            assertEquals("[m/a.md, m/b.md, gone.md]", MemoryReview.list(fx.engine, fx.index, 10).first.single { it.path == "w.md" }.contradicts)
+        }
+    }
+
+    @Test
+    fun `approval never retires a note by its file name alone`() {
+        for (named in listOf("deploy", "deploy.md", "\"[[deploy]]\"", "wrong\\deploy.md", "wrong/deploy.md")) Fixture().use { fx ->
+            runBlocking {
+                fx.engine.write("other/deploy.md", "---\ntype: procedure\nstatus: active\n---\nother\n", null, reviewer)
+                fx.engine.write("new.md", "---\ntype: procedure\nstatus: provisional\nsupersedes: $named\n---\nnew\n", null, reviewer)
+                MemoryReview.apply(fx.engine, "new.md", MemoryReview.Action.APPROVE, null, reviewer)
+            }
+            assertEquals("active", fx.doc("new.md").status, named)
+            assertEquals("active", fx.doc("other/deploy.md").status, named)
+        }
+    }
+
+    @Test
+    fun `approval that has to rebuild the frontmatter keeps a field that holds itself`() = Fixture().use { fx ->
+        val text = runBlocking {
+            fx.engine.write("self.md", "---\ntype: fact\nstatus: provisional\nneeds-review: [true]\nx: &a [keepme, *a]\n---\nbody\n", null, reviewer)
+            MemoryReview.apply(fx.engine, "self.md", MemoryReview.Action.APPROVE, null, reviewer)
+            fx.engine.read("self.md")!!.text
+        }
+        assertEquals("active", MarkdownChunker.parse(text).status)
+        assertTrue("keepme" in text && "body" in text, text)
+    }
 }

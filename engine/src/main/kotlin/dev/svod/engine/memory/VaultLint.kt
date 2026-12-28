@@ -2,8 +2,11 @@ package dev.svod.engine.memory
 
 import dev.svod.engine.core.Author
 import dev.svod.engine.core.ChangeEntry
+import dev.svod.engine.core.CommitInfo
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.graph.LinkGraph
+import dev.svod.engine.graph.LinkResolver
+import dev.svod.engine.graph.Relations
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.ParsedDoc
 import java.time.Instant
@@ -46,14 +49,11 @@ object VaultLint {
             }
         }
 
+        val resolver = LinkResolver(all.keys)
         for ((path, doc) in docs) {
             for (raw in contradictsTargets(doc)) {
                 // A target under messy/ exists (it is not missing), it is just not linted.
-                val target = when {
-                    raw in all -> raw
-                    "$raw.md" in all -> "$raw.md"
-                    else -> null
-                }
+                val target = resolver.resolveRelation(raw)
                 if (target == null) {
                     out += Finding(Kind.DANGLING_CONTRADICTS, path, "contradicts $raw (missing)")
                     continue
@@ -251,6 +251,35 @@ object VaultLint {
         return null
     }
 
+    /**
+     * Whether git shows that a person wrote the body [path] has at [last], its latest commit. Every commit that brought
+     * this body to the path must be a person's, whatever their order, so restoring or reverting to an agent's text does
+     * not make it a person's. Two kinds of commit do not show who wrote it: a move onto the path, and one that changed
+     * only link targets, as moving a linked note does under the mover's name; there the body before it must pass too.
+     */
+    internal suspend fun bodyByPerson(engine: SvodEngine, path: String, last: CommitInfo, agentEmails: Set<String>): Boolean {
+        if (!byPerson(last.agent, last.authorEmail, agentEmails)) return false
+        suspend fun body(revision: String) = engine.getRevision(path, revision)?.let { MarkdownChunker.parse(it.text).body }
+        val commits = engine.introductions(path).map { it to body(it.commit) }
+        val pending = ArrayDeque(listOf(body(last.commit) ?: return false))
+        val seen = pending.toMutableSet()
+        while (pending.isNotEmpty()) {
+            val wanted = pending.removeFirst()
+            var traced = false
+            for ((commit, _) in commits.filter { it.second == wanted }) {
+                val before = (1..2).mapNotNull { body("${commit.commit}^$it") }
+                if (wanted in before) continue
+                if (!byPerson(commit, agentEmails)) return false
+                if (commit.paths.any { it.path == path && it.oldPath != null }) continue
+                val relinked = before.filter { onlyLinkTargetsDiffer(it, wanted) }
+                pending += relinked.filter { seen.add(it) }
+                traced = true
+            }
+            if (!traced) return false
+        }
+        return true
+    }
+
     private val LINK_TARGET = Regex("""\[\[([^\[\]#|]+)[^\[\]]*]]""")
 
     /**
@@ -279,9 +308,12 @@ object VaultLint {
     }
 
     /** No `Svod-Agent` trailer and an author email that is neither an agent's nor the engine's own. */
-    private fun byPerson(c: ChangeEntry?, agentEmails: Set<String>): Boolean {
-        if (c == null || c.agent != null) return false
-        val email = c.authorEmail.trim().lowercase()
+    private fun byPerson(c: ChangeEntry?, agentEmails: Set<String>): Boolean =
+        c != null && byPerson(c.agent, c.authorEmail, agentEmails)
+
+    internal fun byPerson(agent: String?, authorEmail: String, agentEmails: Set<String>): Boolean {
+        if (agent != null) return false
+        val email = authorEmail.trim().lowercase()
         return email != Author.SYSTEM.email && !email.endsWith("@agents.svod.local") && !email.endsWith("@svod.localhost") &&
             agentEmails.none { it.trim().equals(email, ignoreCase = true) }
     }
@@ -289,12 +321,8 @@ object VaultLint {
     private fun utcDate(epoch: Long): String =
         Instant.ofEpochSecond(epoch).atOffset(java.time.ZoneOffset.UTC).toLocalDate().toString()
 
-    /** The `contradicts` targets: one path, or a YAML list of paths. */
-    internal fun contradictsTargets(doc: ParsedDoc): List<String> = when (val v = doc.frontmatter["contradicts"]) {
-        null -> emptyList()
-        is Collection<*> -> v.mapNotNull { it?.toString()?.trim() }
-        else -> listOf(v.toString().trim())
-    }.filter { it.isNotEmpty() }
+    /** The `contradicts` targets: one note, or a YAML list of notes, as a path or a `[[link]]`. */
+    internal fun contradictsTargets(doc: ParsedDoc): List<String> = Relations.targets(doc.frontmatter["contradicts"])
 
     private fun isDigest(doc: ParsedDoc): Boolean =
         doc.frontmatter["generated"]?.toString()?.trim() == FolderDigest.MARKER.substringAfter(':').trim()

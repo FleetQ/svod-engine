@@ -138,7 +138,7 @@ class MultiVaultTest {
         val port = node.appApiPort
         try {
             assertEquals(200, put(port, "/api/v1/file?path=project.md&vault=work", """{"content":"# Project"}""").statusCode())
-            assertEquals(200, put(port, "/api/v1/file?path=note.md&vault=personal", """{"content":"track [[work:project]] here"}""").statusCode())
+            assertEquals(200, put(port, "/api/v1/file?path=note.md&vault=personal", """{"content":"---\ncontradicts: work:project.md\n---\ntrack [[work:project]] here"}""").statusCode())
 
             val rev = Regex("\"revision\":\"([^\"]+)\"").find(get(port, "/api/v1/file?path=${enc("project.md")}&vault=work").body())!!.groupValues[1]
             val moved = post(port, "/api/v1/file/move?vault=work", """{"from":"project.md","to":"proj.md","expectedRevision":"$rev"}""")
@@ -148,6 +148,7 @@ class MultiVaultTest {
             val note = get(port, "/api/v1/file?path=${enc("note.md")}&vault=personal").body()
             assertTrue(note.contains("[[work:proj]]"), "cross-vault backlink rewritten: $note")
             assertTrue(!note.contains("[[work:project]]"), "old qualified link gone: $note")
+            assertTrue(note.contains("contradicts: work:proj.md"), "plain relation rewritten: $note")
         } finally {
             node.shutdown()
         }

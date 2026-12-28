@@ -86,7 +86,7 @@ object ClaudeMemoryImport {
             set["claude_type"] = doc.frontmatter["type"].toString()
         }
         val out = patchFrontmatter(tagged, set, emptySet()) ?: run {
-            val fm = LinkedHashMap<String, Any?>(doc.frontmatter).apply { putAll(set) }
+            val fm = LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(tagged)).apply { putAll(set) }
             if ("tags" !in fm && "tag" !in fm) fm["tags"] = listOfNotNull(TAG, claudeType(doc.frontmatter)).distinct()
             frontmatterFences(fm) + doc.body
         }

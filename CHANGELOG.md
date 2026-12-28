@@ -3,12 +3,36 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## v1.40.0 — unreleased (App API contract 0.46.0, additive)
+## Unreleased
 
 ### Added
 
 - `svod-engine review <config.json> list|show|approve|decline` reads and decides the Memory review queue of a running
   engine from a terminal; the App API contract is unchanged.
+- Opt-in `memory.approvers` (vault folder to user ids, empty by default): in a listed folder, only those users and
+  engine admins can approve, decline or reopen a memory; others get 403 `not_approver`. The review queue carries
+  `approvers` and `canReview`, and the web viewer shows who can decide. It covers review actions only, not direct
+  frontmatter writes (additive; the App API contract version stays 0.47.0).
+
+## v1.40.0 — 2026-12-28 (App API contract 0.47.0, additive)
+
+Notes say how they relate and keep that when one moves; reviewers get past decisions, a vault picker and per-agent stats.
+
+### Added
+
+- Opt-in `memory.separateReviewer` (off by default): a person cannot approve a memory that their own agent wrote or
+  changed. Approve then returns 403 `own_agent_proposal`; decline and reopen are not limited (App API contract 0.46.0).
+- `svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]` prints, per proposing agent, how many memories are approved, declined and waiting, and the declined paths; read-only, works with the engine running.
+- `graph_query` and `GET /api/v1/file/links` say how two notes are related (contract 0.47.0). `relations` lists the
+  frontmatter fields of the note that name another: `contradicts`, `supersedes`, `superseded_by`, and any other field that
+  holds a `[[link]]`, such as `blocked_by: "[[note]]"`. `relatedFrom` lists the notes whose fields name this one. A
+  `private: true` note gives none. `outlinks` and `backlinks` are unchanged.
+- MCP `tree` without a `pathPrefix` also returns `types`, the memory types in use with their counts, and `instructions`,
+  the text of the vault's root `AGENTS.md` (up to 6000 characters, without frontmatter). The text is given only when
+  git history shows a person wrote it, saved through the app or the App API or committed under their name; otherwise
+  `tree` says it is withheld. An edit on disk has no author, so it is withheld too. A file a
+  person moves in from another vault counts as written by that person. An agent that is no longer in the
+  config and had its own `email` cannot be told from a person.
 - `GET /api/v1/memory/review/decided` lists approved and declined memories, newest decision first (App API
   contract 0.46.0). The web viewer's Memory review pane shows them in a collapsed "Recently decided" section with a
   Reopen button that also works after a page reload.
@@ -18,6 +42,9 @@ independently of the engine; each entry notes the contract version it ships.
 - `remember` takes `mayReplace` (default true). With false it never changes an existing note, and a classified UPDATE
   waits as `provisional` until a person's approval does the replacing (`supersede_on_approval` on facts and policies).
 - New page `docs/project-notes-for-agents.md`.
+- The web viewer has a read-only Rules pane: the active policies, preferences and procedures, grouped by type, up to
+  200, each opening its note. It follows the vault picker and reloads after commits, sync and index updates. The engine
+  and the App API contract do not change for it.
 - The web viewer has a vault picker, shown when the caller can read more than one vault, with each vault's number of
   memories waiting for review; search, history, review, conflicts, trash and audit follow the choice.
 - The web viewer's search says how many matching notes are hidden (revoked, superseded, expired or provisional) and
@@ -32,15 +59,30 @@ independently of the engine; each entry notes the contract version it ships.
   `#review=<path>` link that opens its row in the web viewer. It is absent when no viewer is served, the bind
   address is a wildcard, `publicMcpUrl` is set, or the memory is not in the default vault. The App API contract is
   unchanged by this.
+- New comparison page: [Svod vs Tolaria](docs/compare-tolaria.md).
 
 ### Changed
 
+- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
+  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
+  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
+  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `svod-engine review-digest` no longer needs the engine stopped. It takes no vault lock, writes nothing and reports
   the last committed state only, so an edit not committed yet appears after the engine commits it. The App API
   contract is unchanged by this.
 
 ### Fixed
 
+- The web viewer's review, conflicts and trash panes keep keyboard focus after an action or a list reload, moving to
+  the next row when the row is gone. This includes the "Recently decided" list; when the engine refuses the API key,
+  focus moves to that pane's "Enter API key" button.
+- Moving a note now also updates `contradicts`, `supersedes` and `superseded_by` when they name it by plain path. Before,
+  only `[[links]]` followed the note, so `lint` reported a missing target, and approving a new procedure version left the
+  old one active if it had been moved while the new one waited.
+- `lint`, memory clusters and the review queue read those fields the same way whether they hold `note.md`, `note` or
+  `[[note]]`. Before, lint reported every `[[note]]` in `contradicts` as missing.
+- A frontmatter field that holds itself or grows without end through YAML aliases is ignored; the other fields of the
+  note are read as before. Before, such a field could stop indexing or `lint`.
 - A missing or invalid config, a busy port or a locked vault at start prints one line with the next step on stderr
   and exits 2, without a Java stack trace.
 - A mistyped command is reported as an unknown command, with a suggestion when one is close, instead of being read as
@@ -113,10 +155,6 @@ rule book can put one project's rules first.
 
 ### Changed
 
-- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
-  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
-  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
-  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `remember` and `extract_memories` no longer store a near-identical copy of a memory a person declined, with or
   without `requireReview`: nothing is written and the result says `declined: true`. A correction that changes or
   swaps numbers, or adds or removes a negation, and a revised procedure, are still written. Paraphrases below the

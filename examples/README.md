@@ -32,6 +32,9 @@ default vault. If the row is not listed, the pane says so.
 A collapsed **Recently decided** section lists approved and declined memories, newest decision first, with
 status, reviewer, time and reason (`GET /api/v1/memory/review/decided`, App API contract 0.46.0). Its
 **Reopen** button also works after a page reload.
+A read-only **Rules** pane lists the active policies, preferences and procedures of the vault, grouped by type
+(`GET /api/v1/memory/rulebook`, up to 200), and a row opens its note. A listed rule was not necessarily reviewed
+by a person.
 
 ### Run it
 

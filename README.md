@@ -75,7 +75,7 @@ index. The result:
 | **Pluggable embeddings** | Default `onnx-local` runs `multilingual-e5-small` (MIT) in-process via ONNX Runtime — no server, no Python, no network at query time. Or `local-ollama` (a local Ollama server), `remote-openai` (any OpenAI-compatible `/v1/embeddings` endpoint, API key as a Secrets ref), or `none` for a guaranteed BM25-only baseline. Switchable at runtime via `PUT /api/v1/embedder`; `POST /api/v1/embedder/models` lists what a provider can serve. |
 | **Optional reranking** | A second-stage cross-encoder re-scores the fused candidates for a relevance lift — opt-in, default off, degrades to the fused order on any failure. Configured under `reranker` and reported in `GET /settings`. |
 | **MCP server for agents** | 24 tools over streamable HTTP, per-agent bearer tokens → git author (or the bound person, see team sharing), read-only/write roles, token-bucket rate limiting, append-only audit log, optional TLS. Memory review is chosen per agent (`requireReview`). |
-| **Typed memory + review** | `remember` turns an observation into a typed memory note (policy / preference / fact / episode / procedure) with a lifecycle; `context_pack` recalls it (ranked, or the whole rule book with `enumerate=true`). A failed or successful attempt is an episode with `outcome` and `files`, recalled by path with the `context_pack` `file` filter. Review is per agent via `agents[].requireReview` (agents without one follow `memory.requireReview`) and **off by default since 1.30.0**; an agent that opts in has its fact/policy/procedure wait `provisional` in the review queue (`GET`/`POST /api/v1/memory/review`, the viewer's Memory review pane, `svod-engine review`) until a person approves it; approving a procedure revokes and links the version it supersedes in the reviewer's commit. Opt-in `memory.selfContainmentCheck` flags a remembered memory that only makes sense inside its conversation (relative time, "as discussed above", a leading pronoun) with `needs-review: true` and returns the findings so the agent can rewrite it. Opt-in `memory.protectReviewed` refuses an agent's change to a note a person approved or declined. Opt-in [`memory.separateReviewer`](docs/security-overview.md#separate-reviewer) refuses a person's approval of what their own agent wrote. See [ADR-0018](docs/adr/0018-memory-fact-classification.md). |
+| **Typed memory + review** | `remember` turns an observation into a typed memory note (policy / preference / fact / episode / procedure) with a lifecycle; `context_pack` recalls it (ranked, or the whole rule book with `enumerate=true`). A failed or successful attempt is an episode with `outcome` and `files`, recalled by path with the `context_pack` `file` filter. Review is per agent via `agents[].requireReview` (agents without one follow `memory.requireReview`) and **off by default since 1.30.0**; an agent that opts in has its fact/policy/procedure wait `provisional` in the review queue (`GET`/`POST /api/v1/memory/review`, the viewer's Memory review pane, `svod-engine review`) until a person approves it; approving a procedure revokes and links the version it supersedes in the reviewer's commit. Opt-in `memory.selfContainmentCheck` flags a remembered memory that only makes sense inside its conversation (relative time, "as discussed above", a leading pronoun) with `needs-review: true` and returns the findings so the agent can rewrite it. Opt-in `memory.protectReviewed` refuses an agent's change to a note a person approved or declined. Opt-in [`memory.separateReviewer`](docs/security-overview.md#separate-reviewer) refuses a person's approval of what their own agent wrote. Opt-in [`memory.approvers`](docs/security-overview.md#folder-approvers) limits who can review a folder's memories. See [ADR-0018](docs/adr/0018-memory-fact-classification.md). |
 | **Local App API + WebSocket** | An HTTP/JSON API for UIs (loopback by default; a shared engine serves it over TLS with personal keys), plus a live `/api/v1/events` stream (agent activity, commits, index updates, conflicts) so a UI feels alive. |
 | **Wikilink graph + thematic graph** | `[[wikilinks]]` parsed into a backlink/outlink graph. Moving or renaming a note **rewrites every backlink in a single commit** — link integrity for free. Optionally (`graph.enabled`), a derived note graph (wikilinks + kNN similarity over the stored vectors) is clustered by Louvain into thematic communities, with optional build-time summaries: MCP `graph_communities` / `graph_community` / `graph_status`, App API `graph/communities` / `graph/community` / `graph/status` / `graph/rebuild`. |
 | **Team vault sharing** | People are App API principals with personal keys, an `admin` flag and per-vault grants ([ADR-0019](docs/adr/0019-app-api-principals.md)). An agent can be bound to a person (`agents[].user`) and get a role per vault (`reader` / `writer` / `maintainer`); a bound agent's commits are authored by the person with a `Svod-Agent:` trailer, so history shows who stands behind each change. See [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md). |
@@ -162,7 +162,8 @@ enforced *before* the engine is touched.
   provisional, superseded or expired memories, and `<private>` spans are removed. An agent sees them
   only if it may call `read` (role, `tools` allowlist, vault grant); a hidden note reads as not found.
 
-- `tree` shows the folder structure with recursive file counts; `grep` finds exact text or a regex
+- `tree` shows the folder structure with recursive file counts, and at the vault root the memory types in use and the
+  vault's `AGENTS.md` when git history shows a person wrote it or moved it in from another vault (an edit on disk has no author); `grep` finds exact text or a regex
   and returns line hits. `grep` obeys recall's visibility: captured sessions never, `messy/` drafts
   only with a `messy/` prefix, `<private>` content never.
 - `recent_changes` is the vault-wide change feed for catching up at session start: commits newest
@@ -231,6 +232,9 @@ enforced *before* the engine is touched.
 - `"memory": { "separateReviewer": true }` (default `false`) stops a person from approving a memory that an
   agent bound to them wrote or changed: another person has to. Declining and reopening still work.
   See [Separate reviewer](docs/security-overview.md#separate-reviewer) for the limits.
+- `"memory": { "approvers": { "security": ["maria"] } }` (empty by default) lets only the named users and engine
+  admins approve, decline or reopen memories in that folder. It covers review actions only, not direct file writes.
+  See [Folder approvers](docs/security-overview.md#folder-approvers).
 - `extract_memories` is **opt-in**: given a finished conversation transcript, a configured local
   model (`"memory": { "extractionProvider": "ollama", "extractionModel": … }`, endpoint defaulting to
   the embedder's Ollama endpoint) proposes candidate memories, and each goes through the `remember`
@@ -417,7 +421,8 @@ Recall first, then answer:
 - Before answering anything that might rely on earlier knowledge, call `context_pack` with a short
   query and a token budget (e.g. 1500) to pull the relevant notes assembled into one cited block.
   Use `search` (mode=hybrid) when you want raw hits to inspect, or filter-only (tags/pathPrefix) to
-  browse. Use `link` / `graph_query` to follow connections between notes.
+  browse. Use `link` / `graph_query` to follow connections between notes; `graph_query` also
+  names them (`contradicts`, `supersedes` or any frontmatter field that holds a `[[link]]`).
 
 Write durable facts as you learn them:
 - Use `write` to save a note as Markdown. Put it under a clear path (e.g. `projects/<x>/decisions.md`).
@@ -439,7 +444,7 @@ For read-only, reviewed-write and multi-vault variants and where to put them (AG
 ## The UI interface — local App API
 
 Loopback HTTP/JSON, validated against [`contract/openapi.yaml`](contract/openapi.yaml) (the
-versioned single source of truth for every client — currently **0.46.0**):
+versioned single source of truth for every client — currently **0.47.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
@@ -912,6 +917,8 @@ Buying on governance (access policies, audit receipts, tenant isolation)? See [S
 
 Want correctable, git-versioned Markdown memory with diff/blame/rollback? See [Svod vs Palinode](docs/compare-palinode.md).
 
+Looking at a Markdown and git notes app with an MCP server? See [Svod vs Tolaria](docs/compare-tolaria.md).
+
 Sharing one memory vault between several agents or people? See [Svod vs Engram](docs/compare-engram.md).
 
 Want git-audited shared memory with one commit per change? See [Svod vs Medha](docs/compare-medha.md).
@@ -1038,7 +1045,7 @@ person-authored commits) → trash listing/purge → SSRF
 guard for hosted engines (`denyPrivateRemotes`) → admin-only `GET /stats` counters.
 Full suite green;
 CI gates every change; packaged as self-contained app-images **and** GraalVM `native-image` single
-binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.46.0**
+binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.47.0**
 (versioned independently of the engine). See [`docs/adr/`](docs/adr/) (ADR-0001 through 0022) for the decision record.
 
 Deferred (documented, not hidden): encryption built into the engine. Encryption at rest is handled by host volume encryption with a key the customer holds ([ADR-0021](docs/adr/0021-encryption-at-rest.md), [paths to put on the volume](docs/security-overview.md#encryption-at-rest)).

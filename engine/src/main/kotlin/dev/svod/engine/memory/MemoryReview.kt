@@ -5,6 +5,8 @@ import dev.svod.engine.core.FileContent
 import dev.svod.engine.core.GuardedWrite
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.WriteOutcome
+import dev.svod.engine.graph.LinkResolver
+import dev.svod.engine.graph.Relations
 import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.ParsedDoc
@@ -127,6 +129,8 @@ object MemoryReview {
         data class Superseded(val path: String, val supersededBy: String) : ReviewOutcome
         /** [agent], bound to the reviewer, wrote or changed the note. */
         data class OwnAgentProposal(val path: String, val agent: String) : ReviewOutcome
+        /** The reviewer is not an approver of [path]'s folder. */
+        data class NotApprover(val path: String) : ReviewOutcome
     }
 
     const val DEFAULT_LIMIT = 200
@@ -153,7 +157,8 @@ object MemoryReview {
     suspend fun list(
         engine: SvodEngine, index: IndexService, limit: Int, nowEpoch: Long = System.currentTimeMillis() / 1000,
     ): Pair<List<ReviewItem>, Int> {
-        val items = queue(NoteCache(engine), index, nowEpoch).map { (path, revision, doc) -> itemOf(path, revision, doc) }.toMutableList()
+        val resolver = LinkResolver(engine.list().toSet())
+        val items = queue(NoteCache(engine), index, nowEpoch).map { (path, revision, doc) -> itemOf(path, revision, doc, resolver) }.toMutableList()
         items.sortWith(
             compareByDescending<ReviewItem> { it.needsReview || it.contradicts != null }
                 .thenByDescending { it.created?.let(java.time.Instant::parse) }
@@ -238,14 +243,15 @@ object MemoryReview {
      * revokes the live, reviewed memory of the same type its `supersedes` names ([liveProcedure]) with
      * superseded_by=[path], in the same commit; declining or reopening never touches it.
      * With [separateReviewer], approving is refused when an agent acting for [author] ever changed the note.
+     * [mayReview] refuses every action on a note, and an approval that would revoke a note, it answers false for.
      */
     suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String? = null,
-        separateReviewer: Boolean = false,
-    ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false)
+        separateReviewer: Boolean = false, mayReview: (String) -> Boolean = { true },
+    ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false, mayReview = mayReview)
 
     private suspend fun apply(
         engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String?,
-        separateReviewer: Boolean, retried: Boolean,
+        separateReviewer: Boolean, retried: Boolean, mayReview: (String) -> Boolean = { true },
     ): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
         val doc = MarkdownChunker.parse(current.text)
@@ -253,6 +259,7 @@ object MemoryReview {
             return ReviewOutcome.NotMemory(path)
         }
         doc.supersededBy?.let { return ReviewOutcome.Superseded(path, it) }
+        if (!mayReview(path)) return ReviewOutcome.NotApprover(path)
         // Read after the note, and the write is guarded by its revision: a commit landing in between conflicts.
         if (separateReviewer && action == Action.APPROVE) {
             // git trims the email it stores, so one configured with a stray space must be trimmed here too.
@@ -266,7 +273,7 @@ object MemoryReview {
         val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
         // The body is never touched: a review changes the memory's state, never what it says.
         val text = patchFrontmatter(current.text, set, remove)
-            ?: (frontmatterFences(LinkedHashMap<String, Any?>(doc.frontmatter).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
+            ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(current.text)).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
         val expected = expectedRevision ?: current.revision
 
         // Approving a procedure version, or a marked memory, replaces the live one it names, in the same commit.
@@ -274,6 +281,7 @@ object MemoryReview {
         val live = if (action == Action.APPROVE && replaces) {
             liveProcedure(engine, path, supersedesOf(doc), doc.type)
         } else null
+        if (live != null && !mayReview(live.first)) return ReviewOutcome.NotApprover(live.first)
         if (live != null) {
             val (target, old, oldDoc) = live
             val files = linkedMapOf(path to text, target to revoked(old.text, oldDoc, path))
@@ -283,7 +291,7 @@ object MemoryReview {
                 // Only the old version moved, not the note under review: re-read it once rather than
                 // answering with a conflict on a path the reviewer never sent.
                 is GuardedWrite.Stale -> if (w.path == target && !retried) {
-                    return apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = true)
+                    return apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = true, mayReview = mayReview)
                 } else {
                     WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
                 }
@@ -295,18 +303,20 @@ object MemoryReview {
     }
 
     private fun supersedesOf(doc: ParsedDoc): String? =
-        doc.frontmatter["supersedes"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        Relations.targets(doc.frontmatter["supersedes"]).firstOrNull()
 
     /**
-     * The note named by [target] (the approved note's `supersedes`) when approving [path] should retire it:
+     * The note [named] (the approved note's `supersedes`) when approving [path] should retire it:
      * a live, reviewed memory of the approved note's [type]. Null — approval then only activates [path] — when
      * the target is missing, is [path] itself, has another type, is already retired (revoked or superseded_by),
      * or is still `provisional`: a version no person approved is never retired by another version's approval.
      */
     private suspend fun liveProcedure(
-        engine: SvodEngine, path: String, target: String?, type: String?,
+        engine: SvodEngine, path: String, named: String?, type: String?,
     ): Triple<String, FileContent, ParsedDoc>? {
-        if (target == null || target == path || type == null) return null
+        if (named == null || type == null) return null
+        val target = LinkResolver(engine.list().toSet()).resolvePath(named)
+        if (target == null || target == path) return null
         val file = engine.read(target) ?: return null
         val d = MarkdownChunker.parse(file.text)
         if (d.type != type) return null
@@ -318,7 +328,7 @@ object MemoryReview {
     private fun revoked(oldText: String, oldDoc: ParsedDoc, newPath: String): String {
         val set = linkedMapOf("status" to "revoked", "superseded_by" to newPath)
         return patchFrontmatter(oldText, set, emptySet())
-            ?: (frontmatterFences(LinkedHashMap<String, Any?>(oldDoc.frontmatter).apply { putAll(set) }) + oldDoc.body.trimStart('\n'))
+            ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(oldText)).apply { putAll(set) }) + oldDoc.body.trimStart('\n'))
     }
 
     /**
@@ -379,7 +389,7 @@ object MemoryReview {
 
     private fun expired(doc: ParsedDoc, now: Long): Boolean = doc.expiresAt != null && doc.expiresAt <= now
 
-    private fun itemOf(path: String, revision: String, doc: ParsedDoc): ReviewItem {
+    private fun itemOf(path: String, revision: String, doc: ParsedDoc, resolver: LinkResolver): ReviewItem {
         val masked = MarkdownChunker.stripPrivateSpans(doc.body)
         return ReviewItem(
             path = path,
@@ -395,11 +405,17 @@ object MemoryReview {
             },
             source = stringOf(doc, "source"),
             created = doc.created?.let { java.time.Instant.ofEpochSecond(it).toString() },
-            contradicts = stringOf(doc, "contradicts"),
-            supersedes = stringOf(doc, "supersedes"),
+            contradicts = relatedOf(doc, "contradicts", resolver::resolveRelation),
+            supersedes = relatedOf(doc, "supersedes", resolver::resolvePath),
             needsReview = doc.needsReview,
             revision = revision,
         )
+    }
+
+    /** The note [key] names, as the path clients open, or `[a.md, b.md]` for several; a missing one as written. */
+    private fun relatedOf(doc: ParsedDoc, key: String, resolve: (String) -> String?): String? {
+        val targets = Relations.targets(doc.frontmatter[key]).map { resolve(it) ?: it }
+        return targets.singleOrNull() ?: targets.takeIf { it.isNotEmpty() }?.toString()
     }
 
     private fun excerptOf(masked: String): String = masked.replace(WHITESPACE, " ").trim().take(EXCERPT_CHARS)
