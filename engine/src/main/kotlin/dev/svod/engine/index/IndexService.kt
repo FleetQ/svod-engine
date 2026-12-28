@@ -1,5 +1,7 @@
 package dev.svod.engine.index
 
+import dev.svod.engine.core.sliceWhole
+import dev.svod.engine.core.takeWhole
 import org.apache.lucene.index.Term
 import org.apache.lucene.queryparser.classic.MultiFieldQueryParser
 import org.apache.lucene.queryparser.classic.QueryParser
@@ -811,10 +813,10 @@ class IndexService(
         val terms = query.lowercase().split(Regex("\\W+")).filter { it.length > 1 }
         val lower = flat.lowercase()
         val at = terms.map { lower.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: -1
-        if (at < 0) return flat.take(window) + if (flat.length > window) "…" else ""
+        if (at < 0) return flat.takeWhole(window) + if (flat.length > window) "…" else ""
         val begin = (at - window / 3).coerceAtLeast(0)
         val end = (begin + window).coerceAtMost(flat.length)
-        val core = flat.substring(begin, end)
+        val core = flat.sliceWhole(begin, end)
         var snip = core
         for (t in terms.toSortedSet(compareByDescending { it.length })) {
             snip = Regex("(?i)" + Regex.escape(t)).replace(snip) { "**${it.value}**" }
