@@ -290,7 +290,7 @@ class SvodTools(
         // A path that cannot match is refused, so it is not mistaken for "nothing known".
         query.filters.file?.let {
             if (dev.svod.engine.index.FileRefs.normalize(it) == null) {
-                return null to ToolResult.badRequest("file must be a repo-relative path without '..', got '${it.take(200)}'")
+                return null to ToolResult.badRequest("file must be a repo-relative path without '..', got '${it.takeWhole(200)}'")
             }
         }
         val raw = asOf?.trim()?.takeIf { it.isNotEmpty() } ?: return query to null
@@ -330,7 +330,7 @@ class SvodTools(
     private fun withFolder(query: SearchQuery, folder: String?): Pair<SearchQuery?, ToolResult?> {
         if (folder == null) return query to null
         val prefix = folderPrefix(folder)
-            ?: return null to ToolResult.badRequest("folder must be a vault folder, got '${folder.take(200)}'")
+            ?: return null to ToolResult.badRequest("folder must be a vault folder, got '${folder.takeWhole(200)}'")
         val given = query.filters.pathPrefix
         val narrower = when {
             given == null || prefix.startsWith(given) -> prefix
@@ -1038,7 +1038,7 @@ class SvodTools(
         val fmt = format?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "text" }
         val transcript = if (fmt == null) rawTranscript else {
             if (fmt !in TraceTranscripts.FORMATS) {
-                return@guarded ToolResult.badRequest("unknown format '${fmt.take(40)}'; use ${TraceTranscripts.formatList}")
+                return@guarded ToolResult.badRequest("unknown format '${fmt.takeWhole(40)}'; use ${TraceTranscripts.formatList}")
             }
             val maxExport = maxTranscriptChars.toLong() * 10
             if (rawTranscript.length > maxExport) {
@@ -1112,14 +1112,14 @@ class SvodTools(
         }
         val result = outcome?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         if (result != null && result != "failed" && result != "succeeded") {
-            return ToolResult.badRequest("outcome must be 'failed' or 'succeeded', got '${result.take(40)}'")
+            return ToolResult.badRequest("outcome must be 'failed' or 'succeeded', got '${result.takeWhole(40)}'")
         }
         val t = type?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: if (result != null) "episode" else "fact"
-        if (result != null && t != "episode") return ToolResult.badRequest("outcome is only for type 'episode', got type '${t.take(40)}'")
+        if (result != null && t != "episode") return ToolResult.badRequest("outcome is only for type 'episode', got type '${t.takeWhole(40)}'")
         if ((files?.size ?: 0) > MAX_MEMORY_FILES) return ToolResult.badRequest("files takes at most $MAX_MEMORY_FILES paths")
         val refs = files.orEmpty().map {
             dev.svod.engine.index.FileRefs.normalize(it)
-                ?: return ToolResult.badRequest("files entries must be repo-relative paths without '..', got '${it.take(200)}'")
+                ?: return ToolResult.badRequest("files entries must be repo-relative paths without '..', got '${it.takeWhole(200)}'")
         }.distinct().sorted()
         val callerStatus = status?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val dir = (into ?: "memory").trim('/').ifEmpty { "memory" }

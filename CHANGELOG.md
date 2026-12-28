@@ -14,8 +14,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Fixed
 
-- A text cut in the middle of an emoji no longer fails the answer: one such memory made the whole review queue, the
-  recently decided list or the rule book return HTTP 500, and could fail MCP `search`, `grep`, `tree` and `context_pack`.
+- Cut texts no longer end in half an emoji, which failed the answer: one such memory made the whole review queue, the
+  recently decided list or the rule book return HTTP 500, and could fail MCP `search`, `grep`, `tree`,
+  `context_pack` and error answers that repeat a long argument, and `POST /api/v1/memory/capture`.
 
 ## v1.40.0 — 2026-12-28 (App API contract 0.47.0, additive)
 

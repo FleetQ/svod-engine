@@ -33,6 +33,14 @@ class MemoryApiTest {
     private fun flag(o: kotlinx.serialization.json.JsonObject, k: String) = o[k]!!.jsonPrimitive.content.toBoolean()
 
     @Test
+    fun `a session id with an emoji where the file name is cut is stored`() = runBlocking {
+        ApiFixture.create().use { fx ->
+            val r = obj(capture(fx, "abcdefg😀tail", "proj", "hello transcript", 1700))
+            assertTrue(str(r, "path").endsWith("-abcdefg.md"), r.toString())
+        }
+    }
+
+    @Test
     fun `a longer transcript for a captured session rewrites the same note`() = runBlocking {
         ApiFixture.create().use { fx ->
             val first = obj(capture(fx, "sess-aaaa1111", "proj", "hello transcript", 1700))

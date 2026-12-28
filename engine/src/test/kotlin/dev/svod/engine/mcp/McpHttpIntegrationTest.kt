@@ -143,6 +143,20 @@ class McpHttpIntegrationTest {
                         assertTrue("😀" in text, "$tool $args: ${text.take(300)}")
                         if ('?' in text || '\uFFFD' in text) failed += "$tool $args"
                     }
+                    // Errors repeat the start of a wrong argument.
+                    val long = "x" + "😀".repeat(200)
+                    for ((tool, args) in listOf(
+                        "context_pack" to mapOf("query" to "needle", "file" to "$long/.."),
+                        "context_pack" to mapOf("query" to "needle", "folder" to "../$long"),
+                        "context_pack" to mapOf("query" to "needle", "folder" to ".../$long/.."),
+                        "extract_memories" to mapOf("transcript" to "x", "format" to long),
+                        "remember" to mapOf("content" to "x", "outcome" to long),
+                        "remember" to mapOf("content" to "x", "outcome" to "failed", "type" to long),
+                        "remember" to mapOf("content" to "x", "outcome" to "failed", "files" to listOf("$long/..")),
+                    )) runCatching { c.callTool(tool, args).text() }.fold(
+                        { if ("😀" !in it || '\uFFFD' in it) failed += "$tool $args: $it" },
+                        { failed += "$tool $args: ${it.message}" },
+                    )
                     assertEquals(emptyList(), failed, "calls with half an emoji")
                 } finally { c.close() }
             } finally { server.stop() }

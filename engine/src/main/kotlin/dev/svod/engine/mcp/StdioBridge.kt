@@ -1,5 +1,6 @@
 package dev.svod.engine.mcp
 
+import dev.svod.engine.core.takeWhole
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -64,7 +65,7 @@ class StdioBridge(
             if (line.isBlank()) continue
             val msg = runCatching { Json.parseToJsonElement(line.trim()) as? JsonObject }.getOrNull()
             if (msg == null) {
-                log("unparseable input dropped: ${line.take(120)}")
+                log("unparseable input dropped: ${line.takeWhole(120)}")
                 continue
             }
             if ("method" !in msg) continue // a response to a server request; the engine sends none

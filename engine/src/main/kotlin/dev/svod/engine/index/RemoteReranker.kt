@@ -1,5 +1,6 @@
 package dev.svod.engine.index
 
+import dev.svod.engine.core.takeWhole
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -71,7 +72,7 @@ class RemoteReranker(
                 val resp = http.send(request, HttpResponse.BodyHandlers.ofString())
                 val code = resp.statusCode()
                 if (code == 200) return parse(resp.body(), docs.size)
-                if (code != 429 && code < 500) throw IllegalStateException("rerank failed: HTTP $code: ${resp.body().take(300)}")
+                if (code != 429 && code < 500) throw IllegalStateException("rerank failed: HTTP $code: ${resp.body().takeWhole(300)}")
                 lastError = IllegalStateException("rerank HTTP $code")
             } catch (e: java.io.IOException) {
                 lastError = e
