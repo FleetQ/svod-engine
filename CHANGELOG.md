@@ -3,10 +3,14 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## v1.40.0 — unreleased (App API contract 0.47.0, additive)
+## v1.40.0 — 2026-12-28 (App API contract 0.47.0, additive)
+
+Notes say how they relate and keep that when one moves; reviewers get past decisions, a vault picker and per-agent stats.
 
 ### Added
 
+- Opt-in `memory.separateReviewer` (off by default): a person cannot approve a memory that their own agent wrote or
+  changed. Approve then returns 403 `own_agent_proposal`; decline and reopen are not limited (App API contract 0.46.0).
 - `svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]` prints, per proposing agent, how many memories are approved, declined and waiting, and the declined paths; read-only, works with the engine running.
 - `graph_query` and `GET /api/v1/file/links` say how two notes are related (contract 0.47.0). `relations` lists the
   frontmatter fields of the note that name another: `contradicts`, `supersedes`, `superseded_by`, and any other field that
@@ -48,6 +52,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Changed
 
+- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
+  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
+  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
+  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `svod-engine review-digest` no longer needs the engine stopped. It takes no vault lock, writes nothing and reports
   the last committed state only, so an edit not committed yet appears after the engine commits it. The App API
   contract is unchanged by this.
@@ -136,10 +144,6 @@ rule book can put one project's rules first.
 
 ### Changed
 
-- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
-  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
-  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
-  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `remember` and `extract_memories` no longer store a near-identical copy of a memory a person declined, with or
   without `requireReview`: nothing is written and the result says `declined: true`. A correction that changes or
   swaps numbers, or adds or removes a negation, and a revised procedure, are still written. Paraphrases below the
