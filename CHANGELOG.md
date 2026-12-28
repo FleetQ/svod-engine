@@ -3,6 +3,13 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased
+
+### Fixed
+
+- The example Obsidian review plugin shows loading and busy states, does not send a decision twice on a double click,
+  and reports an unreachable engine. The App API contract is unchanged.
+
 ## v1.41.0 — 2026-12-28 (App API contract 0.47.0, additive)
 
 Folders can name who approves their memories, the web viewer lists the rules agents follow, and an emoji on the edge of a
