@@ -3,10 +3,23 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## v1.40.0 — unreleased (App API contract 0.47.0, additive)
+## Unreleased
 
 ### Added
 
+- Opt-in `memory.approvers` (vault folder to user ids, empty by default): in a listed folder, only those users and
+  engine admins can approve, decline or reopen a memory; others get 403 `not_approver`. The review queue carries
+  `approvers` and `canReview`, and the web viewer shows who can decide. It covers review actions only, not direct
+  frontmatter writes (additive; the App API contract version stays 0.47.0).
+
+## v1.40.0 — 2026-12-28 (App API contract 0.47.0, additive)
+
+Notes say how they relate and keep that when one moves; reviewers get past decisions, a vault picker and per-agent stats.
+
+### Added
+
+- Opt-in `memory.separateReviewer` (off by default): a person cannot approve a memory that their own agent wrote or
+  changed. Approve then returns 403 `own_agent_proposal`; decline and reopen are not limited (App API contract 0.46.0).
 - `svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]` prints, per proposing agent, how many memories are approved, declined and waiting, and the declined paths; read-only, works with the engine running.
 - `graph_query` and `GET /api/v1/file/links` say how two notes are related (contract 0.47.0). `relations` lists the
   frontmatter fields of the note that name another: `contradicts`, `supersedes`, `superseded_by`, and any other field that
@@ -27,6 +40,9 @@ independently of the engine; each entry notes the contract version it ships.
 - `remember` takes `mayReplace` (default true). With false it never changes an existing note, and a classified UPDATE
   waits as `provisional` until a person's approval does the replacing (`supersede_on_approval` on facts and policies).
 - New page `docs/project-notes-for-agents.md`.
+- The web viewer has a read-only Rules pane: the active policies, preferences and procedures, grouped by type, up to
+  200, each opening its note. It follows the vault picker and reloads after commits, sync and index updates. The engine
+  and the App API contract do not change for it.
 - The web viewer has a vault picker, shown when the caller can read more than one vault, with each vault's number of
   memories waiting for review; search, history, review, conflicts, trash and audit follow the choice.
 - The web viewer's search says how many matching notes are hidden (revoked, superseded, expired or provisional) and
@@ -45,6 +61,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Changed
 
+- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
+  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
+  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
+  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `svod-engine review-digest` no longer needs the engine stopped. It takes no vault lock, writes nothing and reports
   the last committed state only, so an edit not committed yet appears after the engine commits it. The App API
   contract is unchanged by this.
@@ -133,10 +153,6 @@ rule book can put one project's rules first.
 
 ### Changed
 
-- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
-  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
-  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
-  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `remember` and `extract_memories` no longer store a near-identical copy of a memory a person declined, with or
   without `requireReview`: nothing is written and the result says `declined: true`. A correction that changes or
   swaps numbers, or adds or removes a negation, and a revised procedure, are still written. Paraphrases below the

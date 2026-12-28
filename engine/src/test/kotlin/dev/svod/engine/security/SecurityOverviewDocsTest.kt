@@ -192,6 +192,17 @@ class SecurityOverviewDocsTest {
     }
 
     @Test
+    fun folderApproversAreDescribedAsOptInReviewRuleOnly() {
+        assertEquals(emptyMap(), defaults.memory.approvers, "memory.approvers default changed; update $PAGE '## Folder approvers'")
+        val s = section("Folder approvers")
+        listOf("memory.approvers", "status", "localAdmin").forEach { assertBackticked(s, it, "## Folder approvers") }
+        val lower = s.lowercase()
+        listOf("opt-in", "off by default", "review actions only", "not a security boundary").forEach {
+            assertTrue(it in lower, "$PAGE '## Folder approvers' must say '$it'")
+        }
+    }
+
+    @Test
     fun secretScanExceptionsAreDocumented() = runBlocking {
         // With the scan ON, a note write is blocked but writeBytes commits the same text unscanned.
         val root = Files.createTempDirectory("svod-scan-bypass-")

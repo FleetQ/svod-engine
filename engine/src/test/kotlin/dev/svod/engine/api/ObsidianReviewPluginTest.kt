@@ -79,6 +79,15 @@ class ObsidianReviewPluginTest {
     }
 
     @Test
+    fun `a not-approver refusal shows the server's message, not the key hint`() {
+        val act = mainJs.substringAfter("async act(item, action, revision) {").substringBefore("class SvodSettingTab")
+        val barred = act.indexOf("not_approver")
+        val generic = act.indexOf("res.status === 401 || res.status === 403")
+        assertTrue(barred in 0 until generic, "handled before the generic 401/403 branch")
+        assertTrue("new Notice(res.json.message" in act.substring(barred, generic), act)
+    }
+
+    @Test
     fun `the review route accepts a reason`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->
             val path = "memory/fact/x.md"
