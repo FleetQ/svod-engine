@@ -1,9 +1,10 @@
 package dev.svod.engine.migrate
 
 import dev.svod.engine.core.Author
-import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.BatchWriter
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.memory.MemoryExtractor
+import dev.svod.engine.memory.ReviewCauses
 import dev.svod.engine.memory.frontmatterFences
 import dev.svod.engine.memory.patchFrontmatter
 import java.nio.file.Path
@@ -41,7 +42,7 @@ object ClaudeMemoryImport {
 
     suspend fun import(
         source: Path,
-        engine: SvodEngine,
+        engine: BatchWriter,
         author: Author = Author("claude-memory-import", "import@svod.localhost"),
         into: String = "claude-memory",
         followSymlinks: Boolean = false,
@@ -73,6 +74,7 @@ object ClaudeMemoryImport {
             val header = linkedMapOf<String, Any?>(
                 "type" to "fact",
                 "status" to "provisional",
+                ReviewCauses.KEY to ReviewCauses.IMPORT,
                 "tags" to listOfNotNull(TAG, type).distinct(),
             )
             if (MarkdownChunker.isPrivateNote(text)) header["private"] = true
@@ -81,7 +83,7 @@ object ClaudeMemoryImport {
         if (doc.frontmatter.isEmpty()) return newHeader()
 
         val type = doc.type?.takeIf { it in MemoryExtractor.TYPES }
-        val set = linkedMapOf("type" to (type ?: "fact"), "status" to "provisional")
+        val set = linkedMapOf("type" to (type ?: "fact"), "status" to "provisional", ReviewCauses.KEY to ReviewCauses.IMPORT)
         if (type == null && doc.type != null && doc.type !in doc.tags) {
             set["claude_type"] = doc.frontmatter["type"].toString()
         }

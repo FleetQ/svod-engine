@@ -96,7 +96,7 @@ class WebViewerHealthTest {
         val map = file("app.js").substringAfter("const HEALTH_LABELS = {", "").substringBefore("};")
         val keys = Regex("\"([a-z-]+)\":").findAll(map).map { it.groupValues[1] }.toSet()
         assertEquals(
-            setOf("expired", "dangling-contradicts", "contradiction", "stale", "pending-review", "broken-link", "duplicate"),
+            setOf("expired", "expiring-soon", "dangling-contradicts", "contradiction", "stale", "pending-review", "broken-link", "duplicate"),
             keys,
         )
     }

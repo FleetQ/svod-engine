@@ -107,6 +107,84 @@ class WebViewerConflictsTest {
     }
 
     @Test
+    fun `each side's changes from base are marked`(): Unit = withViewer(ConflictStore()) { _, port ->
+        val js = get(port, "/app.js").body()
+        assertTrue("markMerge(c, pres)" in functionBody(js, "function openConflictRow"), "openConflictRow must call markMerge")
+        val body = functionBody(js, "function markMerge")
+        for (s in listOf(
+            "c.base == null || looksBinary(c)",
+            "[\"Ours\", c.ours], [\"Theirs\", c.theirs]",
+            "if (text == null) continue;",
+            "markLines(c.base, text)",
+            "renderLines(pres[side], text, marks.added, \"ins\")",
+            "renderLines(pres.Base, c.base, union, \"del\")",
+            "dataset.by",
+            "\"both\"",
+        )) {
+            assertTrue(body.contains(s), "markMerge must contain: $s")
+        }
+        assertTrue("innerHTML" !in body, "conflict text must not reach innerHTML")
+    }
+
+    @Test
+    fun `a comparison that is too long says so`(): Unit = withViewer(ConflictStore()) { _, port ->
+        val js = get(port, "/app.js").body()
+        val mark = functionBody(js, "function markMerge")
+        assertTrue("if (!marks)" in mark, "markMerge must handle a null result from markLines")
+        val open = functionBody(js, "function openConflictRow")
+        assertTrue("Too long to mark the changed lines" in open, "openConflictRow must say a side was not compared")
+        assertTrue("review-notice" in open)
+    }
+
+    @Test
+    fun `merge marks do not rely on colour alone`(): Unit = withViewer(ConflictStore()) { _, port ->
+        val css = get(port, "/style.css").body()
+        val touch = css.indexOf("44px tap target")
+        assertTrue(touch > 0, "style.css must keep the touch block")
+        for (s in listOf(
+            ".merge3 ins { color: var(--add); text-decoration: none; }",
+            ".merge3 del { color: var(--del); text-decoration: none; }",
+            ".merge3 ins::before { content: \"+ \"; }",
+            ".merge3 del::before { content: \"- \"; }",
+            ".merge3 del[data-by=\"ours\"]::before { content: \"- ours: \"; }",
+            ".merge3 del[data-by=\"theirs\"]::before { content: \"- theirs: \"; }",
+            ".merge3 del[data-by=\"both\"]::before { content: \"- both: \"; }",
+        )) {
+            val at = css.indexOf(s)
+            assertTrue(at in 0 until touch, "style.css must contain before the touch block: $s")
+        }
+    }
+
+    @Test
+    fun `keep ours and take theirs ask before discarding a typed merge`(): Unit = withViewer(ConflictStore()) { _, port ->
+        val js = get(port, "/app.js").body().replace("\r\n", "\n")
+        val start = js.indexOf("conflictList.addEventListener(\"click\"")
+        assertTrue(start >= 0, "app.js must handle clicks on the conflict list")
+        val handler = js.substring(start, js.indexOf("\n  });\n", start))
+        val guard = handler.indexOf("if (resolution !== \"content\" && conflictDrafts.has(path)")
+        val ask = handler.indexOf("window.confirm(")
+        val send = handler.indexOf("resolveConflict(")
+        assertTrue(guard >= 0, "the question must be guarded: $handler")
+        assertTrue(ask in guard until send, "ask before sending: $handler")
+        assertTrue("return;" in handler.substring(ask, send), "cancel must not send: $handler")
+        assertTrue("discarded" in handler, "the question must say the typed merge is discarded")
+        assertTrue("window.confirm" in functionBody(js, "async function resolveConflict"))
+        assertTrue("conflictDrafts.has" !in functionBody(js, "async function resolveConflict"), "asked once, in the click handler")
+    }
+
+    @Test
+    fun `a merge typed back to its starting text is not a draft`(): Unit = withViewer(ConflictStore()) { _, port ->
+        val body = functionBody(get(port, "/app.js").body(), "function openConflictRow")
+        val initial = body.indexOf("const initial = edit.value;")
+        val draft = body.indexOf("if (conflictDrafts.has(c.path)) edit.value")
+        assertTrue(initial >= 0 && draft > initial, "read the starting text back before applying a draft")
+        val input = body.substring(body.indexOf("edit.addEventListener(\"input\""))
+        for (s in listOf("edit.value === initial", "conflictDrafts.delete(c.path)", "conflictDrafts.set(c.path, { ts: c.ts, text: edit.value })")) {
+            assertTrue(input.contains(s), "the input handler must contain: $s")
+        }
+    }
+
+    @Test
     fun `the pane reads the fields the conflicts endpoint serves`(): Unit {
         val store = ConflictStore()
         store.record("notes/plan.md", "base text", "our text", null, listOf("body"), theirsBlob = "b1")

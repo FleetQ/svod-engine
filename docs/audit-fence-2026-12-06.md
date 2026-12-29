@@ -65,7 +65,7 @@ free text, not a typed link from a memory to its source.
   commit at that point without filtering. An `asOf` search reports no `withheld` counts
   (IndexService.kt: `SearchResult(hits, SearchMode.KEYWORD`).
 
-**(e) Lint.** `VaultLint` is read-only and has twelve finding kinds: `EXPIRED`, `DANGLING_CONTRADICTS`,
+**(e) Lint.** `VaultLint` is read-only and has thirteen finding kinds: `EXPIRED`, `EXPIRING_SOON`, `DANGLING_CONTRADICTS`,
 `UNRESOLVED_CONTRADICTION`, `STALE`, `PENDING_REVIEW`, `BROKEN_LINK`, `DUPLICATE`, `MISSING_CODE_REF`,
 `CHANGED_CODE_REF`, `SECRET`, `ORPHAN` and `UNAPPROVED` (VaultLint.kt: `enum class Kind`). `STALE` flags an `active` note with no
 commit for a number of days (VaultLint.kt: `staleDays.toLong()`). `PENDING_REVIEW` was added after the audit date: it
@@ -84,7 +84,9 @@ number, never the matched value (VaultLint.kt: `Finding(Kind.SECRET`). It runs o
 CLI only) and prints only paths (VaultLint.kt: `if (orphans)`). `UNAPPROVED`, also added after the audit date, is
 opt-in (`--require-approved`, CLI only): it flags an active, non-private note under one folder whose approval or current
 text git history does not trace to a person, and prints only the path and a fixed reason
-(VaultLint.kt: `if (requireApproved != null)`).
+(VaultLint.kt: `if (requireApproved != null)`). `EXPIRING_SOON`, also added after the audit date, is a warning for an
+active, non-private policy, preference or procedure note whose `expires_at` is within the next 14 days
+(VaultLint.kt: `Finding(Kind.EXPIRING_SOON`).
 
 **(f) Rules export.** `svod-engine export-rules` writes active `policy`, `preference` and `procedure` notes into a
 managed section of an instructions file outside the vault
@@ -123,8 +125,8 @@ count is not on the same base as the grep rows. The review queue total saturates
 
 Repo-side counts measured on 2026-12-06:
 
-- VaultLint finding kinds: 12 (VaultLint.kt: `enum class Kind`; 5 on the audit date, `PENDING_REVIEW`, `DUPLICATE`,
-  `MISSING_CODE_REF`, `CHANGED_CODE_REF`, `SECRET`, `ORPHAN` and `UNAPPROVED` were added later).
+- VaultLint finding kinds: 13 (VaultLint.kt: `enum class Kind`; 5 on the audit date, `PENDING_REVIEW`, `DUPLICATE`,
+  `MISSING_CODE_REF`, `CHANGED_CODE_REF`, `SECRET`, `ORPHAN`, `UNAPPROVED` and `EXPIRING_SOON` were added later).
 - `grep -rlE "source_ref|sourceRef|derived_from|derivedFrom" engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE 'tool\("(verify|synthesize)' engine/src/main/kotlin | wc -l` → 0.
 - `grep -rnE '"(verify|synthesize)"' engine/src/main/kotlin | wc -l` → 0.

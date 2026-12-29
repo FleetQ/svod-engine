@@ -8,6 +8,7 @@ These front-matter fields decide whether a note is recalled and what lint report
 
 - `status`: `active` (approved, recalled), `provisional` (written by a reviewed agent, waiting for approval) or `revoked` (withdrawn, never recalled).
 - `needs-review`: marks a note that a human should look at again; it waits in the Memory review queue.
+- `review_cause`: why the engine held the note for review, as fixed codes and rule names, never matched text. Approving or declining removes it. It is information, not a security boundary: an agent's `write` or `edit` can change frontmatter.
 - `expires_at`: after this date the note is expired and recall hides it.
 - `supersedes` / `superseded_by`: a newer note replaces an older one; the replaced note is hidden from recall. Write the new note with `supersedes` through `remember`, or approve a provisional procedure version (approving it revokes the version it supersedes; approving any other provisional note does not, unless `remember` with `mayReplace: false` marked it `supersede_on_approval: true`).
 - `contradicts`: a link to a note that says something incompatible. While both notes are active, lint reports a contradiction.
@@ -18,11 +19,12 @@ See the "Typed memory + two retrieval paths" item in the [README](../README.md) 
 
 ## Lint findings
 
-Lint has 12 checks. A `fail` finding makes the run exit 1; a `warn` finding does not. There is no archive command: to archive a note, set `status: revoked` or delete it.
+Lint has 13 checks. A `fail` finding makes the run exit 1; a `warn` finding does not. There is no archive command: to archive a note, set `status: revoked` or delete it.
 
 | Check | Level | Meaning | Fix |
 | --- | --- | --- | --- |
 | `expired` | fail | `expires_at` is in the past and the note is not revoked or superseded | renew expires_at or delete the note |
+| `expiring-soon` | warn | an active, non-private policy, preference or procedure note has an `expires_at` within the next 14 days | renew expires_at, or let the note lapse on purpose |
 | `dangling-contradicts` | fail | a `contradicts` link points at a note that does not exist | fix or remove the contradicts link |
 | `contradiction` | fail | two active notes contradict each other | resolve the contradiction and supersede one note |
 | `stale` | fail | an approved note has had no commit for `--stale-days` days | review the note and re-approve it or archive it |
@@ -47,7 +49,7 @@ Lint has 12 checks. A `fail` finding makes the run exit 1; a `warn` finding does
 3. For each `contradiction` or `duplicate`, keep one note: supersede the other through `remember` with `supersedes`, approve a provisional procedure version, or revoke it (decline it with `POST /api/v1/memory/review`).
    Lint finds only equal texts. For memories that say nearly the same thing in other words, a person calls
    `GET /api/v1/memory/clusters` on the running engine: each cluster is a group to merge by hand, or to leave.
-4. Renew or delete each `expired` note. Re-approve (approve it with `POST /api/v1/memory/review`) or revoke each `stale` note.
+4. Renew or delete each `expired` note. For each `expiring-soon` note, renew `expires_at` or let it lapse on purpose. Re-approve (approve it with `POST /api/v1/memory/review`) or revoke each `stale` note.
 5. Link each `orphan` from an index note, or revoke it.
 6. On the engine host, verify the audit chain:
 

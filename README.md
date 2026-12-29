@@ -82,13 +82,13 @@ index. The result:
 | **Multiple vaults** | Run N vaults in one engine (e.g. `personal` + `work`), each its own git repo, lock, index, and sync remote. Routes select a vault via `?vault=`; agents are scoped to their granted vault. Cross-vault `[[vault:note]]` links resolve and surface as backlinks. |
 | **Multi-host sync** | Replicate the vault across machines over git transport. Frontmatter-aware structured merge (YAML keys union, body via git 3-way). A designated merge authority keeps history deterministic; real conflicts are *surfaced*, never auto-resolved. |
 | **Hardening** | Opt-in pre-commit secret scanning of note writes (`secretScanning`; transcript capture and binary files are not scanned, see [`docs/security-overview.md`](docs/security-overview.md)), opt-in personal-data review (`personalDataScanning`: agent writes that add emails, phone numbers, IBANs or card numbers wait in the Memory review queue), opt-in operator regex rules (`contentRules`: an agent write that adds a match is refused or waits for review), live metrics (write latency, queue depth, index lag, conflicts, sync status), secret refs (`env:` / `file:` / macOS `keychain:`) instead of plaintext tokens. |
-| **Obsidian import, zero lock-in** | One-shot migration of an existing Obsidian vault — markdown + **attachments** (images/PDF) preserved, frontmatter + wikilinks intact, `.obsidian/` skipped. Idempotent (re-run reconciles, never clobbers). Symlinks are skipped by default or, with `followSymlinks`, materialized (file + whole directory links copied in). Leaving is just `git clone`. See [Using a Svod vault with Obsidian](docs/obsidian.md). |
-| **Basic Memory import** | `svod-engine import-basic-memory <config.json> <dir> [into]` (engine stopped) imports a Basic Memory project the same way: observations, relations and frontmatter kept verbatim, and relations that point at a note's `title` or `permalink` turned into resolvable `[[path\|Original]]` wikilinks. Idempotent, never clobbers. See [Moving from Basic Memory](docs/migrate-from-basic-memory.md). |
-| **Claude Code memory import** | `svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]` (engine stopped) imports a Claude Code auto-memory folder (`~/.claude/projects/*/memory/`) under `into` (default `claude-memory`), one note per memory: frontmatter and body kept, the memory's type (`metadata.type` or `type`) added as a tag next to `claude-memory`, and `[[name]]` links to another memory's `name` turned into resolvable `[[path\|name]]` wikilinks. The top-level `MEMORY.md` index is skipped. Idempotent, never clobbers. `--review` marks the notes `status: provisional`, so they wait in the review queue and stay out of recall until approved. See [Moving from Claude Code memory](docs/migrate-from-claude-code-memory.md). |
-| **Mem0 import** | `svod-engine import-mem0 <config.json> <export.json> [into] [--review]` (engine stopped) or `POST /api/v1/import` with `format: mem0` and a local JSON export file: one note per memory, idempotent by Mem0 id, through the single writer; categories become tags, a locally edited note is never overwritten. `--review` marks the memories `type: fact`, `status: provisional`, so they wait in the review queue until approved. |
-| **ChatGPT / Claude.ai memory import** | `svod-engine import-chat-memory <config.json> <export> --from chatgpt\|claude [into] [--review]` (engine stopped) imports saved memories copied from ChatGPT or Claude.ai (a text list, one memory per line or bullet, or a simple JSON file): one note per memory, idempotent by a hash of the text, a locally edited note is never overwritten. `--review` marks them `type: fact`, `status: provisional` for the review queue. See [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md). |
-| **JSONL import** | `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]` (engine stopped) imports a JSON Lines file, one memory per line (`text`, optional `id`, `title`, `tags`, `created`, `type`): one note per line, idempotent by `id` or a hash of the text, a locally edited note is never overwritten. `--review` marks them `status: provisional` for the review queue. See [Moving from any JSON-exporting store](docs/migrate-from-jsonl.md). |
-| **Notion import** | `svod-engine import-notion <config.json> <notion-export-dir> [into]` (engine stopped) or `POST /api/v1/import` with `format: notion` imports an unzipped Notion "Markdown & CSV" export under `notion/`: page ids are removed from file and folder names, links between pages become `[[wikilinks]]`, attachment links follow the renamed files, and database CSVs are skipped (listed in `skipped`). Idempotent, never overwrites a local edit. |
+| **Obsidian import, zero lock-in** | One-shot migration of an existing Obsidian vault — markdown + **attachments** (images/PDF) preserved, frontmatter + wikilinks intact, `.obsidian/` skipped. Idempotent (re-run reconciles, never clobbers). Symlinks are skipped by default or, with `followSymlinks`, materialized (file + whole directory links copied in). `--dry-run` previews the CLI import without writing. Leaving is just `git clone`. See [Using a Svod vault with Obsidian](docs/obsidian.md). |
+| **Basic Memory import** | `svod-engine import-basic-memory <config.json> <dir> [into] [--dry-run]` (engine stopped) imports a Basic Memory project the same way: observations, relations and frontmatter kept verbatim, and relations that point at a note's `title` or `permalink` turned into resolvable `[[path\|Original]]` wikilinks. Idempotent, never clobbers. See [Moving from Basic Memory](docs/migrate-from-basic-memory.md). |
+| **Claude Code memory import** | `svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review] [--dry-run]` (engine stopped) imports a Claude Code auto-memory folder (`~/.claude/projects/*/memory/`) under `into` (default `claude-memory`), one note per memory: frontmatter and body kept, the memory's type (`metadata.type` or `type`) added as a tag next to `claude-memory`, and `[[name]]` links to another memory's `name` turned into resolvable `[[path\|name]]` wikilinks. The top-level `MEMORY.md` index is skipped. Idempotent, never clobbers. `--review` marks the notes `status: provisional`, so they wait in the review queue and stay out of recall until approved. See [Moving from Claude Code memory](docs/migrate-from-claude-code-memory.md). |
+| **Mem0 import** | `svod-engine import-mem0 <config.json> <export.json> [into] [--review] [--dry-run]` (engine stopped) or `POST /api/v1/import` with `format: mem0` and a local JSON export file: one note per memory, idempotent by Mem0 id, through the single writer; categories become tags, a locally edited note is never overwritten. `--review` marks the memories `type: fact`, `status: provisional`, so they wait in the review queue until approved. |
+| **ChatGPT / Claude.ai memory import** | `svod-engine import-chat-memory <config.json> <export> --from chatgpt\|claude [into] [--review] [--dry-run]` (engine stopped) imports saved memories copied from ChatGPT or Claude.ai (a text list, one memory per line or bullet, or a simple JSON file): one note per memory, idempotent by a hash of the text, a locally edited note is never overwritten. `--review` marks them `type: fact`, `status: provisional` for the review queue. See [Moving from ChatGPT or Claude.ai memory](docs/migrate-from-chatgpt-claude-memory.md). |
+| **JSONL import** | `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review] [--dry-run]` (engine stopped) imports a JSON Lines file, one memory per line (`text`, optional `id`, `title`, `tags`, `created`, `type`): one note per line, idempotent by `id` or a hash of the text, a locally edited note is never overwritten. `--review` marks them `status: provisional` for the review queue. See [Moving from any JSON-exporting store](docs/migrate-from-jsonl.md). |
+| **Notion import** | `svod-engine import-notion <config.json> <notion-export-dir> [into] [--dry-run]` (engine stopped) or `POST /api/v1/import` with `format: notion` imports an unzipped Notion "Markdown & CSV" export under `notion/`: page ids are removed from file and folder names, links between pages become `[[wikilinks]]`, attachment links follow the renamed files, and database CSVs are skipped (listed in `skipped`). Idempotent, never overwrites a local edit. |
 | **External sources (re-syncable)** | Register a file/dir living *outside* the vault and re-sync its content in — the git-friendly answer to Obsidian's symlinked notes. *external-wins-unless-locally-edited*: external edits flow in, a vault copy you edited is a conflict (never clobbered). Optional `prune` soft-deletes files gone from the source (an edited copy is still protected); optional auto-sync on startup + interval. See [ADR-0016](docs/adr/0016-external-sources-and-symlink-import.md). |
 | **UTF-8 / Cyrillic everywhere** | Filenames and content in any script. `core.quotepath=false`, tested with Cyrillic paths + YAML. |
 
@@ -214,10 +214,13 @@ enforced *before* the engine is touched.
   look at it, and a `CONTRADICTION` with its `contradicts:` link to the other side. An agent with
   `"requireReview": true` in its `agents[]` entry (or set via `PUT /api/v1/agents/{id}`) has its
   fact/policy/procedure stored `provisional`, waiting in the review queue until a person approves it in the
-  reference web viewer's Memory review pane (`examples/web-viewer`) or through
+  reference web viewer's Memory review pane (`examples/web-viewer`), with `svod-engine review` in a terminal, or through
   `POST /api/v1/memory/review`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
   `false`). Each agent's MCP instructions and tool descriptions say what applies to it, and
   `GET /api/v1/settings` reports the engine-wide default as `memory.requireReview`.
+  A note the engine holds records why in its `review_cause` frontmatter line (fixed codes and rule names only; the
+  queue and the viewer show it, approve and decline remove it). It is information, not a security boundary: an
+  agent's `write` or `edit` can change frontmatter.
 - **Subjects.** When `remember` stores a memory under a subject no other memory of its type has, and close ones use
   another subject, it returns them as `similarSubjects` with a `subjectHint`. The agent decides; nothing is merged.
 - **Close memories.** `GET /api/v1/memory/clusters` lists active memories of one type that say nearly the same thing,
@@ -444,7 +447,7 @@ For read-only, reviewed-write and multi-vault variants and where to put them (AG
 ## The UI interface — local App API
 
 Loopback HTTP/JSON, validated against [`contract/openapi.yaml`](contract/openapi.yaml) (the
-versioned single source of truth for every client — currently **0.47.0**):
+versioned single source of truth for every client — currently **0.48.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
@@ -598,7 +601,8 @@ svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your 
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
-svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to and, with --require-approved FOLDER, notes there that no person approved (engine stopped)
+svod-engine review ~/svod/config.json list # memories waiting for review; then show, approve or decline them (engine running)
+svod-engine lint ~/svod/config.json # list expired notes, rules expiring within 14 days (warn), open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to and, with --require-approved FOLDER, notes there that no person approved (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 svod-engine agents ~/svod/config.json  # who can reach which vault with which role, tools, writePaths, token expiry and last write; never prints tokens (works with the engine running)
@@ -618,6 +622,12 @@ changed, deleted, moved and restored, and how many of its tool calls the audit l
 conflict or rate_limited. Commits are matched to agents like `undo-agent` does (trailer, or the author email of an
 unbound agent); commits by people or anyone else are counted as one "others" number. "Held" lists the notes whose
 last change in the window was by that agent and that now wait for review. Nothing is written; stop the engine first.
+
+`review <config.json> list|show|approve|decline` works the Memory review queue from a terminal through the running
+engine's App API. `show <path>` prints the whole note and its revision; `approve` and `decline` need that
+`--revision`, so a note changed since is refused. A shared engine needs your personal key in `SVOD_API_KEY`; `--url`
+and `--vault` pick the engine address and the vault. See
+[Approve or decline](docs/quickstart-reviewed-memory.md#6-approve-or-decline).
 
 `agents <config.json> [--json]` lists, per configured agent, its global role, bound user, vault grants, tools
 allowlist, writePaths, token expiry (the configured value and never, ok, expiring within 7 days, expired or invalid),
@@ -655,8 +665,10 @@ matches a pre-commit secret-scan rule is a `secret` finding, even with `secretSc
 scan was on, imported, or edited in Obsidian); only the rule id and line are printed, `messy/` drafts are not
 checked, and removing the key from the note does not remove it from git history, so rotate it. It prints
 only paths, link targets, dates and rule ids, never note text; links inside `<private>` spans or in `private: true` notes
-are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
-findings and 2 on a usage or config error. On a running engine an admin can call
+are not checked, so they never reach the output. An active `policy`, `preference` or `procedure` note that is not
+`private: true` and whose `expires_at` is within the next 14 days is an `expiring-soon` warning, so you can renew it
+or let it lapse on purpose before recall hides it. It exits 0 when the vault is clean or has only warnings, 1 when
+there are failing findings and 2 on a usage or config error. On a running engine an admin can call
 `GET /api/v1/lint?vault=<id>` instead, which returns the same findings as `lint --json` for any vault, except
 that it does not run the secret scan: it returns no `secret` findings and no `secrets` count, so use the CLI for that.
 
@@ -781,7 +793,7 @@ For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-ver
 report they print one JSON object on one line (`agent-report` also accepts `--json`, but prints its own report shape, not a findings list):
 
 ```json
-{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"changedCodeRefs":0,"orphans":0,"staleDays":180,"reviewDays":7},
+{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"expiringSoon":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"changedCodeRefs":0,"orphans":0,"staleDays":180,"reviewDays":7},
  "findings":[{"check":"broken-link","level":"fail","path":"old.md","message":"[[missing-note]]","fix":"create the target note or fix the wikilink"}]}
 ```
 
@@ -1039,7 +1051,7 @@ person-authored commits) → trash listing/purge → SSRF
 guard for hosted engines (`denyPrivateRemotes`) → admin-only `GET /stats` counters.
 Full suite green;
 CI gates every change; packaged as self-contained app-images **and** GraalVM `native-image` single
-binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.47.0**
+binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.48.0**
 (versioned independently of the engine). See [`docs/adr/`](docs/adr/) (ADR-0001 through 0022) for the decision record.
 
 Deferred (documented, not hidden): encryption built into the engine. Encryption at rest is handled by host volume encryption with a key the customer holds ([ADR-0021](docs/adr/0021-encryption-at-rest.md), [paths to put on the volume](docs/security-overview.md#encryption-at-rest)).

@@ -1257,6 +1257,7 @@ class AppApiServer(
                         agent = it.agent, author = it.author, changedAt = it.changedAt, waitDays = it.waitDays,
                         approvers = approvers,
                         canReview = approvers?.let { _ -> p.canWrite(vc.id) && reviewApprovers.mayReview(it.path, p.userId, p.admin) },
+                        reviewCauses = it.reviewCauses.ifEmpty { null },
                     )
                 }))
             }

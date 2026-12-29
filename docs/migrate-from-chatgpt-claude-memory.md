@@ -35,6 +35,7 @@ Stop the engine, then run:
 svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]
 ```
 
+- To preview first, run `svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude --dry-run`. It writes nothing, works with the engine running and shows what would be imported and skipped.
 - `--from claude` (or `claude-ai`) or `--from chatgpt` sets the source. The default `into` folder is `chatgpt-memory` or `claude-ai-memory`.
 - Each note is written at `into/‹id›.md`, where the id is the first 16 hex characters of the SHA-256 of the memory text. Running the import again is safe: identical notes are unchanged, a locally edited note is never overwritten, and a repeated memory in one file is skipped.
 - `--review` adds `type: fact` and `status: provisional` to each note.

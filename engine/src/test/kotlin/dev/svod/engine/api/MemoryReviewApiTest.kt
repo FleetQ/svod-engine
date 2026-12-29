@@ -61,6 +61,43 @@ class MemoryReviewApiTest {
         return fx.index.search(SearchQuery(text, SearchFilters(), SearchMode.KEYWORD, 20)).hits.map { it.path }.toSet()
     }
 
+    // ---- review causes ----
+
+    @Test
+    fun `the list returns recorded causes in order and omits the field without them`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            note(fx, "memory/fact/c.md", "type: fact\nstatus: provisional\nreview_cause: 'review-required,content-rule:customer-ref'", "A.")
+            note(fx, "memory/fact/n.md", "type: fact\nstatus: provisional", "B.")
+            fx.index.waitIdle()
+
+            val byPath = items(review(fx)).associateBy { it.s("path")!! }
+            assertEquals(
+                listOf("review-required", "content-rule:customer-ref"),
+                byPath.getValue("memory/fact/c.md")["reviewCauses"]?.jsonArray?.map { it.jsonPrimitive.content },
+            )
+            assertFalse("reviewCauses" in byPath.getValue("memory/fact/n.md"))
+        }
+    }
+
+    @Test
+    fun `approve and decline remove review_cause and nothing else, and reopen does not restore it`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            for (action in listOf("approve", "decline")) {
+                val path = "memory/fact/$action.md"
+                note(fx, path, "type: fact\n# keep me\nstatus: provisional\nreview_cause: 'requested'\nsource: chat", "Body of $action.\n")
+                assertEquals(200, act(fx, path, action).statusCode())
+                val decided = fx.engine.read(path)!!.text
+                assertFalse("review_cause" in decided, decided)
+                for (line in listOf("type: fact", "# keep me", "source: chat", "Body of $action.")) {
+                    assertTrue(line in decided.lines(), "$line in $decided")
+                }
+                assertEquals(200, act(fx, path, "reopen").statusCode())
+                val reopened = fx.engine.read(path)!!.text
+                assertFalse("review_cause" in reopened, reopened)
+            }
+        }
+    }
+
     // ---- review list ----
 
     @Test

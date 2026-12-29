@@ -770,6 +770,45 @@ class VaultLintTest {
     }
 
     @Test
+    fun `active rule notes expiring within 14 days are reported as expiring soon`() = runBlocking {
+        val last = now + 14 * 86_400
+        write("a.md", note("type: policy\nexpires_at: ${now + 1}\n", "one"))
+        write("b.md", note("type: preference\nexpires_at: $last\n", "two"))
+        write("c.md", note("type: procedure\nexpires_at: $last\n", "three"))
+        write("later.md", note("type: policy\nexpires_at: ${last + 1}\n", "four"))
+        write("edge.md", note("type: policy\nexpires_at: $now\n", "five"))
+        fun expires(at: Long) = "expires ${java.time.Instant.ofEpochSecond(at)}"
+        assertEquals(
+            listOf(
+                Finding(Kind.EXPIRED, "edge.md", "expired ${java.time.Instant.ofEpochSecond(now)}"),
+                Finding(Kind.EXPIRING_SOON, "a.md", expires(now + 1)),
+                Finding(Kind.EXPIRING_SOON, "b.md", expires(last)),
+                Finding(Kind.EXPIRING_SOON, "c.md", expires(last)),
+            ),
+            lint(),
+        )
+    }
+
+    @Test
+    fun `only active, non-private rule notes can be expiring soon, and it is a warning`() = runBlocking {
+        val soon = "expires_at: ${now + 100}\n"
+        write("revoked.md", note("type: policy\nstatus: revoked\n$soon", "one"))
+        write("provisional.md", note("type: policy\nstatus: provisional\n$soon", "two"))
+        write("superseded.md", note("type: policy\nsuperseded_by: other.md\n$soon", "three"))
+        write("expired.md", note("type: policy\nexpires_at: ${now - 100}\n", "four"))
+        write("private.md", note("type: policy\nprivate: true\n$soon", "five"))
+        write("messy/draft.md", note("type: policy\n$soon", "six"))
+        write("forever.md", note("type: policy\n", "seven"))
+        write("fact.md", note("type: fact\n$soon", "eight"))
+        write("episode.md", note("type: episode\n$soon", "nine"))
+        write("untyped.md", note(soon, "ten"))
+        assertEquals(listOf(Kind.EXPIRED to "expired.md"), lint().map { it.kind to it.path })
+        assertEquals("expiring-soon", VaultLint.label(Kind.EXPIRING_SOON))
+        assertEquals("warn", VaultLint.level(Kind.EXPIRING_SOON))
+        assertEquals("renew expires_at, or let the note lapse on purpose", VaultLint.fix(Kind.EXPIRING_SOON))
+    }
+
+    @Test
     fun `findings are sorted by kind then path`() = runBlocking {
         write("z.md", note("expires_at: ${now - 5}\n", "[[nowhere]]"))
         write("a.md", note("expires_at: ${now - 5}\n", "[[nowhere]]"))
