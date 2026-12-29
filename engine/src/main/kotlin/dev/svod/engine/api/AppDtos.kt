@@ -334,6 +334,7 @@ data class LintFindingDto(
 data class LintSummaryDto(
     val total: Int,
     val expired: Int,
+    val expiringSoon: Int,
     val contradictions: Int,
     val stale: Int,
     val pendingReview: Int,
@@ -354,6 +355,7 @@ fun lintReportDto(findings: List<VaultLint.Finding>, staleDays: Int, reviewDays:
         LintSummaryDto(
             total = findings.size,
             expired = count(VaultLint.Kind.EXPIRED),
+            expiringSoon = count(VaultLint.Kind.EXPIRING_SOON),
             contradictions = count(VaultLint.Kind.DANGLING_CONTRADICTS, VaultLint.Kind.UNRESOLVED_CONTRADICTION),
             stale = count(VaultLint.Kind.STALE),
             pendingReview = count(VaultLint.Kind.PENDING_REVIEW),
@@ -362,7 +364,7 @@ fun lintReportDto(findings: List<VaultLint.Finding>, staleDays: Int, reviewDays:
             staleDays = staleDays,
             reviewDays = reviewDays,
         ),
-        findings.map { LintFindingDto(VaultLint.label(it.kind), "fail", it.path, it.detail, VaultLint.fix(it.kind)) },
+        findings.map { LintFindingDto(VaultLint.label(it.kind), VaultLint.level(it.kind), it.path, it.detail, VaultLint.fix(it.kind)) },
     )
 }
 

@@ -3,6 +3,14 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
+## Unreleased (App API contract 0.48.0, additive)
+
+### Added
+
+- `svod-engine lint` and `GET /api/v1/lint` report `expiring-soon`: an active, non-private policy, preference or
+  procedure note whose `expires_at` is within the next 14 days. It is a warning, so a run with only warnings still
+  exits 0. The summary has a new `expiringSoon` count, and `GET /api/v1/lint` can now return level `warn`.
+
 ## v1.42.0 — 2026-12-29 (App API contract 0.48.0, additive)
 
 Libraries with known vulnerabilities are updated, the review queue says why each memory waits, and every import command can

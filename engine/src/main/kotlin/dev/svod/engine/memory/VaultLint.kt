@@ -12,8 +12,8 @@ import dev.svod.engine.index.ParsedDoc
 import java.time.Instant
 
 /**
- * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at`, `contradicts`
- * links whose target is missing or both active, approved notes with no commit for some days, notes awaiting review
+ * `svod-engine lint`: a read-only health report of the default vault. It finds notes past `expires_at` (and rules near it,
+ * warn), `contradicts` links whose target is missing or both active, stale approved notes, notes awaiting review
  * longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes, `scanSecrets` (CLI only) leaked secrets,
  * `codeRoot` (`--code-root`) missing repo-relative files (`codeHistory`: or committed over a day after the note, warn)
  * and `orphans` notes (warn), and `requireApproved` (CLI only) notes under a folder that no person's approval covers.
@@ -22,7 +22,7 @@ import java.time.Instant
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, CHANGED_CODE_REF, SECRET, ORPHAN, UNAPPROVED }
+    enum class Kind { EXPIRED, EXPIRING_SOON, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, CHANGED_CODE_REF, SECRET, ORPHAN, UNAPPROVED }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
 
@@ -46,6 +46,15 @@ object VaultLint {
         for ((path, doc) in docs) {
             if (doc.expiresAt != null && doc.expiresAt <= nowEpoch && doc.status != "revoked" && doc.supersededBy == null) {
                 out += Finding(Kind.EXPIRED, path, "expired ${Instant.ofEpochSecond(doc.expiresAt)}")
+            }
+        }
+
+        // Rules that recall and export-rules serve today and will hide soon; private ones are never served.
+        for ((path, doc) in docs) {
+            if (doc.type !in RulesExport.RULE_TYPES || doc.private || !active(doc, nowEpoch)) continue
+            val at = doc.expiresAt ?: continue
+            if (at <= nowEpoch + EXPIRING_SOON_DAYS * DAY_SECONDS) {
+                out += Finding(Kind.EXPIRING_SOON, path, "expires ${Instant.ofEpochSecond(at)}")
             }
         }
 
@@ -343,6 +352,7 @@ object VaultLint {
     /** The check name a finding carries in the CLI and App API reports. */
     fun label(kind: Kind): String = when (kind) {
         Kind.EXPIRED -> "expired"
+        Kind.EXPIRING_SOON -> "expiring-soon"
         Kind.DANGLING_CONTRADICTS -> "dangling-contradicts"
         Kind.UNRESOLVED_CONTRADICTION -> "contradiction"
         Kind.STALE -> "stale"
@@ -357,11 +367,13 @@ object VaultLint {
     }
 
     /** `warn` findings alone do not fail a lint run; every other kind is `fail`. */
-    fun level(kind: Kind): String = if (kind == Kind.ORPHAN || kind == Kind.CHANGED_CODE_REF) "warn" else "fail"
+    fun level(kind: Kind): String =
+        if (kind == Kind.ORPHAN || kind == Kind.CHANGED_CODE_REF || kind == Kind.EXPIRING_SOON) "warn" else "fail"
 
     /** One-line fix per kind; exhaustive, so a new kind cannot be left without one. */
     fun fix(kind: Kind): String = when (kind) {
         Kind.EXPIRED -> "renew expires_at or delete the note"
+        Kind.EXPIRING_SOON -> "renew expires_at, or let the note lapse on purpose"
         Kind.DANGLING_CONTRADICTS -> "fix or remove the contradicts link"
         Kind.UNRESOLVED_CONTRADICTION -> "resolve the contradiction and supersede one note"
         Kind.STALE -> "review the note and re-approve it or archive it"
@@ -374,6 +386,9 @@ object VaultLint {
         Kind.ORPHAN -> "link the note from a related note or a folder index, or archive it"
         Kind.UNAPPROVED -> "approve it (again) in Memory review as a person, or revoke it"
     }
+
+    /** How many days ahead [Kind.EXPIRING_SOON] looks. */
+    const val EXPIRING_SOON_DAYS = 14
 
     /** Days a note may wait for review before [Kind.PENDING_REVIEW] reports it (`--review-days`). */
     const val DEFAULT_REVIEW_DAYS = 7

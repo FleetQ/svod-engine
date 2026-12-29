@@ -602,7 +602,7 @@ svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md f
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
 svod-engine review ~/svod/config.json list # memories waiting for review; then show, approve or decline them (engine running)
-svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to and, with --require-approved FOLDER, notes there that no person approved (engine stopped)
+svod-engine lint ~/svod/config.json # list expired notes, rules expiring within 14 days (warn), open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to and, with --require-approved FOLDER, notes there that no person approved (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 svod-engine agents ~/svod/config.json  # who can reach which vault with which role, tools, writePaths, token expiry and last write; never prints tokens (works with the engine running)
@@ -665,8 +665,10 @@ matches a pre-commit secret-scan rule is a `secret` finding, even with `secretSc
 scan was on, imported, or edited in Obsidian); only the rule id and line are printed, `messy/` drafts are not
 checked, and removing the key from the note does not remove it from git history, so rotate it. It prints
 only paths, link targets, dates and rule ids, never note text; links inside `<private>` spans or in `private: true` notes
-are not checked, so they never reach the output. It exits 0 when the vault is clean, 1 when there are
-findings and 2 on a usage or config error. On a running engine an admin can call
+are not checked, so they never reach the output. An active `policy`, `preference` or `procedure` note that is not
+`private: true` and whose `expires_at` is within the next 14 days is an `expiring-soon` warning, so you can renew it
+or let it lapse on purpose before recall hides it. It exits 0 when the vault is clean or has only warnings, 1 when
+there are failing findings and 2 on a usage or config error. On a running engine an admin can call
 `GET /api/v1/lint?vault=<id>` instead, which returns the same findings as `lint --json` for any vault, except
 that it does not run the secret scan: it returns no `secret` findings and no `secrets` count, so use the CLI for that.
 
@@ -791,7 +793,7 @@ For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-ver
 report they print one JSON object on one line (`agent-report` also accepts `--json`, but prints its own report shape, not a findings list):
 
 ```json
-{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"changedCodeRefs":0,"orphans":0,"staleDays":180,"reviewDays":7},
+{"command":"lint","exitCode":1,"summary":{"total":1,"expired":0,"expiringSoon":0,"contradictions":0,"stale":0,"pendingReview":0,"brokenLinks":1,"duplicates":0,"secrets":0,"missingCodeRefs":0,"changedCodeRefs":0,"orphans":0,"staleDays":180,"reviewDays":7},
  "findings":[{"check":"broken-link","level":"fail","path":"old.md","message":"[[missing-note]]","fix":"create the target note or fix the wikilink"}]}
 ```
 
