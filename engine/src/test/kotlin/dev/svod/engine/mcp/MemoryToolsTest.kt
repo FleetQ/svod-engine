@@ -61,7 +61,7 @@ class MemoryToolsTest {
             assertEquals("deduped", str(r3, "status")); assertEquals(factPath, str(r3, "path"))
 
             // supersession: a new fact revokes + links the old one
-            val r4 = fx.tools.remember(fx.write, "Prod DB moved to eu-west-1.", "fact", null, null, null, null, null, supersedes = factPath)
+            val r4 = fx.tools.remember(fx.write.copy(requireReview = false), "Prod DB moved to eu-west-1.","fact", null, null, null, null, null, supersedes = factPath)
             assertEquals("written", str(r4, "status")); assertEquals(factPath, str(r4, "superseded"))
             val old = MarkdownChunker.parse(fx.engine.read(factPath)!!.text)
             assertEquals("revoked", old.status); assertEquals(str(r4, "path"), old.supersededBy)
@@ -98,7 +98,7 @@ class MemoryToolsTest {
             val old = "memory/fact/handwritten.md"
             val raw = "---\ntype: fact\n# keep me\nstatus: active\ncreated: 2026-09-01T10:00:00Z\nsubject: \"база\"\n---\nDB in us-east-1.\n"
             fx.engine.write(old, raw, null, fx.write.author)
-            val r = fx.tools.remember(fx.write, "DB moved to eu-west-1.", "fact", null, null, null, null, null, supersedes = old)
+            val r = fx.tools.remember(fx.write.copy(requireReview = false), "DB moved to eu-west-1.","fact", null, null, null, null, null, supersedes = old)
             assertEquals("written", str(r, "status"), r.data.toString())
             val text = fx.engine.read(old)!!.text
             assertEquals(

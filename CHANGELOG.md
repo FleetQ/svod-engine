@@ -5,6 +5,17 @@ independently of the engine; each entry notes the contract version it ships.
 
 ## Unreleased (App API contract 0.48.0, additive)
 
+### Changed
+
+- With `requireReview` on, `remember` ignores a caller's `status` for a fact, policy or procedure: the memory is
+  stored `provisional`, and the result has `ignoredStatus` and `statusNote` when another status was asked for.
+- A `provisional` update (memory review, `extract_memories`, a content-rule or personal-data match, or
+  `mayReplace: false`) no longer revokes the older memory at once. The result has `pendingSupersede` instead of
+  `superseded`, and approving the new memory revokes the old one.
+- New refusals: `bad_request` for a `supersedes` target of another type (when the new memory would wait, or the agent
+  is under review and the target is a fact, policy or procedure), and `conflict` when an agent under review would
+  overwrite a note that recall shows. Notes already stored or revoked are not changed.
+
 ### Added
 
 - `svod-engine lint` and `GET /api/v1/lint` report `expiring-soon`: an active, non-private policy, preference or

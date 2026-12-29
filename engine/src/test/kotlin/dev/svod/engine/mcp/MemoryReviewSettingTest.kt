@@ -196,6 +196,127 @@ class MemoryReviewSettingTest {
     }
 
     @Test
+    fun `review on - a caller's status cannot make a fact, policy or procedure skip the queue`() {
+        // Review on engine-wide, and through the agent's own setting on an engine without review.
+        for ((engineReview, agentReview) in listOf(true to null, false to true)) {
+            Fixture(requireReview = engineReview, agentReview = agentReview).use { fx ->
+                val paths = mutableSetOf<String>()
+                for (type in listOf("fact", "policy", "procedure")) {
+                    for (status in listOf("active", "revoked")) {
+                        val r = runBlocking {
+                            fx.tools.remember(fx.write, "A $type passed as $status.", type, "$type-$status", null, null, status, null, null)
+                        }
+                        assertEquals("written", str(r, "status"), r.data.toString())
+                        assertEquals("provisional", str(r, "memoryStatus"), r.data.toString())
+                        assertEquals(status, str(r, "ignoredStatus"), r.data.toString())
+                        assertTrue(str(r, "statusNote")!!.isNotBlank())
+                        assertEquals("provisional", fx.fileStatus(str(r, "path")!!))
+                        paths += str(r, "path")!!
+                    }
+                }
+                assertEquals(paths, fx.queued())
+            }
+        }
+    }
+
+    @Test
+    fun `ignoredStatus is absent when nothing was ignored`() {
+        Fixture(requireReview = true).use { fx ->
+            val asked = runBlocking { fx.tools.remember(fx.write, US, "fact", "infra", null, null, "provisional", null, null) }
+            val unset = fx.remember("Deploys go through a PR.", "policy")
+            val preference = runBlocking {
+                fx.tools.remember(fx.write, "Short answers.", "preference", null, null, null, "active", null, null)
+            }
+            assertEquals("active", str(preference, "memoryStatus"), "other types are not gated")
+            for (r in listOf(asked, unset, preference)) {
+                assertFalse("ignoredStatus" in r.data, r.data.toString())
+                assertFalse("statusNote" in r.data, r.data.toString())
+            }
+        }
+        Fixture(requireReview = false).use { fx ->
+            val r = runBlocking { fx.tools.remember(fx.write, US, "fact", "infra", null, null, "active", null, null) }
+            assertEquals("active", str(r, "memoryStatus"))
+            assertFalse("ignoredStatus" in r.data, r.data.toString())
+        }
+    }
+
+    @Test
+    fun `review on - a supersedes across types is refused and writes nothing`() {
+        Fixture(requireReview = true).use { fx ->
+            val policy = str(fx.remember("Deploys go through a PR.", "policy"), "path")!!
+            val before = fx.fileText(policy)
+            val head = runBlocking { fx.engine.head() }
+            for (type in listOf("fact", "preference")) {
+                val r = runBlocking { fx.tools.remember(fx.write, "Deploys go straight out.", type, "infra", null, null, null, null, policy) }
+                assertEquals("bad_request", r.status, r.data.toString())
+                assertTrue("policy" in str(r, "message")!!, r.data.toString())
+            }
+            assertEquals(head, runBlocking { fx.engine.head() })
+            assertEquals(before, fx.fileText(policy))
+        }
+    }
+
+    @Test
+    fun `review off - a supersedes across types still revokes at once, but not when the new memory waits`() {
+        Fixture(requireReview = false).use { fx ->
+            val policy = str(fx.remember("Deploys go through a PR.", "policy"), "path")!!
+            val waiting = runBlocking {
+                fx.tools.remember(fx.write, "Deploys go out on Fridays.", "fact", "infra", null, null, "provisional", null, policy)
+            }
+            assertEquals("bad_request", waiting.status, waiting.data.toString())
+            val r = runBlocking { fx.tools.remember(fx.write, "Deploys go straight out.", "fact", "infra", null, null, null, null, policy) }
+            assertEquals(policy, str(r, "superseded"), r.data.toString())
+            assertEquals("revoked", fx.fileStatus(policy))
+        }
+    }
+
+    @Test
+    fun `review on - an approved note at the target path is not overwritten`() {
+        Fixture(requireReview = true).use { fx ->
+            val path = str(fx.remember(US), "path")!!
+            runBlocking {
+                val file = fx.engine.read(path)!!
+                val changed = file.text.replace("status: provisional", "status: active").replace("us-east-1", "ap-south-1")
+                fx.engine.write(path, changed, file.revision, fx.write.author)
+                fx.index.waitIdle()
+            }
+            val before = fx.fileText(path)
+            val r = fx.remember(US)
+            assertEquals("conflict", r.status, r.data.toString())
+            assertEquals(path, str(r, "path"))
+            assertEquals(before, fx.fileText(path))
+        }
+    }
+
+    @Test
+    fun `review on - a second pending version names the live note, so approving it retires that note`() {
+        Fixture(requireReview = true, adjudicator = FixedAdjudicator(Classification.UPDATE)).use { fx ->
+            val reviewer = dev.svod.engine.core.Author("Person", "person@example.test")
+            val live = str(fx.remember(US), "path")!!
+            runBlocking { MemoryReview.apply(fx.engine, live, MemoryReview.Action.APPROVE, null, reviewer) }
+            fx.index.waitIdle()
+
+            val second = fx.remember(EU)
+            assertEquals(live, str(second, "pendingSupersede"), second.data.toString())
+            fx.index.waitIdle()
+            val pending = str(second, "path")!!
+
+            // Declared against the pending version: the live note behind it is the one approval retires.
+            val third = runBlocking {
+                fx.tools.remember(fx.write, "Prod DB is in ap-south-1.", "fact", "infra", null, null, null, null, pending)
+            }
+            assertEquals(pending, str(third, "relatedNote"), third.data.toString())
+            assertEquals(live, str(third, "pendingSupersede"), third.data.toString())
+            val path = str(third, "path")!!
+            assertEquals(live, MarkdownChunker.parse(fx.fileText(path)).frontmatter["supersedes"])
+            assertEquals("active", fx.fileStatus(live))
+
+            runBlocking { MemoryReview.apply(fx.engine, path, MemoryReview.Action.APPROVE, null, reviewer) }
+            assertEquals("revoked", fx.fileStatus(live))
+        }
+    }
+
+    @Test
     fun `MCP text tells agents what the setting does`() {
         val on = SvodMcpServer.instructions(requireReview = true)
         val off = SvodMcpServer.instructions(requireReview = false)

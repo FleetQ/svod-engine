@@ -191,7 +191,7 @@ class MemoryClassificationTest {
 
     @Test
     fun `UPDATE - predecessor is revoked and linked, its history survives`() = runBlocking {
-        ClassifyFixture(adjudicator = FixedAdjudicator(Classification.UPDATE)).use { fx ->
+        ClassifyFixture(adjudicator = FixedAdjudicator(Classification.UPDATE), requireReview = false).use { fx ->
             val first = fx.tools.remember(fx.write, US, "fact", "infra", null, null, null, null, null)
             fx.index.waitIdle()
             val firstPath = str(first, "path")!!
@@ -219,7 +219,7 @@ class MemoryClassificationTest {
     @Test
     fun `UPDATE - a caller-declared supersedes is honored without inference`() = runBlocking {
         // No adjudicator and an inference-hostile pair: the caller's own declaration must still win.
-        ClassifyFixture(adjudicator = null).use { fx ->
+        ClassifyFixture(adjudicator = null, requireReview = false).use { fx ->
             val first = fx.tools.remember(fx.write, US, "fact", "infra", null, null, null, null, null)
             fx.index.waitIdle()
             val firstPath = str(first, "path")!!
@@ -230,6 +230,41 @@ class MemoryClassificationTest {
             assertEquals(firstPath, str(second, "superseded"))
             assertEquals("revoked", fm(fx, firstPath).status)
         }
+    }
+
+    @Test
+    fun `UPDATE under review - the predecessor stays until a person approves`() = runBlocking {
+        ClassifyFixture(adjudicator = FixedAdjudicator(Classification.UPDATE)).use { fx ->
+            assertUpdateWaits(fx, declared = false)
+        }
+    }
+
+    @Test
+    fun `UPDATE under review - a caller-declared supersedes waits for approval too`() = runBlocking {
+        ClassifyFixture(adjudicator = null).use { fx -> assertUpdateWaits(fx, declared = true) }
+    }
+
+    private suspend fun assertUpdateWaits(fx: ClassifyFixture, declared: Boolean) {
+        val firstPath = str(fx.tools.remember(fx.write, US, "fact", "infra", null, null, null, null, null), "path")!!
+        val reviewer = Author("ui", "ui@svod.local")
+        dev.svod.engine.memory.MemoryReview.apply(fx.engine, firstPath, dev.svod.engine.memory.MemoryReview.Action.APPROVE, null, reviewer)
+        fx.index.waitIdle()
+        val before = fx.engine.read(firstPath)!!
+
+        val second = fx.tools.remember(fx.write, EU, "fact", "infra", null, null, null, null, if (declared) firstPath else null)
+        val secondPath = str(second, "path")!!
+        assertEquals("UPDATE", str(second, "classification"))
+        assertEquals("provisional", str(second, "memoryStatus"))
+        assertEquals(firstPath, str(second, "pendingSupersede"))
+        assertNull(second.data["superseded"])
+        assertEquals(before, fx.engine.read(firstPath), "nothing changes before a person approves")
+        assertEquals(firstPath, fm(fx, secondPath).frontmatter["supersedes"])
+        assertEquals(true, fm(fx, secondPath).frontmatter["supersede_on_approval"])
+
+        dev.svod.engine.memory.MemoryReview.apply(fx.engine, secondPath, dev.svod.engine.memory.MemoryReview.Action.APPROVE, null, reviewer)
+        assertEquals("revoked", fm(fx, firstPath).status)
+        assertEquals(secondPath, fm(fx, firstPath).supersededBy)
+        assertEquals("active", fm(fx, secondPath).status)
     }
 
     @Test

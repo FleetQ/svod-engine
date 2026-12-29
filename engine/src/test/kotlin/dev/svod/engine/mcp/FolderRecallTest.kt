@@ -75,7 +75,7 @@ class FolderRecallTest {
     fun `a subject that names the repository keeps two project folders apart`(): Unit = runBlocking {
         McpFixture().use { fx ->
             suspend fun deploy(repo: String, subject: String) = fx.tools.remember(
-                fx.write, "1. Build $repo\n2. Push", "procedure", subject, null, null, "active", "memory/$repo", null,
+                fx.write.copy(requireReview = false), "1. Build $repo\n2. Push","procedure", subject, null, null, "active", "memory/$repo", null,
             ).also { fx.index.waitIdle() }
             deploy("shop", "shop deploy")
             assertEquals(null, deploy("cart", "cart deploy").data["superseded"])

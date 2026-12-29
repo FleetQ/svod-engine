@@ -1041,15 +1041,16 @@ class SvodTools(
      * classify→dedup→verify→write flow: scope is the vault; dedup is by normalized content hash
      * (identical content+type ⇒ no second note); status defaults by type (fact/policy/procedure enter
      * `provisional` — kept out of recall until confirmed — when the writing agent reviews memory
-     * (its own `requireReview`, else `memory.requireReview`); otherwise every memory enters `active`,
-     * an UNCERTAIN one still flagged `needs-review: true`; preference/episode/note are always `active`);
-     * a `supersedes` target is revoked and linked, except by a `provisional` procedure, which only names
+     * (its own `requireReview`, else `memory.requireReview`), whatever status the caller passed; otherwise a
+     * memory enters with the caller's status, else `active`, an UNCERTAIN one still flagged
+     * `needs-review: true`; preference/episode/note default to `active`);
+     * a `supersedes` target is revoked and linked, except by a `provisional` memory, which only names
      * it (`pendingSupersede`) and replaces it when a person approves it (MemoryReview.apply). Writes through the engine (secret-scanned,
      * committed, indexed, conflict-guarded). Keeps an agent-written KB from poisoning itself.
      *
      * Before persisting, the incoming memory is CLASSIFIED against existing memory of the same type
      * and subject ([FactClassifier]): NEW is written as before, DUPLICATE is a no-op, UPDATE revokes
-     * and links its predecessor, CONTRADICTION persists BOTH sides with a `contradicts:` link rather
+     * and links its predecessor (on approval when it waits for review), CONTRADICTION persists BOTH sides with a `contradicts:` link rather
      * than overwriting either, and UNCERTAIN is persisted with `needs-review: true`. Classification
      * is planned off the write-actor (it may embed and may call an LLM) and applied inside it, so
      * the decision is only committed if the state it was computed against has not moved.
@@ -1195,10 +1196,10 @@ class SvodTools(
         val rules = contentRuleGate(path, scanned, previous)
         contentRuleRejection(agent, "remember", path, rules)?.let { return it }
         val personal = if (!personalDataScanner.enabled) emptyList() else personalDataGate(scanned, previous)
-        val st = if (personal.isNotEmpty() || rules.isNotEmpty()) "provisional" else callerStatus ?: defaultStatusFor(t, agent)
+        // Under review a caller's status cannot make a fact, policy or procedure skip the queue.
+        val gated = agent.reviewsMemory(requireReview) && isReviewedType(t)
+        val st = if (gated || personal.isNotEmpty() || rules.isNotEmpty()) "provisional" else callerStatus ?: defaultStatusFor(t, agent)
         val selfFindings = selfContainmentScanner.scan(content)
-        // An unreviewed procedure must not retire the approved one: it names it, a person's approval replaces it.
-        val deferSupersede = t == FactClassifier.PROCEDURE_TYPE && st == "provisional"
 
         // Plan off the actor, apply inside it. If a candidate moved in between, the apply is refused
         // as stale and we re-plan against live state exactly once rather than committing a decision
@@ -1263,9 +1264,14 @@ class SvodTools(
                 }
             }
 
-            // A caller that may not replace must not overwrite a note edited since it was written.
-            if (!mayReplace && existing != null) {
-                audit.record(agent.agentId, "remember", "conflict", path, detail = "mayReplace=false: the note exists with another body")
+            // A caller that may not replace must not overwrite a note edited since it was written, and under
+            // review nobody's write may replace a note recall shows.
+            val overwritesLive = gated && existing != null && dev.svod.engine.memory.MemoryReview.recallVisible(
+                dev.svod.engine.index.MarkdownChunker.parse(existing.text), System.currentTimeMillis() / 1000,
+            )
+            if (existing != null && (!mayReplace || overwritesLive)) {
+                val why = if (!mayReplace) "mayReplace=false" else "review on"
+                audit.record(agent.agentId, "remember", "conflict", path, detail = "$why: the note exists with another body")
                 return ToolResult.conflict {
                     put("path", path)
                     put("message", "a note with other text already exists at this path; it was not overwritten")
@@ -1274,14 +1280,30 @@ class SvodTools(
 
             val related = plan.related
             val isUpdate = plan.classification == Classification.UPDATE && related != null
-            val defer = isUpdate && (deferSupersede || !mayReplace)
             val memoryStatus = if (!mayReplace && plan.classification == Classification.UPDATE) "provisional" else st
+            // An unreviewed memory must not retire another: it names it, a person's approval replaces it.
+            val defer = isUpdate && memoryStatus == "provisional"
+            if (related != null && !supersedes.isNullOrBlank()) {
+                // Checked here because a deferred revoke leaves the target out of the files checked below.
+                pathDenial(agent, "remember", supersedes)?.let { return it }
+                // MemoryReview only retires a note of the same type.
+                val targetType = engine.read(supersedes)?.let { dev.svod.engine.index.MarkdownChunker.parse(it.text).type }
+                if (targetType != t && (memoryStatus == "provisional" ||
+                        (agent.reviewsMemory(requireReview) && targetType != null && isReviewedType(targetType)))
+                ) {
+                    return ToolResult.badRequest(
+                        if (targetType == null) "supersedes names a note without a type, which a memory waiting for review cannot replace"
+                        else "supersedes names a note of type '${targetType.takeWhole(40)}'; use that type to replace it",
+                    )
+                }
+            }
+            val replaced = related?.path?.let { if (defer && t != FactClassifier.PROCEDURE_TYPE) liveBehind(it, t) ?: it else it }
             val needsReview = plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty()
             val causes = if (memoryStatus != "provisional" && !needsReview) emptyList() else buildList {
                 addAll(gateCauses(personal, rules))
                 if (callerStatus == "provisional") {
                     add(if (extracted) ReviewCauses.EXTRACTED else ReviewCauses.REQUESTED)
-                } else if (callerStatus == null && defaultStatusFor(t, agent) == "provisional") {
+                } else if (gated) {
                     add(ReviewCauses.REVIEW_REQUIRED)
                 }
                 if (!mayReplace && plan.classification == Classification.UPDATE) add(ReviewCauses.NO_REPLACE)
@@ -1293,9 +1315,9 @@ class SvodTools(
                 t, memoryStatus, subject, confidence, source, content.trim(),
                 causes = causes,
                 // Approving a fact or policy revokes nothing unless it carries this; a procedure needs no marker.
-                supersedeOnApproval = !mayReplace && defer && t != FactClassifier.PROCEDURE_TYPE,
+                supersedeOnApproval = defer && t != FactClassifier.PROCEDURE_TYPE,
                 contradicts = related?.path?.takeIf { plan.classification == Classification.CONTRADICTION },
-                supersedes = related?.path?.takeIf { plan.classification == Classification.UPDATE },
+                supersedes = replaced?.takeIf { plan.classification == Classification.UPDATE },
                 needsReview = needsReview,
                 expiresAt = expires,
                 outcome = result,
@@ -1304,7 +1326,7 @@ class SvodTools(
             val files = LinkedHashMap<String, String>()
             files[path] = note
             // UPDATE keeps the predecessor's history: it is revoked and linked forward, never removed.
-            // A provisional procedure only names it; approving the new version revokes it (MemoryReview.apply).
+            // A provisional memory only names it; approving the new one revokes it (MemoryReview.apply).
             if (plan.classification == Classification.UPDATE && related != null && !defer) {
                 engine.read(related.path)?.let { files[related.path] = revoke(it.text, path) }
             }
@@ -1329,7 +1351,11 @@ class SvodTools(
                         put("confidence", plan.confidence); put("rationale", plan.rationale)
                         related?.let { put("relatedNote", it.path) }
                         if (plan.classification == Classification.UPDATE && related != null) {
-                            put(if (defer) "pendingSupersede" else "superseded", related.path)
+                            put(if (defer) "pendingSupersede" else "superseded", replaced)
+                        }
+                        if (gated && callerStatus != null && callerStatus != "provisional") {
+                            put("ignoredStatus", callerStatus.takeWhole(40))
+                            put("statusNote", IGNORED_STATUS_MESSAGE)
                         }
                         if (plan.classification == Classification.CONTRADICTION && related != null) {
                             put("contradicts", related.path)
@@ -1375,9 +1401,27 @@ class SvodTools(
      * CONTRADICTION is `active` with its `contradicts:` link, so a person can still find both.
      */
     private fun defaultStatusFor(type: String, agent: AgentIdentity): String = when {
-        type != "fact" && type != "policy" && type != FactClassifier.PROCEDURE_TYPE -> "active" // preference / episode / note
+        !isReviewedType(type) -> "active" // preference / episode / note
         agent.reviewsMemory(requireReview) -> "provisional"         // durable but kept out of recall until confirmed
         else -> "active"
+    }
+
+    /** The types memory review holds. */
+    private fun isReviewedType(type: String): Boolean =
+        type == "fact" || type == "policy" || type == FactClassifier.PROCEDURE_TYPE
+
+    /**
+     * The live note of [type] that the still `provisional` note at [path] is waiting to replace, so a second
+     * pending version names it too; null when there is none.
+     */
+    private suspend fun liveBehind(path: String, type: String): String? {
+        val pending = engine.read(path)?.let { dev.svod.engine.index.MarkdownChunker.parse(it.text) } ?: return null
+        if (pending.status != "provisional") return null
+        val named = dev.svod.engine.graph.Relations.targets(pending.frontmatter["supersedes"]).firstOrNull() ?: return null
+        val target = dev.svod.engine.graph.LinkResolver(engine.list().toSet()).resolvePath(named) ?: return null
+        val doc = engine.read(target)?.let { dev.svod.engine.index.MarkdownChunker.parse(it.text) } ?: return null
+        val live = doc.type == type && doc.status != "provisional" && doc.status != "revoked" && doc.supersededBy == null
+        return target.takeIf { live && it != path }
     }
 
     /** Strip a leading YAML frontmatter block, returning the body. */
@@ -1820,6 +1864,9 @@ class SvodTools(
         val TRASH_COPY_SUFFIX = Regex("""\.\d+$""")
 
         const val CONTENT_RULE_MESSAGE = "the note matched a content rule and waits for a person's review in the Memory review queue"
+
+        const val IGNORED_STATUS_MESSAGE =
+            "memory review is on for you: the status you passed was ignored and the memory waits for a person's review in the Memory review queue"
 
         /** The top-of-file frontmatter block; group 1 is its content. */
         val FRONTMATTER = Regex("^\\uFEFF?---\\r?\\n(.*?)\\r?\\n---\\r?\\n?", RegexOption.DOT_MATCHES_ALL)

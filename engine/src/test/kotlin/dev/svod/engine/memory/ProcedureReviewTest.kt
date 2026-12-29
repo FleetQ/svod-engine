@@ -65,7 +65,7 @@ class ProcedureReviewTest {
 
     /** An approved v1 (written active on purpose) and a reviewed agent's v2 for the same subject. */
     private fun seed(fx: Fixture): Pair<String, String> = runBlocking {
-        val first = fx.tools.remember(fx.write, V1, "procedure", "deploy-api", null, null, "active", null, null)
+        val first = fx.tools.remember(fx.write.copy(requireReview = false), V1,"procedure", "deploy-api", null, null, "active", null, null)
         assertEquals("active", str(first, "memoryStatus"))
         fx.index.waitIdle()
         val second = fx.tools.remember(fx.write, V2, "procedure", "deploy-api", null, null, null, null, null)

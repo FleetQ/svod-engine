@@ -10,7 +10,9 @@ Svod is software you run yourself. It is not a hosted service, and no Svod opera
 
 **Q: How do you stop an agent from poisoning shared memory?**
 **A:** `requireReview` (off by default; set engine-wide or per agent) holds fact, policy and procedure memories in
-the review queue until a person approves them, unless the agent passes an explicit status. `writePaths` and per-vault roles limit where an agent can write, and opt-in `contentRules` reject or
+the review queue until a person approves them; `remember` ignores a status the agent passes, and an update
+replaces the old memory only on approval. `requireReview` does not hold `write`, `edit`, `move` or `delete`.
+`writePaths` and per-vault roles limit where an agent can write, and opt-in `contentRules` reject or
 send matching text to review. Svod does not detect injection inside note text. See
 [Memory poisoning and prompt injection](memory-poisoning-defense.md) and
 [Authentication and access control](security-overview.md#authentication-and-access-control).

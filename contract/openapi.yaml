@@ -342,8 +342,9 @@ paths:
         `supersedes` (path of the memory this one replaces; the predecessor carries `superseded_by`),
         and `needs-review: true` (classification could not be settled, or with `memory.selfContainmentCheck` the content
         leans on its conversation; awaiting a human).
-        `remember` with `mayReplace: false` also writes `supersede_on_approval: true` on a fact or policy that
-        waits to replace another memory: approving it in the review queue revokes the one `supersedes` names.
+        `remember` also writes `supersede_on_approval: true` on a `provisional` memory other than a procedure that
+        waits to replace another one (memory review, `mayReplace: false`, `extract_memories`, or a content-rule or
+        personal-data match): approving it in the review queue revokes the one `supersedes` names.
         This endpoint does not filter on it.
         A note the engine holds for review also carries `review_cause` (since 0.48.0), purely informational to
         this endpoint as well.
@@ -1704,7 +1705,8 @@ paths:
         of the same type that its `supersedes` names (`status: revoked`, `superseded_by`) in the same commit.
         Only memory notes (frontmatter `status` or `type`, not under `messy/sessions/`) are reviewable.
         The review queue has no MCP tool. That is a default for agents that follow it, not a security
-        boundary: MCP `remember` honors a caller's `status`, and `write`/`edit` can change frontmatter.
+        boundary: MCP `remember` ignores a caller's `status` for a fact, policy or procedure of an agent under
+        review, but `write`/`edit` can change frontmatter.
         Readers get 403.
         Since 0.46.0, with the opt-in `memory.separateReviewer` (off by default), approve gets 403
         `own_agent_proposal` when any commit in the note's history was made by an agent bound to the caller.

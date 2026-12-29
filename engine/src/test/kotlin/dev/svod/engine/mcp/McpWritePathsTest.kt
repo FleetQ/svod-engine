@@ -67,6 +67,16 @@ class McpWritePathsTest {
                 assertEquals("rules/p.md", supEntry.path)
                 assertTrue(fx.engine.list().filter { it.startsWith("projects/x/") }.none { "the new policy" in fx.engine.read(it)!!.text })
 
+                // the same for a typed target, whose revoke would wait for a person
+                val typed = "---\ntype: policy\nstatus: active\n---\nOld rule."
+                fx.engine.write("rules/typed.md", typed, null, agent.author)
+                val typedSup = fx.tools.remember(agent, "the newer rule", "policy", null, null, null, null, "projects/x", "rules/typed.md")
+                assertEquals("denied", typedSup.status, typedSup.toString())
+                assertEquals(typed, fx.engine.read("rules/typed.md")!!.text)
+                val typedEntry = fx.audit.entries().last()
+                assertEquals("remember" to "denied", typedEntry.tool to typedEntry.outcome)
+                assertEquals("rules/typed.md", typedEntry.path)
+
                 val w = fx.tools.write(fx.write, "rules/d.md", "# D", null)
                 val del = fx.tools.delete(fx.write, "rules/d.md", w.str("revision"))
                 assertEquals("denied", fx.tools.restore(agent, del.str("path")!!, null).status)
