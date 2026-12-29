@@ -24,6 +24,10 @@ independently of the engine; each entry notes the contract version it ships.
 - `svod-engine lint` and `GET /api/v1/lint` report `expiring-soon`: an active, non-private policy, preference or
   procedure note whose `expires_at` is within the next 14 days. It is a warning, so a run with only warnings still
   exits 0. The summary has a new `expiringSoon` count, and `GET /api/v1/lint` can now return level `warn`.
+- A `defer` review action (**Later** in the web viewer) sets a waiting memory aside until a date. The memory keeps its
+  status, stays listed and counted, and moves to the end of the review queue with its return date (`deferredUntil`).
+  On that date (UTC) it goes back to its normal place. Defer never stamps `reviewed_at` or `reviewed_by`; approve,
+  decline and reopen clear it.
 
 ### Fixed
 

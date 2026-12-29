@@ -1677,6 +1677,11 @@ paths:
         that release also reports contract 0.47.0 but does not have these fields.
         Since 0.48.0 `reviewCauses` says why the engine held a note, read from its `review_cause` frontmatter line;
         it is absent when nothing is recorded.
+        Added after engine v1.41.0 and v1.42.0 (v1.42.0 also reports contract 0.48.0 but does not have this):
+        a note set aside with `defer` carries `deferredUntil` and comes after all other notes, soonest date first,
+        then in the order above. It stays listed and counted in `total`. From 00:00 UTC of that date it is back in
+        its normal place without the field. A `deferred_until` that cannot be read or is more than 365 days
+        ahead is ignored.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
         - name: limit
@@ -1693,12 +1698,12 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [memory]
-      summary: Approve, decline or reopen a memory (0.33.0)
+      summary: Approve, decline, reopen or defer a memory (0.33.0)
       operationId: memoryReviewAction
       description: >
         A frontmatter rewrite committed as the calling person; the body is not changed. approve →
         `status: active`, decline → `status: revoked` (both drop `needs-review` and, since 0.48.0, `review_cause`), reopen →
-        `status: provisional` (the undo of either). Every action stamps `reviewed_at` and `reviewed_by`.
+        `status: provisional` (the undo of either). Each of these three stamps `reviewed_at` and `reviewed_by`.
         Since 0.44.0 an optional `reason` is stored as `review_reason` in the same commit; an action without
         one removes `review_reason`. A reason longer than 500 characters gets 400.
         Approving a procedure, or a memory with `supersede_on_approval: true`, revokes the live, reviewed memory
@@ -1715,6 +1720,13 @@ paths:
         with the opt-in `memory.approvers` config (vault folder to user ids, empty by default), approve, decline
         and reopen of a note in a listed folder get 403 `not_approver` from anyone but those users and engine admins; so does an approval that would revoke a superseded procedure in such a folder.
         The most specific folder wins. This covers review actions only and is not a security boundary.
+        Added after engine v1.41.0 and v1.42.0 (v1.42.0 also reports contract 0.48.0 but does not have this):
+        `defer` with `until` sets a waiting memory aside. It writes only `deferred_until` and `deferred_by`; status,
+        `needs-review` and the review stamps stay, and the reply's `status` is `provisional` or `active`. `until` is
+        a `YYYY-MM-DD` date after today in UTC and at most 365 days ahead. A missing or other `until`, a `reason`
+        with `defer`, or `until` with another action gets 400. A memory that is not in the review queue gets 409
+        `not_waiting`. `memory.approvers` applies to `defer`; `memory.separateReviewer` does not. A second `defer`
+        replaces the date, and approve, decline and reopen remove both keys.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
       requestBody:
@@ -1740,8 +1752,9 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: >
-            A stale `expectedRevision` (ConflictBody, current state returned), or `error: superseded` (Error)
-            when the memory has already been replaced by another.
+            A stale `expectedRevision` (ConflictBody, current state returned), `error: superseded` (Error)
+            when the memory has already been replaced by another, or `error: not_waiting` (Error) when `defer`
+            names a memory that is not waiting for review.
           content:
             application/json:
               schema:
@@ -3328,6 +3341,7 @@ components:
         waitDays: { type: integer, format: int64, nullable: true, description: Whole days since the latest commit }
         approvers: { type: array, items: { type: string }, nullable: true, description: "Added after engine v1.40.0: user ids from `memory.approvers` for the note's folder; absent when no rule covers it" }
         canReview: { type: boolean, nullable: true, description: "Added after engine v1.40.0: whether the caller may approve, decline or reopen this note; absent when no rule covers it" }
+        deferredUntil: { type: string, format: date, nullable: true, description: "Added after engine v1.41.0 and v1.42.0 (v1.42.0 also reports contract 0.48.0 but does not have this): the UTC date the note was set aside until with `defer`; absent once that date has come or when it is not set" }
         reviewCauses:
           type: array
           items: { type: string }
@@ -3372,8 +3386,9 @@ components:
       required: [path, action]
       properties:
         path: { type: string }
-        action: { type: string, enum: [approve, decline, reopen] }
+        action: { type: string, enum: [approve, decline, reopen, defer] }
         expectedRevision: { type: string, nullable: true, description: "Omitted: the revision read by the engine" }
+        until: { type: string, format: date, nullable: true, description: "Added after engine v1.41.0 and v1.42.0 (v1.42.0 also reports contract 0.48.0 but does not have this): `YYYY-MM-DD`, required with `defer` and refused with any other action; after today in UTC and at most 365 days ahead" }
         reason:
           type: string
           nullable: true
