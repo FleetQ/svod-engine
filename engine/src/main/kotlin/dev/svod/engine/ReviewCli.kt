@@ -123,7 +123,7 @@ private class ReviewClient(private val base: String, private val apiKey: String?
                     causes.any { it is ConnectException || it is HttpConnectTimeoutException } ->
                         "cannot connect to $base; start the engine first: svod-engine ${shellQuote(configPath)}"
                     causes.any { it is HttpTimeoutException } ->
-                        "no answer from $base in time; run list to see what was applied"
+                        "no answer from $base in time" + if (body != null) "; run list to see whether it was applied" else ""
                     else -> "cannot talk to the engine at $base: ${e.message ?: e.javaClass.simpleName}"
                 },
             )
