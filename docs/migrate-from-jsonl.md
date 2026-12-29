@@ -51,6 +51,7 @@ Stop the engine, then run:
 svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]
 ```
 
+- To preview first, run `svod-engine import-jsonl <config.json> <file.jsonl> --dry-run`. It writes nothing, works with the engine running and shows what would be imported and skipped.
 - The default `into` folder is `jsonl`.
 - Running the import again is safe: identical notes are unchanged, a locally edited note is never overwritten, and a repeated id in one file is skipped. Bad lines are reported as `line N: reason` and do not stop the import.
 - `--review` adds `type` (the line's valid `type`, else `fact`) and `status: provisional` to each note. We recommend it for imports you have not read.

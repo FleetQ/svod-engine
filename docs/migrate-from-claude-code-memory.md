@@ -24,6 +24,9 @@ Claude Code versions.
 svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]
 ```
 
+To preview first, run `svod-engine import-claude-memory <config.json> <memory-dir> --dry-run`. It
+writes nothing, works with the engine running and shows what would be imported and skipped.
+
 `<memory-dir>` is the folder from the first section. The optional `into` is the folder in your vault
 the notes land in; it defaults to `claude-memory`. For example:
 

@@ -1,7 +1,7 @@
 package dev.svod.engine.migrate
 
 import dev.svod.engine.core.Author
-import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.BatchWriter
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.InvalidPathException
@@ -39,7 +39,7 @@ object NotionImport {
 
     suspend fun import(
         source: Path,
-        engine: SvodEngine,
+        engine: BatchWriter,
         author: Author = Author("notion-import", "import@svod.localhost"),
         into: String = "notion",
         followSymlinks: Boolean = false,
