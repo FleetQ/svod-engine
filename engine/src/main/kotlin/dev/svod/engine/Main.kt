@@ -480,7 +480,7 @@ internal fun usageText(): String = """
     |      --vault <id> reports on that configured vault; without it, the default vault
     |  svod-engine review <config.json> list|show <path>|approve <path>|decline <path> [--revision REV] [--reason TEXT] [--vault ID] [--url URL]
     |      review queued memories from a terminal, with the engine running; approve and decline need the --revision that show prints
-    |      a shared engine needs your personal key in SVOD_API_KEY; --url overrides the App API address taken from the config
+    |      a shared engine needs your personal key in SVOD_API_KEY; --url replaces the App API address from the config, which is then not read
     |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
     |      write a new dated folder in dir with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine restore-check <config.json> [--vault <id>] [--json]

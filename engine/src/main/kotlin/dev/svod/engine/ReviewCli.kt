@@ -38,6 +38,10 @@ private val DECISIONS = setOf("approve", "decline")
 
 /** The argument after `show`, `approve` and `decline` is the path, taken literally. */
 private fun parseReviewArgs(argv: List<String>): ReviewArgs {
+    // In a C locale the JVM decodes each non-ASCII byte of an argument as U+FFFD; a reason would be stored like that.
+    require(argv.none { '\uFFFD' in it }) {
+        "an argument holds characters this locale cannot decode; set LC_ALL=C.UTF-8 and run it again"
+    }
     require(argv.size >= 2 && !argv[0].startsWith("-")) { "a config file and list, show, approve or decline are needed" }
     val action = argv[1]
     require(action == "list" || action == "show" || action in DECISIONS) { "the action must be list, show, approve or decline" }
@@ -64,21 +68,23 @@ private fun isLoopbackHost(host: String): Boolean {
     return h == "localhost" || h == "::1" || h == "0:0:0:0:0:0:0:1" || Regex("127(\\.\\d{1,3}){3}").matches(h)
 }
 
-/** The engine's App API base URL: [override] (`--url`), else what [config] says the engine listens on. */
-internal fun reviewBaseUrl(config: SvodConfig, override: String?): String {
-    val text = override ?: run {
-        val tls = config.appApiTls != null
-        val bare = config.host.removePrefix("[").removeSuffix("]")
-        val wildcard = bare == "0.0.0.0" || bare == "::" || bare == "0:0:0:0:0:0:0:0"
-        val host = when {
-            tls && (wildcard || isLoopbackHost(bare)) -> "localhost"
-            wildcard -> "127.0.0.1"
-            ':' in bare -> "[$bare]"
-            else -> bare
-        }
-        require(config.appApiPort != 0) { "appApiPort is 0 (a random port); pass --url" }
-        "${if (tls) "https" else "http"}://$host:${config.appApiPort}"
+/** The App API base URL that [config] says the engine listens on. */
+internal fun reviewBaseUrl(config: SvodConfig): String {
+    val tls = config.appApiTls != null
+    val bare = config.host.removePrefix("[").removeSuffix("]")
+    val wildcard = bare == "0.0.0.0" || bare == "::" || bare == "0:0:0:0:0:0:0:0"
+    val host = when {
+        tls && (wildcard || isLoopbackHost(bare)) -> "localhost"
+        wildcard -> "127.0.0.1"
+        ':' in bare -> "[$bare]"
+        else -> bare
     }
+    require(config.appApiPort != 0) { "appApiPort is 0 (a random port); pass --url" }
+    return checkedBaseUrl("${if (tls) "https" else "http"}://$host:${config.appApiPort}")
+}
+
+/** [text] (`--url` or the config's address) without a trailing slash, if the key and note text may be sent there. */
+private fun checkedBaseUrl(text: String): String {
     val uri = runCatching { URI(text) }.getOrNull()
     val scheme = uri?.scheme?.lowercase()
     require(
@@ -158,12 +164,18 @@ private fun <T> ok(serializer: kotlinx.serialization.KSerializer<T>, response: H
     throw ReviewFailure(message ?: "the server answered HTTP $status")
 }
 
+/** Combining grapheme joiner and the Hangul fillers: they print as nothing or a blank but are not format characters. */
+private val INVISIBLE = setOf(0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0)
+
 /**
  * Whether [codePoint] could hide text or move the cursor: controls, line and paragraph separators and format
- * characters (bidi, zero-width, BOM, tags). ZWNJ and ZWJ stay, which emoji and some scripts need.
+ * characters (bidi, zero-width, BOM, tags), and the invisible characters Unicode files under other categories. ZWNJ, ZWJ
+ * and the variation selectors U+FE00 to U+FE0F stay, which emoji and some scripts need.
  */
 private fun unsafe(codePoint: Int): Boolean =
     Character.isISOControl(codePoint) || codePoint == 0x2028 || codePoint == 0x2029 ||
+        codePoint in 0xE0100..0xE01EF || // variation selectors supplement: can carry a whole hidden text
+        codePoint in INVISIBLE ||
         (Character.getType(codePoint) == Character.FORMAT.toInt() && codePoint != 0x200C && codePoint != 0x200D)
 
 /** [s] with unsafe characters as visible `\uXXXX`; with [body], newlines and tabs stay and CRLF is a newline. */
@@ -275,7 +287,8 @@ internal fun reviewReport(argv: List<String>, apiKey: String? = null): Pair<List
         return (usageError(e.message.orEmpty()).first + REVIEW_USAGE.split("\n")) to 2
     }
     val base = try {
-        reviewBaseUrl(SvodConfig.loadOrThrowValidated(Paths.get(args.configPath)), args.url)
+        // Only the address comes from the config. A shared engine's config is owner-only, so with --url it is not read.
+        args.url?.let(::checkedBaseUrl) ?: reviewBaseUrl(SvodConfig.loadOrThrowValidated(Paths.get(args.configPath)))
     } catch (_: kotlinx.serialization.SerializationException) {
         // The parser's message quotes the config text, which may hold a token.
         return usageError("cannot parse ${args.configPath}; run svod-engine doctor")

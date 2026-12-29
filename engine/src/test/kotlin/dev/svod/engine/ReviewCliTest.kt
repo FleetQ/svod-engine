@@ -189,6 +189,25 @@ class ReviewCliTest {
     }
 
     @Test
+    fun `invisible characters that are not format characters are escaped and emoji selectors stay`() {
+        // U+E0148 is a supplementary variation selector, U+3164 the Hangul filler.
+        val body = "ok\uDB40\uDD48\u3164 \u2764\uFE0F"
+        Fake(body = """{"path":${json(path)},"revision":"abc","content":${json(body)}}""").use { fake ->
+            val (out, code) = run(fake.url, "show", path)
+            assertEquals(0, code, out)
+            assertTrue("| ok\\udb40\\udd48\\u3164 \u2764\uFE0F" in out.lines(), out)
+        }
+    }
+
+    @Test
+    fun `an argument the locale could not decode is refused and sends nothing`() = Fake().use { fake ->
+        val (out, code) = run(fake.url, "decline", path, "--revision", "r", "--reason", "\uFFFD\uFFFD")
+        assertEquals(2, code, out)
+        assertTrue("LC_ALL" in out, out)
+        assertEquals(emptyList(), fake.requests.toList())
+    }
+
+    @Test
     fun `a list row and a server message stay on one line with escapes`() {
         val item = """{"path":${json("a\nb.md")},"title":${json("t$hidden\n$kept")},"excerpt":"","needsReview":true,""" +
             """"revision":"r","agent":${json("bot\tx\u2028\uFEFF")}}"""
@@ -336,7 +355,7 @@ class ReviewCliTest {
     fun `the default URL follows the config`() {
         val tls = SvodConfig.TlsSettings("keystore", "env:P", "alias", "env:P")
         fun url(host: String, secure: Boolean = false) =
-            reviewBaseUrl(SvodConfig(host = host, appApiPort = 7517, appApiTls = tls.takeIf { secure }), null)
+            reviewBaseUrl(SvodConfig(host = host, appApiPort = 7517, appApiTls = tls.takeIf { secure }))
         assertEquals("http://127.0.0.1:7517", url("127.0.0.1"))
         assertEquals("http://127.0.0.1:7517", url("0.0.0.0"))
         assertEquals("http://127.0.0.1:7517", url("::"))
@@ -345,6 +364,16 @@ class ReviewCliTest {
         assertEquals("https://localhost:7517", url("0.0.0.0", secure = true))
         assertEquals("https://localhost:7517", url("::", secure = true))
         assertEquals("https://[2001:db8::1]:7517", url("2001:db8::1", secure = true))
+    }
+
+    @Test
+    fun `with --url the config file is not read, so a reviewer without access to it can work`() {
+        val missing = Files.createTempDirectory("svod-review-noconfig-").resolve("config.json").toString()
+        Fake(body = """{"total":0,"items":[]}""").use { fake ->
+            val (lines, code) = reviewReport(listOf(missing, "list", "--url", fake.url))
+            assertEquals(0, code, lines.joinToString("\n"))
+        }
+        assertEquals(2, reviewReport(listOf(missing, "list")).second)
     }
 
     @Test

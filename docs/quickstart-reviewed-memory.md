@@ -130,7 +130,8 @@ svod-engine review ~/svod/config.json decline '<path>' --revision '<revision fro
 
 If the note changed after `show`, nothing is approved or declined; run `show` again. On a shared engine, put your
 personal key in the `SVOD_API_KEY` environment variable. With TLS, pass `--url https://<host>:<port>` with the host
-name in the certificate if the default `localhost` does not match it.
+name in the certificate if the default `localhost` does not match it. With `--url` the config file is not read, so
+reviewers do not need access to it.
 
 Like the App API, this is not a barrier against an agent that has a shell on the same machine: while `localAdmin`
 is on, a local call without a key counts as you.

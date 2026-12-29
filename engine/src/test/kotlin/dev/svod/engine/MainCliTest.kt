@@ -363,6 +363,32 @@ class MainCliTest {
     }
 
     @Test
+    fun `review never stores a reason garbled by a locale without UTF-8`() {
+        dev.svod.engine.api.ApiFixture().use { fx ->
+            val path = "memory/fact/x.md"
+            val text = "---\ntype: fact\nstatus: provisional\n---\nx\n"
+            runBlocking { fx.engine.write(path, text, null, Author("bot", "b@co")) }
+            val dir = Files.createTempDirectory("svod-cli-review-reason-")
+            val config = dir.resolve("config.json")
+            Files.writeString(config, """{"vaultPath":"${dir.resolve("vault")}","embedder":{"provider":"none"}}""")
+            val revision = runBlocking { fx.engine.read(path)!!.revision }
+            val (code, out, err) = runCli(
+                dir, "review", config.toString(), "decline", path, "--revision", revision, "--reason", "Не е вярно",
+                "--url", "http://127.0.0.1:${fx.port}", env = mapOf("LC_ALL" to "C", "SVOD_API_KEY" to ""),
+            )
+            val stored = runBlocking { fx.engine.read(path)!!.text }
+            // Some platforms decode arguments as UTF-8 in any locale; there the decline goes through intact.
+            if (code == 0) {
+                assertTrue("Не е вярно" in stored, stored)
+            } else {
+                assertEquals(2, code, out + err)
+                assertTrue("LC_ALL" in err, err)
+                assertEquals(text, stored)
+            }
+        }
+    }
+
+    @Test
     fun `parseCommand treats a bare word that is no file as an unknown command`() {
         for (word in listOf("docter", "serve")) assertEquals(Command.Unknown(word), parseCommand(arrayOf(word)))
         for (path in listOf("/x/cfg.json", "cfg.json", "./cfg")) {
