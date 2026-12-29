@@ -164,6 +164,9 @@ not a running, unlocked host.
 - **Local single-user mode.** `localAdmin` (default `true`) lets a keyless request from the same
   machine act as the admin, so a desktop install works without keys. A shared engine must set it
   to `false`.
+- **Terminal review.** `svod-engine review` is a client of the App API under these same rules. It reads the personal
+  key from `SVOD_API_KEY`, never takes it as an argument or prints it, and refuses plain HTTP to a non-loopback
+  address. It is not a barrier against an agent that has a shell on the same machine while `localAdmin` is on.
 - Keys and tokens are never logged. Refusals are logged with the peer address and reason, not the key.
 
 ## Secrets
@@ -450,6 +453,10 @@ The engine makes no outbound connections except these:
   engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
   in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)
   ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)).
+- **Terminal review.** `svod-engine review` does not run an engine either: it sends the note path, the decision
+  with its optional reason, and the personal key from `SVOD_API_KEY` (if set) to the App API in `--url` (default the
+  address in the config). It refuses plain HTTP to a non-loopback address and follows no redirects
+  ([`ReviewCli.kt`](../engine/src/main/kotlin/dev/svod/engine/ReviewCli.kt)).
 - **Endpoint checks.** `SvodConfig.validate()` does not restrict the embedder, reranker, summary
   or extraction endpoints to loopback, and it does not require HTTPS for them. Ollama endpoints
   are plain `http://` by default, so pointing one at another host sends note text unencrypted

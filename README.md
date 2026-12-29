@@ -214,7 +214,7 @@ enforced *before* the engine is touched.
   look at it, and a `CONTRADICTION` with its `contradicts:` link to the other side. An agent with
   `"requireReview": true` in its `agents[]` entry (or set via `PUT /api/v1/agents/{id}`) has its
   fact/policy/procedure stored `provisional`, waiting in the review queue until a person approves it in the
-  reference web viewer's Memory review pane (`examples/web-viewer`) or through
+  reference web viewer's Memory review pane (`examples/web-viewer`), with `svod-engine review` in a terminal, or through
   `POST /api/v1/memory/review`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
   `false`). Each agent's MCP instructions and tool descriptions say what applies to it, and
   `GET /api/v1/settings` reports the engine-wide default as `memory.requireReview`.
@@ -601,6 +601,7 @@ svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your 
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
+svod-engine review ~/svod/config.json list # memories waiting for review; then show, approve or decline them (engine running)
 svod-engine lint ~/svod/config.json # list expired notes, open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to and, with --require-approved FOLDER, notes there that no person approved (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
@@ -621,6 +622,12 @@ changed, deleted, moved and restored, and how many of its tool calls the audit l
 conflict or rate_limited. Commits are matched to agents like `undo-agent` does (trailer, or the author email of an
 unbound agent); commits by people or anyone else are counted as one "others" number. "Held" lists the notes whose
 last change in the window was by that agent and that now wait for review. Nothing is written; stop the engine first.
+
+`review <config.json> list|show|approve|decline` works the Memory review queue from a terminal through the running
+engine's App API. `show <path>` prints the whole note and its revision; `approve` and `decline` need that
+`--revision`, so a note changed since is refused. A shared engine needs your personal key in `SVOD_API_KEY`; `--url`
+and `--vault` pick the engine address and the vault. See
+[Approve or decline](docs/quickstart-reviewed-memory.md#6-approve-or-decline).
 
 `agents <config.json> [--json]` lists, per configured agent, its global role, bound user, vault grants, tools
 allowlist, writePaths, token expiry (the configured value and never, ok, expiring within 7 days, expired or invalid),

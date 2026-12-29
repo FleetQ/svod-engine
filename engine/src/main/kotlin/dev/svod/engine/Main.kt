@@ -138,6 +138,11 @@ import kotlin.system.exitProcess
  * last committed state and takes no vault lock, so it works with the engine running; nothing is written and no note text
  * or review reason is printed (see [ReviewStats]).
  *
+ * Review from a terminal: `svod-engine review <config.json> list|show|approve|decline` calls the running engine's App
+ * API (`--url`, else the address in the config) with the personal key from `$SVOD_API_KEY`, if set. approve and decline
+ * need the `--revision` that show printed, so a note changed since then is refused. It takes no vault lock and does not
+ * open the vault (see [reviewReport]).
+ *
  * Evidence pack: `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]` writes a new dated
  * folder with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, a manifest.json and SHA256SUMS, with the
  * engine stopped; nothing is written into a vault and no note text is included (see [evidencePackReport]).
@@ -221,6 +226,7 @@ fun main(args: Array<String>) {
         is Command.Agents -> return runAgents(cmd.args)
         is Command.ReviewDigest -> return runReviewDigest(cmd.args)
         is Command.ReviewStats -> return runReviewStats(cmd.args)
+        is Command.Review -> return runReview(cmd.args)
         is Command.EvidencePack -> return runEvidencePack(cmd.args)
         is Command.RestoreCheck -> return runRestoreCheck(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
@@ -282,6 +288,7 @@ internal sealed interface Command {
     data class Agents(val args: List<String>) : Command
     data class ReviewDigest(val args: List<String>) : Command
     data class ReviewStats(val args: List<String>) : Command
+    data class Review(val args: List<String>) : Command
     data class EvidencePack(val args: List<String>) : Command
     data class RestoreCheck(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
@@ -318,6 +325,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "agents" -> Command.Agents(args.drop(1))
         first == "review-digest" -> Command.ReviewDigest(args.drop(1))
         first == "review-stats" -> Command.ReviewStats(args.drop(1))
+        first == "review" -> Command.Review(args.drop(1))
         first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
         first == "restore-check" -> Command.RestoreCheck(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
@@ -470,6 +478,9 @@ internal fun usageText(): String = """
     |  svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]
     |      per proposing agent: memories approved, declined and waiting, and the declined paths; --since filters decisions, waiting is the whole queue; no note text or review reasons; never writes; read-only, works with the engine running
     |      --vault <id> reports on that configured vault; without it, the default vault
+    |  svod-engine review <config.json> list|show <path>|approve <path>|decline <path> [--revision REV] [--reason TEXT] [--vault ID] [--url URL]
+    |      review queued memories from a terminal, with the engine running; approve and decline need the --revision that show prints
+    |      a shared engine needs your personal key in SVOD_API_KEY; --url replaces the App API address from the config, which is then not read
     |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
     |      write a new dated folder in dir with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine restore-check <config.json> [--vault <id>] [--json]
@@ -1436,6 +1447,24 @@ private fun runReviewDigest(rawArgs: List<String>) {
         exitProcess(2)
     }
     lines.forEach(out::println)
+    exitProcess(code)
+}
+
+/** `svod-engine review <config.json> list|show|approve|decline`: the running engine's review queue, see [reviewReport]. */
+private fun runReview(args: List<String>) {
+    // UTF-8 whatever the locale says, so a C locale does not turn letters into `?`.
+    val out = java.io.PrintStream(System.out, true, Charsets.UTF_8)
+    val err = java.io.PrintStream(System.err, true, Charsets.UTF_8)
+    // As in runAgents: logback's console appender writes to System.out, which would put log lines into the report.
+    System.setOut(System.err)
+    val (lines, code) = try {
+        reviewReport(args, System.getenv("SVOD_API_KEY"))
+    } catch (e: Exception) {
+        // An uncaught exception would exit the JVM with 1, the code that means "refused".
+        err.println("svod-engine review: failed: ${e.javaClass.simpleName}")
+        exitProcess(2)
+    }
+    lines.forEach((if (code == 0) out else err)::println)
     exitProcess(code)
 }
 

@@ -111,6 +111,12 @@ class TroubleshootingDocsConsistencyTest {
     }
 
     @Test
+    fun `the stuck in review section names the review command`() {
+        val stuck = section(page, "Note stuck in review", PAGE)
+        assertTrue("svod-engine review " in stuck, "$PAGE 'Note stuck in review' must name `svod-engine review`")
+    }
+
+    @Test
     fun `every svod-engine subcommand the page names exists and is in the CLI help`() {
         val words = codeOf(page).flatMap { code -> SUBCOMMAND.findAll(code).map { it.groupValues[1] } }.distinct()
         listOf("doctor", "lint").forEach { assertTrue(it in words, "$PAGE must name `svod-engine $it`") }

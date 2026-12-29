@@ -23,6 +23,8 @@ show what it would do before it does it.
 
 ### Added
 
+- `svod-engine review <config.json> list|show|approve|decline` clears the Memory review queue from a terminal through
+  the running engine's App API; approve and decline need the revision `show` printed. The App API contract is unchanged.
 - The web viewer's Sync conflicts pane marks the lines each side changed from base: added lines in ours and theirs, and
   removed lines in base, labelled with the side that removed them. Keep ours and Take theirs ask for confirmation
   before they discard a merge you typed.
