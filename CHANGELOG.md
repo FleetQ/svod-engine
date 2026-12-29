@@ -7,6 +7,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
+  procedures (at most 6000 characters), and `svod-engine hook session-end` sends the newest part of the finished
+  session to `extract_memories`, so every result waits in the review queue. Installing the plugin enables nothing;
+  see `examples/claude-code-hooks/`.
 - `svod-engine lint` and `GET /api/v1/lint` report `expiring-soon`: an active, non-private policy, preference or
   procedure note whose `expires_at` is within the next 14 days. It is a warning, so a run with only warnings still
   exits 0. The summary has a new `expiringSoon` count, and `GET /api/v1/lint` can now return level `warn`.

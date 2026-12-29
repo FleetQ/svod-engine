@@ -11,8 +11,8 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps docs/compare-agentmemory.md honest: it is linked from README, the decision guide and llms.txt; every Svod
- * tool, extract format, MCP prompt and CLI subcommand it names exists; it never claims Svod has hooks; its tool
- * count matches tools/list; and every agentmemory fact is marked ⚠️ with a date.
+ * tool, extract format, MCP prompt and CLI subcommand it names exists; it describes Svod's hooks as opt-in and held
+ * for approval; its tool count matches tools/list; and every agentmemory fact is marked ⚠️ with a date.
  */
 class CompareAgentmemoryDocsConsistencyTest {
 
@@ -61,7 +61,7 @@ class CompareAgentmemoryDocsConsistencyTest {
             "What both share",
             "Where Svod differs",
             "Where agentmemory is ahead",
-            "What Svod offers instead of hooks",
+            "Svod's opt-in Claude Code hooks",
             "Sources and date",
         )
 
@@ -138,15 +138,16 @@ class CompareAgentmemoryDocsConsistencyTest {
     }
 
     @Test
-    fun `the page never claims Svod has hooks`() {
-        assertTrue("Svod has no hooks" in page, "$PAGE must say plainly that Svod has no hooks")
-        val claims = Regex(
-            """Svod(?:'s)? (?:\w+ )?hooks?\b|svod-engine hooks?\b|hooks? (?:in|from|of) Svod""",
-            RegexOption.IGNORE_CASE,
+    fun `the page describes Svod's hooks as opt-in and held for approval`() {
+        val hooks = section("Svod's opt-in Claude Code hooks")
+        for (needed in listOf("`svod-engine hook session-start`", "`svod-engine hook session-end`", "opt-in", "approve")) {
+            assertTrue(needed in hooks, "$PAGE hooks section must say $needed")
+        }
+        assertTrue("Svod has no hooks" !in page, "$PAGE still says Svod has no hooks")
+        assertTrue(
+            "Svod has no hooks" !in read("docs/choose-memory-tool.md"),
+            "docs/choose-memory-tool.md still says Svod has no hooks",
         )
-        // Denials such as "Svod has no hooks" or "What Svod offers instead of hooks" do not match these patterns.
-        val bad = claims.findAll(page).map { "line ${lineOf(page, it.range.first)}: '${it.value}'" }.toList()
-        assertTrue(bad.isEmpty(), "$PAGE must not claim Svod hooks exist: $bad")
         assertTrue("snapshot" !in page.lowercase(), "$PAGE must not mention snapshots: Svod has no snapshot feature")
     }
 

@@ -89,6 +89,11 @@ Copy-paste MCP setups for LangGraph / LangChain, the OpenAI Agents SDK, the Verc
 live in [Use Svod from your agent framework](../docs/integrations-agent-frameworks.md). Each one
 connects to the engine's MCP endpoint with a bearer token and calls `search` and `remember`.
 
+## Claude Code hooks — `claude-code-hooks/`
+
+Opt-in SessionStart and SessionEnd hooks: load the vault's active rules when a session starts, and send the
+finished session for extraction into the review queue. See [claude-code-hooks/README.md](claude-code-hooks/README.md).
+
 ## Retrieval eval
 
 [`golden.sample.jsonl`](golden.sample.jsonl) is a commented example golden set for

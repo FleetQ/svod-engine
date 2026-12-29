@@ -73,7 +73,10 @@ class StdioBridge(
         }
     }
 
-    private fun handleRequest(msg: JsonObject) {
+    private fun handleRequest(msg: JsonObject) = send(answer(msg))
+
+    /** The reply to one request: the engine's answer, or a JSON-RPC error saying why there is none. */
+    internal fun answer(msg: JsonObject): JsonElement {
         val id = msg["id"] ?: JsonNull
         val method = msg["method"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
         if (method == "initialize") {
@@ -114,14 +117,14 @@ class StdioBridge(
             log("$method id=$id failed: $why")
             rpcError(id, why)
         }
-        send(answer)
+        return answer
     }
 
     /** The `error.message` of a JSON-RPC error body, if [json] is one. */
     private fun engineMessage(json: JsonElement?): String? =
         (((json as? JsonObject)?.get("error") as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull
 
-    private fun handleNotification(msg: JsonObject) {
+    internal fun handleNotification(msg: JsonObject) {
         try {
             post(msg)
         } catch (e: IOException) {

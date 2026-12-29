@@ -1894,6 +1894,24 @@ class MainCliTest {
     }
 
     @Test
+    fun `hook is parsed and listed in the usage`() {
+        assertEquals(Command.Hook(listOf("session-start")), parseCommand(arrayOf("hook", "session-start")))
+        val u = usageText()
+        assertTrue("svod-engine hook session-start|session-end [--url <mcp-url>]" in u, u)
+        assertTrue("SVOD_AGENT_TOKEN" in u, u)
+    }
+
+    @Test
+    fun `hook takes SVOD_TOKEN, else SVOD_AGENT_TOKEN, and treats blank as missing`() {
+        fun token(vararg env: Pair<String, String>) = hookToken(mapOf(*env)::get)
+        assertEquals("a", token("SVOD_TOKEN" to " a\n", "SVOD_AGENT_TOKEN" to "b"))
+        assertEquals("b", token("SVOD_AGENT_TOKEN" to "b"))
+        assertEquals("b", token("SVOD_TOKEN" to "  ", "SVOD_AGENT_TOKEN" to "b"))
+        assertEquals(null, token("SVOD_TOKEN" to "", "SVOD_AGENT_TOKEN" to " "))
+        assertEquals(null, token())
+    }
+
+    @Test
     fun `audit-verify is parsed and listed in the usage`() {
         assertEquals(Command.AuditVerify(listOf("c.json")), parseCommand(arrayOf("audit-verify", "c.json")))
         val u = usageText()

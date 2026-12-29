@@ -256,7 +256,8 @@ enforced *before* the engine is touched.
   (`~/.claude/projects/<project>/<session>.jsonl`) as the `transcript` and keeps only the user's
   prompts and the assistant's text: tool calls, tool results, thinking, subagent (sidechain),
   `/compact` summary, local command output and summary lines are dropped. Svod reads no files itself and makes no network call; the results stay
-  provisional in the Memory review queue.
+  provisional in the Memory review queue. To do this automatically when a Claude Code session ends, add the
+  opt-in [Claude Code hooks](examples/claude-code-hooks/README.md).
 - `write` / `delete` / `move` take an optional `expectedRevision` for optimistic concurrency —
   a mismatch returns a structured `conflict` (with current content), not a protocol error.
 - `move` rewrites all backlinks atomically.
@@ -344,6 +345,10 @@ claude mcp add --transport http svod-memory http://127.0.0.1:7518/mcp --header "
 
 Or install the Claude Code plugin (`/plugin install svod@svod`, see [Find Svod in MCP directories](#find-svod-in-mcp-directories)),
 which reads the token from `SVOD_AGENT_TOKEN`.
+
+Claude Code hooks are separate and opt-in: `svod-engine hook session-start` loads the vault's active rules into a
+new session, and `svod-engine hook session-end` sends the finished session to `extract_memories`, so each memory
+waits for approval. See [the hooks example](examples/claude-code-hooks/README.md).
 
 Codex CLI — add to `~/.codex/config.toml`:
 
