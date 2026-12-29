@@ -986,6 +986,26 @@ class MainCliTest {
     }
 
     @Test
+    fun `lintReport warns about a policy expiring soon and still exits 0`() {
+        val now = System.currentTimeMillis() / 1000 + 10
+        val vault = botVault("rules/a.md" to "---\ntype: policy\nexpires_at: ${now + 86_400}\n---\nShip on Mondays.\n")
+        val config = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())))
+
+        val (lines, code) = lintReport(config, 180, now, json = true)
+        assertEquals(0, code, lines.joinToString("\n"))
+        assertEquals(1, summaryOf(lines)["expiringSoon"]!!.jsonPrimitive.int)
+        val f = Json.parseToJsonElement(lines.single()).jsonObject["findings"]!!.jsonArray.map { it.jsonObject }.single()
+        assertEquals("expiring-soon", f["check"]!!.jsonPrimitive.content)
+        assertEquals("warn", f["level"]!!.jsonPrimitive.content)
+        assertEquals("rules/a.md", f["path"]!!.jsonPrimitive.content)
+        assertEquals("renew expires_at, or let the note lapse on purpose", f["fix"]!!.jsonPrimitive.content)
+
+        val (text, textCode) = lintReport(config, 180, now)
+        assertEquals(0, textCode)
+        assertTrue(text.first().endsWith(", 0 secrets, 1 expiring soon)"), text.first())
+    }
+
+    @Test
     fun `jsonFlag strips --json anywhere in the args`() {
         assertEquals(
             true to listOf("c.json", "--stale-days", "30"),

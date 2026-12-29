@@ -2970,6 +2970,7 @@ components:
       properties:
         total: { type: integer }
         expired: { type: integer }
+        expiringSoon: { type: integer, description: "ADDITIVE in 0.48.0 (no contract version bump). Active, non-private policy, preference and procedure notes that expire within 14 days. Older engines do not send it." }
         contradictions: { type: integer }
         stale: { type: integer }
         pendingReview: { type: integer }
@@ -2985,8 +2986,8 @@ components:
       properties:
         check:
           type: string
-          enum: [expired, dangling-contradicts, contradiction, stale, pending-review, broken-link, duplicate]
-        level: { type: string, enum: [fail] }
+          enum: [expired, expiring-soon, dangling-contradicts, contradiction, stale, pending-review, broken-link, duplicate]
+        level: { type: string, enum: [fail, warn] }
         path: { type: string }
         message: { type: string }
         fix: { type: string, description: "A one-line hint on how to fix it." }
