@@ -188,7 +188,7 @@ enforced *before* the engine is touched.
   `active` version for a subject is an attributed git commit that revokes and links the previous one
   when the similarity search for the new text finds it (no model judges it; a full rewrite may not
   be found, so pass `supersedes` then). A `provisional` version (from an agent with `requireReview`,
-  or from `extract_memories`) records `supersedes:` and `remember` returns it as `pendingSupersede`,
+  whatever `status` it passes, or from `extract_memories`) records `supersedes:` and `remember` returns it as `pendingSupersede`,
   but the approved version stays active: approving the new version in the review queue revokes the
   version it supersedes and sets its `superseded_by` in the same commit, under the reviewer's name.
   Declining it leaves the old one active. Load them all with
@@ -203,8 +203,9 @@ enforced *before* the engine is touched.
   `/` means a folder. Matching is case-sensitive and does not follow renames. A note that already had `files`
   in its frontmatter becomes filterable when it is next indexed.
 - `remember` is the **promotion gate**: it turns an observation into a durable typed memory note —
-  dedups by content, sets `status` by type (fact/policy/procedure enter `provisional` under review), and `supersedes` an
-  older memory by revoking + linking it — so an agent-written KB doesn't poison its own recall.
+  dedups by content, sets `status` by type (fact/policy/procedure enter `provisional` under review, and a `status`
+  the caller passes is ignored there), and `supersedes` an older memory of the same type by revoking + linking it,
+  for a `provisional` update only once a person approves it — so an agent-written KB doesn't poison its own recall.
   When the memory waits in the review queue (`provisional`, or `needs-review`), the result also carries
   `reviewUrl`, a link ending in `#review=<path>` that opens its row in the web viewer's Memory review pane.
   The field is absent when no viewer is served, the engine binds a wildcard address, `publicMcpUrl` is set,
@@ -215,7 +216,9 @@ enforced *before* the engine is touched.
   `"requireReview": true` in its `agents[]` entry (or set via `PUT /api/v1/agents/{id}`) has its
   fact/policy/procedure stored `provisional`, waiting in the review queue until a person approves it in the
   reference web viewer's Memory review pane (`examples/web-viewer`), with `svod-engine review` in a terminal, or through
-  `POST /api/v1/memory/review`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
+  `POST /api/v1/memory/review`. Under review, an update of a fact, policy or procedure through `remember` leaves the
+  old memory in recall until the new one is approved; `write`, `edit`, `move` and `delete` are not held by
+  `requireReview`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
   `false`). Each agent's MCP instructions and tool descriptions say what applies to it, and
   `GET /api/v1/settings` reports the engine-wide default as `memory.requireReview`.
   A note the engine holds records why in its `review_cause` frontmatter line (fixed codes and rule names only; the

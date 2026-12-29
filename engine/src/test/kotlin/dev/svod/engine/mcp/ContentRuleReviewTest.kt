@@ -161,6 +161,22 @@ class ContentRuleReviewTest {
     }
 
     @Test
+    fun `a held remember does not revoke the active fact it supersedes`() {
+        Fixture().use { fx ->
+            val old = runBlocking { fx.tools.remember(fx.agent, "Escalations go via chat", "fact", null, null, null, null, null, null) }
+            val oldPath = old.data["path"]!!.jsonPrimitive.content
+            val before = fx.text(oldPath)
+            val r = runBlocking {
+                fx.tools.remember(fx.agent, "Escalations go via $CUSTOMER", "fact", null, null, null, null, null, oldPath)
+            }
+            assertEquals("provisional", r.data["memoryStatus"]?.jsonPrimitive?.content, r.data.toString())
+            assertEquals(oldPath, r.data["pendingSupersede"]?.jsonPrimitive?.content, r.data.toString())
+            assertNull(r.data["superseded"])
+            assertEquals(before, fx.text(oldPath))
+        }
+    }
+
+    @Test
     fun `only matches a call adds count`() {
         Fixture().use { fx ->
             runBlocking { fx.engine.write("notes/old.md", "About $CODENAME and $CUSTOMER\nStatus: draft\n", null, Author("Person", "p@x")) }

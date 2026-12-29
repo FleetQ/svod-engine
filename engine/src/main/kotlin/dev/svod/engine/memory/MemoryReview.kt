@@ -70,7 +70,8 @@ fun patchFrontmatter(raw: String, set: Map<String, String>, remove: Set<String>)
  * The review queue for agent-written memory. `remember` stores fact/policy/procedure as `provisional`, which the
  * default recall filter hides, so without a person confirming them most memories never reach an agent.
  * Approval has no MCP tool, which keeps review with a person for agents that follow the defaults. It is not a security
- * boundary: `remember` honors a caller's `status`, `write`/`edit` can change frontmatter (`memory.protectReviewed` stops that once reviewed).
+ * boundary: `remember` honors a caller's `status` only where review does not hold the memory, and
+ * `write`/`edit` can change frontmatter (`memory.protectReviewed` stops that once reviewed).
  */
 object MemoryReview {
 
@@ -284,7 +285,7 @@ object MemoryReview {
 
     /**
      * Apply [action] to the memory at [path] as a frontmatter rewrite committed by [author]. Approving a
-     * procedure, or a memory marked `supersede_on_approval: true` (`remember` with `mayReplace=false`), also
+     * procedure, or a memory marked `supersede_on_approval: true` (a `remember` update that was deferred), also
      * revokes the live, reviewed memory of the same type its `supersedes` names ([liveProcedure]) with
      * superseded_by=[path], in the same commit; declining or reopening never touches it.
      * With [separateReviewer], approving is refused when an agent acting for [author] ever changed the note.

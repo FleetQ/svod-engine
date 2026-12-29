@@ -79,7 +79,7 @@ guesses a confident class to fill the gap, and it never fails the write.
 |---|---|
 | `NEW` | Written as before. |
 | `DUPLICATE` | No write. Returns `deduped` with a reference to the existing note. |
-| `UPDATE` | New note written with `supersedes:`; predecessor gets `status: revoked` + `superseded_by:` in the **same commit**. jgit keeps the predecessor's earlier content reachable. With `mayReplace: false` the predecessor is not touched: the new note is `provisional` (a fact or policy also gets `supersede_on_approval: true`) and a person's approval revokes it. |
+| `UPDATE` | New note written with `supersedes:`; predecessor gets `status: revoked` + `superseded_by:` in the **same commit**. jgit keeps the predecessor's earlier content reachable. When the new note is `provisional` (memory review, `mayReplace: false`, `extract_memories`, or a content-rule or personal-data match) the predecessor is not touched: the new note names it (`pendingSupersede`; any type but a procedure also gets `supersede_on_approval: true`) and a person's approval revokes it. |
 | `CONTRADICTION` | **Both** memories persist. The new note carries `contradicts: <path>`; the predecessor is left byte-for-byte untouched, and the disagreement is surfaced in the tool response. Never a silent overwrite. |
 | `UNCERTAIN` | Persisted with `needs-review: true`. |
 | declined | No write. Returns `deduped` with `declined: true` and a reference to the declined note. |
@@ -161,13 +161,28 @@ content.
 
 The `remember` response gains `classification`, `relatedNote`, `confidence` (plus `rationale`, and
 `contradicts`/`needsReview` where they apply). Existing fields — `status`, `path`, `type`,
-`memoryStatus`, `revision`, `commit`, `superseded` — keep their meaning and values, so existing
-callers are unaffected. No argument changes. Contract bumped to **0.23.0** (additive: three new
+`memoryStatus`, `revision`, `commit`, `superseded` — kept their meaning and values at the time, so
+existing callers were unaffected. No argument changes. Contract bumped to **0.23.0** (additive: three new
 reserved frontmatter keys, documented on `/search`).
 
 Later, `remember` gained the argument `mayReplace` (default true). With false it never changes an existing note: a
 declared `supersedes` is refused, an `UPDATE` returns `pendingSupersede`, and a note already at the target path with
 another body is a `conflict`.
+
+Later still, memory review stopped depending on the caller. For a fact, policy or procedure of an agent under review:
+
+- `remember` stores it `provisional` whatever `status` was passed; the result then has `ignoredStatus` and `statusNote`.
+- A note that recall shows, at the target path with another body, is a `conflict` and is not overwritten.
+
+For every type, a `provisional` `UPDATE` returns `pendingSupersede` instead of `superseded`. When it relates to a note
+that is itself waiting to replace a live one, it names the live one (a procedure picks a reviewed version already).
+
+A declared `supersedes` whose target has another type is `bad_request` when the new memory would be `provisional`, or
+when the agent is under review and the target is a fact, policy or procedure: approval only retires a note of the same
+type.
+
+Limits: if a pending B names a pending A and B is approved first, approving A later leaves both active. `write`, `edit`,
+`move` and `delete` are not held by `requireReview`.
 
 ## Explicit non-goal
 

@@ -294,7 +294,7 @@ not a running, unlocked host.
   enough: the note stays protected until a person repairs it.
 - With it on, an agent's MCP `write`, `edit`, `delete`, `move` (also into another vault), `promote`,
   `remember` and `extract_memories` cannot change, remove or retire a reviewed note. The call gets
-  status `denied`, is audited as `reviewed note`, and commits nothing. A `provisional` procedure can
+  status `denied`, is audited as `reviewed note`, and commits nothing. A `provisional` memory can
   still name an approved one in `supersedes`; a person's approval replaces it.
 - The App API, sync, import and a person's review are not limited.
 - A reviewer's optional reason is stored as `review_reason`, plain note text that every agent able to read the note

@@ -33,11 +33,11 @@ An agent that reads issues, pull request comments or web pages can be told to "c
 
 Without a configured adjudicator a similar fact is classified UNCERTAIN, not UPDATE, and the engine has no setting that configures one. So the UPDATE that waits is usually a new procedure version; a similar fact is stored as a second note marked `needs-review`.
 
-`mayReplace` is a choice the caller makes on each call. It does not cover `write`, `edit`, `delete`, `move` or `extract_memories` (whose fact updates revoke the older note at once). Such an agent also needs:
+`mayReplace` is a choice the caller makes on each call. It does not cover `write`, `edit`, `delete`, `move` or `extract_memories` (whose memories are always `provisional`, so an update there waits for approval too). Such an agent also needs:
 
 - a `tools` allowlist that leaves those tools out, for example `search`, `context_pack`, `read` and `remember`;
 - `writePaths`, for example `memory/shop-api/` (it limits writes, not reads);
-- `requireReview`, so that its new facts, policies and procedures wait for a person. An agent that passes `status: "active"` still skips that wait.
+- `requireReview`, so that its new facts, policies and procedures wait for a person, whatever `status` it passes to `remember`. It does not hold `write`, `edit`, `delete` or `move`.
 
 See [memory poisoning defense](memory-poisoning-defense.md).
 

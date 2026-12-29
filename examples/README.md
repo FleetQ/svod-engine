@@ -40,6 +40,9 @@ status, reviewer, time and reason (`GET /api/v1/memory/review/decided`, App API 
 A read-only **Rules** pane lists the active policies, preferences and procedures of the vault, grouped by type
 (`GET /api/v1/memory/rulebook`, up to 200), and a row opens its note. A listed rule was not necessarily reviewed
 by a person.
+A read-only **Vault health** pane, for engine admins only, lists the findings of `GET /api/v1/lint` with their fix
+hints, and a finding opens its note. It follows the vault picker and loads on connect, on a vault switch and on
+**Refresh**, not on live events. The secret, orphan, code-reference and unapproved checks remain CLI only.
 
 ### Run it
 
