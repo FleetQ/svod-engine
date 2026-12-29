@@ -1226,10 +1226,11 @@ class SvodTools(
                 // The caller already declared the relationship; inferring one would only second-guess it.
                 val old = engine.read(supersedes)
                     ?: return ToolResult.notFound(supersedes)
+                // The stored path, not the caller's spelling (`/a.md`, `a\b.md`): approval looks it up as written.
                 ClassificationPlan(
                     Classification.UPDATE,
-                    MemoryCandidate(supersedes, old.revision, bodyOf(old.text).trim(), subject),
-                    1.0, "caller-declared supersedes", mapOf(supersedes to old.revision),
+                    MemoryCandidate(old.path, old.revision, bodyOf(old.text).trim(), subject),
+                    1.0, "caller-declared supersedes", mapOf(old.path to old.revision),
                 )
             } else {
                 classifier.plan(content, t, subject, path, provisional = st == "provisional" || !mayReplace, outcome = result, files = refs)

@@ -317,6 +317,37 @@ class MemoryReviewSettingTest {
     }
 
     @Test
+    fun `review on - approval retires the old memory however its path was spelled in supersedes`() {
+        val reviewer = dev.svod.engine.core.Author("Person", "person@example.test")
+        val spellings = listOf<(String) -> String>({ "/$it" }, { it.replace('/', '\\') }, { "$it/" })
+        for (type in listOf("fact", "policy", "procedure")) for (spell in spellings) {
+            Fixture(requireReview = true).use { fx ->
+                fun approve(path: String) = runBlocking { MemoryReview.apply(fx.engine, path, MemoryReview.Action.APPROVE, null, reviewer) }
+                fun replace(content: String, target: String) = runBlocking {
+                    fx.tools.remember(fx.write, content, type, "infra", null, null, null, null, spell(target))
+                }
+                val old = str(fx.remember(US, type), "path")!!
+                approve(old)
+
+                val second = replace(EU, old)
+                val pending = str(second, "path")!!
+                assertEquals(old, str(second, "pendingSupersede"), second.data.toString())
+                assertEquals(old, MarkdownChunker.parse(fx.fileText(pending)).frontmatter["supersedes"])
+                // A further version declared against the pending one finds the live note too (a procedure names what it was given).
+                if (type != "procedure") {
+                    val third = replace("Prod DB is in ap-south-1.", pending)
+                    assertEquals(pending, str(third, "relatedNote"), third.data.toString())
+                    assertEquals(old, str(third, "pendingSupersede"), third.data.toString())
+                }
+
+                approve(pending)
+                assertEquals("active", fx.fileStatus(pending))
+                assertEquals("revoked", fx.fileStatus(old), "$type superseded as ${spell(old)}")
+            }
+        }
+    }
+
+    @Test
     fun `MCP text tells agents what the setting does`() {
         val on = SvodMcpServer.instructions(requireReview = true)
         val off = SvodMcpServer.instructions(requireReview = false)
