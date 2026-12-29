@@ -89,6 +89,7 @@
     return {
       path: li.dataset.path,
       done: li.classList.contains("done"),
+      later: li.classList.contains("later"),
       selector: attribute ? (value ? `[${attribute}="${value}"]` : `[${attribute}]`) : null,
       top: focused.scrollTop,
       after: rows.slice(at + 1).map((r) => r.dataset.path),
@@ -107,8 +108,9 @@
     const rows = [...list.querySelectorAll("li[data-path]")];
     const rowFor = (path) => rows.find((li) => li.dataset.path === path);
     let row = rowFor(mark.path);
-    // A row just decided has moved to the end of the list: it counts as gone.
-    const same = row && (mark.done || !row.classList.contains("done")) ? row : null;
+    // A row just decided or set aside has moved to the end of the list: it counts as gone.
+    const same = row && (mark.done || !row.classList.contains("done")) &&
+      (mark.later || !row.classList.contains("later")) ? row : null;
     if (same) {
       const control = mark.selector && same.querySelector(mark.selector);
       if (control && !control.disabled) {
@@ -147,6 +149,7 @@
       const btn = $(back.btn);
       btn.textContent = from.closest("#rulesList") ? "Back to rules"
         : from.closest("#similarList") ? "Back to similar memories"
+        : from.closest("#healthList") ? "Back to vault health"
         : from.closest("#searchResults") ? "Back to results"
         : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
       btn.hidden = false;
@@ -601,6 +604,9 @@
     $("noteContent").setAttribute("aria-busy", "true");
     const history = $("noteHistory");
     history.innerHTML = "";
+    $("noteLinks").textContent = "";
+    $("noteLinks").hidden = true;
+    loadNoteLinks(path, seq); // not awaited: slow or failed links must not hold back the note
     try {
       const [fr, hr] = await Promise.all([
         api(`${base}/api/v1/file?path=${p}`),
@@ -642,6 +648,80 @@
     }
   }
 
+  async function loadNoteLinks(path, seq) {
+    try {
+      const r = await api(`${base}/api/v1/file/links?path=${encodeURIComponent(path)}`);
+      if (seq !== noteSeq) return;
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      if (seq !== noteSeq) return;
+      renderNoteLinks(path, j);
+    } catch (err) {
+      if (seq !== noteSeq) return;
+      console.error("note links failed", err);
+      const box = $("noteLinks");
+      box.textContent = "Could not load linked notes. ";
+      box.append(retryButton(() => loadNoteLinks(path, seq)));
+      box.hidden = false;
+    }
+  }
+
+  // DOM calls and textContent only: link targets and field names are note text, which is untrusted.
+  function renderNoteLinks(path, j) {
+    // A link is the note it resolves to, or else its target without the #heading.
+    const keyOf = ({ target, resolved }) => resolved || target.split("#")[0];
+    const elsewhere = (link) => !link.target.startsWith("#") && keyOf(link) !== path;
+    const once = (items, idOf) => [...new Map(items.map((item) => [idOf(item), item])).values()];
+    const relations = once((j.relations || []).filter(elsewhere), (l) => JSON.stringify([l.relation, keyOf(l)]));
+    const namedBy = once((j.relatedFrom || []).filter((f) => f.path !== path), (f) => JSON.stringify([f.relation, f.path]));
+    const related = new Set(relations.map(keyOf));
+    const outlinks = once((j.outlinks || []).filter((l) => elsewhere(l) && !related.has(keyOf(l))), keyOf);
+    const namers = new Set(namedBy.map((f) => f.path));
+    const backlinks = [...new Set(j.backlinks || [])].filter((p) => p !== path && !namers.has(p));
+    const otherVaults = [...new Set(j.crossVaultBacklinks || [])];
+
+    const toTarget = (l) => (l.resolved ? { note: l.resolved } : { text: l.target, missing: true });
+    const groups = [
+      ["Relations", relations.map((l) => ({ badge: l.relation, ...toTarget(l) }))],
+      ["Named by", namedBy.map((f) => ({ badge: f.relation, note: f.path }))],
+      ["Links to", outlinks.map(toTarget)],
+      // Another vault's note is text only: opening it would need a vault switch.
+      ["Linked from", [...backlinks.map((p) => ({ note: p })), ...otherVaults.map((id) => ({ text: id }))]],
+    ];
+
+    const LIMIT = 50;
+    const el = (tag, text, className = "") => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = className;
+      return node;
+    };
+    const box = $("noteLinks");
+    box.textContent = "";
+    for (const [title, rows] of groups) {
+      if (!rows.length) continue;
+      const list = document.createElement("ul");
+      for (const row of rows.slice(0, LIMIT)) {
+        const li = document.createElement("li");
+        if (row.badge) li.append(el("span", row.badge, "badge"), " ");
+        li.append(row.note ? linkButton(row.note, () => openLinkedNote(row.note)) : row.text);
+        if (row.missing) li.append(" ", el("span", "not found in this vault", "muted"));
+        list.append(li);
+      }
+      if (rows.length > LIMIT) list.append(el("li", `and ${rows.length - LIMIT} more`, "muted"));
+      box.append(el("h3", title), list);
+    }
+    box.hidden = !box.childElementCount;
+  }
+
+  // No source row, so "Back to results" still returns to where the reader started. openNote removes
+  // the clicked button, so focus moves to the note's heading.
+  function openLinkedNote(path) {
+    document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
+    openNote(path);
+    $("noteHeading").focus({ preventScroll: true });
+  }
+
   // ── memory review ─────────────────────────────────────────────────────
   // The queue (GET /api/v1/memory/review) lists only provisional or needs-review memories, so a row
   // that was approved or declined here drops out of it. Such rows are kept in `reviewed` (this
@@ -661,6 +741,24 @@
   let reviewEditView = null; // { path, focused, … } to give the editor once it is drawn
   let reviewDetailSeq = 0; // only the latest load may render
   let reviewNotice = ""; // shown in the open row after the memory changed under the reader
+
+  // The date "Later" sets a memory aside until, one for the rows and the batch. The engine counts UTC days.
+  const laterDate = $("reviewLaterDate");
+  const utcDay = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  function syncLaterDate() {
+    laterDate.min = utcDay(1);
+    laterDate.max = utcDay(365);
+  }
+  syncLaterDate();
+  laterDate.value = utcDay(7);
+
+  // The picked date, or "" with a message when it cannot be used. An invalid typed date has an empty value.
+  function laterUntil() {
+    const until = laterDate.value;
+    if (until && until >= utcDay(1) && until <= utcDay(365)) return until;
+    reviewMsg.textContent = "Pick a “Later until” date from tomorrow up to 365 days ahead.";
+    return "";
+  }
 
   let reviewSeq = 0;
   let reviewTimer = null;
@@ -846,6 +944,7 @@
       if (reviewItems.get(path)?.revision !== revision) { reviewSelected.delete(path); unticked++; }
     }
     syncReviewBulk();
+    syncLaterDate();
 
     $("reviewCount").textContent =
       `${total} waiting` + (total > items.length ? ` · showing ${items.length}` : "");
@@ -900,12 +999,14 @@
   function reviewRow(it, done) {
     const li = document.createElement("li");
     const flagged = !done && (it.needsReview || it.contradicts);
-    li.className = "review-item" + (done ? " done" : "") + (flagged ? " flagged" : "");
+    const later = !done && it.deferredUntil;
+    li.className = "review-item" + (done ? " done" : "") + (flagged ? " flagged" : "") + (later ? " later" : "");
     li.dataset.path = it.path;
     li.dataset.revision = done ? done.revision : it.revision;
     const badges =
       (!done && it.needsReview ? `<span class="badge warn">needs review</span>` : "") +
       (!done && it.contradicts ? `<span class="badge warn">contradicts</span>` : "") +
+      (later ? `<span class="badge">back on ${esc(it.deferredUntil)}</span>` : "") +
       (done ? `<span class="badge done">${esc(done.status)}</span>` : "");
     const meta = [it.type, done ? null : it.status].filter(Boolean).map(esc);
     if (typeof it.confidence === "number") meta.push("confidence " + esc(it.confidence.toFixed(2)));
@@ -918,7 +1019,8 @@
       } else if (it.author) {
         meta.push("last change by " + esc(it.author));
       }
-      if (typeof it.waitDays === "number") {
+      // A deferred row's wait would count from the defer commit.
+      if (!later && typeof it.waitDays === "number") {
         meta.push(it.waitDays === 0 ? "waiting less than a day"
           : it.waitDays === 1 ? "waiting 1 day" : "waiting " + esc(it.waitDays) + " days");
       }
@@ -927,6 +1029,7 @@
       ? `<button type="button" class="ghost" data-action="reopen" aria-label="Reopen ${esc(it.path)}">Reopen</button>`
       : `<button type="button" data-action="approve" aria-label="Approve ${esc(it.path)}">Approve</button>` +
         `<button type="button" class="ghost" data-action="decline" aria-label="Decline ${esc(it.path)}">Decline</button>` +
+        `<button type="button" class="ghost" data-action="defer" aria-label="Later ${esc(it.path)}">Later</button>` +
         `<button type="button" class="ghost" data-review-edit aria-label="Edit ${esc(it.path)}">Edit</button>`;
     const causes = !done && Array.isArray(it.reviewCauses) ? it.reviewCauses : [];
     let toggle = "";
@@ -962,7 +1065,7 @@
 
   // Select all leaves out the rows that ask for a closer look; they can still be ticked by hand.
   function bulkEligible(it) {
-    return !it.needsReview && !it.contradicts && it.canReview !== false;
+    return !it.needsReview && !it.contradicts && it.canReview !== false && !it.deferredUntil;
   }
 
   function syncReviewBulk() {
@@ -977,6 +1080,8 @@
     const off = !reviewSelected.size || bulkRunning || reviewBusy.size > 0;
     $("reviewApproveSelected").disabled = off;
     $("reviewDeclineSelected").disabled = off;
+    $("reviewLaterSelected").disabled = off;
+    laterDate.disabled = bulkRunning;
   }
 
   // Bring the drawn rows' checkboxes and buttons up to date without a redraw.
@@ -1016,7 +1121,7 @@
       (reviewDetail !== null && reviewDetail.revision === li.dataset.revision);
     const busy = reviewBusy.has(path) || bulkRunning;
     li.querySelectorAll(".review-actions button[data-action]").forEach((b) => {
-      const held = b.dataset.action === "approve" && reviewEdits.has(path);
+      const held = (b.dataset.action === "approve" || b.dataset.action === "defer") && reviewEdits.has(path);
       b.disabled = !shown || busy || held;
       b.title = held ? "Save or cancel your correction first" : "";
     });
@@ -1378,11 +1483,14 @@
   }
 
   async function postReview(path, action, revision, reason) {
+    const until = action === "defer" ? { until: laterDate.value } : {};
     return api(`${base}/api/v1/memory/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // Only when typed: an engine before contract 0.44.0 rejects the unknown key.
-      body: JSON.stringify({ path, action, expectedRevision: revision, ...(reason && reason.trim() ? { reason: reason.trim() } : {}) }),
+      // A defer takes no reason: one typed in the row stays there for the decision.
+      body: JSON.stringify({ path, action, expectedRevision: revision, ...until,
+        ...(action !== "defer" && reason && reason.trim() ? { reason: reason.trim() } : {}) }),
     });
   }
 
@@ -1406,23 +1514,29 @@
 
   async function actOnSelected(action) {
     if (bulkRunning || reviewBusy.size || !reviewSelected.size) return;
+    const until = action === "defer" ? laterUntil() : "";
+    if (action === "defer" && !until) return;
     const picked = new Map([...reviewSelected].map(([path, revision]) => [path, { revision, item: reviewItems.get(path) }]));
     // Like a row's own Approve: never approve the uncorrected text while a correction is unsaved.
-    const held = action === "approve" ? [...picked.keys()].filter((path) => reviewEdits.has(path)) : [];
+    const held = action === "approve" ? [...picked.keys()].filter((path) => reviewEdits.has(path))
+      : action === "defer" ? [...picked.keys()].filter((path) => reviewEdits.has(path)) : [];
     if (held.length) {
-      reviewMsg.textContent = `Nothing was approved. Save or cancel the open correction first, or untick: ` +
+      reviewMsg.textContent = `Nothing was ${action === "defer" ? "set aside" : "approved"}. Save or cancel the open correction first, or untick: ` +
         held.slice(0, 5).join(", ") + (held.length > 5 ? ` and ${held.length - 5} more.` : ".");
       return;
     }
     const items = [...picked.values()].map((p) => p.item);
     const flagged = items.filter((it) => it.needsReview || it.contradicts).length;
     const replacing = action === "approve" ? items.filter((it) => it.supersedes).length : 0;
-    let question = `${action === "approve" ? "Approve" : "Decline"} ${picked.size} ` +
-      `${picked.size === 1 ? "memory" : "memories"}? Each is saved as its own commit.`;
+    const noun = picked.size === 1 ? "memory" : "memories";
+    let question = action === "defer"
+      ? `Set aside ${picked.size} ${noun} until ${until}? Each is saved as its own commit.`
+      : `${action === "approve" ? "Approve" : "Decline"} ${picked.size} ${noun}? Each is saved as its own commit.`;
     if (flagged) question += ` Flagged or contradicting: ${flagged}.`;
     if (replacing) question += ` Superseding another memory: ${replacing}.`;
     // A batch sends no reasons and a decided row's draft is dropped, so say so before that happens.
-    const drafts = [...picked.keys()].filter((path) => (reviewReasons.get(path) || "").trim()).length;
+    // A defer keeps both: its rows stay in the queue.
+    const drafts = action === "defer" ? 0 : [...picked.keys()].filter((path) => (reviewReasons.get(path) || "").trim()).length;
     if (drafts) question += ` Typed reasons that will be discarded, not saved: ${drafts}.`;
     const corrections = [...picked.keys()].filter((path) => (reviewEdits.get(path)?.text ?? null) !== null).length;
     if (corrections) question += ` Unsaved corrections that will be discarded: ${corrections}.`;
@@ -1452,7 +1566,7 @@
       // Approved now, it would not retire the refused version it supersedes, and both could end up active.
       // Declining retires nothing, so it never waits. Select all leaves out a version this caller cannot decide: wait for that one too.
       if (action === "approve" && relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path) || barred.includes(n.path) ||
-          reviewItems.get(n.path)?.canReview === false))) {
+          reviewItems.get(n.path)?.canReview === false || (reviewItems.get(n.path)?.deferredUntil && !picked.has(n.path))))) {
         waiting.push(path);
         reviewSelected.delete(path);
         continue;
@@ -1480,8 +1594,10 @@
           break;
         }
         if (r.ok) {
-          reviewed.set(path, { item, status: j.status, revision: j.revision });
-          reviewReasons.delete(path);
+          if (action !== "defer") {
+            reviewed.set(path, { item, status: j.status, revision: j.revision });
+            reviewReasons.delete(path);
+          }
           reviewEdits.delete(path);
           succeeded++;
         } else if (r.status === 409) {
@@ -1502,7 +1618,9 @@
     bulkRunning = false;
     syncReviewRows();
     syncReviewBulk();
-    let summary = `${action === "approve" ? "Approved" : "Declined"} ${succeeded} of ${order.length}.`;
+    let summary = action === "defer"
+      ? `Set aside ${succeeded} of ${order.length} until ${until}.`
+      : `${action === "approve" ? "Approved" : "Declined"} ${succeeded} of ${order.length}.`;
     if (changed.length) {
       summary += ` ${changed.length} changed or ${changed.length === 1 ? "was" : "were"} superseded since you loaded ` +
         `${changed.length === 1 ? "it" : "them"}: ${changed.slice(0, 5).join(", ")}` +
@@ -1525,13 +1643,15 @@
     }
     if (failed) summary += ` ${failed} failed.`;
     const rest = order.length - succeeded - changed.length - refused.length - waiting.length - barred.length - failed;
-    if (rest) summary += ` ${rest} not decided. ${stopped}`;
+    if (rest) summary += ` ${rest} not ${action === "defer" ? "set aside" : "decided"}. ${stopped}`;
     reviewMsg.textContent = summary;
     await loadReview();
     if (document.activeElement === document.body) $("reviewRefresh").focus();
   }
 
   async function act(path, action, revision, item, reason) {
+    const until = action === "defer" ? laterUntil() : "";
+    if (action === "defer" && !until) return;
     const row = reviewRowFor(path);
     const buttons = row ? row.querySelectorAll(".review-actions button") : [];
     const mark = rowFocus(reviewList);
@@ -1549,13 +1669,13 @@
       // Decided or changed: untick it here, so the reload keeps this action's message.
       if (r.ok || r.status === 409) reviewSelected.delete(path);
       if (r.ok) {
-        reviewReasons.delete(path);
+        if (action !== "defer") reviewReasons.delete(path);
         const j = await r.json();
         if (base !== engine || vaultId !== vault) return;
         if (openReview === path) closeReviewRow();
         if (action === "reopen") reviewed.delete(path);
-        else reviewed.set(path, { item: item || { path, title: path }, status: j.status, revision: j.revision });
-        reviewMsg.textContent = `${path} → ${j.status}`;
+        else if (action !== "defer") reviewed.set(path, { item: item || { path, title: path }, status: j.status, revision: j.revision });
+        reviewMsg.textContent = action === "defer" ? `${path} set aside, back on ${until}` : `${path} → ${j.status}`;
         reviewEdits.delete(path);
         ok = true;
       } else if (r.status === 409) {
@@ -1563,7 +1683,7 @@
         try { j = await r.json(); } catch (_) {}
         if (base !== engine || vaultId !== vault) return;
         reviewed.delete(path);
-        reviewMsg.textContent = j && j.error === "superseded" && j.message
+        reviewMsg.textContent = j && (j.error === "superseded" || j.error === "not_waiting") && j.message
           ? j.message
           : `${path} changed since you loaded it, reloaded`;
       } else if (r.status === 401 || r.status === 403) {
@@ -1744,6 +1864,7 @@
   });
   $("reviewApproveSelected").addEventListener("click", () => actOnSelected("approve"));
   $("reviewDeclineSelected").addEventListener("click", () => actOnSelected("decline"));
+  $("reviewLaterSelected").addEventListener("click", () => actOnSelected("defer"));
 
   // ── rules ─────────────────────────────────────────────────────────────
   // GET /api/v1/memory/rulebook lists the active rules, one line each; a row only opens its note.
@@ -1983,6 +2104,7 @@
 
     const grid = document.createElement("div");
     grid.className = "merge3";
+    const pres = {};
     for (const [label, side, text] of [["base", "Base", c.base], ["ours (this machine)", "Ours", c.ours], ["theirs (incoming)", "Theirs", c.theirs]]) {
       const col = document.createElement("div");
       const h = document.createElement("div");
@@ -1999,14 +2121,21 @@
       else pre.textContent = text;
       col.append(h, pre);
       grid.append(col);
+      pres[side] = pre;
     }
+    const tooLong = markMerge(c, pres);
 
     const edit = document.createElement("textarea");
     edit.className = "merge-edit";
     edit.spellcheck = false;
     edit.setAttribute("aria-label", "Merged content for " + c.path);
-    edit.value = conflictDrafts.has(c.path) ? conflictDrafts.get(c.path).text : (c.ours ?? c.theirs ?? "");
-    edit.addEventListener("input", () => conflictDrafts.set(c.path, { ts: c.ts, text: edit.value }));
+    edit.value = c.ours ?? c.theirs ?? "";
+    const initial = edit.value; // read back: a textarea normalises line endings
+    if (conflictDrafts.has(c.path)) edit.value = conflictDrafts.get(c.path).text;
+    edit.addEventListener("input", () => {
+      if (edit.value === initial) conflictDrafts.delete(c.path);
+      else conflictDrafts.set(c.path, { ts: c.ts, text: edit.value });
+    });
 
     const actions = document.createElement("div");
     actions.className = "conflict-actions";
@@ -2029,7 +2158,37 @@
     if (conflictBusy.has(c.path)) actions.querySelectorAll("button").forEach((b) => { b.disabled = true; });
 
     detail.append(grid, edit, actions);
+    if (tooLong.length) {
+      const notice = document.createElement("div");
+      notice.className = "review-notice";
+      notice.textContent = `Too long to mark the changed lines: ${tooLong.join(", ")}`;
+      edit.before(notice);
+    }
     li.append(detail);
+  }
+
+  // Marks what each side changed from base. Returns the names of the sides too long to compare.
+  function markMerge(c, pres) {
+    const tooLong = [];
+    if (c.base == null || looksBinary(c)) return tooLong;
+    const removed = {};
+    for (const [side, text] of [["Ours", c.ours], ["Theirs", c.theirs]]) {
+      if (text == null) continue;
+      const marks = markLines(c.base, text);
+      if (!marks) { tooLong.push(side.toLowerCase()); continue; }
+      renderLines(pres[side], text, marks.added, "ins");
+      removed[side] = marks.removed;
+    }
+    if (!Object.keys(removed).length) return tooLong;
+    const union = new Set(Object.values(removed).flatMap((lines) => [...lines]));
+    renderLines(pres.Base, c.base, union, "del");
+    const order = [...union].sort((x, y) => x - y); // renderLines emits the marks in line order
+    pres.Base.querySelectorAll("del").forEach((mark, i) => {
+      const ours = removed.Ours?.has(order[i]);
+      const theirs = removed.Theirs?.has(order[i]);
+      mark.dataset.by = ours && theirs ? "both" : ours ? "ours" : "theirs";
+    });
+    return tooLong;
   }
 
   async function resolveConflict(path, resolution, content, ack, mark = rowFocus(conflictList)) {
@@ -2093,6 +2252,10 @@
     const path = li.dataset.path;
     const resolution = btn.dataset.conflictAction;
     const edit = li.querySelector(".merge-edit");
+    if (resolution !== "content" && conflictDrafts.has(path) &&
+        !window.confirm(`${btn.textContent} for ${path}?\n\nThe merge you typed will be discarded.`)) {
+      return;
+    }
     resolveConflict(path, resolution, resolution === "content" && edit ? edit.value : null, false);
   });
 
@@ -2353,6 +2516,129 @@
     li.append(button);
     return li;
   }
+
+  // ── vault health ──────────────────────────────────────────────────────
+  // GET /api/v1/lint is engine-admin only and read-only. Paths and link targets are agent-supplied, so
+  // rows are built with textContent only. Not reloaded on live events: a lint run is costly on a big vault.
+  const healthList = $("healthList");
+  const healthMsg = $("healthMsg");
+  const HEALTH_LABELS = {
+    "expired": "Expired",
+    "expiring-soon": "Expiring soon",
+    "dangling-contradicts": "Missing contradicted note",
+    "contradiction": "Contradiction",
+    "stale": "Stale",
+    "pending-review": "Waiting for review",
+    "broken-link": "Broken link",
+    "duplicate": "Duplicate",
+  };
+  const healthLabel = (check) => HEALTH_LABELS[check] || String(check);
+  const HEALTH_ROWS = 200; // drawn at first; "Show all" draws the rest
+
+  let healthSeq = 0;
+  let healthLoaded = false; // the engine answered (a report, or no access), so a reconnect does not ask again
+
+  function showHealth(visible) {
+    $("health").hidden = !visible;
+    $("jumpHealth").hidden = !visible;
+  }
+
+  // Drop the rows and the count: an error must never read as a healthy vault.
+  function healthFailed(msg) {
+    healthList.replaceChildren();
+    $("healthCount").textContent = "";
+    healthMsg.textContent = msg;
+  }
+
+  async function loadHealth() {
+    const seq = ++healthSeq;
+    $("healthRefresh").disabled = true;
+    try {
+      const r = await api(`${base}/api/v1/lint`, { cache: "no-store" });
+      if (seq !== healthSeq) return;
+      if (r.status === 401) { showLocked(); return; }
+      // Not an engine admin, or an engine without the route.
+      if (r.status === 403 || r.status === 404) {
+        showHealth(false);
+        healthLoaded = true;
+        return;
+      }
+      if (!r.ok) {
+        const msg = await errorText(r, "vault health failed");
+        if (seq !== healthSeq) return;
+        showHealth(true);
+        healthFailed(msg);
+        return;
+      }
+      const j = await r.json();
+      if (seq !== healthSeq) return;
+      healthLoaded = true;
+      showHealth(true);
+      renderHealth(j);
+    } catch (err) {
+      if (seq !== healthSeq) return;
+      // A pane still hidden stays hidden: the caller may not be an admin.
+      healthFailed("vault health failed: " + err + " ");
+      healthMsg.append(retryButton(() => { healthMsg.textContent = ""; loadHealth(); }));
+    } finally {
+      if (seq === healthSeq) $("healthRefresh").disabled = false;
+    }
+  }
+
+  function healthRow(f) {
+    const li = document.createElement("li");
+    li.className = "result";
+    const path = document.createElement("span");
+    path.className = "path";
+    path.textContent = String(f.path);
+    const badge = document.createElement("span");
+    badge.className = "badge warn";
+    badge.textContent = healthLabel(f.check);
+    const head = document.createElement("div");
+    head.className = "result-head";
+    head.append(path, badge);
+    const message = document.createElement("div");
+    message.className = "snippet";
+    message.textContent = String(f.message);
+    const fix = document.createElement("div");
+    fix.className = "heading";
+    fix.textContent = "Fix: " + f.fix;
+    li.append(head, message, fix);
+    activatable(li, () => {
+      document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
+      li.classList.add("active");
+      openNote(f.path, li);
+      // Multi-column: the pane is below the first screen, so bring the note into view without moving focus.
+      if (!oneColumn.matches) $("noteHeading").scrollIntoView({ block: "center" });
+    });
+    return li;
+  }
+
+  function renderHealth(j) {
+    const findings = j.findings || [];
+    const counts = new Map();
+    for (const f of findings) counts.set(healthLabel(f.check), (counts.get(healthLabel(f.check)) || 0) + 1);
+    $("healthCount").textContent = `${findings.length} finding${findings.length === 1 ? "" : "s"}`;
+    healthMsg.textContent = [...counts].map(([label, n]) => `${label}: ${n}`).join(" · ");
+    healthList.replaceChildren();
+    if (!findings.length) {
+      setPlaceholder(healthList, "No problems found.");
+      return;
+    }
+    for (const f of findings.slice(0, HEALTH_ROWS)) healthList.append(healthRow(f));
+    if (findings.length <= HEALTH_ROWS) return;
+    const more = document.createElement("li");
+    more.className = "empty";
+    more.textContent = `Showing ${HEALTH_ROWS} of ${findings.length} findings. `;
+    more.append(linkButton("Show all", () => {
+      const rest = findings.slice(HEALTH_ROWS).map(healthRow);
+      more.replaceWith(...rest);
+      rest[0].focus(); // the clicked button is gone
+    }));
+    healthList.append(more);
+  }
+
+  $("healthRefresh").addEventListener("click", () => { healthMsg.textContent = ""; loadHealth(); });
 
   // ── audit log ─────────────────────────────────────────────────────────
   // GET /api/v1/audit is admin-only and read-only: newest first, filtered by agent, outcome and since,
@@ -2701,6 +2987,8 @@
     $("noteContent").setAttribute("aria-label", "Note content");
     $("noteContent").removeAttribute("aria-busy");
     $("noteHistory").innerHTML = "";
+    $("noteLinks").textContent = "";
+    $("noteLinks").hidden = true;
     $("diff").innerHTML = diffPlaceholder;
     $("diff").setAttribute("aria-label", "Diff");
     $("diff").removeAttribute("aria-busy");
@@ -2748,6 +3036,7 @@
     loadTrash();
     loadRules();
     loadAudit(false);
+    loadHealth();
     loadVaultCounts();
     if (currentSearch) runSearch(null, true);
   });
@@ -2792,6 +3081,13 @@
     clearTimeout(rulesTimer);
     $("rulesCount").textContent = "";
     auditSeq++;
+    healthSeq++;
+    healthLoaded = false;
+    healthList.replaceChildren();
+    $("healthCount").textContent = "";
+    healthMsg.textContent = "";
+    $("healthRefresh").disabled = false;
+    showHealth(false);
     changesSeq++;
     auditCursor = null;
     auditShown = 0;
@@ -2882,6 +3178,7 @@
       loadReview();
       loadConflicts();
       loadAudit(false);
+      if (!healthLoaded) loadHealth();
       loadTrash();
       loadRules();
       loadVaultCounts();

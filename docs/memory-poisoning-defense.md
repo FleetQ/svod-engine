@@ -23,7 +23,7 @@ svod-engine agent-report ‹config.json› --since ‹date›
 svod-engine lint ‹config.json› --review-days 7
 ```
 
-None of these four commands change the vault; `undo-agent --apply` (below) does. `doctor` and `audit-verify` can run while the engine is up. `agent-report`, `lint` and `undo-agent` need the engine stopped, and they cover the default vault unless `--vault ‹id›` names another. `doctor` exits 1 on a failed check (warnings exit 0). `audit-verify` exits 1 on a broken chain and 2 when a log cannot be read. `lint` exits 1 on any finding. `agent-report` only reports. More in [compliance controls](compliance-controls.md).
+None of these four commands change the vault; `undo-agent --apply` (below) does. `doctor` and `audit-verify` can run while the engine is up. `agent-report`, `lint` and `undo-agent` need the engine stopped, and they cover the default vault unless `--vault ‹id›` names another. `doctor` exits 1 on a failed check (warnings exit 0). `audit-verify` exits 1 on a broken chain and 2 when a log cannot be read. `lint` exits 1 on a failing finding (warnings only exit 0). `agent-report` only reports. More in [compliance controls](compliance-controls.md).
 
 ## If you suspect poisoning
 
@@ -38,7 +38,7 @@ Reverted and provisional content stays in git history; see [Deletion and retenti
 
 - Svod does not detect prompt injection or instructions hidden in note text. Content read through `search` or `context_pack` goes to the agent as-is.
 - `requireReview` is off by default: `memory.requireReview` is false, and an agent without its own `agents[].requireReview` follows it. It covers only fact, policy and procedure memories. Plain note writes are stored at once.
-- `requireReview` only sets the default status. An agent that passes an explicit `status` (for example `active`) to `remember` skips the review; the MCP instructions tell it not to, but nothing enforces that. Only a content rule review match or a personal data finding forces `provisional`.
+- `requireReview` holds `remember` only: under it `remember` ignores a caller's `status` for a fact, policy or procedure, and an update replaces the old memory only when a person approves it. `write` and `edit` can still change a note's frontmatter, including its `status`, and `move` and `delete` are not held either.
 - The scanners are off by default: `secretScanning` (block), `personalDataScanning` (review) and `contentRules` (reject or review) do nothing until an operator turns them on in the config. A config written by `svod-engine init` turns on only `secretScanning`.
 - The review queue and the scanners are not a security boundary: an agent can rephrase text, and an agent with write access can delete or edit notes, including reviewed ones unless `memory.protectReviewed` is on.
 - `remember` with `mayReplace: false` never changes an existing note, but the caller chooses it on each call, and it does not cover `write`, `edit`, `delete`, `move` or `extract_memories`. See [project notes for coding agents](project-notes-for-agents.md#runs-that-read-text-from-outsiders).

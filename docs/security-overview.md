@@ -164,6 +164,9 @@ not a running, unlocked host.
 - **Local single-user mode.** `localAdmin` (default `true`) lets a keyless request from the same
   machine act as the admin, so a desktop install works without keys. A shared engine must set it
   to `false`.
+- **Terminal review.** `svod-engine review` is a client of the App API under these same rules. It reads the personal
+  key from `SVOD_API_KEY`, never takes it as an argument or prints it, and refuses plain HTTP to a non-loopback
+  address. It is not a barrier against an agent that has a shell on the same machine while `localAdmin` is on.
 - Keys and tokens are never logged. Refusals are logged with the peer address and reason, not the key.
 
 ## Secrets
@@ -291,7 +294,7 @@ not a running, unlocked host.
   enough: the note stays protected until a person repairs it.
 - With it on, an agent's MCP `write`, `edit`, `delete`, `move` (also into another vault), `promote`,
   `remember` and `extract_memories` cannot change, remove or retire a reviewed note. The call gets
-  status `denied`, is audited as `reviewed note`, and commits nothing. A `provisional` procedure can
+  status `denied`, is audited as `reviewed note`, and commits nothing. A `provisional` memory can
   still name an approved one in `supersedes`; a person's approval replaces it.
 - The App API, sync, import and a person's review are not limited.
 - A reviewer's optional reason is stored as `review_reason`, plain note text that every agent able to read the note
@@ -330,8 +333,8 @@ not a running, unlocked host.
   "memory": { "approvers": { "security": ["maria"], "security/keys": ["ivan"] } }
   ```
 
-- In a listed folder, `POST /api/v1/memory/review` answers 403 `not_approver` to `approve`, `decline` and
-  `reopen` from anyone but the listed users and engine admins. The most specific folder wins and does not
+- In a listed folder, `POST /api/v1/memory/review` answers 403 `not_approver` to `approve`, `decline`,
+  `reopen` and `defer` from anyone but the listed users and engine admins. The most specific folder wins and does not
   inherit its parent's approvers. Folder names are matched on whole path segments, ignoring case.
 - An approver still needs an `EDITOR` grant on the vault: being listed never widens access.
 - An approval that would revoke a superseded procedure or marked memory in a listed folder is refused too, and
@@ -341,6 +344,10 @@ not a running, unlocked host.
 - It covers review actions only and is **not a security boundary**. A person or agent with write access can
   still change `status` through a file write, or move the note to another folder. With `localAdmin` on, a
   keyless local caller counts as an admin.
+- The same holds for `defer`: an agent with write access can write `deferred_until` and `deferred_by` itself. Such a
+  row only moves to the end of the queue; it stays listed and counted, and a date more than 365 days ahead is
+  ignored. A defer is a commit, so it restarts the wait shown by `waitDays`, `review-digest` and the `lint`
+  `pending-review` finding.
 
 ## Audit trail
 
@@ -450,6 +457,10 @@ The engine makes no outbound connections except these:
   engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
   in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)
   ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)).
+- **Terminal review.** `svod-engine review` does not run an engine either: it sends the note path, the decision
+  with its optional reason, and the personal key from `SVOD_API_KEY` (if set) to the App API in `--url` (default the
+  address in the config). It refuses plain HTTP to a non-loopback address and follows no redirects
+  ([`ReviewCli.kt`](../engine/src/main/kotlin/dev/svod/engine/ReviewCli.kt)).
 - **Endpoint checks.** `SvodConfig.validate()` does not restrict the embedder, reranker, summary
   or extraction endpoints to loopback, and it does not require HTTPS for them. Ollama endpoints
   are plain `http://` by default, so pointing one at another host sends note text unencrypted

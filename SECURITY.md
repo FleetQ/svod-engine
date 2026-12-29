@@ -5,7 +5,8 @@
 If you discover a security vulnerability in Svod, please report it privately.
 **Do not open a public issue, pull request, or discussion for security reports.**
 
-Email **security@svod.local** with:
+Report it through [GitHub private vulnerability reporting](https://github.com/FleetQ/svod-engine/security/advisories/new),
+or email **svod@fleetq.net** with:
 
 - A description of the vulnerability and its impact.
 - Steps to reproduce (proof-of-concept, affected version/commit, configuration).

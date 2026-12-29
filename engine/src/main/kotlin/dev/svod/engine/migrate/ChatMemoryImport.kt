@@ -2,7 +2,7 @@ package dev.svod.engine.migrate
 
 import dev.svod.engine.core.Author
 import dev.svod.engine.core.BatchEntry
-import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.BatchWriter
 import dev.svod.engine.index.sha256Hex
 import dev.svod.engine.memory.frontmatterFences
 import kotlinx.serialization.json.Json
@@ -54,7 +54,7 @@ object ChatMemoryImport {
 
     suspend fun import(
         file: Path,
-        engine: SvodEngine,
+        engine: BatchWriter,
         source: Source,
         author: Author = Author("chat-memory-import", "import@svod.localhost"),
         into: String = source.defaultInto,
@@ -98,7 +98,7 @@ object ChatMemoryImport {
         val unchanged = ArrayList<String>()
         for (chunk in entries.chunked(CHUNK)) {
             val batch = chunk.map { BatchEntry.Text("$prefix${it.id}.md", noteText(it, source, review)) }
-            val r = engine.writeBatch(batch, author, "import: ${source.label} memory, ${batch.size} memories")
+            val r = engine.importBatch(batch, author, "import: ${source.label} memory, ${batch.size} memories")
             imported += r.written; unchanged += r.unchanged; skipped += r.skipped
         }
         return ObsidianImport.Result(imported.distinct().sorted(), unchanged.distinct().sorted(), skipped.distinct().sorted())

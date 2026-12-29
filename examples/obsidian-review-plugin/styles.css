@@ -15,6 +15,8 @@
 }
 .svod-review-reason { box-sizing: border-box; width: 100%; margin-top: 4px; }
 .svod-review-buttons { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
+.svod-review-buttons button:disabled,
+.svod-review-reason:disabled { opacity: 0.5; cursor: not-allowed; }
 .svod-review-diff {
   margin: 4px 0 0;
   padding: 4px;

@@ -1,7 +1,7 @@
 package dev.svod.engine.migrate
 
 import dev.svod.engine.core.Author
-import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.BatchWriter
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.memory.MemoryExtractor
 import dev.svod.engine.memory.ReviewCauses
@@ -42,7 +42,7 @@ object ClaudeMemoryImport {
 
     suspend fun import(
         source: Path,
-        engine: SvodEngine,
+        engine: BatchWriter,
         author: Author = Author("claude-memory-import", "import@svod.localhost"),
         into: String = "claude-memory",
         followSymlinks: Boolean = false,

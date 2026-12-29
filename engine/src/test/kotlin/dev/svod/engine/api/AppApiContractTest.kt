@@ -528,6 +528,38 @@ class AppApiContractTest {
         }
     }
 
+    @Test
+    fun `defer replies and a deferred queue row conform to the contract`() = runBlocking {
+        ApiFixture.create().use { fx ->
+            val ui = Author("ui", "ui@svod.local")
+            fx.engine.write("memory/fact/p.md", "---\ntype: fact\nstatus: provisional\n---\nA fact.", null, ui)
+            fx.engine.write("memory/fact/on.md", "---\ntype: fact\nstatus: active\n---\nActive.", null, ui)
+            val until = java.time.LocalDate.now(java.time.ZoneOffset.UTC).plusDays(7).toString()
+            val rp = "/api/v1/memory/review"
+
+            val deferred = fx.post(rp, """{"path":"memory/fact/p.md","action":"defer","until":"$until"}""")
+            assertEquals(200, deferred.statusCode(), deferred.body())
+            validate(rp, Request.Method.POST, 200, deferred.body())
+            fx.index.waitIdle()
+            val queue = fx.get(rp)
+            assertTrue("\"deferredUntil\":\"$until\"" in queue.body(), queue.body())
+            validate(rp, Request.Method.GET, 200, queue.body())
+            val refused = fx.post(rp, """{"path":"memory/fact/on.md","action":"defer","until":"$until"}""")
+            assertEquals(409, refused.statusCode(), refused.body())
+            assertTrue("not_waiting" in refused.body(), refused.body())
+            validate(rp, Request.Method.POST, 409, refused.body())
+
+            val spec = Files.readString(specPath).replace("\r\n", "\n")
+            assertTrue("enum: [approve, decline, reopen, defer]" in spec)
+            assertTrue("not_waiting" in spec, "the contract names the error code")
+            for ((schema, field) in listOf("MemoryReviewAction" to "until", "MemoryReviewItem" to "deferredUntil")) {
+                val line = spec.substringAfter("\n    $schema:\n").lines().first { it.trim().startsWith("$field: {") }
+                assertTrue("Added after engine v1.41.0" in line, line)
+                assertTrue("format: date" in line, line)
+            }
+        }
+    }
+
     /**
      * 0.35.0: POST /sync/now answers 202 + SyncRunStatus at once when the client opts in
      * (`?wait=false` or `Prefer: respond-async`), GET /sync/status follows the cycle, and without the

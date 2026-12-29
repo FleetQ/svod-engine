@@ -42,6 +42,9 @@ its fix line. To test whether search works at all, search for a word that appear
 approves them.
 
 **Fix:** open the Memory review pane in the viewer, or use the review API, and approve or decline the memory.
+In a terminal, with the engine running, `svod-engine review <config.json> list` shows the queue; `show <path>` prints
+a memory with the `approve` and `decline` commands. If it answers 401, set `SVOD_API_KEY` to your personal API key.
+If it says the note changed since it was shown, run `show` again and read the new text.
 `svod-engine lint <config.json>` only reports memories that have waited
 in review longer than `--review-days` (7 by default), so it will not show a memory written in the last hour. Guide:
 [Approve or decline](quickstart-reviewed-memory.md#6-approve-or-decline).

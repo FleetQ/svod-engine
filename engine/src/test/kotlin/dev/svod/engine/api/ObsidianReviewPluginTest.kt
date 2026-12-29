@@ -87,6 +87,62 @@ class ObsidianReviewPluginTest {
         assertTrue("new Notice(res.json.message" in act.substring(barred, generic), act)
     }
 
+    private fun assertInOrder(source: String, vararg needles: String) {
+        var from = 0
+        for (needle in needles) {
+            val at = source.indexOf(needle, from)
+            assertTrue(at >= 0, "missing or out of order: $needle\n$source")
+            from = at + needle.length
+        }
+    }
+
+    @Test
+    fun `the queue shows a loading text and ignores an outdated response`() {
+        val refresh = mainJs.substringAfter("async refresh() {").substringBefore("renderRow(item, done) {")
+        assertInOrder(
+            refresh,
+            "const seq = ++this.refreshSeq", "this.rowControls.clear()", "btn.disabled = true",
+            "Loading the review queue...", "client.list()",
+            "catch (e)", "seq !== this.refreshSeq", "loading.remove()", "btn.disabled = false", "unreachable(e)",
+            "seq !== this.refreshSeq", "loading.remove()", "btn.disabled = false", "res.status === 401",
+        )
+        assertTrue("role: \"status\"" in refresh, refresh)
+    }
+
+    @Test
+    fun `a decision in progress locks its row and cannot be sent twice`() {
+        val act = mainJs.substringAfter("async act(item, action, revision) {").substringBefore("class SvodSettingTab")
+        assertInOrder(
+            act,
+            "if (this.busy.has(item.path)) return;", "this.setBusy(item.path, true)", "client.review(",
+            "finally", "this.setBusy(item.path, false)", "await this.refresh()",
+        )
+        val row = mainJs.substringAfter("renderRow(item, done) {").substringBefore("openNote(path) {")
+        assertInOrder(row, "this.rowControls.set(item.path", "this.busy.has(item.path)", "disabled = true")
+        val setBusy = mainJs.substringAfter("  setBusy(path, on) {").substringBefore("async act(")
+        assertTrue("this.rowControls.get(path)" in setBusy && "disabled = on" in setBusy, setBusy)
+    }
+
+    @Test
+    fun `an unreachable engine is reported for a decision and for Show change`() {
+        assertTrue("function unreachable(e)" in mainJs)
+        val act = mainJs.substringAfter("async act(item, action, revision) {").substringBefore("class SvodSettingTab")
+        assertInOrder(act, "catch (e)", "new Notice(unreachable(e)", "may not have been saved", "return;", "finally")
+        val change = mainJs.substringAfter("async showChange(path, el, btn) {").substringBefore("  setBusy(path, on) {")
+        assertInOrder(
+            change,
+            "btn.disabled = true", "\"Loading...\"", "try {", "client.history(", "client.diff(",
+            "el.empty()", "createDiv", "catch (e)", "el.setText(unreachable(e))", "finally", "btn.disabled = false",
+        )
+    }
+
+    @Test
+    fun `disabled plugin buttons look disabled`() {
+        val css = Files.readString(dir.resolve("styles.css"))
+        assertTrue(".svod-review-buttons button:disabled" in css, css)
+        assertTrue(".svod-review-reason:disabled" in css, css)
+    }
+
     @Test
     fun `the review route accepts a reason`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->

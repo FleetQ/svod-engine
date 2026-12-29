@@ -14,7 +14,7 @@ plugins {
 }
 
 group = "dev.svod"
-version = "1.41.0"
+version = "1.42.0"
 
 repositories {
     mavenCentral()
@@ -28,7 +28,7 @@ val mcpVersion = "0.13.0"
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("org.eclipse.jgit:org.eclipse.jgit:6.7.0.202309050840-r")
+    implementation("org.eclipse.jgit:org.eclipse.jgit:6.10.1.202505221210-r")
     implementation("org.yaml:snakeyaml:2.2")
 
     implementation("org.apache.lucene:lucene-core:$luceneVersion")
@@ -37,7 +37,7 @@ dependencies {
     implementation("org.apache.lucene:lucene-highlighter:$luceneVersion")
 
     // In-process embeddings: DJL + ONNX Runtime + HuggingFace tokenizers (default provider).
-    implementation(platform("ai.djl:bom:0.30.0"))
+    implementation(platform("ai.djl:bom:0.31.1"))
     implementation("ai.djl:api")
     implementation("ai.djl.huggingface:tokenizers")
     implementation("ai.djl.onnxruntime:onnxruntime-engine")
@@ -46,6 +46,8 @@ dependencies {
     implementation("io.modelcontextprotocol:kotlin-sdk-server:$mcpVersion")
     implementation("io.ktor:ktor-server-cio:$ktorVersion")
     implementation("io.ktor:ktor-server-netty:$ktorVersion") // MCP uses Netty so it can serve TLS
+    // Ktor 3.4.3 brings Netty 4.2.12, which has known HTTP and TLS vulnerabilities. Drop this once Ktor ships a fixed one.
+    implementation(platform("io.netty:netty-bom:4.2.22.Final"))
     implementation("io.ktor:ktor-server-auth:$ktorVersion")
     implementation("io.ktor:ktor-server-sse:$ktorVersion")
     implementation("io.ktor:ktor-server-websockets:$ktorVersion")
@@ -67,7 +69,7 @@ dependencies {
 
     // Structured logging: logback backend (config + rolling files + levels), and a Sentry
     // appender that auto-reports ERROR logs to Sentry when SENTRY_DSN is set (no-op otherwise).
-    implementation("ch.qos.logback:logback-classic:1.5.6")
+    implementation("ch.qos.logback:logback-classic:1.5.38")
     implementation("io.sentry:sentry-logback:7.10.0")
 
     testImplementation(kotlin("test"))

@@ -29,13 +29,13 @@ A pre-commit hook is deliberately not offered, for the same two reasons.
 
 ## What fails the check
 
-`lint --json` exits 0 when there are no findings, 1 when there are findings and 2 on a usage or read error. The recipe fails only on these checks:
+`lint --json` exits 0 when there are no findings or only warnings, 1 when there is a failing finding and 2 on a usage or read error. The recipe fails only on these checks:
 
 - `secret`
 - `broken-link`
 - `dangling-contradicts`
 
-Both print the others (`stale`, `pending-review`, `expired`, `contradiction`, `duplicate`) as warnings: the workflow as `::warning::` annotations, the hook as `warning` lines. Both fail closed: any other exit code (2, or a crash), or a report they cannot read, fails the check. To change the list, edit `FAIL_CHECKS` at the top of the workflow or of the hook. The check names are the `check` values in the JSON report; see [Troubleshooting](../README.md#troubleshooting) for the report shape.
+Both print the others (`stale`, `pending-review`, `expired`, `expiring-soon`, `contradiction`, `duplicate`) as warnings: the workflow as `::warning::` annotations, the hook as `warning` lines. Both fail closed: any other exit code (2, or a crash), or a report they cannot read, fails the check. To change the list, edit `FAIL_CHECKS` at the top of the workflow or of the hook. The check names are the `check` values in the JSON report; see [Troubleshooting](../README.md#troubleshooting) for the report shape.
 
 ## Require a person's approval in one folder
 

@@ -90,6 +90,8 @@ svod-engine import <config.json> <folder> supermemory
 ```
 
 - The last argument is the folder inside your vault the notes land in; here, `supermemory/`.
+- To preview first, run `svod-engine import <config.json> <folder> supermemory --dry-run`. It writes
+  nothing and works with the engine running.
 - The files are copied as they are, frontmatter included, through the single writer. The import is
   committed to git in batches, and the notes are indexed for search.
 - Running the import again is safe: a note whose content is unchanged is left alone, and a note

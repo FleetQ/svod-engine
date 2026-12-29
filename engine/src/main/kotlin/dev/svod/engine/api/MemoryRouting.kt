@@ -116,6 +116,8 @@ data class MemoryReviewItemDto(
     val canReview: Boolean? = null,
     /** Why the engine held the note (`code` or `code:rule`); null when nothing is recorded. */
     val reviewCauses: List<String>? = null,
+    /** `YYYY-MM-DD` the memory was set aside until; null when it is not. */
+    val deferredUntil: String? = null,
 )
 
 @Serializable
@@ -139,7 +141,14 @@ data class MemoryDecidedItemDto(
 data class MemoryDecidedListDto(val total: Int, val items: List<MemoryDecidedItemDto>)
 
 @Serializable
-data class MemoryReviewActionDto(val path: String, val action: String, val expectedRevision: String? = null, val reason: String? = null)
+data class MemoryReviewActionDto(
+    val path: String,
+    val action: String,
+    val expectedRevision: String? = null,
+    val reason: String? = null,
+    /** `YYYY-MM-DD`, only with action `defer`. */
+    val until: String? = null,
+)
 
 @Serializable
 data class MemoryReviewResultDto(val path: String, val revision: String, val commit: String, val status: String)

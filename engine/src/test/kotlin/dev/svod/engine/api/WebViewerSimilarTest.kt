@@ -53,7 +53,7 @@ class WebViewerSimilarTest {
         assertTrue(start >= 0, "app.js must have a similar memories section")
         assertTrue(start > js.indexOf("// ── trash"), "the section comes after the trash")
         val end = js.indexOf("// ──", start + 5)
-        assertTrue(end > start && js.startsWith("// ── audit log", end), "the section sits before the audit log")
+        assertTrue(end > start && js.startsWith("// ── vault health", end), "the section sits before vault health")
         return js.substring(start, end)
     }
 

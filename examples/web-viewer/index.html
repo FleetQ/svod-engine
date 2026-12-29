@@ -27,6 +27,7 @@
       <a href="#activity">Activity</a>
       <a href="#review">Review <span id="jumpReviewCount" class="jump-count"></span></a>
       <a href="#similar">Similar</a>
+      <a href="#health" id="jumpHealth" hidden>Health</a>
       <a href="#rules">Rules</a>
       <a href="#conflicts">Conflicts</a>
       <a href="#trash">Trash</a>
@@ -77,6 +78,7 @@
         </div>
         <p id="noteMeta" class="muted note-meta"></p>
         <pre id="noteContent" class="note-content" tabindex="0" role="region" aria-label="Note content"></pre>
+        <div id="noteLinks" class="note-links" role="region" aria-label="Linked notes" hidden></div>
         <ol id="noteHistory" class="history"></ol>
       </div>
       <div class="pane-head">
@@ -103,6 +105,8 @@
         <span id="reviewSelected" class="muted"></span>
         <button type="button" id="reviewApproveSelected" disabled>Approve selected</button>
         <button type="button" id="reviewDeclineSelected" class="ghost" disabled>Decline selected</button>
+        <label>Later until <input type="date" id="reviewLaterDate" /></label>
+        <button type="button" id="reviewLaterSelected" class="ghost" disabled>Later selected</button>
       </div>
       <ol id="reviewList" class="review" aria-busy="true">
         <li class="empty">Loading...</li>
@@ -125,6 +129,18 @@
       <ol id="similarList" class="similar">
         <li class="empty">Press Find similar to compare active memories. Nothing is changed.</li>
       </ol>
+    </section>
+
+    <section class="health-pane" id="health" data-svod-health aria-labelledby="healthHeading" hidden>
+      <div class="pane-head">
+        <h2 id="healthHeading">Vault health</h2>
+        <span class="review-tools">
+          <span id="healthCount" class="muted"></span>
+          <button type="button" id="healthRefresh" class="ghost" aria-label="Refresh vault health">Refresh</button>
+        </span>
+      </div>
+      <p id="healthMsg" class="muted review-msg" role="status"></p>
+      <ol id="healthList" class="results"></ol>
     </section>
 
     <section class="rules-pane" id="rules" data-svod-rules aria-labelledby="rulesHeading">

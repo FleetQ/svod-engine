@@ -954,6 +954,180 @@ class MemoryReviewApiTest {
         }
     }
 
+    // ---- defer ----
+
+    private fun today() = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+
+    private fun defer(
+        fx: ApiFixture, path: String, until: String? = today().plusDays(7).toString(),
+        expectedRevision: String? = null, reason: String? = null, action: String = "defer",
+    ) = fx.post(
+        "/api/v1/memory/review",
+        Json.encodeToString(MemoryReviewActionDto.serializer(), MemoryReviewActionDto(path, action, expectedRevision, reason, until)),
+    )
+
+    @Test
+    fun `defer writes one commit with the two keys and changes nothing else`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/later.md"
+            note(fx, path, "type: fact\n# keep me\nstatus: provisional\ncreated: 2026-09-01T10:00:00Z", "Body.\n\n  indented\n")
+            fx.index.waitIdle()
+            val before = fx.engine.read(path)!!
+            val commits = fx.engine.history(path).size
+            val until = today().plusDays(7).toString()
+
+            val r = defer(fx, path, until, before.revision)
+            assertEquals(200, r.statusCode(), r.body())
+            assertEquals("provisional", obj(r.body()).s("status"))
+            val after = fx.engine.read(path)!!
+            assertEquals(after.revision, obj(r.body()).s("revision"))
+            assertEquals(before.text.lines(), after.text.lines().filterNot { it.startsWith("deferred_") })
+            assertTrue(after.text.lines().any { it.startsWith("deferred_until:") && until in it }, after.text)
+            val fm = frontmatter(fx, path)
+            assertEquals("svod-ui", fm["deferred_by"])
+            for (k in listOf("reviewed_at", "reviewed_by", "review_reason")) assertFalse(k in fm, k)
+            val history = fx.engine.history(path)
+            assertEquals(commits + 1, history.size)
+            assertEquals("svod-ui", history.first().authorName)
+        }
+    }
+
+    @Test
+    fun `deferred rows come last, soonest first, and are still counted`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            note(fx, "memory/fact/plain.md", "type: fact\nstatus: provisional", "Plain.")
+            note(fx, "memory/fact/soon.md", "type: fact\nstatus: provisional\nneeds-review: true", "Soon.")
+            note(fx, "memory/fact/far.md", "type: fact\nstatus: provisional\ncontradicts: memory/fact/plain.md", "Far.")
+            fx.index.waitIdle()
+            val soon = today().plusDays(2).toString()
+            val far = today().plusDays(30).toString()
+            assertEquals(200, defer(fx, "memory/fact/far.md", far).statusCode())
+            assertEquals(200, defer(fx, "memory/fact/soon.md", soon).statusCode())
+            fx.index.waitIdle()
+
+            val list = review(fx)
+            assertEquals(listOf("memory/fact/plain.md", "memory/fact/soon.md", "memory/fact/far.md"), paths(list))
+            assertEquals(listOf(null, soon, far), items(list).map { it.s("deferredUntil") })
+            assertEquals(3, list["total"]!!.jsonPrimitive.int)
+            val cut = review(fx, "?limit=1")
+            assertEquals(listOf("memory/fact/plain.md"), paths(cut))
+            assertEquals(3, cut["total"]!!.jsonPrimitive.int)
+            assertEquals(3, obj(fx.get("/api/v1/memory/dashboard").body())["awaitingReview"]!!.jsonPrimitive.int)
+        }
+    }
+
+    @Test
+    fun `a deferred row is back at 00 UTC of its return date`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val date = today().plusDays(10)
+            note(fx, "memory/fact/a.md", "type: fact\nstatus: provisional\ncreated: 2026-01-01T00:00:00Z", "A.")
+            note(fx, "memory/fact/b.md", "type: fact\nstatus: provisional\ncreated: 2026-02-01T00:00:00Z\ndeferred_until: '$date'", "B.")
+            fx.index.waitIdle()
+            val midnight = date.atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond()
+
+            val before = MemoryReview.list(fx.engine, fx.index, 10, midnight - 1).first
+            assertEquals(listOf("memory/fact/a.md", "memory/fact/b.md"), before.map { it.path })
+            assertEquals(date.toString(), before.last().deferredUntil)
+            val at = MemoryReview.list(fx.engine, fx.index, 10, midnight).first
+            assertEquals(listOf("memory/fact/b.md", "memory/fact/a.md"), at.map { it.path })
+            assertEquals(listOf<String?>(null, null), at.map { it.deferredUntil })
+        }
+    }
+
+    @Test
+    fun `a hand-written date counts and a broken, past or far one is ignored`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val unquoted = today().plusDays(5).toString()
+            note(fx, "memory/fact/hand.md", "type: fact\nstatus: provisional\ndeferred_until: $unquoted", "Hand.")
+            val ignored = listOf("word" to "soon", "past" to today().minusDays(1).toString(), "far" to today().plusDays(366).toString())
+            for ((name, value) in ignored) {
+                note(fx, "memory/fact/$name.md", "type: fact\nstatus: provisional\ndeferred_until: '$value'", "$name.")
+            }
+            fx.index.waitIdle()
+
+            val rows = items(review(fx))
+            assertEquals(
+                listOf("memory/fact/far.md", "memory/fact/past.md", "memory/fact/word.md", "memory/fact/hand.md"),
+                rows.map { it.s("path") },
+            )
+            assertEquals(listOf(null, null, null, unquoted), rows.map { it.s("deferredUntil") })
+        }
+    }
+
+    @Test
+    fun `approve, decline and reopen clear a deferral and a second defer replaces it`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            for (action in listOf("approve", "decline", "reopen")) {
+                val path = "memory/fact/$action.md"
+                note(fx, path, "type: fact\nstatus: provisional", "Body.")
+                assertEquals(200, defer(fx, path, today().plusDays(3).toString()).statusCode())
+                val second = today().plusDays(9).toString()
+                assertEquals(200, defer(fx, path, second).statusCode())
+                val text = fx.engine.read(path)!!.text
+                assertTrue(second in text, text)
+                assertEquals(1, text.lines().count { it.startsWith("deferred_until:") }, text)
+                assertEquals(200, act(fx, path, action).statusCode())
+                val fm = frontmatter(fx, path)
+                assertFalse("deferred_until" in fm || "deferred_by" in fm, "$fm")
+            }
+        }
+    }
+
+    @Test
+    fun `defer keeps the state of the memory`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val flagged = "memory/fact/flagged.md"
+            val waiting = "memory/fact/waiting.md"
+            note(fx, flagged, "type: fact\nstatus: active\nneeds-review: true", "Flagged.")
+            note(fx, waiting, "type: fact\nstatus: provisional", "Narwhal fact.")
+            val r = defer(fx, flagged)
+            assertEquals(200, r.statusCode(), r.body())
+            assertEquals("active", obj(r.body()).s("status"))
+            assertEquals(200, defer(fx, waiting).statusCode())
+            val doc = MarkdownChunker.parse(fx.engine.read(flagged)!!.text)
+            assertEquals("active", doc.status)
+            assertTrue(doc.needsReview)
+            assertFalse(MemoryReview.isReviewed(fx.engine.read(waiting)!!.text))
+            assertFalse(waiting in searchPaths(fx, "narwhal"))
+            assertTrue(items(obj(fx.get("/api/v1/memory/review/decided").body())).isEmpty())
+        }
+    }
+
+    @Test
+    fun `bad defer requests are refused and write nothing`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/ok.md"
+            note(fx, path, "type: fact\nstatus: provisional", "Fine.")
+            note(fx, "memory/fact/on.md", "type: fact\nstatus: active", "Active.")
+            note(fx, "memory/fact/off.md", "type: fact\nstatus: revoked", "Revoked.")
+            val good = today().plusDays(7).toString()
+
+            val bad = listOf(
+                null, "", "tomorrow", "2027-1-5", "2027-02-30", today().toString(),
+                today().minusDays(1).toString(), today().plusDays(366).toString(),
+            )
+            for (until in bad) {
+                val r = defer(fx, path, until)
+                assertEquals(400, r.statusCode(), "$until: ${r.body()}")
+                assertEquals("bad_request", obj(r.body()).s("error"))
+            }
+            assertEquals(400, defer(fx, path, good, reason = "busy").statusCode())
+            assertEquals(400, defer(fx, path, good, action = "approve").statusCode())
+            for (other in listOf("memory/fact/on.md", "memory/fact/off.md")) {
+                val r = defer(fx, other, good)
+                assertEquals(409, r.statusCode(), r.body())
+                assertEquals("not_waiting", obj(r.body()).s("error"))
+                assertEquals(1, fx.engine.history(other).size)
+            }
+            val stale = defer(fx, path, good, expectedRevision = "0000000")
+            assertEquals(409, stale.statusCode(), stale.body())
+            assertNotNull(obj(stale.body()).s("current"))
+            assertEquals(1, fx.engine.history(path).size)
+
+            assertEquals(200, defer(fx, path, today().plusDays(365).toString()).statusCode())
+        }
+    }
+
     // ---- cut texts ----
 
     @Test

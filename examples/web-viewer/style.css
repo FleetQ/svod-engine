@@ -108,7 +108,7 @@ main#main:focus { outline: none; }
   gap: 1px; background: var(--line);
   height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h));
 }
-.search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .similar-pane, .conflicts-pane, .trash-pane, .audit-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+.search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .similar-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
 /* Jump bar: anchor links to each pane, shown in the one-column layout only. */
 .jump-bar {
   display: none; gap: 4px; overflow-x: auto; white-space: nowrap; padding: 6px 12px;
@@ -120,12 +120,14 @@ main#main:focus { outline: none; }
 .jump-bar a:focus-visible { outline-offset: -2px; }
 .jump-count { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); }
 .jump-count:empty { display: none; }
+/* The pane and link rules set display, which would override the hidden attribute. */
+.health-pane[hidden], .jump-bar a[hidden] { display: none; }
 /* Wide screens: the review queue gets its own column on the right; rules, sync conflicts and the trash full-width rows below. */
 @media (min-width: 1500px) {
   .grid { grid-template-columns: minmax(280px, 1fr) minmax(300px, 1fr) minmax(380px, 1.3fr) minmax(320px, 1fr);
     grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane, .review-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .rules-pane, .similar-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
+  .rules-pane, .similar-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
   /* An open review row widens its column so two notes fit beside each other. */
   .grid:has(.review-item.open) { grid-template-columns: minmax(200px, .6fr) minmax(220px, .6fr) minmax(300px, .9fr) minmax(640px, 2fr); }
 }
@@ -133,11 +135,11 @@ main#main:focus { outline: none; }
 @media (min-width: 1101px) and (max-width: 1499px) {
   .grid { grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .review-pane, .rules-pane, .similar-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
+  .review-pane, .rules-pane, .similar-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
 }
 @media (max-width: 1100px) {
   .grid { grid-template-columns: 1fr; height: auto; }
-  .search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .similar-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
+  .search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .similar-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
   .jump-bar { display: flex; position: sticky; top: var(--header-h); z-index: 4; }
   /* Anchor jumps and revealPane's scrollIntoView stop below both sticky bars, not under them. */
   html { scroll-padding-top: calc(var(--header-h) + var(--jump-h)); }
@@ -266,6 +268,14 @@ button {
 .history .sha { color: var(--ink-faint); font-size: 12px; }
 .history .msg { color: var(--ink-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* linked notes, between the note's text and its history */
+.note-links { padding: 6px 16px 0; overflow: auto; max-height: 22vh; overflow-wrap: anywhere; }
+.note-links[hidden] { display: none; }
+.note-links h3 { margin: 4px 0 2px; font-size: 12px; font-weight: 600; color: var(--ink-dim); }
+.note-links ul { list-style: none; margin: 0; padding: 0; }
+.note-links li { padding: 1px 0; font-size: 12.5px; }
+.note-links button.ghost.linkish { text-align: left; }
+
 /* memory review pane */
 .review-tools { display: flex; align-items: baseline; gap: 10px; }
 .review-msg { margin: 0 16px 4px; min-height: 1em; }
@@ -273,6 +283,10 @@ button {
 .review-bulk[hidden] { display: none; }
 .review-bulk label { display: inline-flex; align-items: center; gap: 6px; }
 .review-bulk button { margin: 0; padding: 4px 12px; font-size: 12px; }
+.review-bulk input[type="date"] {
+  padding: 3px 8px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--line);
+  color: var(--ink); font-family: var(--ui); font-size: 12px;
+}
 .review-pick { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .review { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
 .review .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
@@ -383,6 +397,14 @@ button:disabled { opacity: 0.5; cursor: default; }
   font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
 }
 .merge3 pre.absent { color: var(--ink-faint); font-style: italic; }
+/* The text prefixes carry the meaning without colour. */
+.merge3 ins { color: var(--add); text-decoration: none; }
+.merge3 del { color: var(--del); text-decoration: none; }
+.merge3 ins::before { content: "+ "; }
+.merge3 del::before { content: "- "; }
+.merge3 del[data-by="ours"]::before { content: "- ours: "; }
+.merge3 del[data-by="theirs"]::before { content: "- theirs: "; }
+.merge3 del[data-by="both"]::before { content: "- both: "; }
 .merge-edit {
   width: 100%; min-height: 10em; resize: vertical; padding: 8px 10px; border-radius: 8px;
   background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
@@ -468,6 +490,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   .trash-actions { gap: 8px; flex-wrap: wrap; }
   .review-bulk button { min-height: 44px; padding: 10px 16px; font-size: 14px; }
   .review-bulk label { min-height: 44px; }
+  .review-bulk input[type="date"] { min-height: 44px; font-size: 16px; }
   .review-pick { min-height: 44px; min-width: 44px; justify-content: center; }
   .review-reason { min-height: 44px; font-size: 16px; }
   .review-bulk { gap: 8px; }
@@ -490,4 +513,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   button.ghost.linkish.back-link { padding: 12px 0; margin: -12px 0 -12px 12px; }
   .jump-bar a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; }
   :root { --jump-h: 57px; }
+  /* min-height has no effect on an inline button. */
+  .note-links button.ghost.linkish { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; }
 }
