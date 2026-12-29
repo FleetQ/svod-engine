@@ -12,6 +12,8 @@ import dev.svod.engine.index.IndexService
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.ParsedDoc
 import dev.svod.engine.index.SearchFilters
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /** [fm] serialized as a `---` fenced YAML block, key order kept. */
 fun frontmatterFences(fm: Map<String, Any?>): String {
@@ -93,6 +95,8 @@ object MemoryReview {
         val waitDays: Long? = null,
         /** Why the engine held the note ([ReviewCauses]); empty when nothing is recorded. */
         val reviewCauses: List<String> = emptyList(),
+        /** The `YYYY-MM-DD` this memory was set aside until; null once that day has come. */
+        val deferredUntil: String? = null,
     )
 
     /** A memory a person approved or declined; only the latest decision is in the frontmatter. */
@@ -114,10 +118,12 @@ object MemoryReview {
     /** [items] is cut at the requested limit; [total] is how many rules there are. */
     data class Rulebook(val items: List<RulebookItem>, val total: Int, val awaitingReview: Int)
 
-    enum class Action(val wire: String, val status: String) {
+    enum class Action(val wire: String, val status: String?) {
         APPROVE("approve", "active"),
         DECLINE("decline", "revoked"),
-        REOPEN("reopen", "provisional");
+        REOPEN("reopen", "provisional"),
+        /** Sets a waiting memory aside until a date; its status stays. */
+        DEFER("defer", null);
 
         companion object {
             fun of(wire: String): Action? = entries.firstOrNull { it.wire == wire }
@@ -134,7 +140,38 @@ object MemoryReview {
         data class OwnAgentProposal(val path: String, val agent: String) : ReviewOutcome
         /** The reviewer is not an approver of [path]'s folder. */
         data class NotApprover(val path: String) : ReviewOutcome
+        /** Only a memory in the review queue can be deferred. */
+        data class NotWaiting(val path: String) : ReviewOutcome
     }
+
+    /** How far ahead a memory can be set aside. */
+    const val MAX_DEFER_DAYS = 365L
+
+    private val ISO_DAY = Regex("\\d{4}-\\d{2}-\\d{2}")
+
+    private fun utcDay(epochSeconds: Long): LocalDate = java.time.Instant.ofEpochSecond(epochSeconds).atZone(ZoneOffset.UTC).toLocalDate()
+
+    private fun inDeferWindow(date: LocalDate, nowEpoch: Long): Boolean {
+        val today = utcDay(nowEpoch)
+        return date > today && date <= today.plusDays(MAX_DEFER_DAYS)
+    }
+
+    private fun isoDay(raw: String): LocalDate? =
+        raw.takeIf(ISO_DAY::matches)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    /** [raw] as a date to defer until: `YYYY-MM-DD`, after today in UTC and at most [MAX_DEFER_DAYS] ahead; null otherwise. */
+    fun parseDeferUntil(raw: String?, nowEpoch: Long = System.currentTimeMillis() / 1000): LocalDate? =
+        raw?.let(::isoDay)?.takeIf { inDeferWindow(it, nowEpoch) }
+
+    /**
+     * The `deferred_until` still ahead of [nowEpoch]; a hand-written unquoted date loads as a Date. Any write can set
+     * the key, so a broken or far-future value has no effect.
+     */
+    private fun deferredUntil(doc: ParsedDoc, nowEpoch: Long): LocalDate? = when (val v = doc.frontmatter["deferred_until"]) {
+        is java.util.Date -> utcDay(v.time.floorDiv(1000))
+        is String -> isoDay(v)
+        else -> null
+    }?.takeIf { inDeferWindow(it, nowEpoch) }
 
     const val DEFAULT_LIMIT = 200
     const val MAX_LIMIT = 500
@@ -161,9 +198,14 @@ object MemoryReview {
         engine: SvodEngine, index: IndexService, limit: Int, nowEpoch: Long = System.currentTimeMillis() / 1000,
     ): Pair<List<ReviewItem>, Int> {
         val resolver = LinkResolver(engine.list().toSet())
-        val items = queue(NoteCache(engine), index, nowEpoch).map { (path, revision, doc) -> itemOf(path, revision, doc, resolver) }.toMutableList()
+        val items = queue(NoteCache(engine), index, nowEpoch).map { (path, revision, doc) ->
+            itemOf(path, revision, doc, resolver).copy(deferredUntil = deferredUntil(doc, nowEpoch)?.toString())
+        }.toMutableList()
+        // Set-aside memories go last, soonest return date first; nothing is hidden.
         items.sortWith(
-            compareByDescending<ReviewItem> { it.needsReview || it.contradicts != null }
+            compareBy<ReviewItem> { it.deferredUntil != null }
+                .thenBy { it.deferredUntil }
+                .thenByDescending { it.needsReview || it.contradicts != null }
                 .thenByDescending { it.created?.let(java.time.Instant::parse) }
                 .thenBy { it.path },
         )
@@ -247,14 +289,15 @@ object MemoryReview {
      * superseded_by=[path], in the same commit; declining or reopening never touches it.
      * With [separateReviewer], approving is refused when an agent acting for [author] ever changed the note.
      * [mayReview] refuses every action on a note, and an approval that would revoke a note, it answers false for.
+     * [Action.DEFER] needs [until] (see [parseDeferUntil]) and only records it; the other actions remove it.
      */
     suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String? = null,
-        separateReviewer: Boolean = false, mayReview: (String) -> Boolean = { true },
-    ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false, mayReview = mayReview)
+        separateReviewer: Boolean = false, until: LocalDate? = null, mayReview: (String) -> Boolean = { true },
+    ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false, until = until, mayReview = mayReview)
 
     private suspend fun apply(
         engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String?,
-        separateReviewer: Boolean, retried: Boolean, mayReview: (String) -> Boolean = { true },
+        separateReviewer: Boolean, retried: Boolean, until: LocalDate? = null, mayReview: (String) -> Boolean = { true },
     ): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
         val doc = MarkdownChunker.parse(current.text)
@@ -272,8 +315,18 @@ object MemoryReview {
                 ?.let { return ReviewOutcome.OwnAgentProposal(path, it.agent!!) }
         }
 
-        val set = linkedMapOf("status" to action.status, "reviewed_at" to java.time.Instant.now().toString(), "reviewed_by" to author.name).apply { normalizeReason(reason)?.let { put("review_reason", it) } }
-        val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") + ReviewCauses.KEY else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
+        if (action == Action.DEFER) {
+            if (!awaitsReview(path, doc, System.currentTimeMillis() / 1000)) return ReviewOutcome.NotWaiting(path)
+            val set = linkedMapOf("deferred_until" to requireNotNull(until).toString(), "deferred_by" to author.name)
+            val text = patchFrontmatter(current.text, set, emptySet())
+                ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(current.text)).apply { putAll(set) }) + doc.body)
+            val status = if (doc.status == "provisional") "provisional" else "active"
+            return ReviewOutcome.Written(engine.write(path, text, expectedRevision ?: current.revision, author), status)
+        }
+
+        val status = requireNotNull(action.status)
+        val set = linkedMapOf("status" to status, "reviewed_at" to java.time.Instant.now().toString(), "reviewed_by" to author.name).apply { normalizeReason(reason)?.let { put("review_reason", it) } }
+        val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") + ReviewCauses.KEY else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set }) + setOf("deferred_until", "deferred_by")
         // The body is never touched: a review changes the memory's state, never what it says.
         val text = patchFrontmatter(current.text, set, remove)
             ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(current.text)).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
@@ -294,15 +347,15 @@ object MemoryReview {
                 // Only the old version moved, not the note under review: re-read it once rather than
                 // answering with a conflict on a path the reviewer never sent.
                 is GuardedWrite.Stale -> if (w.path == target && !retried) {
-                    return apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = true, mayReview = mayReview)
+                    return apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = true, until = until, mayReview = mayReview)
                 } else {
                     WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
                 }
                 is GuardedWrite.Blocked -> WriteOutcome.Blocked(w.path, w.findings)
             }
-            return ReviewOutcome.Written(outcome, action.status)
+            return ReviewOutcome.Written(outcome, status)
         }
-        return ReviewOutcome.Written(engine.write(path, text, expected, author), action.status)
+        return ReviewOutcome.Written(engine.write(path, text, expected, author), status)
     }
 
     private fun supersedesOf(doc: ParsedDoc): String? =

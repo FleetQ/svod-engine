@@ -89,6 +89,7 @@
     return {
       path: li.dataset.path,
       done: li.classList.contains("done"),
+      later: li.classList.contains("later"),
       selector: attribute ? (value ? `[${attribute}="${value}"]` : `[${attribute}]`) : null,
       top: focused.scrollTop,
       after: rows.slice(at + 1).map((r) => r.dataset.path),
@@ -107,8 +108,9 @@
     const rows = [...list.querySelectorAll("li[data-path]")];
     const rowFor = (path) => rows.find((li) => li.dataset.path === path);
     let row = rowFor(mark.path);
-    // A row just decided has moved to the end of the list: it counts as gone.
-    const same = row && (mark.done || !row.classList.contains("done")) ? row : null;
+    // A row just decided or set aside has moved to the end of the list: it counts as gone.
+    const same = row && (mark.done || !row.classList.contains("done")) &&
+      (mark.later || !row.classList.contains("later")) ? row : null;
     if (same) {
       const control = mark.selector && same.querySelector(mark.selector);
       if (control && !control.disabled) {
@@ -738,6 +740,24 @@
   let reviewDetailSeq = 0; // only the latest load may render
   let reviewNotice = ""; // shown in the open row after the memory changed under the reader
 
+  // The date "Later" sets a memory aside until, one for the rows and the batch. The engine counts UTC days.
+  const laterDate = $("reviewLaterDate");
+  const utcDay = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  function syncLaterDate() {
+    laterDate.min = utcDay(1);
+    laterDate.max = utcDay(365);
+  }
+  syncLaterDate();
+  laterDate.value = utcDay(7);
+
+  // The picked date, or "" with a message when it cannot be used. An invalid typed date has an empty value.
+  function laterUntil() {
+    const until = laterDate.value;
+    if (until && until >= utcDay(1) && until <= utcDay(365)) return until;
+    reviewMsg.textContent = "Pick a “Later until” date from tomorrow up to 365 days ahead.";
+    return "";
+  }
+
   let reviewSeq = 0;
   let reviewTimer = null;
   let reviewTarget = null; // path from a #review=<path> link, not opened yet
@@ -922,6 +942,7 @@
       if (reviewItems.get(path)?.revision !== revision) { reviewSelected.delete(path); unticked++; }
     }
     syncReviewBulk();
+    syncLaterDate();
 
     $("reviewCount").textContent =
       `${total} waiting` + (total > items.length ? ` · showing ${items.length}` : "");
@@ -976,12 +997,14 @@
   function reviewRow(it, done) {
     const li = document.createElement("li");
     const flagged = !done && (it.needsReview || it.contradicts);
-    li.className = "review-item" + (done ? " done" : "") + (flagged ? " flagged" : "");
+    const later = !done && it.deferredUntil;
+    li.className = "review-item" + (done ? " done" : "") + (flagged ? " flagged" : "") + (later ? " later" : "");
     li.dataset.path = it.path;
     li.dataset.revision = done ? done.revision : it.revision;
     const badges =
       (!done && it.needsReview ? `<span class="badge warn">needs review</span>` : "") +
       (!done && it.contradicts ? `<span class="badge warn">contradicts</span>` : "") +
+      (later ? `<span class="badge">back on ${esc(it.deferredUntil)}</span>` : "") +
       (done ? `<span class="badge done">${esc(done.status)}</span>` : "");
     const meta = [it.type, done ? null : it.status].filter(Boolean).map(esc);
     if (typeof it.confidence === "number") meta.push("confidence " + esc(it.confidence.toFixed(2)));
@@ -994,7 +1017,8 @@
       } else if (it.author) {
         meta.push("last change by " + esc(it.author));
       }
-      if (typeof it.waitDays === "number") {
+      // A deferred row's wait would count from the defer commit.
+      if (!later && typeof it.waitDays === "number") {
         meta.push(it.waitDays === 0 ? "waiting less than a day"
           : it.waitDays === 1 ? "waiting 1 day" : "waiting " + esc(it.waitDays) + " days");
       }
@@ -1003,6 +1027,7 @@
       ? `<button type="button" class="ghost" data-action="reopen" aria-label="Reopen ${esc(it.path)}">Reopen</button>`
       : `<button type="button" data-action="approve" aria-label="Approve ${esc(it.path)}">Approve</button>` +
         `<button type="button" class="ghost" data-action="decline" aria-label="Decline ${esc(it.path)}">Decline</button>` +
+        `<button type="button" class="ghost" data-action="defer" aria-label="Later ${esc(it.path)}">Later</button>` +
         `<button type="button" class="ghost" data-review-edit aria-label="Edit ${esc(it.path)}">Edit</button>`;
     const causes = !done && Array.isArray(it.reviewCauses) ? it.reviewCauses : [];
     let toggle = "";
@@ -1038,7 +1063,7 @@
 
   // Select all leaves out the rows that ask for a closer look; they can still be ticked by hand.
   function bulkEligible(it) {
-    return !it.needsReview && !it.contradicts && it.canReview !== false;
+    return !it.needsReview && !it.contradicts && it.canReview !== false && !it.deferredUntil;
   }
 
   function syncReviewBulk() {
@@ -1053,6 +1078,8 @@
     const off = !reviewSelected.size || bulkRunning || reviewBusy.size > 0;
     $("reviewApproveSelected").disabled = off;
     $("reviewDeclineSelected").disabled = off;
+    $("reviewLaterSelected").disabled = off;
+    laterDate.disabled = bulkRunning;
   }
 
   // Bring the drawn rows' checkboxes and buttons up to date without a redraw.
@@ -1092,7 +1119,7 @@
       (reviewDetail !== null && reviewDetail.revision === li.dataset.revision);
     const busy = reviewBusy.has(path) || bulkRunning;
     li.querySelectorAll(".review-actions button[data-action]").forEach((b) => {
-      const held = b.dataset.action === "approve" && reviewEdits.has(path);
+      const held = (b.dataset.action === "approve" || b.dataset.action === "defer") && reviewEdits.has(path);
       b.disabled = !shown || busy || held;
       b.title = held ? "Save or cancel your correction first" : "";
     });
@@ -1454,11 +1481,14 @@
   }
 
   async function postReview(path, action, revision, reason) {
+    const until = action === "defer" ? { until: laterDate.value } : {};
     return api(`${base}/api/v1/memory/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // Only when typed: an engine before contract 0.44.0 rejects the unknown key.
-      body: JSON.stringify({ path, action, expectedRevision: revision, ...(reason && reason.trim() ? { reason: reason.trim() } : {}) }),
+      // A defer takes no reason: one typed in the row stays there for the decision.
+      body: JSON.stringify({ path, action, expectedRevision: revision, ...until,
+        ...(action !== "defer" && reason && reason.trim() ? { reason: reason.trim() } : {}) }),
     });
   }
 
@@ -1482,23 +1512,29 @@
 
   async function actOnSelected(action) {
     if (bulkRunning || reviewBusy.size || !reviewSelected.size) return;
+    const until = action === "defer" ? laterUntil() : "";
+    if (action === "defer" && !until) return;
     const picked = new Map([...reviewSelected].map(([path, revision]) => [path, { revision, item: reviewItems.get(path) }]));
     // Like a row's own Approve: never approve the uncorrected text while a correction is unsaved.
-    const held = action === "approve" ? [...picked.keys()].filter((path) => reviewEdits.has(path)) : [];
+    const held = action === "approve" ? [...picked.keys()].filter((path) => reviewEdits.has(path))
+      : action === "defer" ? [...picked.keys()].filter((path) => reviewEdits.has(path)) : [];
     if (held.length) {
-      reviewMsg.textContent = `Nothing was approved. Save or cancel the open correction first, or untick: ` +
+      reviewMsg.textContent = `Nothing was ${action === "defer" ? "set aside" : "approved"}. Save or cancel the open correction first, or untick: ` +
         held.slice(0, 5).join(", ") + (held.length > 5 ? ` and ${held.length - 5} more.` : ".");
       return;
     }
     const items = [...picked.values()].map((p) => p.item);
     const flagged = items.filter((it) => it.needsReview || it.contradicts).length;
     const replacing = action === "approve" ? items.filter((it) => it.supersedes).length : 0;
-    let question = `${action === "approve" ? "Approve" : "Decline"} ${picked.size} ` +
-      `${picked.size === 1 ? "memory" : "memories"}? Each is saved as its own commit.`;
+    const noun = picked.size === 1 ? "memory" : "memories";
+    let question = action === "defer"
+      ? `Set aside ${picked.size} ${noun} until ${until}? Each is saved as its own commit.`
+      : `${action === "approve" ? "Approve" : "Decline"} ${picked.size} ${noun}? Each is saved as its own commit.`;
     if (flagged) question += ` Flagged or contradicting: ${flagged}.`;
     if (replacing) question += ` Superseding another memory: ${replacing}.`;
     // A batch sends no reasons and a decided row's draft is dropped, so say so before that happens.
-    const drafts = [...picked.keys()].filter((path) => (reviewReasons.get(path) || "").trim()).length;
+    // A defer keeps both: its rows stay in the queue.
+    const drafts = action === "defer" ? 0 : [...picked.keys()].filter((path) => (reviewReasons.get(path) || "").trim()).length;
     if (drafts) question += ` Typed reasons that will be discarded, not saved: ${drafts}.`;
     const corrections = [...picked.keys()].filter((path) => (reviewEdits.get(path)?.text ?? null) !== null).length;
     if (corrections) question += ` Unsaved corrections that will be discarded: ${corrections}.`;
@@ -1528,7 +1564,7 @@
       // Approved now, it would not retire the refused version it supersedes, and both could end up active.
       // Declining retires nothing, so it never waits. Select all leaves out a version this caller cannot decide: wait for that one too.
       if (action === "approve" && relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path) || barred.includes(n.path) ||
-          reviewItems.get(n.path)?.canReview === false))) {
+          reviewItems.get(n.path)?.canReview === false || (reviewItems.get(n.path)?.deferredUntil && !picked.has(n.path))))) {
         waiting.push(path);
         reviewSelected.delete(path);
         continue;
@@ -1556,8 +1592,10 @@
           break;
         }
         if (r.ok) {
-          reviewed.set(path, { item, status: j.status, revision: j.revision });
-          reviewReasons.delete(path);
+          if (action !== "defer") {
+            reviewed.set(path, { item, status: j.status, revision: j.revision });
+            reviewReasons.delete(path);
+          }
           reviewEdits.delete(path);
           succeeded++;
         } else if (r.status === 409) {
@@ -1578,7 +1616,9 @@
     bulkRunning = false;
     syncReviewRows();
     syncReviewBulk();
-    let summary = `${action === "approve" ? "Approved" : "Declined"} ${succeeded} of ${order.length}.`;
+    let summary = action === "defer"
+      ? `Set aside ${succeeded} of ${order.length} until ${until}.`
+      : `${action === "approve" ? "Approved" : "Declined"} ${succeeded} of ${order.length}.`;
     if (changed.length) {
       summary += ` ${changed.length} changed or ${changed.length === 1 ? "was" : "were"} superseded since you loaded ` +
         `${changed.length === 1 ? "it" : "them"}: ${changed.slice(0, 5).join(", ")}` +
@@ -1601,13 +1641,15 @@
     }
     if (failed) summary += ` ${failed} failed.`;
     const rest = order.length - succeeded - changed.length - refused.length - waiting.length - barred.length - failed;
-    if (rest) summary += ` ${rest} not decided. ${stopped}`;
+    if (rest) summary += ` ${rest} not ${action === "defer" ? "set aside" : "decided"}. ${stopped}`;
     reviewMsg.textContent = summary;
     await loadReview();
     if (document.activeElement === document.body) $("reviewRefresh").focus();
   }
 
   async function act(path, action, revision, item, reason) {
+    const until = action === "defer" ? laterUntil() : "";
+    if (action === "defer" && !until) return;
     const row = reviewRowFor(path);
     const buttons = row ? row.querySelectorAll(".review-actions button") : [];
     const mark = rowFocus(reviewList);
@@ -1625,13 +1667,13 @@
       // Decided or changed: untick it here, so the reload keeps this action's message.
       if (r.ok || r.status === 409) reviewSelected.delete(path);
       if (r.ok) {
-        reviewReasons.delete(path);
+        if (action !== "defer") reviewReasons.delete(path);
         const j = await r.json();
         if (base !== engine || vaultId !== vault) return;
         if (openReview === path) closeReviewRow();
         if (action === "reopen") reviewed.delete(path);
-        else reviewed.set(path, { item: item || { path, title: path }, status: j.status, revision: j.revision });
-        reviewMsg.textContent = `${path} → ${j.status}`;
+        else if (action !== "defer") reviewed.set(path, { item: item || { path, title: path }, status: j.status, revision: j.revision });
+        reviewMsg.textContent = action === "defer" ? `${path} set aside, back on ${until}` : `${path} → ${j.status}`;
         reviewEdits.delete(path);
         ok = true;
       } else if (r.status === 409) {
@@ -1639,7 +1681,7 @@
         try { j = await r.json(); } catch (_) {}
         if (base !== engine || vaultId !== vault) return;
         reviewed.delete(path);
-        reviewMsg.textContent = j && j.error === "superseded" && j.message
+        reviewMsg.textContent = j && (j.error === "superseded" || j.error === "not_waiting") && j.message
           ? j.message
           : `${path} changed since you loaded it, reloaded`;
       } else if (r.status === 401 || r.status === 403) {
@@ -1820,6 +1862,7 @@
   });
   $("reviewApproveSelected").addEventListener("click", () => actOnSelected("approve"));
   $("reviewDeclineSelected").addEventListener("click", () => actOnSelected("decline"));
+  $("reviewLaterSelected").addEventListener("click", () => actOnSelected("defer"));
 
   // ── rules ─────────────────────────────────────────────────────────────
   // GET /api/v1/memory/rulebook lists the active rules, one line each; a row only opens its note.

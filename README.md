@@ -236,7 +236,7 @@ enforced *before* the engine is touched.
   agent bound to them wrote or changed: another person has to. Declining and reopening still work.
   See [Separate reviewer](docs/security-overview.md#separate-reviewer) for the limits.
 - `"memory": { "approvers": { "security": ["maria"] } }` (empty by default) lets only the named users and engine
-  admins approve, decline or reopen memories in that folder. It covers review actions only, not direct file writes.
+  admins approve, decline, reopen or defer memories in that folder. It covers review actions only, not direct file writes.
   See [Folder approvers](docs/security-overview.md#folder-approvers).
 - `extract_memories` is **opt-in**: given a finished conversation transcript, a configured local
   model (`"memory": { "extractionProvider": "ollama", "extractionModel": … }`, endpoint defaulting to
@@ -459,7 +459,7 @@ versioned single source of truth for every client — currently **0.48.0**):
   [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md)): `me` · `users` · `users/{id}` ·
   `users/{id}/key` · `agents` · `agents/{id}` · `stats` (engine admin only) ·
   `audit` (agent audit trail, engine admin only) · `lint` (vault health report, engine admin only)
-- **Memory:** `memory/review` (GET queue / POST approve, decline, reopen) ·
+- **Memory:** `memory/review` (GET queue / POST approve, decline, reopen, defer until a date) ·
   `memory/review/decided` (approved and declined memories) · `memory/rulebook` ·
   `memory/clusters` ·
   `memory/capture` · `memory/sessions` · `memory/sessions/mark-distilled` · `memory/proposals` ·

@@ -1258,6 +1258,7 @@ class AppApiServer(
                         approvers = approvers,
                         canReview = approvers?.let { _ -> p.canWrite(vc.id) && reviewApprovers.mayReview(it.path, p.userId, p.admin) },
                         reviewCauses = it.reviewCauses.ifEmpty { null },
+                        deferredUntil = it.deferredUntil,
                     )
                 }))
             }
@@ -1279,13 +1280,20 @@ class AppApiServer(
                 val vc = vault() ?: return@post call.notFound("vault")
                 val req = call.receive<MemoryReviewActionDto>()
                 val action = MemoryReview.Action.of(req.action)
-                    ?: return@post call.badRequest("action must be approve, decline or reopen")
+                    ?: return@post call.badRequest("action must be approve, decline, reopen or defer")
                 if ((MemoryReview.normalizeReason(req.reason)?.length ?: 0) > MemoryReview.REASON_MAX_CHARS) {
                     return@post call.badRequest("reason must be at most ${MemoryReview.REASON_MAX_CHARS} characters")
                 }
+                val defer = action == MemoryReview.Action.DEFER
+                val until = if (defer) MemoryReview.parseDeferUntil(req.until) else null
+                if (defer && until == null) {
+                    return@post call.badRequest("defer needs until, a date YYYY-MM-DD after today (UTC) and at most ${MemoryReview.MAX_DEFER_DAYS} days ahead")
+                }
+                if (defer && !req.reason.isNullOrBlank()) return@post call.badRequest("defer takes no reason")
+                if (!defer && req.until != null) return@post call.badRequest("until is only for defer")
                 val p = principal()
                 val author = p.author
-                val outcome = MemoryReview.apply(vc.engine, req.path, action, req.expectedRevision, author, req.reason, config.memorySeparateReviewer) {
+                val outcome = MemoryReview.apply(vc.engine, req.path, action, req.expectedRevision, author, req.reason, config.memorySeparateReviewer, until) {
                     reviewApprovers.mayReview(it, p.userId, p.admin)
                 }
                 when (val r = outcome) {
@@ -1294,7 +1302,7 @@ class AppApiServer(
                         HttpStatusCode.Forbidden,
                         ErrorDto(
                             "not_approver",
-                            "Only ${reviewApprovers.approversOf(r.path).orEmpty().joinToString(", ")} or an engine admin can approve, decline or reopen ${r.path}.",
+                            "Only ${reviewApprovers.approversOf(r.path).orEmpty().joinToString(", ")} or an engine admin can approve, decline, reopen or defer ${r.path}.",
                         ),
                     )
                     is MemoryReview.ReviewOutcome.OwnAgentProposal -> call.respond(
@@ -1305,6 +1313,10 @@ class AppApiServer(
                     is MemoryReview.ReviewOutcome.Superseded -> call.respond(
                         HttpStatusCode.Conflict,
                         ErrorDto("superseded", "${r.path} is superseded by ${r.supersededBy}; review that memory instead"),
+                    )
+                    is MemoryReview.ReviewOutcome.NotWaiting -> call.respond(
+                        HttpStatusCode.Conflict,
+                        ErrorDto("not_waiting", "${r.path} is not waiting for review, so it cannot be set aside."),
                     )
                     is MemoryReview.ReviewOutcome.Written -> when (val o = r.outcome) {
                         is WriteOutcome.Success -> {

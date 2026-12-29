@@ -281,6 +281,10 @@ button {
 .review-bulk[hidden] { display: none; }
 .review-bulk label { display: inline-flex; align-items: center; gap: 6px; }
 .review-bulk button { margin: 0; padding: 4px 12px; font-size: 12px; }
+.review-bulk input[type="date"] {
+  padding: 3px 8px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--line);
+  color: var(--ink); font-family: var(--ui); font-size: 12px;
+}
 .review-pick { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .review { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
 .review .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
@@ -469,6 +473,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   .trash-actions { gap: 8px; flex-wrap: wrap; }
   .review-bulk button { min-height: 44px; padding: 10px 16px; font-size: 14px; }
   .review-bulk label { min-height: 44px; }
+  .review-bulk input[type="date"] { min-height: 44px; font-size: 16px; }
   .review-pick { min-height: 44px; min-width: 44px; justify-content: center; }
   .review-reason { min-height: 44px; font-size: 16px; }
   .review-bulk { gap: 8px; }

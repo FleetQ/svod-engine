@@ -25,6 +25,11 @@ with that row's Approve or Decline and stored in the note as `review_reason` (Ap
 Ticked rows (or **Select all shown**, which skips needs-review and contradicting ones) can be approved
 or declined together after one confirmation; each is still its own request and commit. A memory with an
 unsaved correction cannot be approved, alone or in a batch, until the correction is saved or cancelled.
+**Later** (or **Later selected**) sets waiting memories aside until the **Later until** date, a week ahead unless
+changed: action `defer` with `until`. The row keeps its status, stays listed and counted, and moves to the end of
+the queue with its return date until that day (UTC). **Select all shown** skips such rows. Agents with write access
+can write the `deferred_until` and `deferred_by` keys themselves; those rows stay listed and counted too. A defer is
+a commit, so it restarts the wait shown by `waitDays`, `review-digest` and the `lint` `pending-review` finding.
 A link ending in `#review=<path>` opens that memory's row and decides nothing; the engine returns it as
 `reviewUrl` from `remember` and `extract_memories` when the memory waits for review. The field is absent when
 no viewer is served, the engine binds a wildcard address, `publicMcpUrl` is set, or the memory is not in the
