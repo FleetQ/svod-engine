@@ -3,12 +3,54 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased
+## Unreleased (App API contract 0.48.0, additive)
+
+### Added
+
+- `svod-engine lint` and `GET /api/v1/lint` report `expiring-soon`: an active, non-private policy, preference or
+  procedure note whose `expires_at` is within the next 14 days. It is a warning, so a run with only warnings still
+  exits 0. The summary has a new `expiringSoon` count, and `GET /api/v1/lint` can now return level `warn`.
 
 ### Fixed
 
 - The example Obsidian review plugin shows loading and busy states, does not send a decision twice on a double click,
   and reports an unreachable engine. The App API contract is unchanged.
+
+## v1.42.0 — 2026-12-29 (App API contract 0.48.0, additive)
+
+Libraries with known vulnerabilities are updated, the review queue says why each memory waits, and every import command can
+show what it would do before it does it.
+
+### Changed
+
+- `svod-engine import`, `import-basic-memory` and `import-notion` now refuse unknown options and extra arguments with
+  exit code 2, as the other import commands do. Before, a mistyped flag became the `into` folder and started a real
+  import.
+
+### Security
+
+- Libraries with known vulnerabilities are updated: Netty 4.2.12 to 4.2.22 (the MCP server and the app API with TLS run on it), DJL 0.30.0 to
+  0.31.1, JGit 6.7.0 to 6.10.1, logback 1.5.6 to 1.5.38. An OSV scan of the runtime libraries now finds nothing.
+- `SECURITY.md` named a mail address that does not exist. Report through GitHub's private vulnerability reporting or
+  svod@fleetq.net.
+
+### Added
+
+- `svod-engine review <config.json> list|show|approve|decline` clears the Memory review queue from a terminal through
+  the running engine's App API; approve and decline need the revision `show` printed. The App API contract is unchanged.
+- The web viewer's Sync conflicts pane marks the lines each side changed from base: added lines in ours and theirs, and
+  removed lines in base, labelled with the side that removed them. Keep ours and Take theirs ask for confirmation
+  before they discard a merge you typed.
+- All seven import commands take `--dry-run`. It prints what would be imported, what is unchanged, what would be
+  skipped and why, and which notes secret scanning would block. It takes no vault lock and writes nothing to the vault,
+  so it works with the engine running. The App API contract does not change for it.
+- The memory review queue says why each item waits. When the engine holds a note it records the cause in its
+  `review_cause` frontmatter line: fixed codes plus rule names, never matched text. `GET /api/v1/memory/review` returns
+  it as optional `reviewCauses` (contract 0.48.0) and the web viewer shows it in plain words. Approve and decline remove
+  it. Notes that already wait get no cause. The `--review` imports record `import`, so re-running a `--review` import
+  made by an older engine reports those notes as skipped instead of unchanged.
+- The web viewer lists an open note's relations, the notes that name it, its links and its backlinks under the text, and
+  a click opens the linked note. The App API contract is unchanged by this.
 
 ## v1.41.0 — 2026-12-28 (App API contract 0.47.0, additive)
 

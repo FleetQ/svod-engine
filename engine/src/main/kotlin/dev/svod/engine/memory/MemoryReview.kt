@@ -91,6 +91,8 @@ object MemoryReview {
         val author: String? = null,
         val changedAt: String? = null,
         val waitDays: Long? = null,
+        /** Why the engine held the note ([ReviewCauses]); empty when nothing is recorded. */
+        val reviewCauses: List<String> = emptyList(),
     )
 
     /** A memory a person approved or declined; only the latest decision is in the frontmatter. */
@@ -271,7 +273,7 @@ object MemoryReview {
         }
 
         val set = linkedMapOf("status" to action.status, "reviewed_at" to java.time.Instant.now().toString(), "reviewed_by" to author.name).apply { normalizeReason(reason)?.let { put("review_reason", it) } }
-        val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
+        val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") + ReviewCauses.KEY else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
         // The body is never touched: a review changes the memory's state, never what it says.
         val text = patchFrontmatter(current.text, set, remove)
             ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(current.text)).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
@@ -410,6 +412,7 @@ object MemoryReview {
             supersedes = relatedOf(doc, "supersedes", resolver::resolvePath),
             needsReview = doc.needsReview,
             revision = revision,
+            reviewCauses = ReviewCauses.parse(doc.frontmatter[ReviewCauses.KEY]),
         )
     }
 

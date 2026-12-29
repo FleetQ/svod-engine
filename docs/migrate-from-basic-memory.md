@@ -79,6 +79,8 @@ serving. Then run:
 svod-engine import-basic-memory <config.json> <basic-memory-dir> [into]
 ```
 
+- To preview first, run `svod-engine import-basic-memory <config.json> <basic-memory-dir> [into] --dry-run`.
+  It writes nothing, works with the engine running and lists what would be imported and skipped.
 - `<config.json>` is your Svod config and `<basic-memory-dir>` is the Basic Memory project folder.
 - `into` is optional: the folder inside your vault the notes land in, for example `basic-memory`.
   Leave it out to import into the root of the vault.

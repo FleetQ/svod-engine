@@ -1,6 +1,7 @@
 package dev.svod.engine
 
 import dev.svod.engine.core.AgentUndo
+import dev.svod.engine.core.BatchWriter
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.UndoAction
 import dev.svod.engine.core.UndoKind
@@ -30,6 +31,7 @@ import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.migrate.BasicMemoryImport
 import dev.svod.engine.migrate.ChatMemoryImport
 import dev.svod.engine.migrate.ClaudeMemoryImport
+import dev.svod.engine.migrate.ImportPreview
 import dev.svod.engine.migrate.JsonlImport
 import dev.svod.engine.migrate.Mem0Import
 import dev.svod.engine.migrate.NotionImport
@@ -75,6 +77,8 @@ import kotlin.system.exitProcess
  * ChatGPT or Claude.ai memories (a text list or simple JSON file), one note per memory (see [ChatMemoryImport]).
  * `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]` imports a JSON Lines file, one note per
  * line, under `into` (default `jsonl`) (see [JsonlImport]).
+ * Every import command also takes `--dry-run`: it prints what would be imported, unchanged, skipped and blocked by
+ * secret scanning, takes no vault lock and writes nothing, so it works with the engine running (see [ImportPreview]).
  *
  * First run: `svod-engine init [dir] [--embedder none|onnx-local] [--demo]` writes a new `dir/config.json`
  * (default `~/svod`, one WRITE agent with a random token; never overwrites) and prints the MCP
@@ -104,12 +108,12 @@ import kotlin.system.exitProcess
  * engine stopped (see [RulesExport]).
  *
  * Vault lint: `svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]` reports
- * expired notes, dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes
+ * expired notes, active rule notes expiring within 14 days (a warning), dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes
  * awaiting review for more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the
  * default vault (or the one `--vault` names), and with `--code-root` active notes naming a repo-relative file missing under DIR, or changed there
  * after the note (a warning), without writing anything, and with `--orphans` notes nothing links to (warnings only),
  * and with `--require-approved` active notes under FOLDER that no person's approval covers;
- * exits 1 when anything but a warning (orphan, changed code ref) is found, with the engine stopped (see [VaultLint]).
+ * exits 1 when anything but a warning (orphan, changed code ref, expiring soon) is found, with the engine stopped (see [VaultLint]).
  *
  * Agent report: `svod-engine agent-report <config.json> [--since <ISO date|instant>] [--vault <id>] [--json]` prints, per agent, its
  * commits, notes created, changed, deleted, moved and restored, notes it last changed that await review and its audit-log
@@ -133,6 +137,11 @@ import kotlin.system.exitProcess
  * default vault (or the one `--vault` names). `--since` filters decisions; waiting is always the whole queue. It reads the
  * last committed state and takes no vault lock, so it works with the engine running; nothing is written and no note text
  * or review reason is printed (see [ReviewStats]).
+ *
+ * Review from a terminal: `svod-engine review <config.json> list|show|approve|decline` calls the running engine's App
+ * API (`--url`, else the address in the config) with the personal key from `$SVOD_API_KEY`, if set. approve and decline
+ * need the `--revision` that show printed, so a note changed since then is refused. It takes no vault lock and does not
+ * open the vault (see [reviewReport]).
  *
  * Evidence pack: `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]` writes a new dated
  * folder with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, a manifest.json and SHA256SUMS, with the
@@ -217,6 +226,7 @@ fun main(args: Array<String>) {
         is Command.Agents -> return runAgents(cmd.args)
         is Command.ReviewDigest -> return runReviewDigest(cmd.args)
         is Command.ReviewStats -> return runReviewStats(cmd.args)
+        is Command.Review -> return runReview(cmd.args)
         is Command.EvidencePack -> return runEvidencePack(cmd.args)
         is Command.RestoreCheck -> return runRestoreCheck(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
@@ -278,6 +288,7 @@ internal sealed interface Command {
     data class Agents(val args: List<String>) : Command
     data class ReviewDigest(val args: List<String>) : Command
     data class ReviewStats(val args: List<String>) : Command
+    data class Review(val args: List<String>) : Command
     data class EvidencePack(val args: List<String>) : Command
     data class RestoreCheck(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
@@ -314,6 +325,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "agents" -> Command.Agents(args.drop(1))
         first == "review-digest" -> Command.ReviewDigest(args.drop(1))
         first == "review-stats" -> Command.ReviewStats(args.drop(1))
+        first == "review" -> Command.Review(args.drop(1))
         first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
         first == "restore-check" -> Command.RestoreCheck(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
@@ -466,25 +478,29 @@ internal fun usageText(): String = """
     |  svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]
     |      per proposing agent: memories approved, declined and waiting, and the declined paths; --since filters decisions, waiting is the whole queue; no note text or review reasons; never writes; read-only, works with the engine running
     |      --vault <id> reports on that configured vault; without it, the default vault
+    |  svod-engine review <config.json> list|show <path>|approve <path>|decline <path> [--revision REV] [--reason TEXT] [--vault ID] [--url URL]
+    |      review queued memories from a terminal, with the engine running; approve and decline need the --revision that show prints
+    |      a shared engine needs your personal key in SVOD_API_KEY; --url replaces the App API address from the config, which is then not read
     |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
     |      write a new dated folder in dir with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine restore-check <config.json> [--vault <id>] [--json]
     |      fetch each vault's backup ref into a temp folder, open and lint it there and compare it with the live vault; read-only, deletes the temp folder; exits 1 when a backup cannot be restored
     |  svod-engine stdio [--url <mcp-url>]
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
-    |  svod-engine import <config.json> <obsidian-dir> [into]
+    |  svod-engine import <config.json> <obsidian-dir> [into] [--dry-run]
     |      import an Obsidian vault into the configured vault, then exit (engine stopped)
-    |  svod-engine import-basic-memory <config.json> <basic-memory-dir> [into]
+    |      every import command takes --dry-run: it prints what would be imported and writes nothing, and works with the engine running
+    |  svod-engine import-basic-memory <config.json> <basic-memory-dir> [into] [--dry-run]
     |      import a Basic Memory project (relations to titles/permalinks resolved), then exit (engine stopped)
-    |  svod-engine import-notion <config.json> <notion-export-dir> [into]
+    |  svod-engine import-notion <config.json> <notion-export-dir> [into] [--dry-run]
     |      import an unzipped Notion Markdown & CSV export (default into: notion; CSVs skipped), then exit (engine stopped)
-    |  svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]
+    |  svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review] [--dry-run]
     |      import a Claude Code memory folder (type → tag, [[name]] links resolved, MEMORY.md skipped); --review marks notes status provisional for the review queue, then exit (engine stopped)
-    |  svod-engine import-mem0 <config.json> <export.json> [into] [--review]
+    |  svod-engine import-mem0 <config.json> <export.json> [into] [--review] [--dry-run]
     |      import a Mem0 JSON export, one note per memory (default into: mem0); --review marks them type fact, status provisional for the review queue, then exit (engine stopped)
-    |  svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]
+    |  svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review] [--dry-run]
     |      import saved ChatGPT or Claude.ai memories (text list or simple JSON), one note per memory (default into: chatgpt-memory or claude-ai-memory); --review marks them type fact, status provisional, then exit (engine stopped)
-    |  svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]
+    |  svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review] [--dry-run]
     |      import a JSON Lines file, one note per line (text, optional id/title/tags/created/type; default into: jsonl); --review marks them provisional for the review queue, then exit (engine stopped)
     |  svod-engine clone <remote> <dest-dir> <vaultId> [local-branch] [--branch <sync-branch>]
     |      clone an existing synced vault onto this machine, then exit
@@ -882,6 +898,7 @@ internal fun lintReport(
     val secrets = count(VaultLint.Kind.SECRET)
     val orphanCount = count(VaultLint.Kind.ORPHAN)
     val unapproved = count(VaultLint.Kind.UNAPPROVED)
+    val expiringSoon = count(VaultLint.Kind.EXPIRING_SOON)
     val code = if (findings.any { VaultLint.level(it.kind) == "fail" }) 1 else 0
     if (json) {
         val obj = buildJsonObject {
@@ -890,6 +907,7 @@ internal fun lintReport(
             putJsonObject("summary") {
                 put("total", findings.size)
                 put("expired", expired)
+                put("expiringSoon", expiringSoon)
                 put("contradictions", contradictions)
                 put("stale", stale)
                 put("pendingReview", pendingReview)
@@ -927,6 +945,7 @@ internal fun lintReport(
     lines += "lint: ${findings.size} findings ($expired expired, $contradictions contradictions, " +
         "$stale stale, $pendingReview pending review, $brokenLinks broken links, $duplicates duplicates, " +
         "$secrets secrets" +
+        (if (expiringSoon > 0) ", $expiringSoon expiring soon" else "") +
         (if (codeRoot != null) ", $missingCodeRefs missing code refs" else "") +
         (if (codeHistory != null) ", $changedCodeRefs changed code refs" else "") +
         (if (orphans) ", $orphanCount orphans" else "") +
@@ -1434,6 +1453,24 @@ private fun runReviewDigest(rawArgs: List<String>) {
     exitProcess(code)
 }
 
+/** `svod-engine review <config.json> list|show|approve|decline`: the running engine's review queue, see [reviewReport]. */
+private fun runReview(args: List<String>) {
+    // UTF-8 whatever the locale says, so a C locale does not turn letters into `?`.
+    val out = java.io.PrintStream(System.out, true, Charsets.UTF_8)
+    val err = java.io.PrintStream(System.err, true, Charsets.UTF_8)
+    // As in runAgents: logback's console appender writes to System.out, which would put log lines into the report.
+    System.setOut(System.err)
+    val (lines, code) = try {
+        reviewReport(args, System.getenv("SVOD_API_KEY"))
+    } catch (e: Exception) {
+        // An uncaught exception would exit the JVM with 1, the code that means "refused".
+        err.println("svod-engine review: failed: ${e.javaClass.simpleName}")
+        exitProcess(2)
+    }
+    lines.forEach((if (code == 0) out else err)::println)
+    exitProcess(code)
+}
+
 /** `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]`: read-only, engine stopped. */
 private fun runEvidencePack(argv: List<String>) {
     val usage = "usage: svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]"
@@ -1767,27 +1804,63 @@ internal fun auditRotateReport(config: SvodConfig, clock: () -> Long = System::c
     return lines to (if (refused > 0) 1 else if (failed > 0) 2 else 0)
 }
 
-private fun runImport(args: List<String>) {
-    require(args.size >= 2) { "usage: svod-engine import <config.json> <obsidian-dir> [into]" }
-    runImportWith(args) { source, engine, into -> ObsidianImport.import(source, engine, into = into) }
+private fun runImport(argv: List<String>) = runFolderImport("import", "<obsidian-dir>", argv) { source, engine, into ->
+    ObsidianImport.import(source, engine, into = into)
 }
 
-private fun runImportBasicMemory(args: List<String>) {
-    require(args.size >= 2) { "usage: svod-engine import-basic-memory <config.json> <basic-memory-dir> [into]" }
-    runImportWith(args) { source, engine, into -> BasicMemoryImport.import(source, engine, into = into) }
-}
+private fun runImportBasicMemory(argv: List<String>) =
+    runFolderImport("import-basic-memory", "<basic-memory-dir>", argv) { source, engine, into ->
+        BasicMemoryImport.import(source, engine, into = into)
+    }
 
-private fun runImportNotion(args: List<String>) {
-    require(args.size >= 2) { "usage: svod-engine import-notion <config.json> <notion-export-dir> [into]" }
-    runImportWith(args) { source, engine, into -> NotionImport.import(source, engine, into = into.ifEmpty { "notion" }) }
+private fun runImportNotion(argv: List<String>) = runFolderImport(
+    "import-notion",
+    "<notion-export-dir>",
+    argv,
+    skipLabel = "symlink, unreadable or database CSV",
+) { source, engine, into -> NotionImport.import(source, engine, into = into.ifEmpty { "notion" }) }
+
+private fun runFolderImport(
+    command: String,
+    dirName: String,
+    argv: List<String>,
+    skipLabel: String = "symlink or unreadable",
+    run: suspend (Path, BatchWriter, String) -> ObsidianImport.Result,
+) {
+    val dryRun = "--dry-run" in argv
+    val args = parseFolderImportArgs(argv.filter { it != "--dry-run" })
+    if (args == null) {
+        System.err.println("usage: svod-engine $command <config.json> $dirName [into] [--dry-run]")
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        importFolderReport(config, Paths.get(args[1]), args.getOrNull(2) ?: "", dryRun, skipLabel, run)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine $command: ${e.message} — stop the engine first")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine $command: ${e.message}")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
 }
 
 /**
  * Imports the Claude Code memory folder [source] into the config's default vault under [into] (default `claude-memory`)
- * and returns the report lines and exit code 0. With [review] the notes are `status: provisional`. Engine stopped.
+ * and returns the report lines and exit code 0. With [review] the notes are `status: provisional`. Engine stopped,
+ * unless [dryRun], which only reports.
  */
-internal fun importClaudeMemoryReport(config: SvodConfig, source: Path, into: String, review: Boolean): Pair<List<String>, Int> {
+internal fun importClaudeMemoryReport(config: SvodConfig, source: Path, into: String, review: Boolean, dryRun: Boolean = false): Pair<List<String>, Int> {
     require(Files.isDirectory(source)) { "source is not a directory: $source" }
+    if (dryRun) {
+        val preview = ImportPreview(config.vault(), config.secretScanning)
+        val r = runBlocking {
+            ClaudeMemoryImport.import(source, preview, into = into.ifEmpty { "claude-memory" }, review = review)
+        }
+        return dryRunReport(r, preview, config.vault(), review, skipLabel = "symlink or unreadable") to 0
+    }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     return SvodEngine.open(config.vault(), scope, SecretScanner(config.secretScanning)).use { engine ->
         val r = runBlocking {
@@ -1817,17 +1890,25 @@ internal fun parseClaudeMemoryArgs(argv: List<String>): Pair<Boolean, List<Strin
     return ("--review" in argv) to args
 }
 
-/** `svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]`: engine stopped. */
+/**
+ * The 2 to 3 positional arguments of `import`, `import-basic-memory` and `import-notion` (after `--dry-run` is taken
+ * out), or null for a usage error. Same dash rule as [parseClaudeMemoryArgs]; there is no `--review` here.
+ */
+internal fun parseFolderImportArgs(argv: List<String>): List<String>? =
+    if ("--review" in argv) null else parseClaudeMemoryArgs(argv)?.second
+
+/** `svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review] [--dry-run]`: engine stopped unless a dry run. */
 private fun runImportClaudeMemory(argv: List<String>) {
-    val parsed = parseClaudeMemoryArgs(argv)
+    val dryRun = "--dry-run" in argv
+    val parsed = parseClaudeMemoryArgs(argv.filter { it != "--dry-run" })
     if (parsed == null) {
-        System.err.println("usage: svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review]")
+        System.err.println("usage: svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review] [--dry-run]")
         exitProcess(2)
     }
     val (review, args) = parsed
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        importClaudeMemoryReport(config, Paths.get(args[1]), args.getOrNull(2) ?: "", review)
+        importClaudeMemoryReport(config, Paths.get(args[1]), args.getOrNull(2) ?: "", review, dryRun)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine import-claude-memory: ${e.message} — stop the engine first")
         exitProcess(2)
@@ -1842,14 +1923,19 @@ private fun runImportClaudeMemory(argv: List<String>) {
 /**
  * Imports the Mem0 export file [export] into the config's default vault under [into] (default `mem0`) and returns the
  * report lines and exit code 0. With [review] the notes are `type: fact`, `status: provisional` (the review queue).
- * Run with the engine stopped.
+ * Run with the engine stopped, unless [dryRun], which only reports.
  */
-internal fun importMem0Report(config: SvodConfig, export: Path, into: String, review: Boolean): Pair<List<String>, Int> {
+internal fun importMem0Report(config: SvodConfig, export: Path, into: String, review: Boolean, dryRun: Boolean = false): Pair<List<String>, Int> {
     val vault = config.vault()
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path.
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     require(Files.isRegularFile(export)) { "export is not a file: $export" }
+    if (dryRun) {
+        val preview = ImportPreview(vault, config.secretScanning)
+        val r = runBlocking { Mem0Import.import(export, preview, into = into.ifEmpty { "mem0" }, review = review) }
+        return dryRunReport(r, preview, vault, review) to 0
+    }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     return SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         val r = runBlocking { Mem0Import.import(export, engine, into = into.ifEmpty { "mem0" }, review = review) }
@@ -1863,18 +1949,19 @@ internal fun importMem0Report(config: SvodConfig, export: Path, into: String, re
     }
 }
 
-/** `svod-engine import-mem0 <config.json> <export.json> [into] [--review]`: engine stopped. */
+/** `svod-engine import-mem0 <config.json> <export.json> [into] [--review] [--dry-run]`: engine stopped unless a dry run. */
 private fun runImportMem0(argv: List<String>) {
-    val usage = "usage: svod-engine import-mem0 <config.json> <export.json> [into] [--review]"
+    val usage = "usage: svod-engine import-mem0 <config.json> <export.json> [into] [--review] [--dry-run]"
+    val dryRun = "--dry-run" in argv
     val review = "--review" in argv
-    val args = argv.filter { it != "--review" }
+    val args = argv.filter { it != "--review" && it != "--dry-run" }
     if (args.size !in 2..3 || args.any { it.startsWith("-") }) {
         System.err.println(usage)
         exitProcess(2)
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        importMem0Report(config, Paths.get(args[1]), args.getOrNull(2) ?: "", review)
+        importMem0Report(config, Paths.get(args[1]), args.getOrNull(2) ?: "", review, dryRun)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine import-mem0: ${e.message} — stop the engine first (or use POST /api/v1/import while it runs)")
         exitProcess(2)
@@ -1889,7 +1976,7 @@ private fun runImportMem0(argv: List<String>) {
 /**
  * Imports the saved-memory file [export] from ChatGPT or Claude.ai into the config's default vault under [into]
  * (default `chatgpt-memory` or `claude-ai-memory`) and returns the report lines and exit code 0. With [review] the
- * notes are `type: fact`, `status: provisional`. Run with the engine stopped.
+ * notes are `type: fact`, `status: provisional`. Run with the engine stopped, unless [dryRun], which only reports.
  */
 internal fun importChatMemoryReport(
     config: SvodConfig,
@@ -1897,11 +1984,19 @@ internal fun importChatMemoryReport(
     source: ChatMemoryImport.Source,
     into: String,
     review: Boolean,
+    dryRun: Boolean = false,
 ): Pair<List<String>, Int> {
     val vault = config.vault()
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     require(Files.isRegularFile(export)) { "export is not a file: $export" }
+    if (dryRun) {
+        val preview = ImportPreview(vault, config.secretScanning)
+        val r = runBlocking {
+            ChatMemoryImport.import(export, preview, source, into = into.ifEmpty { source.defaultInto }, review = review)
+        }
+        return dryRunReport(r, preview, vault, review) to 0
+    }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     return SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         val r = runBlocking {
@@ -1917,11 +2012,12 @@ internal fun importChatMemoryReport(
     }
 }
 
-/** `svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]`: engine stopped. */
+/** `svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review] [--dry-run]`: engine stopped unless a dry run. */
 private fun runImportChatMemory(argv: List<String>) {
-    val usage = "usage: svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review]"
+    val usage = "usage: svod-engine import-chat-memory <config.json> <export> --from chatgpt|claude [into] [--review] [--dry-run]"
+    val dryRun = "--dry-run" in argv
     val review = "--review" in argv
-    val rest = argv.filter { it != "--review" }
+    val rest = argv.filter { it != "--review" && it != "--dry-run" }
     val fromAt = rest.indexOf("--from")
     val source = rest.getOrNull(fromAt + 1)?.takeIf { fromAt >= 0 }?.let(ChatMemoryImport.Source::parse)
     val args = if (fromAt >= 0) rest.filterIndexed { i, _ -> i != fromAt && i != fromAt + 1 } else rest
@@ -1931,7 +2027,7 @@ private fun runImportChatMemory(argv: List<String>) {
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        importChatMemoryReport(config, Paths.get(args[1]), source, args.getOrNull(2) ?: "", review)
+        importChatMemoryReport(config, Paths.get(args[1]), source, args.getOrNull(2) ?: "", review, dryRun)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine import-chat-memory: ${e.message} — stop the engine first")
         exitProcess(2)
@@ -1945,13 +2041,19 @@ private fun runImportChatMemory(argv: List<String>) {
 
 /**
  * Imports the JSON Lines file [export] into the config's default vault under [into] (default `jsonl`) and returns the
- * report lines and exit code 0. With [review] the notes are `type`d and `status: provisional`. Engine stopped.
+ * report lines and exit code 0. With [review] the notes are `type`d and `status: provisional`. Engine stopped, unless
+ * [dryRun], which only reports.
  */
-internal fun importJsonlReport(config: SvodConfig, export: Path, into: String, review: Boolean): Pair<List<String>, Int> {
+internal fun importJsonlReport(config: SvodConfig, export: Path, into: String, review: Boolean, dryRun: Boolean = false): Pair<List<String>, Int> {
     val vault = config.vault()
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     require(Files.isRegularFile(export)) { "export is not a file: $export" }
+    if (dryRun) {
+        val preview = ImportPreview(vault, config.secretScanning)
+        val r = runBlocking { JsonlImport.import(export, preview, into = into.ifEmpty { "jsonl" }, review = review) }
+        return dryRunReport(r, preview, vault, review) to 0
+    }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     return SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
         val r = runBlocking { JsonlImport.import(export, engine, into = into.ifEmpty { "jsonl" }, review = review) }
@@ -1965,18 +2067,19 @@ internal fun importJsonlReport(config: SvodConfig, export: Path, into: String, r
     }
 }
 
-/** `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]`: engine stopped. */
+/** `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review] [--dry-run]`: engine stopped unless a dry run. */
 private fun runImportJsonl(argv: List<String>) {
-    val usage = "usage: svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]"
+    val usage = "usage: svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review] [--dry-run]"
+    val dryRun = "--dry-run" in argv
     val review = "--review" in argv
-    val args = argv.filter { it != "--review" }
+    val args = argv.filter { it != "--review" && it != "--dry-run" }
     if (args.size !in 2..3 || args.any { it.startsWith("-") }) {
         System.err.println(usage)
         exitProcess(2)
     }
     val (lines, code) = try {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        importJsonlReport(config, Paths.get(args[1]), args.getOrNull(2) ?: "", review)
+        importJsonlReport(config, Paths.get(args[1]), args.getOrNull(2) ?: "", review, dryRun)
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine import-jsonl: ${e.message} — stop the engine first")
         exitProcess(2)
@@ -1988,16 +2091,83 @@ private fun runImportJsonl(argv: List<String>) {
     exitProcess(code)
 }
 
-private fun runImportWith(args: List<String>, run: suspend (Path, SvodEngine, String) -> ObsidianImport.Result) {
-    val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-    val source = Paths.get(args[1])
+/**
+ * The folder imports (`import`, `import-basic-memory`, `import-notion`): [run] imports [source] under [into] into the
+ * config's default vault, and the report lines and exit code 0 are returned. With [dryRun] it runs against
+ * [ImportPreview]; [skipLabel] names what the walk itself can skip. The real import needs the engine stopped.
+ */
+internal fun importFolderReport(
+    config: SvodConfig,
+    source: Path,
+    into: String,
+    dryRun: Boolean,
+    skipLabel: String = "symlink or unreadable",
+    run: suspend (Path, BatchWriter, String) -> ObsidianImport.Result,
+): Pair<List<String>, Int> {
     // Same guard as POST /api/v1/import: a mistyped path must fail loudly, not report "1 skipped".
-    require(Files.isDirectory(source)) { "source is not a directory: ${args[1]}" }
-    val into = args.getOrNull(2) ?: ""
+    require(Files.isDirectory(source)) { "source is not a directory: $source" }
+    if (dryRun) {
+        val preview = ImportPreview(config.vault(), config.secretScanning)
+        val r = runBlocking { run(source, preview, into) }
+        return dryRunReport(r, preview, config.vault(), review = false, skipLabel = skipLabel) to 0
+    }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    SvodEngine.open(config.vault(), scope, SecretScanner(config.secretScanning)).use { engine ->
+    return SvodEngine.open(config.vault(), scope, SecretScanner(config.secretScanning)).use { engine ->
         val r = runBlocking { run(source, engine, into) }
-        println("import: ${r.imported.size} imported, ${r.unchanged.size} unchanged, ${r.skipped.size} skipped")
-        if (r.skipped.isNotEmpty()) println("  skipped (present-but-differs / blocked): ${r.skipped.joinToString(", ")}")
+        val lines = ArrayList<String>()
+        lines += "import: ${r.imported.size} imported, ${r.unchanged.size} unchanged, ${r.skipped.size} skipped"
+        if (r.skipped.isNotEmpty()) lines += "  skipped (present-but-differs / blocked): ${r.skipped.joinToString(", ")}"
+        lines to 0
     }
 }
+
+/** How many would-import paths a dry run lists. */
+private const val DRY_RUN_LIST = 20
+
+/**
+ * The report of a dry run. Skips that [preview] does not explain come from the importer itself: entry and line skips
+ * carry their reason, and the folder walk's paths get [skipLabel].
+ */
+private fun dryRunReport(
+    r: ObsidianImport.Result,
+    preview: ImportPreview,
+    vault: Path,
+    review: Boolean,
+    skipLabel: String? = null,
+): List<String> = buildList {
+    fun hits(found: Map<String, List<SecretScanner.Finding>>) = found.map { (path, list) ->
+        "    $path: ${list.joinToString(", ") { "${it.rule} (line ${it.line})" }}"
+    }
+    val lineNote = "line numbers refer to the note as it would be written"
+    add("dry run: ${r.imported.size} would be imported, ${r.unchanged.size} unchanged, ${r.skipped.size} skipped (nothing was written)")
+    if (!Files.exists(vault)) {
+        add("  the vault folder $vault does not exist; the import would create it")
+    } else if (!Files.exists(vault.resolve(".git"))) {
+        add("  the folder $vault is not a vault yet (no .git); the import would make it one and commit the files already in it")
+    }
+    if (r.imported.isNotEmpty()) {
+        add("  would import:")
+        r.imported.take(DRY_RUN_LIST).forEach { add("    $it") }
+        if (r.imported.size > DRY_RUN_LIST) add("    and ${r.imported.size - DRY_RUN_LIST} more")
+    }
+    if (preview.blocked.isNotEmpty()) {
+        add("  blocked by secret scanning ($lineNote):")
+        addAll(hits(preview.blocked))
+    }
+    if (preview.differs.isNotEmpty()) {
+        add("  already in the vault with different content:")
+        preview.differs.forEach { add("    $it") }
+    }
+    val other = r.skipped.filter { it !in preview.blocked && it !in preview.differs }
+    if (other.isNotEmpty()) {
+        add("  not importable:")
+        other.forEach { add(if (skipLabel == null) "    $it" else "    $it ($skipLabel)") }
+    }
+    if (preview.secretWarnings.isNotEmpty()) {
+        add("  warning: secret scanning is off, so these notes would be imported with what looks like a secret ($lineNote):")
+        addAll(hits(preview.secretWarnings))
+    }
+    // Only Markdown notes reach the review queue.
+    val queued = r.imported.count { it.endsWith(".md") }
+    if (review && queued > 0) add("  $queued memories would await review")
+}.map(::onOneLine)

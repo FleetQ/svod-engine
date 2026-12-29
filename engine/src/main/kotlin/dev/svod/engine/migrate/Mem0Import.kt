@@ -2,7 +2,7 @@ package dev.svod.engine.migrate
 
 import dev.svod.engine.core.Author
 import dev.svod.engine.core.BatchEntry
-import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.BatchWriter
 import dev.svod.engine.memory.frontmatterFences
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -39,7 +39,7 @@ object Mem0Import {
 
     suspend fun import(
         source: Path,
-        engine: SvodEngine,
+        engine: BatchWriter,
         author: Author = Author("mem0-import", "import@svod.localhost"),
         into: String = "mem0",
         review: Boolean = false,
@@ -86,7 +86,7 @@ object Mem0Import {
         // Note texts are built per chunk, so only one chunk of them is in memory at a time.
         for (chunk in entries.chunked(CHUNK)) {
             val batch = chunk.map { BatchEntry.Text("$prefix${it.id}.md", noteText(it.id, it.memory, it.obj, review)) }
-            val r = engine.writeBatch(batch, author, "import: mem0, ${batch.size} memories")
+            val r = engine.importBatch(batch, author, "import: mem0, ${batch.size} memories")
             imported += r.written; unchanged += r.unchanged; skipped += r.skipped
         }
         return ObsidianImport.Result(imported.distinct().sorted(), unchanged.distinct().sorted(), skipped.distinct().sorted())
@@ -108,6 +108,7 @@ object Mem0Import {
         if (review) {
             fm["type"] = "fact"
             fm["status"] = "provisional"
+            fm[dev.svod.engine.memory.ReviewCauses.KEY] = dev.svod.engine.memory.ReviewCauses.IMPORT
         }
         str(obj["created_at"])?.let { fm["created"] = it }
         str(obj["updated_at"])?.let { fm["updated"] = it }

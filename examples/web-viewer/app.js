@@ -600,6 +600,9 @@
     $("noteContent").setAttribute("aria-busy", "true");
     const history = $("noteHistory");
     history.innerHTML = "";
+    $("noteLinks").textContent = "";
+    $("noteLinks").hidden = true;
+    loadNoteLinks(path, seq); // not awaited: slow or failed links must not hold back the note
     try {
       const [fr, hr] = await Promise.all([
         api(`${base}/api/v1/file?path=${p}`),
@@ -639,6 +642,80 @@
     } finally {
       if (seq === noteSeq) $("noteContent").removeAttribute("aria-busy");
     }
+  }
+
+  async function loadNoteLinks(path, seq) {
+    try {
+      const r = await api(`${base}/api/v1/file/links?path=${encodeURIComponent(path)}`);
+      if (seq !== noteSeq) return;
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      if (seq !== noteSeq) return;
+      renderNoteLinks(path, j);
+    } catch (err) {
+      if (seq !== noteSeq) return;
+      console.error("note links failed", err);
+      const box = $("noteLinks");
+      box.textContent = "Could not load linked notes. ";
+      box.append(retryButton(() => loadNoteLinks(path, seq)));
+      box.hidden = false;
+    }
+  }
+
+  // DOM calls and textContent only: link targets and field names are note text, which is untrusted.
+  function renderNoteLinks(path, j) {
+    // A link is the note it resolves to, or else its target without the #heading.
+    const keyOf = ({ target, resolved }) => resolved || target.split("#")[0];
+    const elsewhere = (link) => !link.target.startsWith("#") && keyOf(link) !== path;
+    const once = (items, idOf) => [...new Map(items.map((item) => [idOf(item), item])).values()];
+    const relations = once((j.relations || []).filter(elsewhere), (l) => JSON.stringify([l.relation, keyOf(l)]));
+    const namedBy = once((j.relatedFrom || []).filter((f) => f.path !== path), (f) => JSON.stringify([f.relation, f.path]));
+    const related = new Set(relations.map(keyOf));
+    const outlinks = once((j.outlinks || []).filter((l) => elsewhere(l) && !related.has(keyOf(l))), keyOf);
+    const namers = new Set(namedBy.map((f) => f.path));
+    const backlinks = [...new Set(j.backlinks || [])].filter((p) => p !== path && !namers.has(p));
+    const otherVaults = [...new Set(j.crossVaultBacklinks || [])];
+
+    const toTarget = (l) => (l.resolved ? { note: l.resolved } : { text: l.target, missing: true });
+    const groups = [
+      ["Relations", relations.map((l) => ({ badge: l.relation, ...toTarget(l) }))],
+      ["Named by", namedBy.map((f) => ({ badge: f.relation, note: f.path }))],
+      ["Links to", outlinks.map(toTarget)],
+      // Another vault's note is text only: opening it would need a vault switch.
+      ["Linked from", [...backlinks.map((p) => ({ note: p })), ...otherVaults.map((id) => ({ text: id }))]],
+    ];
+
+    const LIMIT = 50;
+    const el = (tag, text, className = "") => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = className;
+      return node;
+    };
+    const box = $("noteLinks");
+    box.textContent = "";
+    for (const [title, rows] of groups) {
+      if (!rows.length) continue;
+      const list = document.createElement("ul");
+      for (const row of rows.slice(0, LIMIT)) {
+        const li = document.createElement("li");
+        if (row.badge) li.append(el("span", row.badge, "badge"), " ");
+        li.append(row.note ? linkButton(row.note, () => openLinkedNote(row.note)) : row.text);
+        if (row.missing) li.append(" ", el("span", "not found in this vault", "muted"));
+        list.append(li);
+      }
+      if (rows.length > LIMIT) list.append(el("li", `and ${rows.length - LIMIT} more`, "muted"));
+      box.append(el("h3", title), list);
+    }
+    box.hidden = !box.childElementCount;
+  }
+
+  // No source row, so "Back to results" still returns to where the reader started. openNote removes
+  // the clicked button, so focus moves to the note's heading.
+  function openLinkedNote(path) {
+    document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
+    openNote(path);
+    $("noteHeading").focus({ preventScroll: true });
   }
 
   // ── memory review ─────────────────────────────────────────────────────
@@ -875,6 +952,27 @@
     restoreReviewRow(view);
   }
 
+  // The engine's `reviewCauses` codes in plain words; `code:rule` shows the rule name in brackets.
+  const REVIEW_CAUSES = {
+    "review-required": "review is required for this type",
+    "requested": "the agent asked for review",
+    "extracted": "extracted from a conversation",
+    "uncertain": "unclear how it relates to another memory",
+    "contradiction": "contradicts another memory",
+    "no-replace": "would replace a memory without permission",
+    "import": "imported for review",
+    "self-containment": "unclear out of context",
+    "personal-data": "personal data",
+    "content-rule": "content rule",
+  };
+
+  function causeText(cause) {
+    const at = cause.indexOf(":");
+    const code = at < 0 ? cause : cause.slice(0, at);
+    if (!Object.prototype.hasOwnProperty.call(REVIEW_CAUSES, code)) return cause;
+    return at < 0 ? REVIEW_CAUSES[code] : `${REVIEW_CAUSES[code]} (${cause.slice(at + 1)})`;
+  }
+
   function reviewRow(it, done) {
     const li = document.createElement("li");
     const flagged = !done && (it.needsReview || it.contradicts);
@@ -906,6 +1004,7 @@
       : `<button type="button" data-action="approve" aria-label="Approve ${esc(it.path)}">Approve</button>` +
         `<button type="button" class="ghost" data-action="decline" aria-label="Decline ${esc(it.path)}">Decline</button>` +
         `<button type="button" class="ghost" data-review-edit aria-label="Edit ${esc(it.path)}">Edit</button>`;
+    const causes = !done && Array.isArray(it.reviewCauses) ? it.reviewCauses : [];
     let toggle = "";
     if (!done) {
       const label = relatedNotes(it).length ? "Read and compare" : "Read in full";
@@ -920,6 +1019,7 @@
       `<div class="path">${esc(it.path)}</div>` +
       (it.excerpt ? `<div class="excerpt">${esc(it.excerpt)}</div>` : "") +
       (meta.length ? `<div class="muted">${meta.join(" · ")}</div>` : "") +
+      (causes.length ? `<div class="muted">Why it waits: ${causes.map((c) => esc(causeText(c))).join(" · ")}</div>` : "") +
       (it.contradicts ? `<div class="muted link">contradicts <span class="mono">${esc(it.contradicts)}</span></div>` : "") +
       (it.supersedes ? `<div class="muted link">supersedes <span class="mono">${esc(it.supersedes)}</span></div>` : "") +
       (done ? "" : `<input type="text" class="review-reason" data-review-reason maxlength="500" ` +
@@ -1959,6 +2059,7 @@
 
     const grid = document.createElement("div");
     grid.className = "merge3";
+    const pres = {};
     for (const [label, side, text] of [["base", "Base", c.base], ["ours (this machine)", "Ours", c.ours], ["theirs (incoming)", "Theirs", c.theirs]]) {
       const col = document.createElement("div");
       const h = document.createElement("div");
@@ -1975,14 +2076,21 @@
       else pre.textContent = text;
       col.append(h, pre);
       grid.append(col);
+      pres[side] = pre;
     }
+    const tooLong = markMerge(c, pres);
 
     const edit = document.createElement("textarea");
     edit.className = "merge-edit";
     edit.spellcheck = false;
     edit.setAttribute("aria-label", "Merged content for " + c.path);
-    edit.value = conflictDrafts.has(c.path) ? conflictDrafts.get(c.path).text : (c.ours ?? c.theirs ?? "");
-    edit.addEventListener("input", () => conflictDrafts.set(c.path, { ts: c.ts, text: edit.value }));
+    edit.value = c.ours ?? c.theirs ?? "";
+    const initial = edit.value; // read back: a textarea normalises line endings
+    if (conflictDrafts.has(c.path)) edit.value = conflictDrafts.get(c.path).text;
+    edit.addEventListener("input", () => {
+      if (edit.value === initial) conflictDrafts.delete(c.path);
+      else conflictDrafts.set(c.path, { ts: c.ts, text: edit.value });
+    });
 
     const actions = document.createElement("div");
     actions.className = "conflict-actions";
@@ -2005,7 +2113,37 @@
     if (conflictBusy.has(c.path)) actions.querySelectorAll("button").forEach((b) => { b.disabled = true; });
 
     detail.append(grid, edit, actions);
+    if (tooLong.length) {
+      const notice = document.createElement("div");
+      notice.className = "review-notice";
+      notice.textContent = `Too long to mark the changed lines: ${tooLong.join(", ")}`;
+      edit.before(notice);
+    }
     li.append(detail);
+  }
+
+  // Marks what each side changed from base. Returns the names of the sides too long to compare.
+  function markMerge(c, pres) {
+    const tooLong = [];
+    if (c.base == null || looksBinary(c)) return tooLong;
+    const removed = {};
+    for (const [side, text] of [["Ours", c.ours], ["Theirs", c.theirs]]) {
+      if (text == null) continue;
+      const marks = markLines(c.base, text);
+      if (!marks) { tooLong.push(side.toLowerCase()); continue; }
+      renderLines(pres[side], text, marks.added, "ins");
+      removed[side] = marks.removed;
+    }
+    if (!Object.keys(removed).length) return tooLong;
+    const union = new Set(Object.values(removed).flatMap((lines) => [...lines]));
+    renderLines(pres.Base, c.base, union, "del");
+    const order = [...union].sort((x, y) => x - y); // renderLines emits the marks in line order
+    pres.Base.querySelectorAll("del").forEach((mark, i) => {
+      const ours = removed.Ours?.has(order[i]);
+      const theirs = removed.Theirs?.has(order[i]);
+      mark.dataset.by = ours && theirs ? "both" : ours ? "ours" : "theirs";
+    });
+    return tooLong;
   }
 
   async function resolveConflict(path, resolution, content, ack, mark = rowFocus(conflictList)) {
@@ -2069,6 +2207,10 @@
     const path = li.dataset.path;
     const resolution = btn.dataset.conflictAction;
     const edit = li.querySelector(".merge-edit");
+    if (resolution !== "content" && conflictDrafts.has(path) &&
+        !window.confirm(`${btn.textContent} for ${path}?\n\nThe merge you typed will be discarded.`)) {
+      return;
+    }
     resolveConflict(path, resolution, resolution === "content" && edit ? edit.value : null, false);
   });
 
@@ -2559,6 +2701,8 @@
     $("noteContent").setAttribute("aria-label", "Note content");
     $("noteContent").removeAttribute("aria-busy");
     $("noteHistory").innerHTML = "";
+    $("noteLinks").textContent = "";
+    $("noteLinks").hidden = true;
     $("diff").innerHTML = diffPlaceholder;
     $("diff").setAttribute("aria-label", "Diff");
     $("diff").removeAttribute("aria-busy");
