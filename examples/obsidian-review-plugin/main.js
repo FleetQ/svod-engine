@@ -7,6 +7,10 @@ const { Plugin, ItemView, PluginSettingTab, Setting, Notice, requestUrl } = requ
 const VIEW_TYPE = "svod-review";
 const DEFAULTS = { engineUrl: "http://127.0.0.1:7517", apiKey: "", vaultId: "" };
 
+function unreachable(e) {
+  return "Cannot reach the Svod engine: " + (e && e.message ? e.message : e);
+}
+
 class SvodClient {
   constructor(plugin) { this.plugin = plugin; }
 
@@ -49,6 +53,9 @@ class ReviewView extends ItemView {
     this.plugin = plugin;
     this.reviewed = new Map(); // path -> { item, status, revision }, this session only
     this.reasons = new Map(); // path -> the reason typed in its row, not yet sent
+    this.refreshSeq = 0; // only the latest refresh may draw
+    this.busy = new Set(); // paths with a decision being sent
+    this.rowControls = new Map(); // path -> decision buttons and reason input of the row on screen
   }
   getViewType() { return VIEW_TYPE; }
   getDisplayText() { return "Svod memory review"; }
@@ -66,18 +73,28 @@ class ReviewView extends ItemView {
     const source = this.plugin.settings.engineUrl + "\n" + this.plugin.settings.vaultId;
     if (this.reasonsSource !== source) this.reasons.clear();
     this.reasonsSource = source;
+    const seq = ++this.refreshSeq;
     this.headerEl.empty();
     this.listEl.empty();
+    this.rowControls.clear();
     const bar = this.headerEl.createDiv({ cls: "svod-review-buttons" });
     const btn = bar.createEl("button", { text: "Refresh" });
+    btn.disabled = true;
     btn.addEventListener("click", () => this.refresh());
+    const loading = this.listEl.createDiv({ cls: "svod-review-meta", attr: { role: "status" }, text: "Loading the review queue..." });
     let res;
     try {
       res = await this.plugin.client.list();
     } catch (e) {
-      this.listEl.createDiv({ text: "Cannot reach the Svod engine: " + (e && e.message ? e.message : e) });
+      if (seq !== this.refreshSeq) return;
+      loading.remove();
+      btn.disabled = false;
+      this.listEl.createDiv({ text: unreachable(e) });
       return;
     }
+    if (seq !== this.refreshSeq) return;
+    loading.remove();
+    btn.disabled = false;
     if (res.status === 401 || res.status === 403) {
       this.listEl.createDiv({ text: "The engine refused the request. Set an API key in the plugin settings." });
       return;
@@ -117,6 +134,7 @@ class ReviewView extends ItemView {
     if (item.needsReview) badges.createSpan({ cls: "svod-review-badge", text: "needs review" });
     if (item.contradicts) badges.createSpan({ cls: "svod-review-badge", text: "contradicts " + item.contradicts });
     if (item.supersedes) badges.createSpan({ cls: "svod-review-badge", text: "supersedes " + item.supersedes });
+    const controls = []; // locked while a decision for this path is being sent
     if (!done) {
       const reason = row.createEl("input", {
         cls: "svod-review-reason",
@@ -125,21 +143,28 @@ class ReviewView extends ItemView {
       });
       reason.value = this.reasons.get(item.path) || "";
       reason.addEventListener("input", () => this.reasons.set(item.path, reason.value));
+      controls.push(reason);
     }
     const buttons = row.createDiv({ cls: "svod-review-buttons" });
     const diffEl = row.createEl("pre", { cls: "svod-review-diff" });
     diffEl.hide();
 
-    const add = (text, fn) => buttons.createEl("button", { text }).addEventListener("click", fn);
+    const add = (text, fn) => {
+      const button = buttons.createEl("button", { text });
+      button.addEventListener("click", fn);
+      return button;
+    };
     add("Open", () => this.openNote(item.path));
-    add("Show change", () => this.showChange(item.path, diffEl));
+    const change = add("Show change", () => this.showChange(item.path, diffEl, change));
     const revision = done ? done.revision : item.revision;
     if (done) {
-      add("Reopen", () => this.act(item, "reopen", revision));
+      controls.push(add("Reopen", () => this.act(item, "reopen", revision)));
     } else {
-      add("Approve", () => this.act(item, "approve", revision));
-      add("Decline", () => this.act(item, "decline", revision));
+      controls.push(add("Approve", () => this.act(item, "approve", revision)));
+      controls.push(add("Decline", () => this.act(item, "decline", revision)));
     }
+    this.rowControls.set(item.path, controls);
+    if (this.busy.has(item.path)) controls.forEach((c) => { c.disabled = true; });
   }
 
   openNote(path) {
@@ -148,24 +173,50 @@ class ReviewView extends ItemView {
     this.app.workspace.getLeaf(false).openFile(file);
   }
 
-  async showChange(path, el) {
+  async showChange(path, el, btn) {
+    btn.disabled = true;
     el.empty();
     el.show();
-    const h = await this.plugin.client.history(path);
-    const commits = h.json && h.json.commits;
-    if (h.status !== 200 || !commits) { el.setText("Could not load history (HTTP " + h.status + ")."); return; }
-    if (commits.length < 2) { el.setText("new memory"); return; }
-    const d = await this.plugin.client.diff(path, commits[1].commit, commits[0].commit);
-    if (d.status !== 200 || !d.json) { el.setText("Could not load the change (HTTP " + d.status + ")."); return; }
-    d.json.diff.split("\n").forEach((line) => {
-      const cls = line.startsWith("+") && !line.startsWith("+++") ? "svod-diff-add"
-        : line.startsWith("-") && !line.startsWith("---") ? "svod-diff-del" : null;
-      el.createDiv({ cls: cls || undefined, text: line });
-    });
+    el.setText("Loading...");
+    try {
+      const h = await this.plugin.client.history(path);
+      const commits = h.json && h.json.commits;
+      if (h.status !== 200 || !commits) { el.setText("Could not load history (HTTP " + h.status + ")."); return; }
+      if (commits.length < 2) { el.setText("new memory"); return; }
+      const d = await this.plugin.client.diff(path, commits[1].commit, commits[0].commit);
+      if (d.status !== 200 || !d.json) { el.setText("Could not load the change (HTTP " + d.status + ")."); return; }
+      el.empty();
+      d.json.diff.split("\n").forEach((line) => {
+        const cls = line.startsWith("+") && !line.startsWith("+++") ? "svod-diff-add"
+          : line.startsWith("-") && !line.startsWith("---") ? "svod-diff-del" : null;
+        el.createDiv({ cls: cls || undefined, text: line });
+      });
+    } catch (e) {
+      el.setText(unreachable(e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // Looks the controls up at call time, so a row redrawn during the request is unlocked too.
+  setBusy(path, on) {
+    if (on) this.busy.add(path);
+    else this.busy.delete(path);
+    (this.rowControls.get(path) || []).forEach((c) => { c.disabled = on; });
   }
 
   async act(item, action, revision) {
-    const res = await this.plugin.client.review(item.path, action, revision, this.reasons.get(item.path));
+    if (this.busy.has(item.path)) return;
+    this.setBusy(item.path, true);
+    let res;
+    try {
+      res = await this.plugin.client.review(item.path, action, revision, this.reasons.get(item.path));
+    } catch (e) {
+      new Notice(unreachable(e) + ". The decision may not have been saved; refresh to check.");
+      return;
+    } finally {
+      this.setBusy(item.path, false);
+    }
     if (res.status === 200 && res.json) {
       this.reasons.delete(item.path);
       if (action === "reopen") this.reviewed.delete(item.path);

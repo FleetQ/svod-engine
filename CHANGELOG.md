@@ -11,6 +11,11 @@ independently of the engine; each entry notes the contract version it ships.
   procedure note whose `expires_at` is within the next 14 days. It is a warning, so a run with only warnings still
   exits 0. The summary has a new `expiringSoon` count, and `GET /api/v1/lint` can now return level `warn`.
 
+### Fixed
+
+- The example Obsidian review plugin shows loading and busy states, does not send a decision twice on a double click,
+  and reports an unreachable engine. The App API contract is unchanged.
+
 ## v1.42.0 — 2026-12-29 (App API contract 0.48.0, additive)
 
 Libraries with known vulnerabilities are updated, the review queue says why each memory waits, and every import command can
