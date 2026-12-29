@@ -139,6 +139,17 @@ class QuickstartReviewedMemoryDocsConsistencyTest {
     }
 
     @Test
+    fun `step 6 shows the review command and its decisions carry the revision`() {
+        val step = section(page, "6. Approve or decline", PAGE)
+        val lines = codeOf(step).flatMap { it.lines() }.filter { "svod-engine review " in it }
+        for (action in listOf("list", "show", "approve", "decline")) {
+            assertTrue(lines.any { " $action" in it }, "$PAGE step 6 must show `svod-engine review ... $action`")
+        }
+        val decisions = lines.filter { " approve " in it || " decline " in it }
+        assertTrue(decisions.all { "--revision" in it }, "$PAGE approve and decline lines must carry --revision: $decisions")
+    }
+
+    @Test
     fun `every App API path the page names is in the contract`() {
         val paths = codeOf(page).flatMap { API_PATH.findAll(it).map { m -> m.value } }.distinct()
         assertTrue("/api/v1/memory/review" in paths, "$PAGE must name /api/v1/memory/review")

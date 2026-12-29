@@ -164,6 +164,9 @@ not a running, unlocked host.
 - **Local single-user mode.** `localAdmin` (default `true`) lets a keyless request from the same
   machine act as the admin, so a desktop install works without keys. A shared engine must set it
   to `false`.
+- **Terminal review.** `svod-engine review` is a client of the App API under these same rules. It reads the personal
+  key from `SVOD_API_KEY`, never takes it as an argument or prints it, and refuses plain HTTP to a non-loopback
+  address. It is not a barrier against an agent that has a shell on the same machine while `localAdmin` is on.
 - Keys and tokens are never logged. Refusals are logged with the peer address and reason, not the key.
 
 ## Secrets
