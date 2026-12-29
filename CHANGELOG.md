@@ -7,6 +7,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer has a read-only Vault health pane for engine admins: the findings of `GET /api/v1/lint`, each with
+  its fix hint and opening its note. It follows the vault picker and loads on connect, vault switch and Refresh. The
+  engine and the App API contract are unchanged by this.
 - `svod-engine lint` and `GET /api/v1/lint` report `expiring-soon`: an active, non-private policy, preference or
   procedure note whose `expires_at` is within the next 14 days. It is a warning, so a run with only warnings still
   exits 0. The summary has a new `expiringSoon` count, and `GET /api/v1/lint` can now return level `warn`.
