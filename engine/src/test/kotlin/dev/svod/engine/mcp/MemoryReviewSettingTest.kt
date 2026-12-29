@@ -37,6 +37,7 @@ class MemoryReviewSettingTest {
         requireReview: Boolean,
         adjudicator: MemoryAdjudicator? = null,
         agentReview: Boolean? = null,
+        protectReviewed: Boolean = false,
     ) : AutoCloseable {
         val root: Path = Files.createTempDirectory("svod-review-setting-")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -46,6 +47,7 @@ class MemoryReviewSettingTest {
         val tools = SvodTools(
             engine, index, AuditLog(root.resolve(".svod").resolve("audit").resolve("audit.log")),
             RateLimiter.default(), EventBus(), adjudicator, requireReview = requireReview,
+            protectReviewed = protectReviewed,
         )
 
         init { engine.onCommit { index.onCommit(it) } }
@@ -284,6 +286,25 @@ class MemoryReviewSettingTest {
             val r = fx.remember(US)
             assertEquals("conflict", r.status, r.data.toString())
             assertEquals(path, str(r, "path"))
+            assertEquals(before, fx.fileText(path))
+        }
+    }
+
+    @Test
+    fun `review on with protectReviewed - overwriting an approved note is denied with the reviewer's reason`() {
+        Fixture(requireReview = true, protectReviewed = true).use { fx ->
+            val reviewer = dev.svod.engine.core.Author("Person", "person@example.test")
+            val path = str(fx.remember(US), "path")!!
+            runBlocking {
+                MemoryReview.apply(fx.engine, path, MemoryReview.Action.APPROVE, null, reviewer, "checked with ops")
+                val file = fx.engine.read(path)!!
+                fx.engine.write(path, file.text.replace("us-east-1", "ap-south-1"), file.revision, reviewer)
+                fx.index.waitIdle()
+            }
+            val before = fx.fileText(path)
+            val r = fx.remember(US)
+            assertEquals("denied", r.status, r.data.toString())
+            assertTrue("checked with ops" in r.data.toString(), r.data.toString())
             assertEquals(before, fx.fileText(path))
         }
     }

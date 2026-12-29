@@ -1271,6 +1271,8 @@ class SvodTools(
                 dev.svod.engine.index.MarkdownChunker.parse(existing.text), System.currentTimeMillis() / 1000,
             )
             if (existing != null && (!mayReplace || overwritesLive)) {
+                // memory.protectReviewed answers first: its refusal carries the reviewer's reason.
+                if (mayReplace) reviewedDenial(agent, "remember", path)?.let { return it }
                 val why = if (!mayReplace) "mayReplace=false" else "review on"
                 audit.record(agent.agentId, "remember", "conflict", path, detail = "$why: the note exists with another body")
                 return ToolResult.conflict {
@@ -1299,6 +1301,8 @@ class SvodTools(
                 }
             }
             val replaced = related?.path?.let { if (defer && t != FactClassifier.PROCEDURE_TYPE) liveBehind(it, t) ?: it else it }
+            // A declared pending note can stand for a live one elsewhere; approval would revoke that one.
+            if (replaced != null && !supersedes.isNullOrBlank()) pathDenial(agent, "remember", replaced)?.let { return it }
             val needsReview = plan.classification == Classification.UNCERTAIN || selfFindings.isNotEmpty()
             val causes = if (memoryStatus != "provisional" && !needsReview) emptyList() else buildList {
                 addAll(gateCauses(personal, rules))
