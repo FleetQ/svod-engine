@@ -120,7 +120,7 @@ For teams that want the queue in a cron job or chat message, there is
 `svod-engine review-digest ~/svod-demo/config.json`. It works while the engine runs; the demo shows it in step 5.
 It lists what still waits, including `demo/memory/cache-ttl.md` if you did not approve it.
 
-Objection: "Who checks what agents store?" A person does, for facts, policies and procedures that an agent with review on stores through `remember`. Plain `write` notes are not held, and an agent that passes an explicit `status` skips the review. See [Reviewed memory in 10 minutes](quickstart-reviewed-memory.md) and the limits in [Memory poisoning defense](memory-poisoning-defense.md).
+Objection: "Who checks what agents store?" A person does, for facts, policies and procedures that an agent with review on stores through `remember`. `remember` ignores a `status` such an agent passes. `write`, `edit`, `move` and `delete` are not held. See [Reviewed memory in 10 minutes](quickstart-reviewed-memory.md) and the limits in [Memory poisoning defense](memory-poisoning-defense.md).
 
 ## 3. Search finds it
 

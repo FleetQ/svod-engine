@@ -10,7 +10,7 @@ These front-matter fields decide whether a note is recalled and what lint report
 - `needs-review`: marks a note that a human should look at again; it waits in the Memory review queue.
 - `review_cause`: why the engine held the note for review, as fixed codes and rule names, never matched text. Approving or declining removes it. It is information, not a security boundary: an agent's `write` or `edit` can change frontmatter.
 - `expires_at`: after this date the note is expired and recall hides it.
-- `supersedes` / `superseded_by`: a newer note replaces an older one; the replaced note is hidden from recall. Write the new note with `supersedes` through `remember`, or approve a provisional procedure version (approving it revokes the version it supersedes; approving any other provisional note does not, unless `remember` with `mayReplace: false` marked it `supersede_on_approval: true`).
+- `supersedes` / `superseded_by`: a newer note replaces an older one; the replaced note is hidden from recall. Write the new note with `supersedes` through `remember`, naming a note of the same type. A `provisional` note replaces nothing until a person approves it: approving a procedure version, or a memory that `remember` marked `supersede_on_approval: true`, revokes the note it supersedes; approving any other provisional note does not. `requireReview` does not hold `write`, `edit`, `move` or `delete`.
 - `contradicts`: a link to a note that says something incompatible. While both notes are active, lint reports a contradiction.
 
 These fields take a path (`memory/fact/a.md`), the same without `.md`, a file name only one note has, or a `[[link]]`. `move` updates them. Approving a procedure retires the version in `supersedes` only when it is named by its path.
