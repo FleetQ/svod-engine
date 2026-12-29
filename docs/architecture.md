@@ -183,7 +183,7 @@ MCP serves over TLS on Netty (`sslConnector`); the App API stays CIO/loopback. S
 
 - JDK 20 (no 21 present) — Gradle toolchain targets 20; fine for jpackage/jlink later.
 - Gradle 8.12 (wrapper committed). **Kotlin 2.3.21** (bumped from 2.1 to read the MCP SDK
-  0.13.0 metadata), coroutines 1.9.0, jgit 6.7.0.
+  0.13.0 metadata), coroutines 1.9.0, jgit 6.10.1.
 - MCP: `io.modelcontextprotocol:kotlin-sdk` **0.13.0** + **Ktor 3.4.3** (CIO), loopback-only.
 - App API: Ktor 3.4.3 (REST + WebSocket); `io.methvin:directory-watcher` (FSEvents);
   contract test via `com.atlassian.oai:swagger-request-validator`.

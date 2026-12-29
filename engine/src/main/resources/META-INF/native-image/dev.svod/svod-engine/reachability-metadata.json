@@ -2052,6 +2052,15 @@
       ]
     },
     {
+      "type": "org.eclipse.jgit.lib.CoreConfig$TrustLooseRefStat",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.eclipse.jgit.lib.CoreConfig$TrustPackedRefsStat",
       "methods": [
         {

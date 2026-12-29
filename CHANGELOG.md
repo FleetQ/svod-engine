@@ -11,6 +11,13 @@ independently of the engine; each entry notes the contract version it ships.
   exit code 2, as the other import commands do. Before, a mistyped flag became the `into` folder and started a real
   import.
 
+### Security
+
+- Libraries with known vulnerabilities are updated: Netty 4.2.12 to 4.2.22 (the MCP server and the app API with TLS run on it), DJL 0.30.0 to
+  0.31.1, JGit 6.7.0 to 6.10.1, logback 1.5.6 to 1.5.38. An OSV scan of the runtime libraries now finds nothing.
+- `SECURITY.md` named a mail address that does not exist. Report through GitHub's private vulnerability reporting or
+  svod@fleetq.net.
+
 ### Added
 
 - `svod-engine review <config.json> list|show|approve|decline` clears the Memory review queue from a terminal through
