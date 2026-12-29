@@ -20,6 +20,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer's Sync conflicts pane marks the lines each side changed from base: added lines in ours and theirs, and
+  removed lines in base, labelled with the side that removed them. Keep ours and Take theirs ask for confirmation
+  before they discard a merge you typed.
 - All seven import commands take `--dry-run`. It prints what would be imported, what is unchanged, what would be
   skipped and why, and which notes secret scanning would block. It takes no vault lock and writes nothing to the vault,
   so it works with the engine running. The App API contract does not change for it.
@@ -28,6 +31,8 @@ independently of the engine; each entry notes the contract version it ships.
   it as optional `reviewCauses` (contract 0.48.0) and the web viewer shows it in plain words. Approve and decline remove
   it. Notes that already wait get no cause. The `--review` imports record `import`, so re-running a `--review` import
   made by an older engine reports those notes as skipped instead of unchanged.
+- The web viewer lists an open note's relations, the notes that name it, its links and its backlinks under the text, and
+  a click opens the linked note. The App API contract is unchanged by this.
 
 ## v1.41.0 — 2026-12-28 (App API contract 0.47.0, additive)
 
