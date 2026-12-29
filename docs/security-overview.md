@@ -321,6 +321,27 @@ not a running, unlocked host.
   - A note a person moved in from another vault does not bring its history.
   - Heavy edits combined with a rename can break rename following.
 
+## Folder approvers
+
+- The rule is **opt-in**: `memory.approvers` is empty, so it is off by default. It maps a vault folder to user
+  ids from `users[]` and is read at startup, so a change needs a restart:
+
+  ```json
+  "memory": { "approvers": { "security": ["maria"], "security/keys": ["ivan"] } }
+  ```
+
+- In a listed folder, `POST /api/v1/memory/review` answers 403 `not_approver` to `approve`, `decline` and
+  `reopen` from anyone but the listed users and engine admins. The most specific folder wins and does not
+  inherit its parent's approvers. Folder names are matched on whole path segments, ignoring case.
+- An approver still needs an `EDITOR` grant on the vault: being listed never widens access.
+- An approval that would revoke a superseded procedure or marked memory in a listed folder is refused too, and
+  nothing is written.
+- The same map applies to every vault of the engine.
+- Anyone who can read the review queue sees the approvers' user ids.
+- It covers review actions only and is **not a security boundary**. A person or agent with write access can
+  still change `status` through a file write, or move the note to another folder. With `localAdmin` on, a
+  keyless local caller counts as an admin.
+
 ## Audit trail
 
 - **Agents.** Every MCP write (successful, conflicting or blocked), every call refused by a

@@ -3,13 +3,57 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## v1.40.0 — unreleased (App API contract 0.47.0, additive)
+## Unreleased (App API contract 0.48.0, additive)
+
+### Changed
+
+- `svod-engine import`, `import-basic-memory` and `import-notion` now refuse unknown options and extra arguments with
+  exit code 2, as the other import commands do. Before, a mistyped flag became the `into` folder and started a real
+  import.
 
 ### Added
 
 - The web viewer's Sync conflicts pane marks the lines each side changed from base: added lines in ours and theirs, and
   removed lines in base, labelled with the side that removed them. Keep ours and Take theirs ask for confirmation
   before they discard a merge you typed.
+- All seven import commands take `--dry-run`. It prints what would be imported, what is unchanged, what would be
+  skipped and why, and which notes secret scanning would block. It takes no vault lock and writes nothing to the vault,
+  so it works with the engine running. The App API contract does not change for it.
+- The memory review queue says why each item waits. When the engine holds a note it records the cause in its
+  `review_cause` frontmatter line: fixed codes plus rule names, never matched text. `GET /api/v1/memory/review` returns
+  it as optional `reviewCauses` (contract 0.48.0) and the web viewer shows it in plain words. Approve and decline remove
+  it. Notes that already wait get no cause. The `--review` imports record `import`, so re-running a `--review` import
+  made by an older engine reports those notes as skipped instead of unchanged.
+
+## v1.41.0 — 2026-12-28 (App API contract 0.47.0, additive)
+
+Folders can name who approves their memories, the web viewer lists the rules agents follow, and an emoji on the edge of a
+cut text no longer fails the review queue.
+
+### Added
+
+- The web viewer has a read-only Rules pane: the active policies, preferences and procedures, grouped by type, up to
+  200, each opening its note. It follows the vault picker and reloads after commits, sync and index updates. The engine
+  and the App API contract do not change for it.
+- Opt-in `memory.approvers` (vault folder to user ids, empty by default): in a listed folder, only those users and
+  engine admins can approve, decline or reopen a memory; others get 403 `not_approver`. The review queue carries
+  `approvers` and `canReview`, and the web viewer shows who can decide. It covers review actions only, not direct
+  frontmatter writes (additive; the App API contract version stays 0.47.0).
+
+### Fixed
+
+- Cut texts no longer end in half an emoji, which failed the answer: one such memory made the whole review queue, the
+  recently decided list or the rule book return HTTP 500, and could fail MCP `search`, `grep`, `tree`,
+  `context_pack` and error answers that repeat a long argument, and `POST /api/v1/memory/capture`.
+
+## v1.40.0 — 2026-12-28 (App API contract 0.47.0, additive)
+
+Notes say how they relate and keep that when one moves; reviewers get past decisions, a vault picker and per-agent stats.
+
+### Added
+
+- Opt-in `memory.separateReviewer` (off by default): a person cannot approve a memory that their own agent wrote or
+  changed. Approve then returns 403 `own_agent_proposal`; decline and reopen are not limited (App API contract 0.46.0).
 - `svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]` prints, per proposing agent, how many memories are approved, declined and waiting, and the declined paths; read-only, works with the engine running.
 - `graph_query` and `GET /api/v1/file/links` say how two notes are related (contract 0.47.0). `relations` lists the
   frontmatter fields of the note that name another: `contradicts`, `supersedes`, `superseded_by`, and any other field that
@@ -48,12 +92,19 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Changed
 
+- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
+  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
+  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
+  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `svod-engine review-digest` no longer needs the engine stopped. It takes no vault lock, writes nothing and reports
   the last committed state only, so an edit not committed yet appears after the engine commits it. The App API
   contract is unchanged by this.
 
 ### Fixed
 
+- The web viewer's review, conflicts and trash panes keep keyboard focus after an action or a list reload, moving to
+  the next row when the row is gone. This includes the "Recently decided" list; when the engine refuses the API key,
+  focus moves to that pane's "Enter API key" button.
 - Moving a note now also updates `contradicts`, `supersedes` and `superseded_by` when they name it by plain path. Before,
   only `[[links]]` followed the note, so `lint` reported a missing target, and approving a new procedure version left the
   old one active if it had been moved while the new one waited.
@@ -133,10 +184,6 @@ rule book can put one project's rules first.
 
 ### Changed
 
-- The web viewer is built into the engine. A local engine now answers `/` (with `/index.html`, `/app.js` and
-  `/style.css`) where it returned 404 before; no checkout or config key is needed. The new `webViewer` key turns it
-  off (`false`) or on (`true`). A shared engine (`localAdmin: false`) behaves as before unless it sets
-  `webViewer: true`. `webViewerPath` still serves your own folder instead. `init` prints the viewer URL.
 - `remember` and `extract_memories` no longer store a near-identical copy of a memory a person declined, with or
   without `requireReview`: nothing is written and the result says `declined: true`. A correction that changes or
   swaps numbers, or adds or removes a negation, and a revised procedure, are still written. Paraphrases below the

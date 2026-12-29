@@ -80,6 +80,8 @@ class UserController(
             ?: throw UserAdmin.UnknownUser("unknown user: $id")
         val bound = configStore.config.agents.filter { it.user == id }.map { it.agentId }
         if (bound.isNotEmpty()) throw UserAdmin.Conflict("user '$id' is bound to agent(s) $bound; unbind them first")
+        val approves = configStore.config.memory.approvers.filterValues { id in it }.keys
+        if (approves.isNotEmpty()) throw UserAdmin.Conflict("user '$id' is named in memory.approvers for $approves; remove them there first")
         guardLastAdmin(configStore.config.users.filterNot { u -> u.userId == id })
         configStore.update { it.copy(users = it.users.filterNot { u -> u.userId == id }) }
         registry.reload(configStore.config.toUserSpecs())

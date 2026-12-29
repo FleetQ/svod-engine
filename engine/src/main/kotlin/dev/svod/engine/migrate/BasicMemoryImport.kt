@@ -1,7 +1,7 @@
 package dev.svod.engine.migrate
 
 import dev.svod.engine.core.Author
-import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.BatchWriter
 import dev.svod.engine.graph.WikiLinks
 import org.yaml.snakeyaml.DumperOptions
 import org.yaml.snakeyaml.LoaderOptions
@@ -33,7 +33,7 @@ object BasicMemoryImport {
 
     suspend fun import(
         source: Path,
-        engine: SvodEngine,
+        engine: BatchWriter,
         author: Author = Author("basic-memory-import", "import@svod.localhost"),
         into: String = "",
         followSymlinks: Boolean = false,

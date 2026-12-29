@@ -31,7 +31,7 @@ class SvodEngine private constructor(
     /** Test-only crash injector; null-armed (no-op) in production. */
     val crash: CrashInjection,
     private val secretScanner: SecretScanner,
-) : AutoCloseable {
+) : AutoCloseable, BatchWriter {
 
     /** Write-path metrics (latency); queue depth is read from the actor. */
     val metrics = dev.svod.engine.obs.Metrics()
@@ -106,6 +106,9 @@ class SvodEngine private constructor(
     ): BatchResult =
         timed { actor.submit { doBatch(entries, author, message, overwrite, expected) } }
             .also { r -> if (r.written.isNotEmpty()) r.commit?.let { commitListener?.invoke(it) } }
+
+    override suspend fun importBatch(entries: List<BatchEntry>, author: Author, message: String): BatchResult =
+        writeBatch(entries, author, message)
 
     /**
      * Guarded multi-file write: ON THE ACTOR, verify every [guards] entry still matches the live blob
@@ -531,6 +534,8 @@ class SvodEngine private constructor(
         return GuardedWrite.Applied(commit, written)
     }
 
+    // dev.svod.engine.migrate.ImportPreview follows the non-overwrite branch of this function (the import dry run):
+    // change one and the other must follow. ImportPreviewTest is the guard.
     private fun doBatch(entries: List<BatchEntry>, author: Author, message: String, overwrite: Boolean, expected: Map<String, String?>): BatchResult {
         val written = ArrayList<String>()
         val unchanged = ArrayList<String>()
@@ -935,6 +940,11 @@ class SvodEngine private constructor(
             if (git.headId() == null) git.commitAll("init: svod vault", Author.SYSTEM)
         }
     }
+}
+
+/** Where an importer sends its batches: the engine, or the dry run that only reads. */
+interface BatchWriter {
+    suspend fun importBatch(entries: List<BatchEntry>, author: Author, message: String): BatchResult
 }
 
 /** One file in a [SvodEngine.writeBatch]: text (secret-scanned + indexed) or raw bytes (attachment). */

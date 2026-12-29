@@ -2,7 +2,7 @@ package dev.svod.engine.migrate
 
 import dev.svod.engine.core.Author
 import dev.svod.engine.core.BatchEntry
-import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.BatchWriter
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.charset.StandardCharsets.UTF_8
@@ -53,7 +53,7 @@ object ObsidianImport {
     internal fun relPath(base: Path, prefix: String, file: Path): String =
         prefix + base.relativize(file).toString().replace('\\', '/')
 
-    suspend fun import(source: Path, engine: SvodEngine, author: Author = Author("obsidian-import", "import@svod.localhost"), into: String = "", followSymlinks: Boolean = false): Result =
+    suspend fun import(source: Path, engine: BatchWriter, author: Author = Author("obsidian-import", "import@svod.localhost"), into: String = "", followSymlinks: Boolean = false): Result =
         importWith(source, engine, author, into, followSymlinks) { _, text -> text }
 
     /**
@@ -65,7 +65,7 @@ object ObsidianImport {
      */
     internal suspend fun importWith(
         source: Path,
-        engine: SvodEngine,
+        engine: BatchWriter,
         author: Author,
         into: String,
         followSymlinks: Boolean,
@@ -95,7 +95,7 @@ object ObsidianImport {
                 }
             }
             if (entries.isEmpty()) continue
-            val r = engine.writeBatch(entries, author, "import: ${entries.size} files")
+            val r = engine.importBatch(entries, author, "import: ${entries.size} files")
             imported += r.written; unchanged += r.unchanged; skipped += r.skipped
         }
         return Result(imported.sorted(), unchanged.sorted(), skipped.distinct().sorted())

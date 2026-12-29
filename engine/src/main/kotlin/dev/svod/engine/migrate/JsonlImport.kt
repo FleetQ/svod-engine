@@ -2,7 +2,7 @@ package dev.svod.engine.migrate
 
 import dev.svod.engine.core.Author
 import dev.svod.engine.core.BatchEntry
-import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.BatchWriter
 import dev.svod.engine.index.sha256Hex
 import dev.svod.engine.memory.MemoryExtractor
 import dev.svod.engine.memory.frontmatterFences
@@ -38,7 +38,7 @@ object JsonlImport {
 
     suspend fun import(
         file: Path,
-        engine: SvodEngine,
+        engine: BatchWriter,
         author: Author = Author("jsonl-import", "import@svod.localhost"),
         into: String = "jsonl",
         review: Boolean = false,
@@ -96,7 +96,7 @@ object JsonlImport {
         val notWritten = ArrayList<String>()
         for (chunk in entries.chunked(CHUNK)) {
             val batch = chunk.map { BatchEntry.Text("$prefix${it.id}.md", noteText(it, review)) }
-            val r = engine.writeBatch(batch, author, "import: jsonl, ${batch.size} memories")
+            val r = engine.importBatch(batch, author, "import: jsonl, ${batch.size} memories")
             imported += r.written; unchanged += r.unchanged; notWritten += r.skipped
         }
         // Bad lines stay in file order (a string sort would put `line 10` before `line 2`), then the sorted write skips.
@@ -145,6 +145,7 @@ object JsonlImport {
         if (review) {
             fm["type"] = p.type ?: "fact"
             fm["status"] = "provisional"
+            fm[dev.svod.engine.memory.ReviewCauses.KEY] = dev.svod.engine.memory.ReviewCauses.IMPORT
         } else if (p.type != null) {
             fm["type"] = p.type
         }

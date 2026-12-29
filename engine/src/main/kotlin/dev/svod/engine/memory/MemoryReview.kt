@@ -5,6 +5,7 @@ import dev.svod.engine.core.FileContent
 import dev.svod.engine.core.GuardedWrite
 import dev.svod.engine.core.SvodEngine
 import dev.svod.engine.core.WriteOutcome
+import dev.svod.engine.core.takeWhole
 import dev.svod.engine.graph.LinkResolver
 import dev.svod.engine.graph.Relations
 import dev.svod.engine.index.IndexService
@@ -90,6 +91,8 @@ object MemoryReview {
         val author: String? = null,
         val changedAt: String? = null,
         val waitDays: Long? = null,
+        /** Why the engine held the note ([ReviewCauses]); empty when nothing is recorded. */
+        val reviewCauses: List<String> = emptyList(),
     )
 
     /** A memory a person approved or declined; only the latest decision is in the frontmatter. */
@@ -129,6 +132,8 @@ object MemoryReview {
         data class Superseded(val path: String, val supersededBy: String) : ReviewOutcome
         /** [agent], bound to the reviewer, wrote or changed the note. */
         data class OwnAgentProposal(val path: String, val agent: String) : ReviewOutcome
+        /** The reviewer is not an approver of [path]'s folder. */
+        data class NotApprover(val path: String) : ReviewOutcome
     }
 
     const val DEFAULT_LIMIT = 200
@@ -241,14 +246,15 @@ object MemoryReview {
      * revokes the live, reviewed memory of the same type its `supersedes` names ([liveProcedure]) with
      * superseded_by=[path], in the same commit; declining or reopening never touches it.
      * With [separateReviewer], approving is refused when an agent acting for [author] ever changed the note.
+     * [mayReview] refuses every action on a note, and an approval that would revoke a note, it answers false for.
      */
     suspend fun apply(engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String? = null,
-        separateReviewer: Boolean = false,
-    ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false)
+        separateReviewer: Boolean = false, mayReview: (String) -> Boolean = { true },
+    ): ReviewOutcome = apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = false, mayReview = mayReview)
 
     private suspend fun apply(
         engine: SvodEngine, path: String, action: Action, expectedRevision: String?, author: Author, reason: String?,
-        separateReviewer: Boolean, retried: Boolean,
+        separateReviewer: Boolean, retried: Boolean, mayReview: (String) -> Boolean = { true },
     ): ReviewOutcome {
         val current = engine.read(path) ?: return ReviewOutcome.Missing(path)
         val doc = MarkdownChunker.parse(current.text)
@@ -256,6 +262,7 @@ object MemoryReview {
             return ReviewOutcome.NotMemory(path)
         }
         doc.supersededBy?.let { return ReviewOutcome.Superseded(path, it) }
+        if (!mayReview(path)) return ReviewOutcome.NotApprover(path)
         // Read after the note, and the write is guarded by its revision: a commit landing in between conflicts.
         if (separateReviewer && action == Action.APPROVE) {
             // git trims the email it stores, so one configured with a stray space must be trimmed here too.
@@ -266,7 +273,7 @@ object MemoryReview {
         }
 
         val set = linkedMapOf("status" to action.status, "reviewed_at" to java.time.Instant.now().toString(), "reviewed_by" to author.name).apply { normalizeReason(reason)?.let { put("review_reason", it) } }
-        val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
+        val remove = (if (action != Action.REOPEN) setOf("needs-review", "needsReview") + ReviewCauses.KEY else emptySet()) + listOfNotNull("review_reason".takeIf { it !in set })
         // The body is never touched: a review changes the memory's state, never what it says.
         val text = patchFrontmatter(current.text, set, remove)
             ?: (frontmatterFences(LinkedHashMap<String, Any?>(MarkdownChunker.frontmatterForRewrite(current.text)).apply { keys.removeAll(remove); putAll(set) }) + doc.body)
@@ -277,6 +284,7 @@ object MemoryReview {
         val live = if (action == Action.APPROVE && replaces) {
             liveProcedure(engine, path, supersedesOf(doc), doc.type)
         } else null
+        if (live != null && !mayReview(live.first)) return ReviewOutcome.NotApprover(live.first)
         if (live != null) {
             val (target, old, oldDoc) = live
             val files = linkedMapOf(path to text, target to revoked(old.text, oldDoc, path))
@@ -286,7 +294,7 @@ object MemoryReview {
                 // Only the old version moved, not the note under review: re-read it once rather than
                 // answering with a conflict on a path the reviewer never sent.
                 is GuardedWrite.Stale -> if (w.path == target && !retried) {
-                    return apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = true)
+                    return apply(engine, path, action, expectedRevision, author, reason, separateReviewer, retried = true, mayReview = mayReview)
                 } else {
                     WriteOutcome.Conflict(w.path, w.expected, w.current, engine.read(w.path)?.text)
                 }
@@ -350,7 +358,7 @@ object MemoryReview {
                 // The first line usually IS the title of a memory note; repeating it as the summary says nothing.
                 val summary = lines.filterNot { HEADING.matches(it) }.map(::plain)
                     .firstOrNull { it != title }
-                    .orEmpty().take(SUMMARY_CHARS)
+                    .orEmpty().takeWhole(SUMMARY_CHARS)
                 items += RulebookItem(path, title, type, subjectOf(doc), summary)
                 if (name != null) {
                     created[path] = doc.created ?: 0L
@@ -404,6 +412,7 @@ object MemoryReview {
             supersedes = relatedOf(doc, "supersedes", resolver::resolvePath),
             needsReview = doc.needsReview,
             revision = revision,
+            reviewCauses = ReviewCauses.parse(doc.frontmatter[ReviewCauses.KEY]),
         )
     }
 
@@ -413,7 +422,7 @@ object MemoryReview {
         return targets.singleOrNull() ?: targets.takeIf { it.isNotEmpty() }?.toString()
     }
 
-    private fun excerptOf(masked: String): String = masked.replace(WHITESPACE, " ").trim().take(EXCERPT_CHARS)
+    private fun excerptOf(masked: String): String = masked.replace(WHITESPACE, " ").trim().takeWhole(EXCERPT_CHARS)
 
     private fun maskedStringOf(doc: ParsedDoc, key: String): String? =
         stringOf(doc, key)?.let(MarkdownChunker::stripPrivateSpans)?.trim()?.takeIf { it.isNotEmpty() }
@@ -436,7 +445,7 @@ object MemoryReview {
         doc.title?.let(MarkdownChunker::stripPrivateSpans)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         val first = lines.firstOrNull() ?: return path.substringAfterLast('/').removeSuffix(".md")
         HEADING.find(first)?.groupValues?.get(1)?.trim()?.takeIf(String::isNotEmpty)?.let { return it }
-        return plain(first).take(TITLE_CHARS)
+        return plain(first).takeWhole(TITLE_CHARS)
     }
 
     internal fun subjectOf(doc: ParsedDoc): String? =

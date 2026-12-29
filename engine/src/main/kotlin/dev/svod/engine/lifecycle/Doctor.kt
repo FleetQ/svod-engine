@@ -1,6 +1,7 @@
 package dev.svod.engine.lifecycle
 
 import dev.svod.engine.core.Author
+import dev.svod.engine.core.takeWhole
 import dev.svod.engine.index.ModelManager
 import dev.svod.engine.mcp.AgentIdentity
 import dev.svod.engine.mcp.AgentRole
@@ -445,5 +446,5 @@ object Doctor {
         )
     }
 
-    private fun oneLine(s: String?) = (s ?: "unknown error").lineSequence().first().take(200)
+    private fun oneLine(s: String?) = (s ?: "unknown error").lineSequence().first().takeWhole(200)
 }

@@ -20,7 +20,8 @@ jobs:
         with:
           java-version: '20'
           distribution: temurin
-          cache: gradle
+          # Only a fork's pull request (on GitHub's machines) restores and saves the Gradle cache.
+          cache: ${{ github.event.pull_request.head.repo.fork && 'gradle' || '' }}
 
       - name: Run engine tests
         working-directory: engine
