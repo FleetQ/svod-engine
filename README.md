@@ -609,7 +609,7 @@ svod-engine lint ~/svod/config.json # list expired notes, rules expiring within 
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 svod-engine agents ~/svod/config.json  # who can reach which vault with which role, tools, writePaths, token expiry and last write; never prints tokens (works with the engine running)
-svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only bundle of doctor, lint, audit-verify, agent-report and agents (agents.json) JSON with manifest and SHA256SUMS (engine stopped)
+svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only bundle of doctor, lint, audit-verify, agent-report, agents (agents.json) and review decisions (reviews.json) JSON with manifest and SHA256SUMS (engine stopped)
 svod-engine restore-check ~/svod/config.json # fetch each vault's backup into a temp folder and check it opens (exits 1 when a backup cannot be restored)
 ```
 

@@ -336,7 +336,23 @@ class GitRepo private constructor(
      */
     fun contributors(path: String, start: String? = null): List<CommitInfo> {
         val head = start ?: headId() ?: return emptyList()
-        val out = LinkedHashMap<String, CommitInfo>()
+        return walkVersions(path, head, sameNoteOnly = false).map { it.commit }
+    }
+
+    /** A note as one commit left it: its [path] in that commit and in each parent. */
+    data class NoteVersion(val commit: CommitInfo, val path: String, val parents: List<ParentPath>)
+
+    /** A parent commit's id and the note's path in it; null when the note was not there. */
+    data class ParentPath(val commit: String, val path: String?)
+
+    /**
+     * The commits of [contributors] from [head] back that belong to the note now at [path], each with its paths. Unlike
+     * [contributors], it leaves out an earlier note that had the same path before it was deleted or moved away.
+     */
+    fun versions(path: String, head: String): List<NoteVersion> = walkVersions(path, head, sameNoteOnly = true)
+
+    private fun walkVersions(path: String, head: String, sameNoteOnly: Boolean): List<NoteVersion> {
+        val out = LinkedHashMap<String, NoteVersion>()
         val pending = ArrayDeque(listOf(path to head))
         val seen = pending.toHashSet()
         RevWalk(repo).use { rw ->
@@ -345,13 +361,16 @@ class GitRepo private constructor(
                 df.setDetectRenames(true)
                 while (pending.isNotEmpty()) {
                     val (name, start) = pending.removeFirst()
-                    for (id in commitIds(name, start)) {
+                    val ids = commitIds(name, start)
+                    for (id in if (sameNoteOnly) sinceAdded(rw, name, start, ids) else ids) {
                         val c = rw.parseCommit(ObjectId.fromString(id))
-                        out.getOrPut(id) { commitInfo(c) }
-                        for (parent in c.parents) {
-                            val old = renamedFrom(df, rw.parseCommit(parent), c, name) ?: continue
-                            (old to parent.name).let { if (seen.add(it)) pending.add(it) }
+                        val parents = c.parents.map { parent ->
+                            val p = rw.parseCommit(parent)
+                            val old = renamedFrom(df, p, c, name)
+                            if (old != null) (old to parent.name).let { if (seen.add(it)) pending.add(it) }
+                            ParentPath(parent.name, if (has(p, name)) name else old)
                         }
+                        out.getOrPut(id) { NoteVersion(commitInfo(c), name, parents) }
                     }
                 }
             }
@@ -359,12 +378,43 @@ class GitRepo private constructor(
         return out.values.toList()
     }
 
+    /**
+     * Those of [ids], the log of [path] from [start], that are reached without passing a commit where [path] is
+     * missing. Like `git log`, a merge that took the file unchanged from one parent is followed to that parent only.
+     */
+    private fun sinceAdded(rw: RevWalk, path: String, start: String, ids: List<String>): List<String> {
+        // The log lists the commit that removed the path, so without one there is no earlier note and no need to walk.
+        if (ids.all { has(rw.parseCommit(ObjectId.fromString(it)), path) }) return ids
+        fun blob(c: org.eclipse.jgit.revwalk.RevCommit) = TreeWalk.forPath(repo, path, c.tree)?.use { it.getObjectId(0) }
+        val reached = HashSet<String>()
+        val pending = ArrayDeque(listOf(start))
+        while (pending.isNotEmpty()) {
+            val id = pending.removeFirst()
+            if (id in reached) continue
+            val c = rw.parseCommit(ObjectId.fromString(id))
+            val content = blob(c) ?: continue
+            reached += id
+            val same = c.parents.firstOrNull { blob(rw.parseCommit(it)) == content }
+            if (same != null) pending += same.name else c.parents.mapTo(pending) { it.name }
+        }
+        return ids.filter { it in reached }
+    }
+
+    /** The position of every commit reachable from [head], a child always before its parents. */
+    fun commitOrder(head: String): Map<String, Int> = RevWalk(repo).use { rw ->
+        rw.sort(org.eclipse.jgit.revwalk.RevSort.TOPO)
+        rw.markStart(rw.parseCommit(ObjectId.fromString(head)))
+        rw.withIndex().associate { (i, c) -> c.name to i }
+    }
+
+    private fun has(commit: org.eclipse.jgit.revwalk.RevCommit, path: String) =
+        TreeWalk.forPath(repo, path, commit.tree)?.use { true } ?: false
+
     /** The path [c] renamed to [path] against [parent]; null when [path] was already there or is not a rename. */
     private fun renamedFrom(
         df: DiffFormatter, parent: org.eclipse.jgit.revwalk.RevCommit, c: org.eclipse.jgit.revwalk.RevCommit, path: String,
     ): String? {
-        fun has(commit: org.eclipse.jgit.revwalk.RevCommit) = TreeWalk.forPath(repo, path, commit.tree)?.use { true } ?: false
-        if (!has(c) || has(parent)) return null
+        if (!has(c, path) || has(parent, path)) return null
         return df.scan(parent.tree, c.tree).firstOrNull {
             it.newPath == path && (it.changeType == org.eclipse.jgit.diff.DiffEntry.ChangeType.RENAME ||
                 it.changeType == org.eclipse.jgit.diff.DiffEntry.ChangeType.COPY)
@@ -800,11 +850,15 @@ class GitRepo private constructor(
     }
 
     /** Content of [path] as it existed at [revision] (a commit id, ref, or "HEAD"). */
-    fun readAtRevision(path: String, revision: String): ByteArray? {
+    fun readAtRevision(path: String, revision: String, anySize: Boolean = false): ByteArray? {
         val id = repo.resolve(revision) ?: return null
         RevWalk(repo).use { rw ->
             val tree = rw.parseCommit(id).tree
-            TreeWalk.forPath(repo, path, tree)?.use { tw -> return repo.open(tw.getObjectId(0)).bytes }
+            TreeWalk.forPath(repo, path, tree)?.use { tw ->
+                val blob = repo.open(tw.getObjectId(0))
+                // `.bytes` throws LargeObjectException from jgit's 50 MB streaming threshold on.
+                return if (anySize) blob.getBytes(Int.MAX_VALUE) else blob.bytes
+            }
         }
         return null
     }

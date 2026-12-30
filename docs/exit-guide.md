@@ -33,7 +33,7 @@ svod-engine audit-verify ‹config.json›
 
 Two optional steps:
 
-- `svod-engine evidence-pack ‹config.json› --out ‹dir›` keeps dated doctor, lint, audit-verify, agent-report and agents reports with a `manifest.json` and `SHA256SUMS`; it holds no note text. It exits 1 when a report has findings.
+- `svod-engine evidence-pack ‹config.json› --out ‹dir›` keeps dated doctor, lint, audit-verify, agent-report and agents reports and `reviews.json` (the default vault's review decisions) with a `manifest.json` and `SHA256SUMS`; it holds no note text. It exits 1 when a report has findings.
 - `svod-engine export-rules ‹config.json› AGENTS.md` writes the active policies, preferences and procedures of the default vault into an agent instructions file.
 
 ## Copy the vault

@@ -56,7 +56,7 @@ With the engine stopped, run the same two reports again and compare them with we
 - `svod-engine agent-report <config.json> --since <date> --json` gives, per agent, what it created, changed and left waiting for review.
 - `svod-engine lint <config.json> --orphans --json` gives the lint counts.
 
-If you want a record of the decision, `svod-engine evidence-pack <config.json> --out <dir>` writes the doctor, lint, audit-verify and agent-report results into one dated folder. It holds no note text.
+If you want a record of the decision, `svod-engine evidence-pack <config.json> --out <dir>` writes the doctor, lint, audit-verify, agent-report and agents results and `reviews.json` (the default vault's review decisions) into one dated folder. It holds no note text.
 
 Then make the call, using the metrics below. A reasonable go is: the queue is being cleared, the lint counts are flat or falling, and each agent stays inside its folders. A reasonable no-go is a queue nobody clears or findings that keep growing. In that case stay on week 1 or 2 settings for another month rather than loosen them.
 

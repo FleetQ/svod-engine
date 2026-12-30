@@ -146,6 +146,13 @@ class ComplianceControlsDocsConsistencyTest {
     }
 
     @Test
+    fun `the review log is named and described as a record, not proof`() {
+        assertTrue("reviews.json" in section(page, "Run the checks", PAGE), "$PAGE 'Run the checks' must name reviews.json")
+        val line = section(page, "What these commands do not prove", PAGE).lines().single { "reviews.json" in it }
+        assertTrue("record" in line && "not cryptographic proof" in line, "$PAGE gaps must say reviews.json is a record: $line")
+    }
+
+    @Test
     fun `secret scanning is described as blocking, not review`() {
         val lines = page.lines().filter { "secretScanning" in it }
         assertTrue(lines.isNotEmpty(), "$PAGE must name secretScanning")

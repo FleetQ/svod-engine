@@ -140,6 +140,11 @@ class IncidentResponseDocsConsistencyTest {
     }
 
     @Test
+    fun `the timeline names the review log`() {
+        assertTrue("reviews.json" in section(page, "Timeline", PAGE), "$PAGE 'Timeline' must name reviews.json")
+    }
+
+    @Test
     fun `the claims match the code`() {
         val main = "engine/src/main/kotlin/dev/svod/engine"
         assertTrue("\"svod-undo\"" in Files.readString(repoRoot.resolve("$main/core/Model.kt")), "undo author is no longer svod-undo; update $PAGE")

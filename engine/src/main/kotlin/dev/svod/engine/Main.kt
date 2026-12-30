@@ -144,8 +144,9 @@ import kotlin.system.exitProcess
  * open the vault (see [reviewReport]).
  *
  * Evidence pack: `svod-engine evidence-pack <config.json> --out <dir> [--since <ISO date|instant>]` writes a new dated
- * folder with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, a manifest.json and SHA256SUMS, with the
- * engine stopped; nothing is written into a vault and no note text is included (see [evidencePackReport]).
+ * folder with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, the default vault's
+ * review decisions (reviews.json), a manifest.json and SHA256SUMS, with the engine stopped; nothing is written into a
+ * vault and no note text is included (see [evidencePackReport]).
  *
  * Audit check: `svod-engine audit-verify <config.json> [--json]` checks each vault's agent audit-log hash chain read-only
  * and exits 1 at the first broken line (see [AuditLog.verify]).
@@ -482,7 +483,7 @@ internal fun usageText(): String = """
     |      review queued memories from a terminal, with the engine running; approve and decline need the --revision that show prints
     |      a shared engine needs your personal key in SVOD_API_KEY; --url replaces the App API address from the config, which is then not read
     |  svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]
-    |      write a new dated folder in dir with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
+    |      write a new dated folder in dir with the doctor, lint, audit-verify, agent-report and agents (agents.json) JSON reports, the default vault's review decisions (reviews.json), manifest.json and SHA256SUMS; read-only, never writes into a vault, holds no note text (engine stopped); exits 1 when any included report finds something
     |  svod-engine restore-check <config.json> [--vault <id>] [--json]
     |      fetch each vault's backup ref into a temp folder, open and lint it there and compare it with the live vault; read-only, deletes the temp folder; exits 1 when a backup cannot be restored
     |  svod-engine stdio [--url <mcp-url>]
@@ -1275,7 +1276,7 @@ internal fun reviewDigestReport(
 }
 
 /** An ISO-8601 date (its start in UTC) or instant as epoch seconds; null without [since]. */
-private fun sinceEpochSecond(since: String?): Long? = since?.let {
+internal fun sinceEpochSecond(since: String?): Long? = since?.let {
     try {
         java.time.Instant.parse(it).epochSecond
     } catch (_: java.time.format.DateTimeParseException) {
@@ -1291,6 +1292,19 @@ private fun sinceEpochSecond(since: String?): Long? = since?.let {
 private fun commitAgent(config: SvodConfig): (dev.svod.engine.core.CommitInfo) -> String? {
     val unboundByEmail = config.agents.flatMap { a -> undoMatcher(config, a.agentId).emails.map { it to a.agentId } }.toMap()
     return { c -> c.agent ?: unboundByEmail[c.authorEmail] }
+}
+
+/**
+ * [commitAgent], plus what an agent wrote before it was bound to a person: it has no trailer, but is still its
+ * proposal. An address that a person uses too names nobody, as in [agentEmails].
+ */
+internal fun reviewIdentify(config: SvodConfig): (dev.svod.engine.core.CommitInfo) -> String? {
+    val byCommit = commitAgent(config)
+    val userEmails = config.users.mapNotNull { it.email?.trim()?.lowercase() }.toSet()
+    val beforeBinding = config.agents.filter { it.user != null }
+        .associate { (it.email ?: "${it.agentId}@agents.svod.local") to it.agentId }
+        .filterKeys { it.trim().lowercase() !in userEmails }
+    return { c -> byCommit(c) ?: beforeBinding[c.authorEmail] }
 }
 
 /**
@@ -1312,14 +1326,7 @@ internal fun reviewStatsReport(
     // In a shallow clone the boundary commit seems to have written every older note, so its author would get them all.
     require(!CodeHistory.isShallow(vault)) { "review-stats needs the full git history; the vault is a shallow clone" }
     val sinceEpoch = sinceEpochSecond(since)
-    val byCommit = commitAgent(config)
-    // What an agent wrote before it was bound to a person has no trailer, but is still its proposal. An address that a
-    // person uses too names nobody, as in [agentEmails].
-    val userEmails = config.users.mapNotNull { it.email?.trim()?.lowercase() }.toSet()
-    val beforeBinding = config.agents.filter { it.user != null }
-        .associate { (it.email ?: "${it.agentId}@agents.svod.local") to it.agentId }
-        .filterKeys { it.trim().lowercase() !in userEmails }
-    val identify: (dev.svod.engine.core.CommitInfo) -> String? = { c -> byCommit(c) ?: beforeBinding[c.authorEmail] }
+    val identify = reviewIdentify(config)
     val stats =VaultReader.open(vault).use { ReviewStats.build(it, identify, sinceEpoch, nowEpoch) }
     if (json) {
         val obj = buildJsonObject {

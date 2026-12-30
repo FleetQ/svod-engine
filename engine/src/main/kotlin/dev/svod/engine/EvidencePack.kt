@@ -1,15 +1,20 @@
 package dev.svod.engine
 
+import dev.svod.engine.core.CommitInfo
+import dev.svod.engine.core.VaultReader
 import dev.svod.engine.lifecycle.ApiCompatibility
 import dev.svod.engine.lifecycle.Doctor
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditChainReport
 import dev.svod.engine.mcp.AuditLog
+import dev.svod.engine.memory.ReviewLog
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -20,11 +25,13 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Writes a new dated evidence folder `svod-evidence-<UTC yyyyMMdd'T'HHmmss'Z'>` under [outDir]: the `--json` output of
- * doctor, lint, audit-verify, agent-report and agents (five reports), a `manifest.json` (versions, vault ids, per-vault audit chain status and
- * head hash, each report's exit code and SHA-256) and `SHA256SUMS` in sha256sum format. Returns the report lines and
+ * doctor, lint, audit-verify, agent-report and agents, plus `reviews.json` (six reports), a `manifest.json` (versions, vault ids, per-vault audit chain status and
+ * head hash, each report's exit code and SHA-256) and `SHA256SUMS` in sha256sum format. `reviews.json` lists the default
+ * vault's review decisions (see [ReviewLog]); its manifest command value `reviews` names a part of the pack only, there
+ * is no such CLI command. Returns the report lines and
  * exit code: 1 when any included report found something, else 0. Every report is built in memory first, so a failure
  * (a running engine, a missing vault) writes nothing. Never writes into a vault, never overwrites, and holds only
- * paths, counts, rule ids and hashes, never note text.
+ * paths, counts, rule ids, hashes, commit ids, dates and reviewer and agent names, never note text.
  */
 internal fun evidencePackReport(
     configPath: Path,
@@ -50,6 +57,8 @@ internal fun evidencePackReport(
     val lint = lintReport(config, 180, nowEpoch, json = true)
     val audit = auditVerifyReport(config, json = true)
     val agents = agentReportReport(config, since, json = true, nowEpoch = nowEpoch)
+    // After agent-report, which holds the vault lock while it runs and has released it by now.
+    val reviews = reviewsJson(config, since)
 
     fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     val reports = listOf(
@@ -58,6 +67,7 @@ internal fun evidencePackReport(
         Triple("audit-verify.json", "audit-verify", audit.first.single() to audit.second),
         Triple("agent-report.json", "agent-report", agents.first.single() to agents.second),
         Triple("agents.json", "agents", access.first.single() to access.second),
+        Triple("reviews.json", "reviews", reviews to 0),
     ).map { (file, command, content) -> arrayOf<Any>(file, command, content.first, content.second) }
 
     val manifest = buildJsonObject {
@@ -120,4 +130,51 @@ internal fun evidencePackReport(
     lines += "next: hand over the folder; check it with sha256sum -c SHA256SUMS"
     val code = if (reports.any { it[3] as Int != 0 }) 1 else 0
     return lines to code
+}
+
+/** The domain of an agent's author email when its config sets none. */
+private const val AGENT_DOMAIN = "@agents.svod.local"
+
+/** The `reviews.json` part: the default vault's review decisions since [since]. A shallow clone is reported, not refused. */
+private fun reviewsJson(config: SvodConfig, since: String?): String {
+    val vault = config.vault()
+    // Not CodeHistory.isShallow: it answers false when git cannot run or refuses the folder, and the pack would then
+    // claim a complete history. This file is what git itself looks for.
+    val shallow = Files.exists(vault.resolve(".git").resolve("shallow"))
+    val sinceEpoch = sinceEpochSecond(since)
+    val configured = reviewIdentify(config)
+    // An unbound agent deleted from the config is still known by its default address; its decision is not a person's.
+    val identify: (CommitInfo) -> String? = { c ->
+        configured(c) ?: c.authorEmail.trim().takeIf { it.endsWith(AGENT_DOMAIN, ignoreCase = true) }
+            ?.dropLast(AGENT_DOMAIN.length)?.takeIf { it.isNotEmpty() }
+    }
+    val log = VaultReader.open(vault).use { ReviewLog.build(it, identify, sinceEpoch, shallow) }
+    return buildJsonObject {
+        put("command", "reviews")
+        put("exitCode", 0)
+        putJsonObject("summary") {
+            put("since", since)
+            put("vault", config.defaultVaultId())
+            put("approved", log.decisions.count { it.decision == "approved" })
+            put("declined", log.decisions.count { it.decision == "declined" })
+            put("reopened", log.decisions.count { it.decision == "reopened" })
+            put("untraced", log.untracedPaths.size)
+            put("historyComplete", !shallow)
+        }
+        putJsonArray("decisions") {
+            log.decisions.forEach { d ->
+                addJsonObject {
+                    put("path", d.path)
+                    put("decision", d.decision)
+                    put("reviewer", d.reviewer)
+                    put("decidedByAgent", d.decidedByAgent)
+                    put("decidedAt", Instant.ofEpochSecond(d.decidedAt).toString())
+                    put("reviewedAt", d.reviewedAt)
+                    put("commit", d.commit)
+                    put("proposedBy", d.proposedBy)
+                }
+            }
+        }
+        putJsonArray("untracedPaths") { log.untracedPaths.forEach { add(JsonPrimitive(it)) } }
+    }.toString()
 }
