@@ -2405,6 +2405,7 @@
   const similarList = $("similarList");
   const similarMsg = $("similarMsg");
   const similarIdle = similarList.textContent.trim();
+  const SIMILAR_SCAN_CAP = 2000; // the engine compares at most this many, the newest (contract/openapi.yaml)
 
   let similarSeq = 0;
   let similarRunning = false;
@@ -2479,6 +2480,8 @@
     button.append(similarText("span", "similar-title", m.title), similarText("span", "muted mono", m.path));
     if (m.subject) button.append(similarText("span", "muted", m.subject));
     button.addEventListener("click", () => {
+      // The note pane no longer shows the search result, rule or finding opened before.
+      document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
       openNote(m.path, button);
       // Wider layouts: this pane is below the note pane, so bring the note into view without moving focus.
       if (!oneColumn.matches) $("note").scrollIntoView({ block: "nearest" });
@@ -2490,7 +2493,9 @@
 
   function renderSimilar(j) {
     $("similarCount").textContent = `${j.clusters.length} group${j.clusters.length === 1 ? "" : "s"}`;
-    similarMsg.textContent = `${j.scanned} ${j.scanned === 1 ? "memory" : "memories"} compared`;
+    // The report has no "cut" flag; at the engine's cap, "none found" must not read as the whole vault.
+    similarMsg.textContent = `${j.scanned} ${j.scanned === 1 ? "memory" : "memories"} compared` +
+      (j.scanned >= SIMILAR_SCAN_CAP ? ". That is the most one run compares, so older memories may be left out." : "");
     similarList.replaceChildren();
     if (!j.clusters.length) {
       setPlaceholder(similarList, "No similar memories found.");
@@ -2499,8 +2504,9 @@
     for (const c of j.clusters) {
       const head = document.createElement("div");
       head.className = "similar-head";
+      // Similarity is measured against the first member only: two others can be further apart.
       head.append(similarText("span", "badge", c.type),
-        similarText("span", "muted", `${c.members.length} memories, at least ${Math.floor(c.similarity * 100)}% similar`));
+        similarText("span", "muted", `${c.members.length} memories, at least ${Math.floor(c.similarity * 100)}% similar to the first`));
       if (c.contradiction) {
         const badge = similarText("span", "badge bad", "contradiction");
         badge.title = "A memory in this group contradicts another one in it.";

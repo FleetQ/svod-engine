@@ -114,8 +114,9 @@ class WebViewerSimilarTest {
     @Test
     fun `the pane is read-only and builds rows as text`() {
         val code = section(served("/app.js"))
-        assertContains(code, "textContent", "createElement(", "Math.floor(c.similarity * 100)", "\"badge bad\"",
-            "\"contradiction\"", "contradicts another one", "\"No similar memories found.\"")
+        assertContains(code, "textContent", "createElement(", "Math.floor(c.similarity * 100)", "% similar to the first`", "\"badge bad\"",
+            "\"contradiction\"", "contradicts another one", "\"No similar memories found.\"",
+            "SIMILAR_SCAN_CAP = 2000;", "j.scanned >= SIMILAR_SCAN_CAP", "older memories may be left out")
         for (banned in listOf("innerHTML", "insertAdjacentHTML", "POST", "PUT", "PATCH", "DELETE", "method:", "-action")) {
             assertFalse(code.contains(banned), "the section must not contain $banned")
         }
@@ -125,6 +126,7 @@ class WebViewerSimilarTest {
     fun `a member opens in the note pane with a way back`() {
         val js = served("/app.js")
         assertContains(section(js), "button.type = \"button\";", "button.className = \"similar-member\";",
+            "querySelectorAll(\".result.active, .rule-item.active\").forEach((x) => x.classList.remove(\"active\"));",
             "openNote(m.path, button);", "if (!oneColumn.matches) \$(\"note\").scrollIntoView({ block: \"nearest\" });")
         assertContains(functionBody(js, "function revealPane("), "from.closest(\"#similarList\") ? \"Back to similar memories\"")
         val css = served("/style.css")
