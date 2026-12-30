@@ -372,6 +372,13 @@ class GitRepo private constructor(
         return out.values.toList()
     }
 
+    /** The position of every commit reachable from [head], a child always before its parents. */
+    fun commitOrder(head: String): Map<String, Int> = RevWalk(repo).use { rw ->
+        rw.sort(org.eclipse.jgit.revwalk.RevSort.TOPO)
+        rw.markStart(rw.parseCommit(ObjectId.fromString(head)))
+        rw.withIndex().associate { (i, c) -> c.name to i }
+    }
+
     private fun has(commit: org.eclipse.jgit.revwalk.RevCommit, path: String) =
         TreeWalk.forPath(repo, path, commit.tree)?.use { true } ?: false
 
@@ -815,11 +822,15 @@ class GitRepo private constructor(
     }
 
     /** Content of [path] as it existed at [revision] (a commit id, ref, or "HEAD"). */
-    fun readAtRevision(path: String, revision: String): ByteArray? {
+    fun readAtRevision(path: String, revision: String, anySize: Boolean = false): ByteArray? {
         val id = repo.resolve(revision) ?: return null
         RevWalk(repo).use { rw ->
             val tree = rw.parseCommit(id).tree
-            TreeWalk.forPath(repo, path, tree)?.use { tw -> return repo.open(tw.getObjectId(0)).bytes }
+            TreeWalk.forPath(repo, path, tree)?.use { tw ->
+                val blob = repo.open(tw.getObjectId(0))
+                // `.bytes` throws LargeObjectException from jgit's 50 MB streaming threshold on.
+                return if (anySize) blob.getBytes(Int.MAX_VALUE) else blob.bytes
+            }
         }
         return null
     }

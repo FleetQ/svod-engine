@@ -1,12 +1,16 @@
 package dev.svod.engine.memory
 
+import dev.svod.engine.core.AgentUndo
 import dev.svod.engine.core.Author
 import dev.svod.engine.core.CommitInfo
+import dev.svod.engine.core.GitCli
 import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.UndoOutcome
 import dev.svod.engine.core.VaultFixture
 import dev.svod.engine.core.VaultReader
 import dev.svod.engine.core.WriteOutcome
 import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
 import java.time.Instant
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -109,6 +113,61 @@ class ReviewLogTest {
 
         val entry = build().decisions.single()
         assertEquals("new.md", entry.path)
+        assertEquals(approve, entry.commit)
+        assertEquals("helper", entry.proposedBy)
+    }
+
+    @Test
+    fun `putting an approved version back is not a new decision, by undo-agent or by an agent`() = runBlocking {
+        write("undone.md", proposal, helper)
+        val first = review("undone.md", MemoryReview.Action.APPROVE)
+        write("undone.md", "---\nstatus: active\ntype: fact\n---\n$body", scout)
+        val plan = AgentUndo.plan(engine, AgentUndo.AgentMatcher("scout"), first)
+        assertTrue(AgentUndo.apply(engine, plan) is UndoOutcome.Applied)
+        assertTrue("reviewed_at" in engine.read("undone.md")!!.text)
+
+        write("copied.md", proposal, helper)
+        val second = review("copied.md", MemoryReview.Action.APPROVE)
+        val approved = engine.read("copied.md")!!.text
+        review("copied.md", MemoryReview.Action.DECLINE)
+        write("copied.md", approved, scout)
+
+        val log = build()
+        assertEquals(setOf(first, second), log.decisions.filter { it.decision == "approved" }.map { it.commit }.toSet())
+        assertEquals(3, log.decisions.size, "${log.decisions}")
+        assertTrue(log.decisions.all { it.reviewer == "Pat" }, "${log.decisions}")
+        assertEquals(emptyList(), log.untracedPaths)
+    }
+
+    @Test
+    fun `an undo is no decision when the clone does not reach the approval`() = runBlocking {
+        write("a.md", proposal, helper)
+        val approve = review("a.md", MemoryReview.Action.APPROVE)
+        write("a.md", "---\nstatus: active\ntype: fact\n---\n$body", scout)
+        val plan = AgentUndo.plan(engine, AgentUndo.AgentMatcher("scout"), approve)
+        assertTrue(AgentUndo.apply(engine, plan) is UndoOutcome.Applied)
+        val clone = Files.createTempDirectory("svod-reviewlog-").resolve("clone")
+        val (code, out) = GitCli.run(fx.root, "clone", "-q", "--depth", "2", fx.root.toUri().toString(), clone.toString())
+        assertEquals(0, code, out)
+
+        val log = VaultReader.open(clone).use { ReviewLog.build(it, identify, null, shallow = true) }
+        assertEquals(emptyList(), log.decisions)
+        assertEquals(listOf("a.md"), log.untracedPaths)
+    }
+
+    @Test
+    fun `a later agent edit is not the proposer after a move away and back`() = runBlocking {
+        suspend fun move(from: String, to: String) =
+            assertTrue(engine.move(from, to, engine.read(from)!!.revision, person) is WriteOutcome.Success)
+        write("a.md", proposal, helper)
+        val approve = review("a.md", MemoryReview.Action.APPROVE)
+        move("a.md", "b.md")
+        // Commit times have whole seconds: the later edit must be newer than the proposal.
+        Thread.sleep(1100)
+        edit("b.md", scout) { it + "added later\n" }
+        move("b.md", "a.md")
+
+        val entry = build().decisions.single()
         assertEquals(approve, entry.commit)
         assertEquals("helper", entry.proposedBy)
     }

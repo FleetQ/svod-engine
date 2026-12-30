@@ -1,5 +1,6 @@
 package dev.svod.engine.memory
 
+import dev.svod.engine.core.Author
 import dev.svod.engine.core.CommitInfo
 import dev.svod.engine.core.VaultReader
 import dev.svod.engine.index.MarkdownChunker
@@ -7,7 +8,8 @@ import dev.svod.engine.index.ParsedDoc
 
 /**
  * Every approve, decline and reopen decision in the git history of the vault's current, non-private memories, for the
- * `reviews.json` part of `evidence-pack`. A decision is a commit that changed `reviewed_at` of an existing note.
+ * `reviews.json` part of `evidence-pack`. A decision is a commit that set `reviewed_at` of an existing note to a value
+ * the note never had before; a commit that puts an earlier value back, as `undo-agent` does, is not one.
  * Read-only; no note text, title, subject, review reason or email leaves this object.
  *
  * It is a record, not proof: git authorship is not signed. Deleted notes are not listed, and a decision on a side of a
@@ -39,14 +41,19 @@ object ReviewLog {
             if (doc.private || listOf("status", "type", "reviewed_at").none { it in doc.frontmatter }) return@note
             val found = HashSet<Any>()
             val versions = vault.versions(path)
-            for ((i, version) in versions.withIndex()) {
+            // Oldest first. A review always stamps a new `reviewed_at`, so a value the note had before (in a parent, or
+            // further back) was put back by an undo, a restore or an old copy: nobody decided anything in that commit.
+            val seen = HashSet<Any>()
+            for ((i, version) in versions.withIndex().reversed()) {
                 val then = vault.textAt(version.path, version.commit.commit)?.let(MarkdownChunker::parse) ?: continue
                 val reviewed = reviewedKey(then) ?: continue
-                val before = version.parents.map { p ->
+                val before = version.parents.mapNotNull { p ->
                     p.path?.let { vault.textAt(it, p.commit) }?.let(MarkdownChunker::parse)
                 }
-                if (before.all { it == null } || before.any { it != null && reviewedKey(it) == reviewed }) continue
-                if (then.private) continue
+                before.mapNotNullTo(seen, ::reviewedKey)
+                if (!seen.add(reviewed) || before.isEmpty() || then.private) continue
+                // The value an undo puts back can be older than the history of a shallow clone.
+                if (version.commit.authorEmail == Author.UNDO.email) continue
                 val decision = decisionOf(then) ?: continue
                 found += reviewed
                 // In a shallow clone a commit without parents seems to have written every older note.

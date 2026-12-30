@@ -242,5 +242,7 @@ class EvidencePackTest {
             parseCommand(arrayOf("evidence-pack", "c.json", "--out", "d")),
         )
         assertTrue("svod-engine evidence-pack <config.json> --out <dir> [--since <date|instant>]" in usageText(), usageText())
+        val help = usageText().substringAfter("svod-engine evidence-pack ").substringBefore("svod-engine ")
+        assertTrue("reviews.json" in help, help)
     }
 }

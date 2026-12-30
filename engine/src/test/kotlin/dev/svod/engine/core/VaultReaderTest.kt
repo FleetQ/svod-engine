@@ -147,6 +147,7 @@ class VaultReaderTest {
             var length = -1
             reader.forEachNote { _, text -> length = text.length }
             assertEquals(size, length)
+            assertEquals(size, reader.textAt("big.md", reader.lastCommit("big.md")!!.commit)?.length)
         }
     }
 
