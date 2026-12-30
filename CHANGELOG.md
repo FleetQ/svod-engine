@@ -18,6 +18,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
+  the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
+  `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.
 - `svod-engine evidence-pack` also writes `reviews.json`: every approve, decline and reopen decision found in the git
   history of the default vault's current, non-private memories, with path, decision, reviewer (commit author), dates,
   commit and proposing agent. It is listed in `manifest.json` and `SHA256SUMS`, honours `--since` and holds no note text

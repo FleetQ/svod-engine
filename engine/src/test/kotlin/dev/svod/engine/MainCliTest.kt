@@ -19,6 +19,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -736,6 +739,170 @@ class MainCliTest {
         assertEquals(2, code, out)
         assertTrue("svod-engine doctor" in out, out)
         assertFalse(plantedToken in out, out)
+    }
+
+    @Test
+    fun `rotate-token is parsed and listed in the usage`() {
+        assertEquals(Command.RotateToken(listOf("c.json", "bot")), parseCommand(arrayOf("rotate-token", "c.json", "bot")))
+        assertTrue("svod-engine rotate-token <config.json> <agentId>" in usageText(), usageText())
+    }
+
+    @Test
+    fun `parseRotateTokenArgs accepts exactly two positionals`() {
+        assertEquals(RotateTokenArgs("c.json", "bot"), parseRotateTokenArgs(listOf("c.json", "bot")))
+        val bad = listOf(
+            emptyList(),
+            listOf("c.json"),
+            listOf("c.json", "bot", "extra"),
+            listOf("c.json", "--force"),
+            listOf("c.json", "bot", "--json"),
+            listOf("-x", "bot"),
+        )
+        for (argv in bad) assertNull(parseRotateTokenArgs(argv), argv.toString())
+    }
+
+    /** A config with agents "agent" and "second"; returns the path. */
+    private fun twoAgents(): java.nio.file.Path {
+        val path = ConfigInit.write(Files.createTempDirectory("svod-rotate")).configPath
+        ConfigInit.addAgent(path, "second")
+        return path
+    }
+
+    /** Replaces the value of [key] for the first agent in the config at [path]. */
+    private fun setFirstAgent(path: java.nio.file.Path, key: String, value: String) {
+        val root = Json.parseToJsonElement(Files.readString(path)).jsonObject
+        val agents = root.getValue("agents").jsonArray.mapIndexed { i, a ->
+            if (i == 0) JsonObject(a.jsonObject + (key to JsonPrimitive(value))) else a
+        }
+        Files.writeString(path, JsonObject(root + ("agents" to JsonArray(agents))).toString())
+    }
+
+    @Test
+    fun `rotateTokenReport prints the client setup for the new token only`() {
+        val path = twoAgents()
+        val old = SvodConfig.load(path).agents.map { it.token }
+        val (lines, code) = rotateTokenReport(RotateTokenArgs(path.toString(), "agent"))
+        val out = lines.joinToString("\n")
+
+        assertEquals(0, code, out)
+        val config = SvodConfig.loadOrThrowValidated(path)
+        val token = config.agents.single { it.agentId == "agent" }.token
+        assertTrue(ConfigInit.clientSetup(config, token) in out, out)
+        for (t in old) assertFalse(t in out, "neither the old token nor another agent's may be printed")
+        assertTrue("agent 'agent'" in out && path.toAbsolutePath().toString() in out, out)
+        assertTrue("old token stops working" in out, out)
+        assertTrue("Start the engine: svod-engine " in out, out)
+        assertFalse("chmod 600" in out, out)
+        assertFalse("expired" in out, out)
+    }
+
+    @Test
+    fun `rotateTokenReport names the token file of a file ref`() {
+        val path = twoAgents()
+        val tokenFile = Files.writeString(path.resolveSibling("agent.token"), "old-file-value")
+        setFirstAgent(path, "token", "file:$tokenFile")
+        val (lines, code) = rotateTokenReport(RotateTokenArgs(path.toString(), "agent"))
+        val out = lines.joinToString("\n")
+
+        assertEquals(0, code, out)
+        assertTrue(tokenFile.toAbsolutePath().toString() in out, out)
+        assertTrue(Files.readString(tokenFile) in out, out)
+        assertFalse("old-file-value" in out, out)
+        assertFalse("relative path" in out, out)
+    }
+
+    @Test
+    fun `rotateTokenReport says a relative file ref depends on the current folder`() {
+        val path = twoAgents()
+        val tokenFile = path.toAbsolutePath().resolveSibling("agent.token")
+        val relative = Paths.get("").toAbsolutePath().relativize(tokenFile)
+        setFirstAgent(path, "token", "file:$relative")
+
+        val (missing, refusedCode) = rotateTokenReport(RotateTokenArgs(path.toString(), "agent"))
+        assertEquals(2, refusedCode, missing.toString())
+        assertTrue("folder the engine is started in" in missing.single() && "create it" !in missing.single(), missing.toString())
+
+        Files.writeString(tokenFile, "old-file-value")
+        val (lines, code) = rotateTokenReport(RotateTokenArgs(path.toString(), "agent"))
+        val out = lines.joinToString("\n")
+        assertEquals(0, code, out)
+        assertTrue("relative path" in out && "old token stays valid" in out, out)
+        assertTrue(Files.readString(tokenFile) in out, out)
+    }
+
+    @Test
+    fun `rotateTokenReport says an expired agent will still be refused`() {
+        val path = twoAgents()
+        fun report() = rotateTokenReport(RotateTokenArgs(path.toString(), "agent")).first.joinToString("\n")
+
+        setFirstAgent(path, "expiresAt", "2020-01-01T00:00:00Z")
+        val past = report()
+        assertTrue("expired at 2020-01-01T00:00:00Z" in past && "still be refused" in past, past)
+        assertEquals("2020-01-01T00:00:00Z", SvodConfig.load(path).agents.first().expiresAt)
+
+        setFirstAgent(path, "expiresAt", "2999-01-01T00:00:00Z")
+        val future = report()
+        assertFalse("expired" in future || "still be refused" in future, future)
+    }
+
+    @Test
+    fun `rotateTokenReport exits 2 on a refusal and never echoes a broken config`() {
+        val path = twoAgents()
+        val vault = Files.createDirectories(Paths.get(SvodConfig.load(path).vaultPath!!))
+        fun refused(agentId: String = "agent"): String {
+            val (lines, code) = rotateTokenReport(RotateTokenArgs(path.toString(), agentId))
+            val out = lines.joinToString("\n")
+            assertEquals(2, code, out)
+            assertTrue(out.startsWith("svod-engine rotate-token: "), out)
+            return out
+        }
+
+        assertTrue("svod-engine agents" in refused("nobody"))
+        dev.svod.engine.core.VaultLock.acquire(vault).use {
+            val out = refused()
+            assertTrue("stop the engine" in out && "PUT /api/v1/agents/{id}" in out, out)
+        }
+
+        setFirstAgent(path, "token", "env:SVOD_ROTATE_TEST")
+        val env = refused()
+        assertTrue("SVOD_ROTATE_TEST" in env && "restart" in env, env)
+        assertFalse("sva_" in env, env)
+
+        setFirstAgent(path, "token", "keychain:svod/agent")
+        val keychain = refused()
+        assertTrue("Keychain" in keychain && "restart" in keychain, keychain)
+        assertFalse("sva_" in keychain, keychain)
+
+        Files.writeString(path, """{"agents":[{"token":"$plantedToken" """)
+        val broken = refused()
+        assertTrue("svod-engine doctor" in broken, broken)
+        assertFalse(plantedToken in broken, broken)
+    }
+
+    @Test
+    fun `rotateTokenReport warns about a readable token holder and a hidden engine`() {
+        val path = twoAgents()
+        val vault = Paths.get(SvodConfig.load(path).vaultPath!!)
+        fun report() = rotateTokenReport(RotateTokenArgs(path.toString(), "agent")).first.joinToString("\n")
+
+        val missing = report()
+        assertTrue("vault folder $vault does not exist here" in missing, missing)
+        assertTrue("old token" in missing && "write the old config back" in missing, missing)
+        Files.createDirectories(vault)
+        assertFalse("does not exist here" in report())
+
+        if (Files.getFileAttributeView(path, java.nio.file.attribute.PosixFileAttributeView::class.java) == null) return
+        val open = java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--")
+        Files.setPosixFilePermissions(path, open)
+        val literal = report()
+        assertTrue("warning" in literal && "chmod 600" in literal, literal)
+
+        val tokenFile = Files.writeString(path.resolveSibling("agent.token"), "old-file-value")
+        Files.setPosixFilePermissions(tokenFile, open)
+        setFirstAgent(path, "token", "file:$tokenFile")
+        val file = report()
+        assertTrue("warning" in file && tokenFile.toString() in file, file)
+        assertFalse("chmod 600" in file, file)
     }
 
     @Test

@@ -88,6 +88,10 @@ import kotlin.system.exitProcess
  * [--write-path FOLDER]...` appends one agent with a new random token to an existing config, with the engine stopped,
  * and prints the same client setup as `init` (see [ConfigInit.addAgent]).
  *
+ * New token: `svod-engine rotate-token <config.json> <agentId>` replaces one agent's literal token, or the contents of
+ * its existing `file:` ref, with the engine stopped, and prints the same client setup. `env:` and `keychain:` tokens
+ * are changed at their source (see [ConfigInit.rotateToken]).
+ *
  * Setup check: `svod-engine doctor [config.json] [--json]` checks the config, secret refs, vault folders,
  * ports and the embedder model without changing anything, prints one line per check and exits 1
  * when any check fails.
@@ -215,6 +219,7 @@ fun main(args: Array<String>) {
         is Command.Clone -> return runClone(cmd.args)
         is Command.Init -> return runInit(cmd.args)
         is Command.AddAgent -> return runAddAgent(cmd.args)
+        is Command.RotateToken -> return runRotateToken(cmd.args)
         is Command.Doctor -> return runDoctor(cmd.args)
         is Command.Eval -> return runEval(cmd.args)
         is Command.Digest -> return runDigest(cmd.args)
@@ -277,6 +282,7 @@ internal sealed interface Command {
     data class Clone(val args: List<String>) : Command
     data class Init(val args: List<String>) : Command
     data class AddAgent(val args: List<String>) : Command
+    data class RotateToken(val args: List<String>) : Command
     data class Doctor(val args: List<String>) : Command
     data class Eval(val args: List<String>) : Command
     data class Digest(val args: List<String>) : Command
@@ -314,6 +320,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "clone" -> Command.Clone(args.drop(1))
         first == "init" -> Command.Init(args.drop(1))
         first == "add-agent" -> Command.AddAgent(args.drop(1))
+        first == "rotate-token" -> Command.RotateToken(args.drop(1))
         first == "doctor" -> Command.Doctor(args.drop(1))
         first == "eval" -> Command.Eval(args.drop(1))
         first == "digest" -> Command.Digest(args.drop(1))
@@ -443,6 +450,8 @@ internal fun usageText(): String = """
     |      write a new config.json in dir (default ~/svod) and print how to connect an agent
     |  svod-engine add-agent <config.json> <agentId> [--role WRITE|READ_ONLY] [--name NAME] [--vault ID]... [--write-path FOLDER]...
     |      add an agent with a new random token to an existing config and print how to connect it (engine stopped)
+    |  svod-engine rotate-token <config.json> <agentId>
+    |      replace one agent's token with a new random one and print how to connect it (engine stopped)
     |  svod-engine doctor [config.json] [--json]
     |      check the setup (config, secrets, vault, ports, model) without changing anything; exits 1 on any failure
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
@@ -619,9 +628,8 @@ internal fun parseAddAgentArgs(argv: List<String>): AddAgentArgs? {
 }
 
 /** Adds the agent and returns the client setup as lines and exit code 0, or the error and exit code 2. */
-internal fun addAgentReport(args: AddAgentArgs): Pair<List<String>, Int> {
-    fun failed(message: String) = listOf("svod-engine add-agent: $message") to 2
-    return try {
+internal fun addAgentReport(args: AddAgentArgs): Pair<List<String>, Int> =
+    configEditReport("add-agent", args.configPath, "use POST /api/v1/agents on the running engine") {
         val result = ConfigInit.addAgent(
             Paths.get(args.configPath), args.agentId, args.role, args.name, args.vaults, args.writePaths,
         )
@@ -638,18 +646,35 @@ internal fun addAgentReport(args: AddAgentArgs): Pair<List<String>, Int> {
                 add("  note: vault folder ${v.path} does not exist here, so a running engine could not be detected;")
                 add("  if one uses this config (in a container, for example), restart it now or it may drop the new agent")
             }
-            add("")
-            add(ConfigInit.clientSetup(config, result.token))
-            if (config.host in setOf("0.0.0.0", "::") && config.publicMcpUrl.isNullOrBlank()) {
-                add("${config.host} is not an address to connect to: replace the host above with the server's name.")
-            }
-            add("Start the engine: svod-engine ${ConfigInit.shellPath(path)}")
-        } to 0
+            addAll(clientSetupLines(config, result.token, path))
+        }
+    }
+
+/** The end of a successful config edit: the client setup for [token] and the start command. */
+private fun clientSetupLines(config: SvodConfig, token: String, configPath: Path): List<String> = buildList {
+    add("")
+    add(ConfigInit.clientSetup(config, token))
+    if (config.host in setOf("0.0.0.0", "::") && config.publicMcpUrl.isNullOrBlank()) {
+        add("${config.host} is not an address to connect to: replace the host above with the server's name.")
+    }
+    add("Start the engine: svod-engine ${ConfigInit.shellPath(configPath)}")
+}
+
+/** The lines of [edit] with exit code 0, or a refusal of [command] with exit code 2. */
+private fun configEditReport(
+    command: String,
+    configPath: String,
+    onRunningEngine: String,
+    edit: () -> List<String>,
+): Pair<List<String>, Int> {
+    fun failed(message: String) = listOf("svod-engine $command: $message") to 2
+    return try {
+        edit() to 0
     } catch (e: VaultLockedException) {
-        failed("${e.message}; stop the engine first, or use POST /api/v1/agents on the running engine")
+        failed("${e.message}; stop the engine first, or $onRunningEngine")
     } catch (_: kotlinx.serialization.SerializationException) {
         // The parser's message quotes the config text, which may hold a token.
-        failed("cannot parse ${args.configPath}; run svod-engine doctor")
+        failed("cannot parse $configPath; run svod-engine doctor")
     } catch (e: IllegalArgumentException) {
         failed("${e.message}")
     } catch (e: IllegalStateException) {
@@ -657,6 +682,67 @@ internal fun addAgentReport(args: AddAgentArgs): Pair<List<String>, Int> {
     } catch (e: java.io.IOException) {
         failed("cannot read or write ${e.message}")
     }
+}
+
+/** The parsed arguments of `rotate-token`. */
+internal data class RotateTokenArgs(val configPath: String, val agentId: String)
+
+/** Exactly two positionals and no options; null on a usage error. */
+internal fun parseRotateTokenArgs(argv: List<String>): RotateTokenArgs? =
+    if (argv.size != 2 || argv.any { it.startsWith("-") }) null else RotateTokenArgs(argv[0], argv[1])
+
+/** Rotates the token and returns the client setup as lines and exit code 0, or the error and exit code 2. */
+internal fun rotateTokenReport(args: RotateTokenArgs): Pair<List<String>, Int> =
+    configEditReport(
+        "rotate-token",
+        args.configPath,
+        "use a new token file with PUT /api/v1/agents/{id} on the running engine",
+    ) {
+        val result = ConfigInit.rotateToken(Paths.get(args.configPath), args.agentId)
+        val config = result.config
+        val path = result.configPath.toAbsolutePath()
+        val tokenPath = result.tokenPath.toAbsolutePath()
+        buildList {
+            add("rotate-token: new token for agent '${args.agentId}' written to $tokenPath")
+            add("  the agent token below is a secret; it is kept in that file")
+            add("  the old token stops working when the engine starts again")
+            if (result.tokenPath != result.configPath && !result.tokenPath.isAbsolute) {
+                add("  note: the token ref is a relative path, read from the current folder; if the engine is started in")
+                add("  another folder, it reads another file and the old token stays valid: run this command from there")
+            }
+            if (ConfigInit.readableByOthers(tokenPath)) {
+                if (result.tokenPath == result.configPath) {
+                    add("  warning: other users can read that file; make it owner-only: chmod 600 ${ConfigInit.shellPath(path)}")
+                } else {
+                    // No chmod 600: the group may be how the engine's user reads the file.
+                    add("  warning: users other than its owner can read $tokenPath; check that each of them should")
+                }
+            }
+            // A vault path that is not visible here (a container's path, say) hides the lock of a running engine.
+            for (v in config.resolvedVaults().filterNot { java.nio.file.Files.isDirectory(Paths.get(it.path)) }) {
+                add("  note: vault folder ${v.path} does not exist here, so a running engine could not be detected;")
+                add("  if one uses this config, it accepts the old token until it is restarted and may write the old config back:")
+                add("  stop it, run this command again if needed, and start it")
+            }
+            val expiresAt = result.agent.expiresAt
+            if (expiresAt != null && SvodConfig.parseExpiresAt(expiresAt)?.isAfter(java.time.Instant.now()) == false) {
+                add("  note: this agent's token expired at $expiresAt, so the agent will still be refused until you move")
+                add("  or remove agents[].expiresAt in the config, or change it with PUT /api/v1/agents/{id} once the engine runs")
+            }
+            addAll(clientSetupLines(config, result.token, path))
+        }
+    }
+
+/** `svod-engine rotate-token <config.json> <agentId>`: give one agent a new token; engine stopped. */
+private fun runRotateToken(argv: List<String>) {
+    val args = parseRotateTokenArgs(argv)
+    if (args == null) {
+        System.err.println("usage: svod-engine rotate-token <config.json> <agentId>")
+        exitProcess(2)
+    }
+    val (lines, code) = rotateTokenReport(args)
+    lines.forEach(if (code == 0) System.out::println else System.err::println)
+    exitProcess(code)
 }
 
 /** `svod-engine add-agent <config.json> <agentId> [options]`: append an agent to a config; engine stopped. */

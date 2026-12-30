@@ -598,6 +598,7 @@ Fastest start: let the engine write the config for you, then run with it. The we
 ```sh
 svod-engine init ~/svod                    # writes ~/svod/config.json (never overwrites); add --embedder onnx-local for semantic search
 svod-engine add-agent ~/svod/config.json scribe # add another agent with its own token and print its client setup (engine stopped)
+svod-engine rotate-token ~/svod/config.json scribe # give that agent a new token and print its client setup (engine stopped)
 svod-engine ~/svod/config.json             # start the engine with it
 svod-engine doctor ~/svod/config.json      # check the setup without changing anything (exits 1 on a failure)
 svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your own notes (engine stopped)
@@ -724,6 +725,10 @@ VS Code / GitHub Copilot, Windsurf and Gemini CLI, plus the system prompt.
 adds one more agent to an existing config and prints the same setup. Without options the agent is `WRITE`, reaches
 the default vault only and may write anywhere in it. Stop the engine first. The new token is printed once, by this
 command, and stored in the config file.
+
+`rotate-token <config.json> <agentId>` replaces one agent's token and prints the same setup. A literal token is
+replaced in the config file; for a `file:` ref the existing token file gets the new value. `env:` and `keychain:`
+tokens are changed at their source. Stop the engine first; the old token stops working when it starts again.
 
 Or write the config by hand:
 
