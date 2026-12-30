@@ -3,7 +3,9 @@ package dev.svod.engine.lifecycle
 import dev.svod.engine.core.VaultLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.jsonArray
@@ -16,6 +18,8 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.Paths
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
@@ -118,16 +122,8 @@ object ConfigInit {
         name: String? = null,
         vaults: List<String> = emptyList(),
         writePaths: List<String> = emptyList(),
-    ): Result {
-        val locks = mutableListOf<VaultLock>()
-        try {
-            for (vault in SvodConfig.loadOrThrowValidated(configPath).resolvedVaults()) {
-                val dir = Path.of(vault.path)
-                // An engine running on the vault always has a lock file. Without one, acquire would leave a new
-                // `.svod/lock` behind: `clone` then refuses the folder, and run as root it shuts the engine user out.
-                // `notExists` is false when the folder cannot be read, so that case still fails in acquire.
-                if (!Files.notExists(dir.resolve(".svod").resolve("lock"))) locks += VaultLock.acquire(dir)
-            }
+    ): Result =
+        withVaultLocks(configPath) {
             val original = Files.readAllBytes(configPath)
             val source = original.toString(StandardCharsets.UTF_8)
             val current = configJson.decodeFromString(SvodConfig.serializer(), source)
@@ -162,16 +158,124 @@ object ConfigInit {
             val text = prettyJson.encodeToString(JsonObject.serializer(), JsonObject(raw + ("agents" to agents)))
             val updated = configJson.decodeFromString(SvodConfig.serializer(), text)
             check(updated)
-            // Written in place so mode, owner and symlinks are kept. No backup copy: it would also hold tokens.
-            try {
-                Files.writeString(configPath, text)
-            } catch (e: Exception) {
-                runCatching { Files.write(configPath, original) }
-                throw e
+            // No backup copy: it would also hold tokens.
+            writeInPlace(configPath, text, original)
+            Result(configPath, updated, token)
+        }
+
+    /** [tokenPath] is the file that now holds the token: the config, or the `file:` ref's target. */
+    data class Rotation(
+        val configPath: Path,
+        val config: SvodConfig,
+        val token: String,
+        val agent: SvodConfig.AgentSettings,
+        val tokenPath: Path,
+    )
+
+    /**
+     * Gives one agent a fresh token, with the engine stopped (same locking as [addAgent]). A literal token is replaced
+     * in the raw JSON of [configPath]; a `file:` ref keeps the config and gets the new value in its existing file.
+     * `env:` and `keychain:` values are changed at their source, so they are refused. A refusal changes nothing.
+     */
+    fun rotateToken(configPath: Path, agentId: String): Rotation =
+        withVaultLocks(configPath) {
+            val original = Files.readAllBytes(configPath)
+            val source = original.toString(StandardCharsets.UTF_8)
+            val current = configJson.decodeFromString(SvodConfig.serializer(), source)
+            val raw = configJson.parseToJsonElement(source).jsonObject
+            val index = current.agents.indexOfFirst { it.agentId == agentId }
+            require(index >= 0) {
+                "unknown agent id: $agentId (list them with: svod-engine agents ${shellPath(configPath)})"
             }
-            return Result(configPath, updated, token)
+            val agent = current.agents[index]
+            val ref = agent.token
+            when {
+                ref.startsWith("env:") -> throw IllegalArgumentException(
+                    "the token of '$agentId' is $ref; set a new value for the variable ${ref.removePrefix("env:")} " +
+                        "where the engine is started and restart it",
+                )
+                ref.startsWith("keychain:") -> throw IllegalArgumentException(
+                    "the token of '$agentId' is $ref; update that Keychain item and restart the engine",
+                )
+                ref.startsWith("file:") -> rotateTokenFile(configPath, current, raw, agent)
+                else -> {
+                    val token = newToken()
+                    val agents = raw.getValue("agents").jsonArray.toMutableList()
+                    agents[index] = JsonObject(agents[index].jsonObject + ("token" to JsonPrimitive(token)))
+                    val text = prettyJson.encodeToString(
+                        JsonObject.serializer(),
+                        JsonObject(raw + ("agents" to JsonArray(agents))),
+                    )
+                    val updated = configJson.decodeFromString(SvodConfig.serializer(), text)
+                    // Only errors the new token introduces refuse it, as in addAgent.
+                    val errors = updated.validate() - current.validate().toSet()
+                    require(errors.isEmpty()) { "cannot rotate the token:\n - " + errors.joinToString("\n - ") }
+                    writeInPlace(configPath, text, original)
+                    Rotation(configPath, updated, token, updated.agents[index], configPath)
+                }
+            }
+        }
+
+    private fun rotateTokenFile(
+        configPath: Path,
+        config: SvodConfig,
+        raw: JsonObject,
+        agent: SvodConfig.AgentSettings,
+    ): Rotation {
+        // The same resolution as Secrets.resolve.
+        val path = Paths.get(agent.token.removePrefix("file:"))
+        require(Files.isRegularFile(path)) {
+            "token file ${path.toAbsolutePath()} of '${agent.agentId}' is not an existing file; create it owner-only " +
+                "and readable by the engine's user, then run this again"
+        }
+        val real = path.toRealPath()
+        // The agent's own ref is one of the matches, so a second one means something else reads the file too.
+        val users = fileRefs(raw).count { other ->
+            runCatching { Files.isSameFile(Paths.get(other.removePrefix("file:")), real) }.getOrDefault(false)
+        }
+        require(users <= 1) {
+            "token file ${path.toAbsolutePath()} is also used elsewhere in the config; give '${agent.agentId}' its own file first"
+        }
+        val token = newToken()
+        val original = Files.readAllBytes(path)
+        writeInPlace(path, token, original)
+        return Rotation(configPath, config, token, agent, path)
+    }
+
+    /** Every `file:` string anywhere in [element]. */
+    private fun fileRefs(element: JsonElement): List<String> = when (element) {
+        is JsonObject -> element.values.flatMap(::fileRefs)
+        is JsonArray -> element.flatMap(::fileRefs)
+        is JsonPrimitive -> listOfNotNull(element.content.takeIf { element.isString && it.startsWith("file:") })
+    }
+
+    /** Runs [block] while every vault of the valid config at [configPath] that has a lock file is locked. */
+    private fun <T> withVaultLocks(configPath: Path, block: () -> T): T {
+        val locks = mutableListOf<VaultLock>()
+        try {
+            for (vault in SvodConfig.loadOrThrowValidated(configPath).resolvedVaults()) {
+                val dir = Path.of(vault.path)
+                // An engine running on the vault always has a lock file. Without one, acquire would leave a new
+                // `.svod/lock` behind: `clone` then refuses the folder, and run as root it shuts the engine user out.
+                // `notExists` is false when the folder cannot be read, so that case still fails in acquire.
+                if (!Files.notExists(dir.resolve(".svod").resolve("lock"))) locks += VaultLock.acquire(dir)
+            }
+            return block()
         } finally {
             locks.forEach { it.close() }
+        }
+    }
+
+    /**
+     * Overwrites the existing file at [path] in place, so mode, owner and symlinks are kept; it is never created.
+     * A failed write puts [original] back.
+     */
+    private fun writeInPlace(path: Path, text: String, original: ByteArray) {
+        try {
+            Files.writeString(path, text, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)
+        } catch (e: Exception) {
+            runCatching { Files.write(path, original) }
+            throw e
         }
     }
 

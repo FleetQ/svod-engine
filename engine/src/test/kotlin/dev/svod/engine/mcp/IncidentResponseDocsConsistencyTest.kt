@@ -145,6 +145,16 @@ class IncidentResponseDocsConsistencyTest {
     }
 
     @Test
+    fun `the engine-stopped rotation is named where it applies`() {
+        val t = section(page, "Timeline", PAGE)
+        val stop = t.indexOf("**Stop the engine")
+        assertTrue(stop >= 0 && t.indexOf("svod-engine rotate-token") > stop, "$PAGE 'Timeline' must name `svod-engine rotate-token` after stopping the engine")
+        val runbook = Files.readString(docsDir.resolve("runbook-central-instance.md"))
+        val seven = runbook.substringAfter("\n## 7. ", "").substringBefore("\n## ")
+        assertTrue("svod-engine rotate-token" in seven, "runbook section 7 must name `svod-engine rotate-token`")
+    }
+
+    @Test
     fun `the claims match the code`() {
         val main = "engine/src/main/kotlin/dev/svod/engine"
         assertTrue("\"svod-undo\"" in Files.readString(repoRoot.resolve("$main/core/Model.kt")), "undo author is no longer svod-undo; update $PAGE")
