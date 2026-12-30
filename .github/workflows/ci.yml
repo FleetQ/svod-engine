@@ -7,9 +7,35 @@ on:
     branches: [main]
 
 jobs:
+  # On a push: which jobs already passed on the pull request with exactly the same code? They are not run again.
+  # Any doubt (code differs, lock file or workflow changed, API error) means "none", and everything runs.
+  # The script is on the ci-01 runner host.
+  already-tested:
+    name: Already tested on the PR
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      passed: ${{ steps.check.outputs.passed }}
+    steps:
+      - id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/local/lib/ci-slots/already-tested || true
+
   engine-tests:
     name: engine-tests
     # This repo is public: a pull request from a fork runs on GitHub's machines, never on ours.
+    needs: [already-tested]
+    if: >-
+      ${{ !failure() && !cancelled()
+      && !contains(fromJSON(needs.already-tested.outputs.passed || '[]'), 'engine-tests') }}
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted", "ci"]') }}
     steps:
       - name: Checkout
