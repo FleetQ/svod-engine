@@ -706,6 +706,10 @@ internal fun rotateTokenReport(args: RotateTokenArgs): Pair<List<String>, Int> =
             add("rotate-token: new token for agent '${args.agentId}' written to $tokenPath")
             add("  the agent token below is a secret; it is kept in that file")
             add("  the old token stops working when the engine starts again")
+            if (result.tokenPath != result.configPath && !result.tokenPath.isAbsolute) {
+                add("  note: the token ref is a relative path, read from the current folder; if the engine is started in")
+                add("  another folder, it reads another file and the old token stays valid: run this command from there")
+            }
             if (ConfigInit.readableByOthers(tokenPath)) {
                 if (result.tokenPath == result.configPath) {
                     add("  warning: other users can read that file; make it owner-only: chmod 600 ${ConfigInit.shellPath(path)}")

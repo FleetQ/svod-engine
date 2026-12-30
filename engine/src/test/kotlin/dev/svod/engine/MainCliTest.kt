@@ -808,6 +808,26 @@ class MainCliTest {
         assertTrue(tokenFile.toAbsolutePath().toString() in out, out)
         assertTrue(Files.readString(tokenFile) in out, out)
         assertFalse("old-file-value" in out, out)
+        assertFalse("relative path" in out, out)
+    }
+
+    @Test
+    fun `rotateTokenReport says a relative file ref depends on the current folder`() {
+        val path = twoAgents()
+        val tokenFile = path.toAbsolutePath().resolveSibling("agent.token")
+        val relative = Paths.get("").toAbsolutePath().relativize(tokenFile)
+        setFirstAgent(path, "token", "file:$relative")
+
+        val (missing, refusedCode) = rotateTokenReport(RotateTokenArgs(path.toString(), "agent"))
+        assertEquals(2, refusedCode, missing.toString())
+        assertTrue("folder the engine is started in" in missing.single() && "create it" !in missing.single(), missing.toString())
+
+        Files.writeString(tokenFile, "old-file-value")
+        val (lines, code) = rotateTokenReport(RotateTokenArgs(path.toString(), "agent"))
+        val out = lines.joinToString("\n")
+        assertEquals(0, code, out)
+        assertTrue("relative path" in out && "old token stays valid" in out, out)
+        assertTrue(Files.readString(tokenFile) in out, out)
     }
 
     @Test

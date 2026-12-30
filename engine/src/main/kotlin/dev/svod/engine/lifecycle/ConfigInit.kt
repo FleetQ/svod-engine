@@ -225,8 +225,10 @@ object ConfigInit {
         // The same resolution as Secrets.resolve.
         val path = Paths.get(agent.token.removePrefix("file:"))
         require(Files.isRegularFile(path)) {
-            "token file ${path.toAbsolutePath()} of '${agent.agentId}' is not an existing file; create it owner-only " +
-                "and readable by the engine's user, then run this again"
+            "token file ${path.toAbsolutePath()} of '${agent.agentId}' is not an existing file; " +
+                // Creating it here would rotate a file the engine never reads and leave the old token valid.
+                if (path.isAbsolute) "create it owner-only and readable by the engine's user, then run this again"
+                else "its ref is a relative path, so run this from the folder the engine is started in"
         }
         val real = path.toRealPath()
         // The agent's own ref is one of the matches, so a second one means something else reads the file too.
