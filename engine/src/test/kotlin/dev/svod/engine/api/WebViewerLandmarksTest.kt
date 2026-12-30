@@ -60,6 +60,7 @@ class WebViewerLandmarksTest {
             "feed-pane" to "feedHeading",
             "diff-pane" to "diffHeading",
             "review-pane" to "reviewHeading",
+            "browse-pane" to "browseHeading",
             "health-pane" to "healthHeading",
             "rules-pane" to "rulesHeading",
             "conflicts-pane" to "conflictsHeading",

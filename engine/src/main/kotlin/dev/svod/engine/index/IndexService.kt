@@ -551,6 +551,9 @@ class IndexService(
     /** How many notes of each `type` recall shows by default. */
     fun typeCounts(): Map<String, Int> = index.typeCounts(index.buildFilter(SearchFilters(), includeMessy = includeMessyInRecall))
 
+    /** Note path → `type`, hidden lifecycle states included. Private notes are absent: they are never indexed. */
+    fun noteTypes(): Map<String, String> = index.pathTypes()
+
     /**
      * Distinct paths matching [q]'s text by keyword and its filters (as of [SearchQuery.asOfEpoch] when set),
      * capped at [limit], sorted. No embedder, reranker or model call. Empty for a query with neither.

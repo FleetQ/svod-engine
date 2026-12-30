@@ -62,6 +62,8 @@ data class TreeNodeDto(
     val originalPath: String? = null,
     /** `GET /trash` file nodes only: when the note was deleted (ISO-8601), when history records it. */
     val deletedAt: String? = null,
+    /** `GET /tree` file nodes only: the note's frontmatter `type`, as the search index holds it. */
+    val memoryType: String? = null,
 )
 
 @Serializable

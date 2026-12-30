@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Svod App API
-  version: 0.48.0
+  version: 0.49.0
   description: >
     Local control + client API for the Svod engine. Binds to 127.0.0.1 by default; a shared
     engine may leave loopback only with TLS, personal keys (`Authorization: Bearer`) and
@@ -59,6 +59,8 @@ paths:
     get:
       tags: [files]
       summary: Vault file tree
+      description: >
+        Since 0.49.0 a file node carries `memoryType`, the note's frontmatter `type`, when the search index has one.
       operationId: tree
       responses:
         "200":
@@ -2071,6 +2073,9 @@ components:
           type: string
           format: date-time
           description: "Since 0.40.0, `GET /trash` file nodes only: when the soft delete was committed. Omitted when unknown."
+        memoryType:
+          type: string
+          description: "Since 0.49.0, `GET /tree` file nodes only: the frontmatter `type` from the search index. Omitted when the note has none, is private or is not indexed yet."
 
     CommitInfo:
       type: object
