@@ -1,5 +1,6 @@
 package dev.svod.engine
 
+import dev.svod.engine.core.CommitInfo
 import dev.svod.engine.core.VaultReader
 import dev.svod.engine.lifecycle.ApiCompatibility
 import dev.svod.engine.lifecycle.Doctor
@@ -7,7 +8,6 @@ import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditChainReport
 import dev.svod.engine.mcp.AuditLog
-import dev.svod.engine.memory.CodeHistory
 import dev.svod.engine.memory.ReviewLog
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
@@ -132,12 +132,22 @@ internal fun evidencePackReport(
     return lines to code
 }
 
+/** The domain of an agent's author email when its config sets none. */
+private const val AGENT_DOMAIN = "@agents.svod.local"
+
 /** The `reviews.json` part: the default vault's review decisions since [since]. A shallow clone is reported, not refused. */
 private fun reviewsJson(config: SvodConfig, since: String?): String {
     val vault = config.vault()
-    val shallow = CodeHistory.isShallow(vault)
+    // Not CodeHistory.isShallow: it answers false when git cannot run or refuses the folder, and the pack would then
+    // claim a complete history. This file is what git itself looks for.
+    val shallow = Files.exists(vault.resolve(".git").resolve("shallow"))
     val sinceEpoch = sinceEpochSecond(since)
-    val identify = reviewIdentify(config)
+    val configured = reviewIdentify(config)
+    // An unbound agent deleted from the config is still known by its default address; its decision is not a person's.
+    val identify: (CommitInfo) -> String? = { c ->
+        configured(c) ?: c.authorEmail.trim().takeIf { it.endsWith(AGENT_DOMAIN, ignoreCase = true) }
+            ?.dropLast(AGENT_DOMAIN.length)?.takeIf { it.isNotEmpty() }
+    }
     val log = VaultReader.open(vault).use { ReviewLog.build(it, identify, sinceEpoch, shallow) }
     return buildJsonObject {
         put("command", "reviews")

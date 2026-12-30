@@ -5,6 +5,8 @@ import dev.svod.engine.core.CommitInfo
 import dev.svod.engine.core.VaultReader
 import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.ParsedDoc
+import java.time.Duration
+import java.time.Instant
 
 /**
  * Every approve, decline and reopen decision in the git history of the vault's current, non-private memories, for the
@@ -28,7 +30,7 @@ object ReviewLog {
         val proposedBy: String?,
     )
 
-    /** [untracedPaths]: notes whose present `reviewed_at` matches no listed decision. */
+    /** [untracedPaths]: notes whose present `reviewed_at` matches no listed decision or cannot be read. */
     data class Log(val decisions: List<Decision>, val untracedPaths: List<String>)
 
     /** [sinceEpoch] filters decisions on commit time, not [Log.untracedPaths]. */
@@ -38,7 +40,10 @@ object ReviewLog {
         vault.forEachNote note@{ path, text ->
             if (path.startsWith(SESSIONS_PREFIX)) return@note
             val doc = MarkdownChunker.parse(text)
-            if (doc.private || listOf("status", "type", "reviewed_at").none { it in doc.frontmatter }) return@note
+            if (doc.private) return@note
+            // Frontmatter that is not valid YAML parses as empty; its earlier decisions still count.
+            val unreadable = doc.frontmatter.isEmpty() && MemoryReview.isReviewed(text)
+            if (!unreadable && listOf("status", "type", "reviewed_at").none { it in doc.frontmatter }) return@note
             val found = HashSet<Any>()
             val versions = vault.versions(path)
             // Oldest first. A review always stamps a new `reviewed_at`, so a value the note had before (in a parent, or
@@ -51,7 +56,9 @@ object ReviewLog {
                     p.path?.let { vault.textAt(it, p.commit) }?.let(MarkdownChunker::parse)
                 }
                 before.mapNotNullTo(seen, ::reviewedKey)
-                if (!seen.add(reviewed) || before.isEmpty() || then.private) continue
+                val putBack = seen.any { sameReview(it, reviewed) }
+                seen += reviewed
+                if (putBack || before.isEmpty() || then.private) continue
                 // The value an undo puts back can be older than the history of a shallow clone.
                 if (version.commit.authorEmail == Author.UNDO.email) continue
                 val decision = decisionOf(then) ?: continue
@@ -70,7 +77,7 @@ object ReviewLog {
                 )
             }
             val present = reviewedKey(doc)
-            if (present != null && present !in found) untraced += path
+            if (unreadable || (present != null && found.none { sameReview(it, present) })) untraced += path
         }
         return Log(
             decisions.filter { sinceEpoch == null || it.decidedAt >= sinceEpoch }
@@ -81,6 +88,13 @@ object ReviewLog {
 
     /** `reviewed_at` for comparison: the instant when it parses, else the value as loaded. */
     private fun reviewedKey(doc: ParsedDoc): Any? = ReviewStats.reviewedInstant(doc) ?: doc.frontmatter["reviewed_at"]
+
+    /**
+     * Whether two [reviewedKey]s are one review. A sync merge writes the quoted instant back unquoted, and SnakeYAML
+     * loads that as a Date rounded to milliseconds, so instants less than one apart are the same.
+     */
+    private fun sameReview(a: Any, b: Any): Boolean =
+        if (a is Instant && b is Instant) Duration.between(a, b).abs() < Duration.ofMillis(1) else a == b
 
     private fun decisionOf(doc: ParsedDoc): String? = when {
         doc.status == "active" -> "approved"

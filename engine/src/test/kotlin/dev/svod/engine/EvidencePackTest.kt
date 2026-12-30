@@ -178,6 +178,23 @@ class EvidencePackTest {
     }
 
     @Test
+    fun `a decision by an unbound agent deleted from the config is not shown as a person's`() {
+        val root = Files.createTempDirectory("svod-evidence-")
+        val vault = root.resolve("vault")
+        SvodEngine.open(vault, CoroutineScope(SupervisorJob() + Dispatchers.Default)).use { engine ->
+            runBlocking {
+                val gone = Author("Gone", "gone@agents.svod.local")
+                val proposed = engine.write("m.md", "---\nstatus: provisional\ntype: fact\n---\nbody\n", null, gone)
+                assertTrue(proposed is WriteOutcome.Success)
+                assertTrue(engine.write("m.md", approved, proposed.revision, gone) is WriteOutcome.Success)
+            }
+        }
+        val entry = reviews(root, vault)["decisions"]!!.jsonArray.single().jsonObject
+        assertEquals("gone", entry["decidedByAgent"]!!.jsonPrimitive.content)
+        assertEquals("gone", entry["proposedBy"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `a shallow clone still gives a pack and takes no proposer from a commit without parents`() {
         val root = Files.createTempDirectory("svod-evidence-")
         val origin = root.resolve("origin")

@@ -9,6 +9,7 @@ import dev.svod.engine.core.UndoOutcome
 import dev.svod.engine.core.VaultFixture
 import dev.svod.engine.core.VaultReader
 import dev.svod.engine.core.WriteOutcome
+import dev.svod.engine.sync.FrontmatterMerge
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.time.Instant
@@ -277,6 +278,36 @@ class ReviewLogTest {
         assertEquals("bad.md", entry.path)
         assertNull(entry.reviewedAt)
         assertEquals(listOf("private-then.md"), log.untracedPaths)
+    }
+
+    @Test
+    fun `a note whose frontmatter stopped being valid YAML keeps its decisions and is untraced`() = runBlocking {
+        write("broken.md", proposal, helper)
+        val approve = review("broken.md", MemoryReview.Action.APPROVE)
+        edit("broken.md", scout) { it.replace("type: fact", "type: fact\ntitle: 'it's broken'") }
+
+        write("broken-private.md", proposal, helper)
+        review("broken-private.md", MemoryReview.Action.APPROVE)
+        edit("broken-private.md", person) { it.replace("type: fact", "type: fact\nprivate: true\ntitle: 'it's broken'") }
+
+        val log = build()
+        assertEquals(approve, log.decisions.single().commit)
+        assertEquals(listOf("broken.md"), log.untracedPaths)
+    }
+
+    @Test
+    fun `a sync merge that rewrites reviewed_at without its quotes is not a new decision`() = runBlocking {
+        write("a.md", proposal, helper)
+        edit("a.md", person) { it.replace("status: provisional", "status: active\nreviewed_at: '2026-01-02T00:00:00.123600Z'") }
+        val approved = engine.read("a.md")!!.text
+        val merged = FrontmatterMerge.merge(proposal, approved, proposal + "added on another machine\n")
+        assertTrue(merged is FrontmatterMerge.Outcome.Merged, "$merged")
+        assertTrue("reviewed_at: 2026-01-02T00:00:00.123600Z" in merged.content, merged.content)
+        write("a.md", merged.content, Author("svod-sync", "sync@svod.localhost"))
+
+        val log = build()
+        assertEquals("Pat", log.decisions.single().reviewer)
+        assertEquals(emptyList(), log.untracedPaths)
     }
 
     @Test
