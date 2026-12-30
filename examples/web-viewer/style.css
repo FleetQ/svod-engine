@@ -108,7 +108,7 @@ main#main:focus { outline: none; }
   gap: 1px; background: var(--line);
   height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h));
 }
-.search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .conflicts-pane, .trash-pane, .audit-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+.search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
 /* Jump bar: anchor links to each pane, shown in the one-column layout only. */
 .jump-bar {
   display: none; gap: 4px; overflow-x: auto; white-space: nowrap; padding: 6px 12px;
@@ -120,12 +120,14 @@ main#main:focus { outline: none; }
 .jump-bar a:focus-visible { outline-offset: -2px; }
 .jump-count { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); }
 .jump-count:empty { display: none; }
+/* The pane and link rules set display, which would override the hidden attribute. */
+.health-pane[hidden], .jump-bar a[hidden] { display: none; }
 /* Wide screens: the review queue gets its own column on the right; rules, sync conflicts and the trash full-width rows below. */
 @media (min-width: 1500px) {
   .grid { grid-template-columns: minmax(280px, 1fr) minmax(300px, 1fr) minmax(380px, 1.3fr) minmax(320px, 1fr);
     grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane, .review-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .rules-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
+  .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
   /* An open review row widens its column so two notes fit beside each other. */
   .grid:has(.review-item.open) { grid-template-columns: minmax(200px, .6fr) minmax(220px, .6fr) minmax(300px, .9fr) minmax(640px, 2fr); }
 }
@@ -133,11 +135,11 @@ main#main:focus { outline: none; }
 @media (min-width: 1101px) and (max-width: 1499px) {
   .grid { grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .review-pane, .rules-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
+  .review-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
 }
 @media (max-width: 1100px) {
   .grid { grid-template-columns: 1fr; height: auto; }
-  .search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
+  .search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
   .jump-bar { display: flex; position: sticky; top: var(--header-h); z-index: 4; }
   /* Anchor jumps and revealPane's scrollIntoView stop below both sticky bars, not under them. */
   html { scroll-padding-top: calc(var(--header-h) + var(--jump-h)); }
@@ -281,6 +283,10 @@ button {
 .review-bulk[hidden] { display: none; }
 .review-bulk label { display: inline-flex; align-items: center; gap: 6px; }
 .review-bulk button { margin: 0; padding: 4px 12px; font-size: 12px; }
+.review-bulk input[type="date"] {
+  padding: 3px 8px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--line);
+  color: var(--ink); font-family: var(--ui); font-size: 12px;
+}
 .review-pick { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .review { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
 .review .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
@@ -469,6 +475,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   .trash-actions { gap: 8px; flex-wrap: wrap; }
   .review-bulk button { min-height: 44px; padding: 10px 16px; font-size: 14px; }
   .review-bulk label { min-height: 44px; }
+  .review-bulk input[type="date"] { min-height: 44px; font-size: 16px; }
   .review-pick { min-height: 44px; min-width: 44px; justify-content: center; }
   .review-reason { min-height: 44px; font-size: 16px; }
   .review-bulk { gap: 8px; }

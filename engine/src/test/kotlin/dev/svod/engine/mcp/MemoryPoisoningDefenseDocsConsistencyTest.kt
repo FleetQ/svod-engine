@@ -122,9 +122,14 @@ class MemoryPoisoningDefenseDocsConsistencyTest {
             assertTrue(it in map, "$PAGE 'Threat map' must mention '$it'")
         }
         val gaps = section(page, "What Svod does not defend against", PAGE).lowercase()
-        listOf("prompt injection", "not a security boundary", "outside anchor", "git history", "does not limit reads", "explicit `status`").forEach {
+        listOf("prompt injection", "not a security boundary", "outside anchor", "git history", "does not limit reads").forEach {
             assertTrue(it in gaps, "$PAGE gaps section must mention '$it'")
         }
+        assertTrue(
+            gaps.lines().any { "`remember` ignores" in it && "`status`" in it && "`write` and `edit`" in it && "frontmatter" in it },
+            "$PAGE gaps section must say remember ignores a caller's status under review, and write and edit can still change frontmatter",
+        )
+        assertTrue("skips the review" !in page, "$PAGE must no longer say that an explicit status skips the review")
         val run = section(page, "Run the checks", PAGE).lowercase()
         listOf("engine stopped", "default vault", "--vault").forEach {
             assertTrue(it in run, "$PAGE 'Run the checks' must mention '$it'")

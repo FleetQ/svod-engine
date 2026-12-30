@@ -221,6 +221,7 @@ class WebViewerTest {
                 "conflictRefresh" to "Refresh sync conflicts",
                 "trashRefresh" to "Refresh trash",
                 "auditRefresh" to "Refresh audit log",
+                "healthRefresh" to "Refresh vault health",
             )) {
                 val tag = Regex("""<button[^>]*id="$id"[^>]*>""").find(page)?.value
                     ?: error("no <button id=\"$id\"> in index.html")

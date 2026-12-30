@@ -5,15 +5,41 @@ independently of the engine; each entry notes the contract version it ships.
 
 ## Unreleased (App API contract 0.48.0, additive)
 
+### Changed
+
+- With `requireReview` on, `remember` ignores a caller's `status` for a fact, policy or procedure: the memory is
+  stored `provisional`, and the result has `ignoredStatus` and `statusNote` when another status was asked for.
+- A `provisional` update (memory review, `extract_memories`, a content-rule or personal-data match, or
+  `mayReplace: false`) no longer revokes the older memory at once. The result has `pendingSupersede` instead of
+  `superseded`, and approving the new memory revokes the old one.
+- New refusals: `bad_request` for a `supersedes` target of another type (when the new memory would wait, or the agent
+  is under review and the target is a fact, policy or procedure), and `conflict` when an agent under review would
+  overwrite a note that recall shows. Notes already stored or revoked are not changed.
+
 ### Added
 
 - Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
   procedures (at most 6000 characters), and `svod-engine hook session-end` sends the newest part of the finished
   session to `extract_memories`, so every result waits in the review queue. Installing the plugin enables nothing;
   see `examples/claude-code-hooks/`.
+- `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
+  the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
+  `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.
+- `svod-engine evidence-pack` also writes `reviews.json`: every approve, decline and reopen decision found in the git
+  history of the default vault's current, non-private memories, with path, decision, reviewer (commit author), dates,
+  commit and proposing agent. It is listed in `manifest.json` and `SHA256SUMS`, honours `--since` and holds no note text
+  or review reason. It is a record based on unsigned git authorship, not cryptographic proof. The App API contract does
+  not change.
+- The web viewer has a read-only Vault health pane for engine admins: the findings of `GET /api/v1/lint`, each with
+  its fix hint and opening its note. It follows the vault picker and loads on connect, vault switch and Refresh. The
+  engine and the App API contract are unchanged by this.
 - `svod-engine lint` and `GET /api/v1/lint` report `expiring-soon`: an active, non-private policy, preference or
   procedure note whose `expires_at` is within the next 14 days. It is a warning, so a run with only warnings still
   exits 0. The summary has a new `expiringSoon` count, and `GET /api/v1/lint` can now return level `warn`.
+- A `defer` review action (**Later** in the web viewer) sets a waiting memory aside until a date. The memory keeps its
+  status, stays listed and counted, and moves to the end of the review queue with its return date (`deferredUntil`).
+  On that date (UTC) it goes back to its normal place. Defer never stamps `reviewed_at` or `reviewed_by`; approve,
+  decline and reopen clear it.
 
 ### Fixed
 

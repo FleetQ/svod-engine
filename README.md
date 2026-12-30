@@ -188,7 +188,7 @@ enforced *before* the engine is touched.
   `active` version for a subject is an attributed git commit that revokes and links the previous one
   when the similarity search for the new text finds it (no model judges it; a full rewrite may not
   be found, so pass `supersedes` then). A `provisional` version (from an agent with `requireReview`,
-  or from `extract_memories`) records `supersedes:` and `remember` returns it as `pendingSupersede`,
+  whatever `status` it passes, or from `extract_memories`) records `supersedes:` and `remember` returns it as `pendingSupersede`,
   but the approved version stays active: approving the new version in the review queue revokes the
   version it supersedes and sets its `superseded_by` in the same commit, under the reviewer's name.
   Declining it leaves the old one active. Load them all with
@@ -203,8 +203,9 @@ enforced *before* the engine is touched.
   `/` means a folder. Matching is case-sensitive and does not follow renames. A note that already had `files`
   in its frontmatter becomes filterable when it is next indexed.
 - `remember` is the **promotion gate**: it turns an observation into a durable typed memory note —
-  dedups by content, sets `status` by type (fact/policy/procedure enter `provisional` under review), and `supersedes` an
-  older memory by revoking + linking it — so an agent-written KB doesn't poison its own recall.
+  dedups by content, sets `status` by type (fact/policy/procedure enter `provisional` under review, and a `status`
+  the caller passes is ignored there), and `supersedes` an older memory of the same type by revoking + linking it,
+  for a `provisional` update only once a person approves it — so an agent-written KB doesn't poison its own recall.
   When the memory waits in the review queue (`provisional`, or `needs-review`), the result also carries
   `reviewUrl`, a link ending in `#review=<path>` that opens its row in the web viewer's Memory review pane.
   The field is absent when no viewer is served, the engine binds a wildcard address, `publicMcpUrl` is set,
@@ -215,7 +216,9 @@ enforced *before* the engine is touched.
   `"requireReview": true` in its `agents[]` entry (or set via `PUT /api/v1/agents/{id}`) has its
   fact/policy/procedure stored `provisional`, waiting in the review queue until a person approves it in the
   reference web viewer's Memory review pane (`examples/web-viewer`), with `svod-engine review` in a terminal, or through
-  `POST /api/v1/memory/review`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
+  `POST /api/v1/memory/review`. Under review, an update of a fact, policy or procedure through `remember` leaves the
+  old memory in recall until the new one is approved; `write`, `edit`, `move` and `delete` are not held by
+  `requireReview`. Agents without their own setting follow `"memory": { "requireReview": … }` (default
   `false`). Each agent's MCP instructions and tool descriptions say what applies to it, and
   `GET /api/v1/settings` reports the engine-wide default as `memory.requireReview`.
   A note the engine holds records why in its `review_cause` frontmatter line (fixed codes and rule names only; the
@@ -236,7 +239,7 @@ enforced *before* the engine is touched.
   agent bound to them wrote or changed: another person has to. Declining and reopening still work.
   See [Separate reviewer](docs/security-overview.md#separate-reviewer) for the limits.
 - `"memory": { "approvers": { "security": ["maria"] } }` (empty by default) lets only the named users and engine
-  admins approve, decline or reopen memories in that folder. It covers review actions only, not direct file writes.
+  admins approve, decline, reopen or defer memories in that folder. It covers review actions only, not direct file writes.
   See [Folder approvers](docs/security-overview.md#folder-approvers).
 - `extract_memories` is **opt-in**: given a finished conversation transcript, a configured local
   model (`"memory": { "extractionProvider": "ollama", "extractionModel": … }`, endpoint defaulting to
@@ -464,7 +467,7 @@ versioned single source of truth for every client — currently **0.48.0**):
   [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md)): `me` · `users` · `users/{id}` ·
   `users/{id}/key` · `agents` · `agents/{id}` · `stats` (engine admin only) ·
   `audit` (agent audit trail, engine admin only) · `lint` (vault health report, engine admin only)
-- **Memory:** `memory/review` (GET queue / POST approve, decline, reopen) ·
+- **Memory:** `memory/review` (GET queue / POST approve, decline, reopen, defer until a date) ·
   `memory/review/decided` (approved and declined memories) · `memory/rulebook` ·
   `memory/clusters` ·
   `memory/capture` · `memory/sessions` · `memory/sessions/mark-distilled` · `memory/proposals` ·
@@ -600,6 +603,7 @@ Fastest start: let the engine write the config for you, then run with it. The we
 ```sh
 svod-engine init ~/svod                    # writes ~/svod/config.json (never overwrites); add --embedder onnx-local for semantic search
 svod-engine add-agent ~/svod/config.json scribe # add another agent with its own token and print its client setup (engine stopped)
+svod-engine rotate-token ~/svod/config.json scribe # give that agent a new token and print its client setup (engine stopped)
 svod-engine ~/svod/config.json             # start the engine with it
 svod-engine doctor ~/svod/config.json      # check the setup without changing anything (exits 1 on a failure)
 svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your own notes (engine stopped)
@@ -611,7 +615,7 @@ svod-engine lint ~/svod/config.json # list expired notes, rules expiring within 
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 svod-engine agents ~/svod/config.json  # who can reach which vault with which role, tools, writePaths, token expiry and last write; never prints tokens (works with the engine running)
-svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only bundle of doctor, lint, audit-verify, agent-report and agents (agents.json) JSON with manifest and SHA256SUMS (engine stopped)
+svod-engine evidence-pack ~/svod/config.json --out ~/evidence # dated read-only bundle of doctor, lint, audit-verify, agent-report, agents (agents.json) and review decisions (reviews.json) JSON with manifest and SHA256SUMS (engine stopped)
 svod-engine restore-check ~/svod/config.json # fetch each vault's backup into a temp folder and check it opens (exits 1 when a backup cannot be restored)
 ```
 
@@ -726,6 +730,10 @@ VS Code / GitHub Copilot, Windsurf and Gemini CLI, plus the system prompt.
 adds one more agent to an existing config and prints the same setup. Without options the agent is `WRITE`, reaches
 the default vault only and may write anywhere in it. Stop the engine first. The new token is printed once, by this
 command, and stored in the config file.
+
+`rotate-token <config.json> <agentId>` replaces one agent's token and prints the same setup. A literal token is
+replaced in the config file; for a `file:` ref the existing token file gets the new value. `env:` and `keychain:`
+tokens are changed at their source. Stop the engine first; the old token stops working when it starts again.
 
 Or write the config by hand:
 

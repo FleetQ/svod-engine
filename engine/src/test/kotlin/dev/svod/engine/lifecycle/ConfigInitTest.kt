@@ -2,6 +2,7 @@ package dev.svod.engine.lifecycle
 
 import dev.svod.engine.core.VaultLock
 import dev.svod.engine.core.VaultLockedException
+import dev.svod.engine.security.Secrets
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -484,6 +485,172 @@ class ConfigInitTest {
         val path = initialised().configPath
         if (Files.getFileAttributeView(path, PosixFileAttributeView::class.java) == null) return
         ConfigInit.addAgent(path, "second")
+        assertEquals(
+            setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+            Files.getPosixFilePermissions(path),
+        )
+    }
+
+    private fun posix(path: java.nio.file.Path) =
+        Files.getFileAttributeView(path, PosixFileAttributeView::class.java) != null
+
+    /** Points the agent at [index] in the config at [path] to [token], keeping everything else. */
+    private fun setToken(path: java.nio.file.Path, token: String, index: Int = 0) = edit(path) { root ->
+        val agents = root.getValue("agents").jsonArray.mapIndexed { i, a ->
+            if (i == index) JsonObject(a.jsonObject + ("token" to JsonPrimitive(token))) else a
+        }
+        root + ("agents" to JsonArray(agents))
+    }
+
+    @Test
+    fun `rotateToken replaces a literal token`() {
+        val first = initialised()
+        val rotated = ConfigInit.rotateToken(first.configPath, "agent")
+
+        assertTrue(rotated.token.startsWith("sva_"))
+        assertNotEquals(first.token, rotated.token)
+        val loaded = SvodConfig.loadOrThrowValidated(first.configPath)
+        assertEquals(rotated.token, loaded.agents.single().token)
+        assertEquals(loaded, rotated.config)
+        assertEquals(loaded.agents.single(), rotated.agent)
+        assertEquals(first.configPath, rotated.configPath)
+        assertEquals(first.configPath, rotated.tokenPath)
+    }
+
+    @Test
+    fun `rotateToken changes only that agent's token key`() {
+        val path = initialised().configPath
+        ConfigInit.addAgent(path, "second")
+        ConfigInit.addAgent(path, "third")
+        edit(path) { root ->
+            val agents = root.getValue("agents").jsonArray.map { it.jsonObject }
+            val grant = buildJsonObject {
+                put("vault", "default")
+                put("role", "reader")
+            }
+            val second = JsonObject(
+                agents[1] + ("myNote" to JsonPrimitive("keep")) + ("vaults" to JsonArray(listOf(grant))) +
+                    ("expiresAt" to JsonPrimitive("2020-01-01T00:00:00Z")) +
+                    ("writePaths" to JsonArray(listOf(JsonPrimitive("notes")))),
+            )
+            root + ("agents" to JsonArray(listOf(agents[0], second, agents[2]))) + ("futureKey" to JsonPrimitive(7))
+        }
+        val before = root(path)
+
+        val rotated = ConfigInit.rotateToken(path, "second")
+
+        val after = root(path)
+        val oldAgents = before.getValue("agents").jsonArray
+        val newAgents = after.getValue("agents").jsonArray
+        assertEquals(before.keys.toList(), after.keys.toList())
+        assertEquals(before - "agents", after - "agents")
+        assertEquals(oldAgents[0], newAgents[0])
+        assertEquals(oldAgents[2], newAgents[2])
+        assertEquals(oldAgents[1].jsonObject.keys.toList(), newAgents[1].jsonObject.keys.toList())
+        assertEquals(JsonObject(oldAgents[1].jsonObject + ("token" to JsonPrimitive(rotated.token))), newAgents[1])
+    }
+
+    @Test
+    fun `rotateToken writes a file ref's new value into that file and leaves the config alone`() {
+        val path = initialised().configPath
+        val tokenFile = path.resolveSibling("agent.token")
+        Files.writeString(tokenFile, "old-" + "value-that-is-much-longer-than-the-new-one".repeat(3) + "\n")
+        val ref = "file:$tokenFile"
+        setToken(path, ref)
+        val mode = java.nio.file.attribute.PosixFilePermissions.fromString("rw-r-----")
+        if (posix(tokenFile)) Files.setPosixFilePermissions(tokenFile, mode)
+        val owner = Files.getOwner(tokenFile)
+        val before = Files.readAllBytes(path)
+
+        val rotated = ConfigInit.rotateToken(path, "agent")
+
+        assertTrue(rotated.token.startsWith("sva_"))
+        assertEquals(rotated.token, Files.readString(tokenFile))
+        assertEquals(rotated.token, Secrets.resolve(ref))
+        assertEquals(tokenFile, rotated.tokenPath)
+        assertContentEquals(before, Files.readAllBytes(path))
+        assertEquals(owner, Files.getOwner(tokenFile))
+        if (posix(tokenFile)) assertEquals(mode, Files.getPosixFilePermissions(tokenFile))
+    }
+
+    @Test
+    fun `rotateToken refusals leave the config and token files unchanged`() {
+        val path = initialised().configPath
+        ConfigInit.addAgent(path, "second")
+        val dir = path.parent
+        val shared = Files.writeString(dir.resolve("shared.token"), "shared-value")
+        val missing = dir.resolve("missing.token")
+
+        fun refused(what: String, ref: String? = null, id: String = "agent", change: () -> Unit = {}): String {
+            val original = Files.readAllBytes(path)
+            if (ref != null) setToken(path, ref)
+            change()
+            val before = Files.readAllBytes(path)
+            val e = assertFailsWith<IllegalArgumentException>(what) { ConfigInit.rotateToken(path, id) }
+            assertContentEquals(before, Files.readAllBytes(path), what)
+            assertEquals("shared-value", Files.readString(shared), what)
+            Files.write(path, original)
+            return e.message!!
+        }
+
+        assertTrue("svod-engine agents" in refused("unknown agent", id = "nobody"))
+        assertTrue("SVOD_ROTATE_TEST" in refused("env ref", ref = "env:SVOD_ROTATE_TEST"))
+        assertTrue("Keychain" in refused("keychain ref", ref = "keychain:svod/agent"))
+        refused("missing token file", ref = "file:$missing")
+        assertFalse(Files.exists(missing))
+        refused("directory", ref = "file:$dir")
+        refused("file shared with another agent", ref = "file:$shared") { setToken(path, "file:$shared", index = 1) }
+        refused("same file by another spelling", ref = "file:$shared") {
+            setToken(path, "file:$dir/./shared.token", index = 1)
+        }
+        refused("file shared with a user key", ref = "file:$shared") {
+            edit(path) { root ->
+                val user = buildJsonObject {
+                    put("userId", "alice")
+                    put("name", "Alice")
+                    put("email", "alice@example.com")
+                    put("keyRef", "file:$shared")
+                }
+                root + ("users" to JsonArray(listOf(user)))
+            }
+        }
+    }
+
+    @Test
+    fun `rotateToken is refused while any vault is locked and creates no vault folder or lock`() {
+        val dir = Files.createTempDirectory("svod-rotate")
+        val path = ConfigInit.write(dir).configPath
+        edit(path) { root ->
+            val vaults = listOf("a", "b", "unopened", "missing").map { id ->
+                buildJsonObject {
+                    put("id", id)
+                    put("path", dir.resolve(id).toString())
+                }
+            }
+            root - "vaultPath" + ("vaults" to JsonArray(vaults))
+        }
+        VaultLock.acquire(Files.createDirectories(dir.resolve("a"))).close()
+        Files.createDirectories(dir.resolve("b"))
+        Files.createDirectories(dir.resolve("unopened"))
+        val before = Files.readAllBytes(path)
+
+        VaultLock.acquire(dir.resolve("b")).use {
+            assertFailsWith<VaultLockedException> { ConfigInit.rotateToken(path, "agent") }
+            assertContentEquals(before, Files.readAllBytes(path))
+        }
+        // The lock on "a", taken before "b" refused, was released.
+        VaultLock.acquire(dir.resolve("a")).close()
+
+        ConfigInit.rotateToken(path, "agent")
+        assertFalse(Files.exists(dir.resolve("unopened").resolve(".svod")))
+        assertFalse(Files.exists(dir.resolve("missing")))
+    }
+
+    @Test
+    fun `rotateToken keeps the owner-only mode on POSIX`() {
+        val path = initialised().configPath
+        if (!posix(path)) return
+        ConfigInit.rotateToken(path, "agent")
         assertEquals(
             setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
             Files.getPosixFilePermissions(path),

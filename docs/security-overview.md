@@ -294,7 +294,7 @@ not a running, unlocked host.
   enough: the note stays protected until a person repairs it.
 - With it on, an agent's MCP `write`, `edit`, `delete`, `move` (also into another vault), `promote`,
   `remember` and `extract_memories` cannot change, remove or retire a reviewed note. The call gets
-  status `denied`, is audited as `reviewed note`, and commits nothing. A `provisional` procedure can
+  status `denied`, is audited as `reviewed note`, and commits nothing. A `provisional` memory can
   still name an approved one in `supersedes`; a person's approval replaces it.
 - The App API, sync, import and a person's review are not limited.
 - A reviewer's optional reason is stored as `review_reason`, plain note text that every agent able to read the note
@@ -333,8 +333,8 @@ not a running, unlocked host.
   "memory": { "approvers": { "security": ["maria"], "security/keys": ["ivan"] } }
   ```
 
-- In a listed folder, `POST /api/v1/memory/review` answers 403 `not_approver` to `approve`, `decline` and
-  `reopen` from anyone but the listed users and engine admins. The most specific folder wins and does not
+- In a listed folder, `POST /api/v1/memory/review` answers 403 `not_approver` to `approve`, `decline`,
+  `reopen` and `defer` from anyone but the listed users and engine admins. The most specific folder wins and does not
   inherit its parent's approvers. Folder names are matched on whole path segments, ignoring case.
 - An approver still needs an `EDITOR` grant on the vault: being listed never widens access.
 - An approval that would revoke a superseded procedure or marked memory in a listed folder is refused too, and
@@ -344,6 +344,10 @@ not a running, unlocked host.
 - It covers review actions only and is **not a security boundary**. A person or agent with write access can
   still change `status` through a file write, or move the note to another folder. With `localAdmin` on, a
   keyless local caller counts as an admin.
+- The same holds for `defer`: an agent with write access can write `deferred_until` and `deferred_by` itself. Such a
+  row only moves to the end of the queue; it stays listed and counted, and a date more than 365 days ahead is
+  ignored. A defer is a commit, so it restarts the wait shown by `waitDays`, `review-digest` and the `lint`
+  `pending-review` finding.
 
 ## Audit trail
 

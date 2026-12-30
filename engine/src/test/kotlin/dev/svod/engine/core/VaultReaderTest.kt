@@ -96,6 +96,28 @@ class VaultReaderTest {
     }
 
     @Test
+    fun `versions gives the path at each commit and in each parent across a rename`(): Unit = runBlocking {
+        VaultFixture.create().use { fx ->
+            val engine = fx.open()
+            engine.put("old.md", "a note long enough to be taken as a rename\nwith a second line\n")
+            val first = engine.history("old.md", 1).first()
+            val moved = engine.move("old.md", "new.md", engine.read("old.md")!!.revision, Author("Pat", "pat@example.com"))
+            assertTrue(moved is WriteOutcome.Success, "$moved")
+            VaultReader.open(fx.root).use { reader ->
+                val versions = reader.versions("new.md")
+                assertEquals(reader.contributors("new.md"), versions.map { it.commit })
+                assertEquals(listOf("new.md", "old.md"), versions.map { it.path })
+                assertEquals(listOf<String?>("old.md"), versions[0].parents.map { it.path })
+                assertEquals(first.commit, versions[0].parents.single().commit)
+                assertEquals(listOf<String?>(null), versions[1].parents.map { it.path })
+
+                engine.put("new.md", "changed after the reader was opened\n")
+                assertEquals(versions, reader.versions("new.md"))
+            }
+        }
+    }
+
+    @Test
     fun `a separator byte in a path does not hide the agent of its commit`(): Unit = runBlocking {
         VaultFixture.create().use { fx ->
             val engine = fx.open()
@@ -125,6 +147,7 @@ class VaultReaderTest {
             var length = -1
             reader.forEachNote { _, text -> length = text.length }
             assertEquals(size, length)
+            assertEquals(size, reader.textAt("big.md", reader.lastCommit("big.md")!!.commit)?.length)
         }
     }
 

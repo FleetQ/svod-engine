@@ -86,10 +86,12 @@ class FolderApproversTest {
 
         private fun uri(p: String) = URI.create("http://127.0.0.1:${running.port}$p")
 
-        fun review(action: String, path: String, key: String?): HttpResponse<String> = send(
+        fun review(action: String, path: String, key: String?, until: String? = null): HttpResponse<String> = send(
             HttpRequest.newBuilder(uri("/api/v1/memory/review"))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("""{"path":"$path","action":"$action"}""")),
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    """{"path":"$path","action":"$action"""" + (until?.let { ""","until":"$it"""" } ?: "") + "}",
+                )),
             key,
         )
 
@@ -140,6 +142,19 @@ class FolderApproversTest {
             fx.put(path, note())
             for (action in listOf("approve", "decline", "reopen")) assertRefused(fx.review(action, path, "k-ivan"), path)
             assertEquals(1, fx.engine.history(path).size, "no commit is written")
+        }
+    }
+
+    @Test
+    fun `only an approver can defer in a listed folder`(): Unit = runBlocking {
+        Fixture(rules).use { fx ->
+            fx.put(path, note())
+            val until = java.time.LocalDate.now(java.time.ZoneOffset.UTC).plusDays(7).toString()
+            assertRefused(fx.review("defer", path, "k-ivan", until), path)
+            assertEquals(1, fx.engine.history(path).size, "no commit is written")
+            assertOk(fx.review("defer", path, "k-maria", until))
+            assertEquals(2, fx.engine.history(path).size)
+            assertEquals("provisional", fx.status(path))
         }
     }
 

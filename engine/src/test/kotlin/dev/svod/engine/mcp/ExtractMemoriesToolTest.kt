@@ -41,7 +41,7 @@ class ExtractMemoriesToolTest {
 
     private class Fixture(
         val extractor: MemoryExtractor, maxTranscriptChars: Int = 20_000, selfContainmentCheck: Boolean = false,
-        viewer: String? = null,
+        viewer: String? = null, adjudicator: dev.svod.engine.memory.MemoryAdjudicator? = null,
     ) : AutoCloseable {
         val root: Path = Files.createTempDirectory("svod-extract-")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -52,7 +52,7 @@ class ExtractMemoriesToolTest {
             engine, index, AuditLog(root.resolve(".svod").resolve("audit").resolve("audit.log")), RateLimiter.default(),
             requireReview = false, extractor = extractor, maxTranscriptChars = maxTranscriptChars,
             selfContainmentScanner = dev.svod.engine.memory.SelfContainmentScanner(selfContainmentCheck),
-            reviewViewerUrl = { viewer },
+            reviewViewerUrl = { viewer }, adjudicator = adjudicator,
         )
 
         init { engine.onCommit { index.onCommit(it) } }
@@ -156,6 +156,38 @@ class ExtractMemoriesToolTest {
             val old = MarkdownChunker.parse(fx.engine.read(firstPath)!!.text)
             assertEquals("active", old.status, "the approved procedure stays live")
             assertEquals(null, old.supersededBy)
+        }
+    }
+
+    @Test
+    fun `an extracted UPDATE retires the active fact only when a person approves it`(): Unit = runBlocking {
+        val judge = object : dev.svod.engine.memory.MemoryAdjudicator {
+            override fun adjudicate(incoming: String, candidate: String, type: String) =
+                dev.svod.engine.memory.MemoryAdjudicator.Verdict(dev.svod.engine.memory.Classification.UPDATE, 0.9, "stub")
+        }
+        val fake = FakeExtractor(listOf(ExtractedMemory("Prod DB is in eu-west-1.", "fact", "infra")))
+        for (action in listOf(dev.svod.engine.memory.MemoryReview.Action.APPROVE, dev.svod.engine.memory.MemoryReview.Action.DECLINE)) {
+            Fixture(fake, adjudicator = judge).use { fx ->
+                val first = fx.tools.remember(fx.write, "Prod DB is in us-east-1.", "fact", "infra", null, null, null, null, null)
+                val firstPath = str(first, "path")!!
+                fx.index.waitIdle()
+                val before = fx.engine.read(firstPath)!!
+
+                val m = fx.tools.extractMemories(fx.write, transcript, null).data["memories"]!!.jsonArray.single().jsonObject
+                assertEquals(firstPath, m["pendingSupersede"]?.jsonPrimitive?.content, m.toString())
+                assertTrue(m["superseded"] == null, m.toString())
+                assertEquals(before, fx.engine.read(firstPath), "the active fact stays live")
+
+                val path = m["path"]!!.jsonPrimitive.content
+                dev.svod.engine.memory.MemoryReview.apply(fx.engine, path, action, null, dev.svod.engine.core.Author("ui", "ui@svod.local"))
+                val old = MarkdownChunker.parse(fx.engine.read(firstPath)!!.text)
+                if (action == dev.svod.engine.memory.MemoryReview.Action.APPROVE) {
+                    assertEquals("revoked", old.status)
+                    assertEquals(path, old.supersededBy)
+                } else {
+                    assertEquals(before, fx.engine.read(firstPath))
+                }
+            }
         }
     }
 

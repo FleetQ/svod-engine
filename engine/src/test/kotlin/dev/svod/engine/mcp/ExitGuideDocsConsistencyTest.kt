@@ -172,6 +172,7 @@ class ExitGuideDocsConsistencyTest {
     fun `the page does not overclaim exports`() {
         val lines = page.lines().filter { "svod-engine evidence-pack" in it }
         assertTrue(lines.isNotEmpty() && lines.all { "no note text" in it }, "$PAGE must say evidence-pack holds no note text")
+        assertTrue(lines.all { "reviews.json" in it }, "$PAGE must name reviews.json on the evidence-pack line")
         assertTrue(!EXPORT_COMMAND.containsMatchIn(page), "$PAGE names a 'svod-engine export' command that does not exist")
         assertTrue(!EXPORT_PATH.containsMatchIn(page), "$PAGE names an export API path that does not exist")
     }
