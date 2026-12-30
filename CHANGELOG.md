@@ -26,6 +26,9 @@ independently of the engine; each entry notes the contract version it ships.
   commit and proposing agent. It is listed in `manifest.json` and `SHA256SUMS`, honours `--since` and holds no note text
   or review reason. It is a record based on unsigned git authorship, not cryptographic proof. The App API contract does
   not change.
+- The web viewer has a read-only Similar memories pane: on a button press it lists the groups of near-duplicate active
+  memories from `GET /api/v1/memory/clusters`, marks groups that hold a contradiction and opens any member in the note
+  pane. The engine and the App API contract are unchanged by this.
 - The web viewer has a read-only Vault health pane for engine admins: the findings of `GET /api/v1/lint`, each with
   its fix hint and opening its note. It follows the vault picker and loads on connect, vault switch and Refresh. The
   engine and the App API contract are unchanged by this.
