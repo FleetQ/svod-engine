@@ -84,6 +84,8 @@ class WebViewerBrowseTest {
             "createElement(\"details\")", "createElement(\"summary\")", "dataset.folder", "dataset.path", ".memoryType",
             "activatable(li", "openNote(node.path, li)", "BROWSE_PAGE = 200", "Show more", "details.isConnected",
             "without a type", "No notes yet.", "backFor.noteHeading.row", "scrollTop", selector, "500",
+            "rowFor(focusedPath) || more || folder?.querySelector(\"summary\") || $(\"browseRefresh\")).focus(",
+            "if (held) retry.focus(",
         )) assertTrue(browse.contains(s), "the browse script must contain '$s'")
         assertFalse(browse.contains("innerHTML"), "paths and types are untrusted text")
         val rules = section(js, "// ── rules ", "// ── sync conflicts ")
@@ -107,6 +109,8 @@ class WebViewerBrowseTest {
         for ((from, to) in listOf("function showLocked()" to "function showLoading()", "function showLoading()" to "async function connect()")) {
             assertTrue(Regex("for \\(const list of \\[[^\\]]*browseList").containsMatchIn(section(js, from, to)), "$from covers the tree")
         }
+        assertTrue(section(js, "function showLocked()", "function showLoading()").contains("if (held) list.querySelector(\".empty button\").focus("),
+            "a focused folder hands focus to the key button")
         val vault = section(js, "function resetVaultState(", "function hasUnsavedWork()")
         assertTrue(vault.contains("browseMsg.textContent = \"\";"), "the message is per vault")
         assertTrue(section(vault, "if (!keepDrafts) {", "}").contains("browseOpen.clear();"), "open folders are per vault")

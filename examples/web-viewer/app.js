@@ -2430,7 +2430,11 @@
       $("browseCount").textContent = "";
       $("browseTypes").hidden = true;
       browseList.removeAttribute("aria-busy");
-      setPlaceholder(browseList, "The notes could not be listed. ").append(retryButton(() => loadBrowse()));
+      // A Retry that fails again is replaced by a new one, which takes over its focus.
+      const held = browseList.contains(document.activeElement);
+      const retry = retryButton(() => loadBrowse());
+      setPlaceholder(browseList, "The notes could not be listed. ").append(retry);
+      if (held) retry.focus({ preventScroll: true });
     };
     try {
       const r = await api(`${base}/api/v1/tree`, { cache: "no-store" });
@@ -2462,12 +2466,15 @@
     const activePath = browseList.querySelector(".browse-file.active")?.dataset.path;
     const focused = browseList.contains(document.activeElement) ? document.activeElement : null;
     const focusedPath = focused?.dataset.path;
-    const focusedFolder = focused?.tagName === "SUMMARY" ? focused.closest("li[data-folder]").dataset.folder : undefined;
+    // The focused folder itself, or the one that holds the focused row or button; undefined at the root.
+    const focusedFolder = focused?.closest("li[data-folder]")?.dataset.folder;
+    const focusedMore = Boolean(focused?.closest(".browse-more"));
     const back = backFor.noteHeading.row;
     const backPath = back && browseList.contains(back) ? back.dataset.path : undefined;
 
     if (!tree.children?.length) {
       setPlaceholder(browseList, "No notes yet. Notes written to this vault are listed here.");
+      if (focused) $("browseRefresh").focus({ preventScroll: true });
       return;
     }
     browseList.replaceChildren();
@@ -2478,7 +2485,12 @@
     rowFor(activePath)?.classList.add("active");
     browseList.scrollTop = scroll;
     const folder = [...browseList.querySelectorAll("li[data-folder]")].find((li) => li.dataset.folder === focusedFolder);
-    (folder ? folder.querySelector("summary") : rowFor(focusedPath))?.focus({ preventScroll: true });
+    if (focused) {
+      // "Show more" gets focus back on its successor; what is gone hands it to its folder, then to Refresh.
+      const list = focusedFolder === undefined ? browseList : folder?.querySelector("ul");
+      const more = focusedMore ? list?.querySelector(":scope > .browse-more button") : null;
+      (rowFor(focusedPath) || more || folder?.querySelector("summary") || $("browseRefresh")).focus({ preventScroll: true });
+    }
     if (backPath !== undefined) backFor.noteHeading.row = rowFor(backPath) || back;
   }
 
@@ -3215,8 +3227,10 @@
     for (const list of [reviewList, decidedList, conflictList, trashList, rulesList, browseList, auditList]) {
       list.removeAttribute("aria-busy");
       const mark = rowFocus(list);
+      const held = !mark && list.contains(document.activeElement); // on a folder or a button that is in no row
       setPlaceholder(list, text + " ").append(keyButton());
       settleFocus(list, mark, keyEl); // lands on the key button just added
+      if (held) list.querySelector(".empty button").focus({ preventScroll: true });
     }
     if (feedEmpty && feedEmpty.isConnected) {
       feedEmpty.textContent = text + " ";
