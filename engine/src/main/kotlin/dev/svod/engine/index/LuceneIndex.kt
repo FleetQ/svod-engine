@@ -366,7 +366,12 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
     }
 
     /** Distinct notes per `type` matching [filter]; a note without a type is not counted. */
-    fun typeCounts(filter: Query?): Map<String, Int> = withSearcher { s ->
+    fun typeCounts(filter: Query?): Map<String, Int> = typesByPath(filter).values.groupingBy { it }.eachCount()
+
+    /** Note path → `type` for every indexed note that has one, whatever its lifecycle state. */
+    fun pathTypes(): Map<String, String> = typesByPath(null)
+
+    private fun typesByPath(filter: Query?): Map<String, String> = withSearcher { s ->
         val docs = s.indexReader.numDocs()
         if (docs == 0) return@withSearcher emptyMap()
         val q = BooleanQuery.Builder().add(PrefixQuery(Term("type", "")), BooleanClause.Occur.FILTER)
@@ -374,7 +379,7 @@ class LuceneIndex(private val directory: Directory) : AutoCloseable {
         val sf = s.storedFields()
         val typeOf = HashMap<String, String>()
         for (sd in s.search(q.build(), docs).scoreDocs) sf.document(sd.doc, setOf("path", "type")).let { typeOf[it.get("path")] = it.get("type") }
-        typeOf.values.groupingBy { it }.eachCount()
+        typeOf
     }
 
     fun analyzer(): StandardAnalyzer = analyzer

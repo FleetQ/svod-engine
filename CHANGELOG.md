@@ -3,7 +3,7 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.48.0, additive)
+## Unreleased (App API contract 0.49.0, additive)
 
 ### Changed
 
@@ -21,6 +21,10 @@ independently of the engine; each entry notes the contract version it ships.
 - `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
   the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
   `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.
+- The web viewer has a read-only **Browse** pane: a folder tree of the chosen vault with note counts, a memory type
+  badge per note and a summary of types. A note opens on click; the pane follows the vault picker and commits.
+- `GET /api/v1/tree` file nodes carry an optional `memoryType`, the note's frontmatter `type` from the search index
+  (contract 0.49.0). Private notes have none.
 - `svod-engine evidence-pack` also writes `reviews.json`: every approve, decline and reopen decision found in the git
   history of the default vault's current, non-private memories, with path, decision, reviewer (commit author), dates,
   commit and proposing agent. It is listed in `manifest.json` and `SHA256SUMS`, honours `--since` and holds no note text

@@ -103,7 +103,7 @@ class WebViewerNoteLinksTest {
     @Test
     fun `a linked note opens without a source row and takes focus`() {
         val follow = functionBody(asset("/app.js"), "function openLinkedNote(path)")
-        assertContains(follow, "\".result.active, .rule-item.active\"", "openNote(path);", "\$(\"noteHeading\").focus({ preventScroll: true });")
+        assertContains(follow, "\".result.active, .rule-item.active, .browse-file.active\"", "openNote(path);", "\$(\"noteHeading\").focus({ preventScroll: true });")
         assertTrue(follow.indexOf("openNote(path);") < follow.indexOf(".focus("), "focus moves after the note opens")
     }
 

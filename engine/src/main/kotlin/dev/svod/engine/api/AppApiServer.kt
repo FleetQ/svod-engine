@@ -429,7 +429,7 @@ class AppApiServer(
 
             get("/api/v1/tree") {
                 val vc = vault() ?: return@get call.notFound("vault")
-                call.respond(buildTree(vc.engine.list()))
+                call.respond(buildTree(vc.engine.list(), types = vc.index.noteTypes()))
             }
 
             // The soft-deleted files, as a tree rooted at the vault with the `.trash/` prefix kept on every path.
@@ -1666,7 +1666,11 @@ class AppApiServer(
         r.startsWith("file:") || r.startsWith("env:") || r.startsWith("keychain:")
     }
 
-    private fun buildTree(paths: List<String>, trash: Map<String, SvodEngine.TrashEntry> = emptyMap()): TreeNodeDto {
+    private fun buildTree(
+        paths: List<String>,
+        trash: Map<String, SvodEngine.TrashEntry> = emptyMap(),
+        types: Map<String, String> = emptyMap(),
+    ): TreeNodeDto {
         class M(val name: String, val path: String) {
             val children = LinkedHashMap<String, M>()
             var isFile = false
@@ -1683,7 +1687,7 @@ class AppApiServer(
             }
         }
         fun toDto(m: M): TreeNodeDto =
-            if (m.isFile && m.children.isEmpty()) TreeNodeDto(m.name, m.path, "file", originalPath = trash[m.path]?.originalPath, deletedAt = trash[m.path]?.deletedAt)
+            if (m.isFile && m.children.isEmpty()) TreeNodeDto(m.name, m.path, "file", originalPath = trash[m.path]?.originalPath, deletedAt = trash[m.path]?.deletedAt, memoryType = types[m.path])
             else TreeNodeDto(m.name, m.path, "dir", m.children.values.map { toDto(it) })
         return toDto(root)
     }
