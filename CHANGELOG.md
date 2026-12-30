@@ -18,6 +18,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer has a read-only Similar memories pane: on a button press it lists the groups of
+  `GET /api/v1/memory/clusters`, marks those with a contradiction and opens any member's note. The engine and the
+  App API contract are unchanged by this.
 - `svod-engine evidence-pack` also writes `reviews.json`: every approve, decline and reopen decision found in the git
   history of the default vault's current, non-private memories, with path, decision, reviewer (commit author), dates,
   commit and proposing agent. It is listed in `manifest.json` and `SHA256SUMS`, honours `--since` and holds no note text

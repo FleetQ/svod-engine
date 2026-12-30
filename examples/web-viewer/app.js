@@ -149,6 +149,7 @@
       const btn = $(back.btn);
       btn.textContent = from.closest("#rulesList") ? "Back to rules"
         : from.closest("#healthList") ? "Back to vault health"
+        : from.closest("#similarList") ? "Back to similar memories"
         : from.closest("#searchResults") ? "Back to results"
         : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
       btn.hidden = false;
@@ -2398,6 +2399,120 @@
     restoreTrash(li.dataset.path, li.dataset.to);
   });
 
+  // ── similar memories ──────────────────────────────────────────────────
+  // GET /api/v1/memory/clusters is read-only. It compares many memories, so it runs only on a button
+  // press. Titles, subjects and paths are agent-written: rows are built with textContent only.
+  const similarList = $("similarList");
+  const similarMsg = $("similarMsg");
+  const similarIdle = similarList.textContent.trim();
+
+  let similarSeq = 0;
+  let similarRunning = false;
+
+  function resetSimilar() {
+    similarSeq++;
+    similarRunning = false;
+    $("similarCount").textContent = "";
+    similarMsg.textContent = "";
+    similarList.removeAttribute("aria-busy");
+    setPlaceholder(similarList, similarIdle);
+  }
+
+  // A failure must not leave old groups, or read as "nothing found".
+  function similarFailed(msg) {
+    similarList.replaceChildren();
+    $("similarCount").textContent = "";
+    similarMsg.textContent = msg;
+  }
+
+  async function loadSimilar() {
+    if (similarRunning) return;
+    similarRunning = true;
+    const seq = ++similarSeq;
+    similarList.setAttribute("aria-busy", "true");
+    similarMsg.textContent = "Comparing memories...";
+    try {
+      const r = await api(`${base}/api/v1/memory/clusters`, { cache: "no-store" });
+      if (seq !== similarSeq) return;
+      if (r.status === 401) {
+        showLocked(); // resets this pane, so the message comes after
+        similarMsg.textContent = "An API key is needed. Enter it above, then press Find similar again.";
+        return;
+      }
+      if (r.status === 404) {
+        similarFailed("This engine does not list similar memories (App API contract 0.45.0 needed).");
+        return;
+      }
+      if (!r.ok) {
+        const msg = await errorText(r, "similar memories failed");
+        if (seq === similarSeq) similarFailed(msg);
+        return;
+      }
+      const j = await r.json();
+      if (seq === similarSeq) renderSimilar(j);
+    } catch (err) {
+      if (seq !== similarSeq) return;
+      console.error("similar memories failed", err);
+      similarFailed("Similar memories could not be loaded. ");
+      similarMsg.append(retryButton(() => loadSimilar()));
+    } finally {
+      if (seq === similarSeq) {
+        similarRunning = false;
+        similarList.removeAttribute("aria-busy");
+      }
+    }
+  }
+
+  function similarEl(tag, className, text = "") {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
+
+  function renderSimilar(j) {
+    const groups = j.clusters || [];
+    $("similarCount").textContent = `${groups.length} group${groups.length === 1 ? "" : "s"}`;
+    similarMsg.textContent = `${j.scanned} ${j.scanned === 1 ? "memory" : "memories"} compared`;
+    if (!groups.length) {
+      setPlaceholder(similarList, "No similar memories found.");
+      return;
+    }
+    similarList.replaceChildren(...groups.map(similarGroup));
+  }
+
+  function similarGroup(c) {
+    const li = similarEl("li", "similar-item");
+    const head = similarEl("div", "similar-head");
+    head.append(
+      similarEl("span", "badge", c.type),
+      similarEl("span", "", `${c.members.length} memories`),
+      similarEl("span", "muted", `at least ${Math.floor(c.similarity * 100)}% similar`),
+    );
+    if (c.contradiction) {
+      const badge = similarEl("span", "badge bad", "contradiction");
+      badge.title = "A memory in this group contradicts another one in it";
+      head.append(badge);
+    }
+    const list = document.createElement("ul");
+    for (const m of c.members) {
+      const button = similarEl("button", "similar-member");
+      button.type = "button";
+      button.append(similarEl("span", "similar-title", m.title), similarEl("span", "path", m.path));
+      if (m.subject) button.append(similarEl("span", "muted", m.subject));
+      button.addEventListener("click", () => {
+        openNote(m.path, button);
+        // Multi-column: this pane sits below the note pane, so bring the note into view.
+        if (!oneColumn.matches) $("note").scrollIntoView({ block: "nearest" });
+      });
+      const row = document.createElement("li");
+      row.append(button);
+      list.append(row);
+    }
+    li.append(head, list);
+    return li;
+  }
+
   // ── vault health ──────────────────────────────────────────────────────
   // GET /api/v1/lint is engine-admin only and read-only. Paths and link targets are agent-supplied, so
   // rows are built with textContent only. Not reloaded on live events: a lint run is costly on a big vault.
@@ -2969,6 +3084,7 @@
     healthMsg.textContent = "";
     $("healthRefresh").disabled = false;
     showHealth(false);
+    resetSimilar();
     changesSeq++;
     auditCursor = null;
     auditShown = 0;
@@ -3111,6 +3227,7 @@
   $("conflictRefresh").addEventListener("click", () => { conflictMsg.textContent = ""; loadConflicts(); });
   $("trashRefresh").addEventListener("click", () => { trashMsg.textContent = ""; loadTrash(); });
   $("rulesRefresh").addEventListener("click", () => { rulesMsg.textContent = ""; loadRules(); });
+  $("similarFind").addEventListener("click", () => loadSimilar());
   $("searchMode").addEventListener("change", () => {
     if ($("searchQuery").value.trim()) runSearch();
   });
