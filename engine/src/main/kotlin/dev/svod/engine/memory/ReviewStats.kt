@@ -48,10 +48,7 @@ object ReviewStats {
             // A bare date (midnight UTC) does not say when on that day the review was, so the whole day counts.
             val decidedBy = reviewedAt?.let { if (it % DAY_SECONDS == 0L) it + DAY_SECONDS - 1 else it }
             // Not the latest commit: after a review that is the reviewer's, and a later agent may have superseded the note.
-            val agent = commits
-                .filter { (decidedBy == null || it.epochSeconds <= decidedBy) && identify(it) != null }
-                .maxByOrNull { it.epochSeconds }
-                ?.let(identify)
+            val agent = newestAgent(commits.filter { decidedBy == null || it.epochSeconds <= decidedBy }, identify)
             val counts = byAgent.getOrPut(agent) { Counts() }
             when (group) {
                 Group.APPROVED -> counts.approved++
@@ -93,13 +90,19 @@ object ReviewStats {
 
     private const val DAY_SECONDS = 86_400L
 
-    /** `reviewed_at` in epoch seconds: an unquoted YAML timestamp, an ISO instant or an ISO date; else null. */
-    private fun reviewedEpoch(doc: ParsedDoc): Long? {
+    /** The agent of the newest of [commits] that [identify] gives one; the first listed wins a tie. */
+    internal fun newestAgent(commits: List<CommitInfo>, identify: (CommitInfo) -> String?): String? =
+        commits.filter { identify(it) != null }.maxByOrNull { it.epochSeconds }?.let(identify)
+
+    private fun reviewedEpoch(doc: ParsedDoc): Long? = reviewedInstant(doc)?.epochSecond
+
+    /** `reviewed_at` as an instant: an unquoted YAML timestamp, an ISO instant or an ISO date; else null. */
+    internal fun reviewedInstant(doc: ParsedDoc): java.time.Instant? {
         val value = doc.frontmatter["reviewed_at"]
-        if (value is java.util.Date) return value.toInstant().epochSecond
+        if (value is java.util.Date) return value.toInstant()
         val text = value?.toString()?.trim() ?: return null
-        return runCatching { java.time.Instant.parse(text).epochSecond }
-            .recoverCatching { java.time.LocalDate.parse(text).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond() }
+        return runCatching { java.time.Instant.parse(text) }
+            .recoverCatching { java.time.LocalDate.parse(text).atStartOfDay(java.time.ZoneOffset.UTC).toInstant() }
             .getOrNull()
     }
 }

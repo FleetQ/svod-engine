@@ -336,7 +336,18 @@ class GitRepo private constructor(
      */
     fun contributors(path: String, start: String? = null): List<CommitInfo> {
         val head = start ?: headId() ?: return emptyList()
-        val out = LinkedHashMap<String, CommitInfo>()
+        return versions(path, head).map { it.commit }
+    }
+
+    /** A note as one commit left it: its [path] in that commit and in each parent. */
+    data class NoteVersion(val commit: CommitInfo, val path: String, val parents: List<ParentPath>)
+
+    /** A parent commit's id and the note's path in it; null when the note was not there. */
+    data class ParentPath(val commit: String, val path: String?)
+
+    /** The commits of [contributors] from [head] back, in the same order, each with the note's paths. */
+    fun versions(path: String, head: String): List<NoteVersion> {
+        val out = LinkedHashMap<String, NoteVersion>()
         val pending = ArrayDeque(listOf(path to head))
         val seen = pending.toHashSet()
         RevWalk(repo).use { rw ->
@@ -347,11 +358,13 @@ class GitRepo private constructor(
                     val (name, start) = pending.removeFirst()
                     for (id in commitIds(name, start)) {
                         val c = rw.parseCommit(ObjectId.fromString(id))
-                        out.getOrPut(id) { commitInfo(c) }
-                        for (parent in c.parents) {
-                            val old = renamedFrom(df, rw.parseCommit(parent), c, name) ?: continue
-                            (old to parent.name).let { if (seen.add(it)) pending.add(it) }
+                        val parents = c.parents.map { parent ->
+                            val p = rw.parseCommit(parent)
+                            val old = renamedFrom(df, p, c, name)
+                            if (old != null) (old to parent.name).let { if (seen.add(it)) pending.add(it) }
+                            ParentPath(parent.name, if (has(p, name)) name else old)
                         }
+                        out.getOrPut(id) { NoteVersion(commitInfo(c), name, parents) }
                     }
                 }
             }
@@ -359,12 +372,14 @@ class GitRepo private constructor(
         return out.values.toList()
     }
 
+    private fun has(commit: org.eclipse.jgit.revwalk.RevCommit, path: String) =
+        TreeWalk.forPath(repo, path, commit.tree)?.use { true } ?: false
+
     /** The path [c] renamed to [path] against [parent]; null when [path] was already there or is not a rename. */
     private fun renamedFrom(
         df: DiffFormatter, parent: org.eclipse.jgit.revwalk.RevCommit, c: org.eclipse.jgit.revwalk.RevCommit, path: String,
     ): String? {
-        fun has(commit: org.eclipse.jgit.revwalk.RevCommit) = TreeWalk.forPath(repo, path, commit.tree)?.use { true } ?: false
-        if (!has(c) || has(parent)) return null
+        if (!has(c, path) || has(parent, path)) return null
         return df.scan(parent.tree, c.tree).firstOrNull {
             it.newPath == path && (it.changeType == org.eclipse.jgit.diff.DiffEntry.ChangeType.RENAME ||
                 it.changeType == org.eclipse.jgit.diff.DiffEntry.ChangeType.COPY)

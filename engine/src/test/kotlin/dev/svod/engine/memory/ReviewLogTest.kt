@@ -1,0 +1,167 @@
+package dev.svod.engine.memory
+
+import dev.svod.engine.core.Author
+import dev.svod.engine.core.CommitInfo
+import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.VaultFixture
+import dev.svod.engine.core.VaultReader
+import dev.svod.engine.core.WriteOutcome
+import kotlinx.coroutines.runBlocking
+import java.time.Instant
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The review decisions found in git history, which `evidence-pack` writes as reviews.json. */
+class ReviewLogTest {
+
+    private lateinit var fx: VaultFixture
+    private lateinit var engine: SvodEngine
+
+    private val person = Author("Pat", "pat@example.com")
+    private val helper = Author("Helper", "helper@example.com", agent = "helper")
+    private val scout = Author("Scout", "scout@example.com", agent = "scout")
+
+    private val body = "a note long enough to be taken as a rename\nwith a second line\nand a third one\n"
+    private val proposal = "---\nstatus: provisional\ntype: fact\n---\n$body"
+
+    @BeforeTest
+    fun setUp() {
+        fx = VaultFixture.create()
+        engine = fx.open()
+    }
+
+    @AfterTest
+    fun tearDown() = fx.close()
+
+    private suspend fun write(path: String, content: String, author: Author) {
+        val out = engine.write(path, content, engine.read(path)?.revision, author)
+        assertTrue(out is WriteOutcome.Success, "write $path: $out")
+    }
+
+    private suspend fun edit(path: String, author: Author, change: (String) -> String) =
+        write(path, change(engine.read(path)!!.text), author)
+
+    private suspend fun review(path: String, action: MemoryReview.Action): String {
+        val out = MemoryReview.apply(engine, path, action, null, person)
+        assertTrue(out is MemoryReview.ReviewOutcome.Written, "$action $path: $out")
+        val written = out.outcome
+        assertTrue(written is WriteOutcome.Success, "$action $path: $out")
+        return written.commit
+    }
+
+    private val identify: (CommitInfo) -> String? = { it.agent }
+
+    private fun build(sinceEpoch: Long? = null) =
+        VaultReader.open(fx.root).use { ReviewLog.build(it, identify, sinceEpoch, shallow = false) }
+
+    @Test
+    fun `approve, decline and reopen each give one entry, even within the same second`() = runBlocking {
+        write("a.md", proposal, helper)
+        val approve = review("a.md", MemoryReview.Action.APPROVE)
+        val decline = review("a.md", MemoryReview.Action.DECLINE)
+        val reopen = review("a.md", MemoryReview.Action.REOPEN)
+
+        val log = build()
+        assertEquals(3, log.decisions.size, "${log.decisions}")
+        val byCommit = log.decisions.associateBy { it.commit }
+        assertEquals("approved", byCommit[approve]?.decision)
+        assertEquals("declined", byCommit[decline]?.decision)
+        assertEquals("reopened", byCommit[reopen]?.decision)
+        log.decisions.forEach {
+            assertEquals("a.md", it.path)
+            assertEquals("Pat", it.reviewer)
+            assertNull(it.decidedByAgent)
+            assertEquals("helper", it.proposedBy)
+            assertNotNull(it.reviewedAt)
+        }
+        assertEquals(emptyList(), log.untracedPaths)
+    }
+
+    @Test
+    fun `an approval stays listed after the note is superseded, edited or stripped of reviewed_at`() = runBlocking {
+        write("superseded.md", proposal, helper)
+        val first = review("superseded.md", MemoryReview.Action.APPROVE)
+        edit("superseded.md", scout) { it.replace("status: active", "status: revoked\nsuperseded_by: new.md") }
+        write("edited.md", proposal, helper)
+        val second = review("edited.md", MemoryReview.Action.APPROVE)
+        edit("edited.md", scout) { it + "added after approval\n" }
+        write("stripped.md", proposal, helper)
+        val third = review("stripped.md", MemoryReview.Action.APPROVE)
+        edit("stripped.md", scout) { text -> text.lines().filterNot { it.startsWith("reviewed_at") }.joinToString("\n") }
+
+        val log = build()
+        assertEquals(setOf(first, second, third), log.decisions.map { it.commit }.toSet(), "${log.decisions}")
+        assertEquals(listOf("approved", "approved", "approved"), log.decisions.map { it.decision })
+        assertEquals(emptyList(), log.untracedPaths)
+    }
+
+    @Test
+    fun `a decision made before a rename is listed under the current path`() = runBlocking {
+        write("old.md", proposal, helper)
+        val approve = review("old.md", MemoryReview.Action.APPROVE)
+        val moved = engine.move("old.md", "new.md", engine.read("old.md")!!.revision, person)
+        assertTrue(moved is WriteOutcome.Success, "$moved")
+
+        val entry = build().decisions.single()
+        assertEquals("new.md", entry.path)
+        assertEquals(approve, entry.commit)
+        assertEquals("helper", entry.proposedBy)
+    }
+
+    @Test
+    fun `an imported reviewed_at is untraced, and an agent's decision carries the agent`() = runBlocking {
+        write("imported.md", "---\nstatus: active\nreviewed_at: \"2026-01-01T00:00:00Z\"\n---\nx\n", person)
+        write("by-agent.md", proposal, helper)
+        edit("by-agent.md", scout) { it.replace("status: provisional", "status: active\nreviewed_at: 2026-01-02T00:00:00Z") }
+
+        val log = build()
+        assertEquals(listOf("imported.md"), log.untracedPaths)
+        val entry = log.decisions.single()
+        assertEquals("by-agent.md", entry.path)
+        assertEquals("scout", entry.decidedByAgent)
+        assertEquals("helper", entry.proposedBy)
+        assertEquals("2026-01-02T00:00:00Z", entry.reviewedAt)
+        // The untraced list is not filtered by since.
+        assertEquals(listOf("imported.md"), build(Instant.parse("2999-01-01T00:00:00Z").epochSecond).untracedPaths)
+    }
+
+    @Test
+    fun `private and session notes are skipped and an unparseable reviewed_at is never output`() = runBlocking {
+        write("private-now.md", proposal, helper)
+        review("private-now.md", MemoryReview.Action.APPROVE)
+        edit("private-now.md", person) { it.replace("type: fact", "type: fact\nprivate: true") }
+
+        write("private-then.md", proposal.replace("type: fact", "type: fact\nprivate: true"), helper)
+        review("private-then.md", MemoryReview.Action.APPROVE)
+        edit("private-then.md", person) { it.replace("private: true\n", "") }
+
+        write("messy/sessions/s.md", proposal, helper)
+        edit("messy/sessions/s.md", person) { it.replace("status: provisional", "status: active\nreviewed_at: 2026-01-01") }
+
+        write("bad.md", proposal, helper)
+        edit("bad.md", person) { it.replace("status: provisional", "status: active\nreviewed_at: last week") }
+
+        val log = build()
+        val entry = log.decisions.single()
+        assertEquals("bad.md", entry.path)
+        assertNull(entry.reviewedAt)
+        assertEquals(listOf("private-then.md"), log.untracedPaths)
+    }
+
+    @Test
+    fun `since keeps only decisions committed at or after it`() = runBlocking {
+        write("a.md", proposal, helper)
+        review("a.md", MemoryReview.Action.APPROVE)
+        val at = build().decisions.single().decidedAt
+
+        assertEquals(1, build(at).decisions.size)
+        val later = build(at + 1)
+        assertEquals(emptyList(), later.decisions)
+        assertEquals(emptyList(), later.untracedPaths)
+    }
+}
