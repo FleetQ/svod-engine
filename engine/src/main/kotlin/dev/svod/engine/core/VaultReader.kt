@@ -26,7 +26,8 @@ class VaultReader private constructor(private val git: GitRepo, private val head
     private val order: Map<String, Int> by lazy { head?.let(git::commitOrder).orEmpty() }
 
     /**
-     * The commits of [contributors], each with the note's path there and in its parents (see [GitRepo.versions]).
+     * The commits of the note now at [path], each with its path there and in its parents; an earlier note that had the
+     * same path is left out, unlike in [contributors] (see [GitRepo.versions]).
      * Newest first, a commit always before its ancestors, also when the note was moved away and back.
      */
     fun versions(path: String): List<GitRepo.NoteVersion> =

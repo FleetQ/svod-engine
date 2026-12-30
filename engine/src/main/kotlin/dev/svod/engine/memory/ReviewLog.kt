@@ -12,8 +12,8 @@ import dev.svod.engine.index.ParsedDoc
  * the note never had before; a commit that puts an earlier value back, as `undo-agent` does, is not one.
  * Read-only; no note text, title, subject, review reason or email leaves this object.
  *
- * It is a record, not proof: git authorship is not signed. Deleted notes are not listed, and a decision on a side of a
- * merge that git's history simplification drops can be missing.
+ * It is a record, not proof: git authorship is not signed. Deleted notes are not listed, not even under a new note at
+ * the same path, and a decision on a side of a merge that git's history simplification drops can be missing.
  */
 object ReviewLog {
 

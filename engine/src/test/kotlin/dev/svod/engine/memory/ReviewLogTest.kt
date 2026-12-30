@@ -173,6 +173,73 @@ class ReviewLogTest {
     }
 
     @Test
+    fun `a note written at the path of a deleted one does not get its decisions or proposer`() = runBlocking {
+        write("a.md", proposal, helper)
+        review("a.md", MemoryReview.Action.APPROVE)
+        assertTrue(engine.delete("a.md", engine.read("a.md")!!.revision, person) is WriteOutcome.Success)
+        write("a.md", proposal, person)
+        assertEquals(ReviewLog.Log(emptyList(), emptyList()), build())
+
+        val decline = review("a.md", MemoryReview.Action.DECLINE)
+        val entry = build().decisions.single()
+        assertEquals(decline, entry.commit)
+        assertNull(entry.proposedBy)
+    }
+
+    @Test
+    fun `a note written at the path of a moved one does not get its decisions`() = runBlocking {
+        write("a.md", proposal, helper)
+        val approve = review("a.md", MemoryReview.Action.APPROVE)
+        assertTrue(engine.move("a.md", "b.md", engine.read("a.md")!!.revision, person) is WriteOutcome.Success)
+        write("a.md", proposal, scout)
+        val entry = build().decisions.single()
+        assertEquals("b.md", entry.path)
+        assertEquals(approve, entry.commit)
+
+        edit("b.md", person) { it.replace("type: fact", "type: fact\nprivate: true") }
+        assertEquals(emptyList(), build().decisions)
+    }
+
+    @Test
+    fun `a note restored from the trash keeps its decisions, also when its path was used in between`() = runBlocking {
+        suspend fun delete(path: String): String {
+            val out = engine.delete(path, engine.read(path)!!.revision, person)
+            assertTrue(out is WriteOutcome.Success, "$out")
+            return out.path
+        }
+        write("a.md", proposal, helper)
+        val approve = review("a.md", MemoryReview.Action.APPROVE)
+        val trashed = delete("a.md")
+        write("a.md", proposal, scout)
+        review("a.md", MemoryReview.Action.DECLINE)
+        delete("a.md")
+        assertTrue(engine.restore(trashed, author = person) is WriteOutcome.Success)
+
+        val entry = build().decisions.single()
+        assertEquals(approve, entry.commit)
+        assertEquals("helper", entry.proposedBy)
+    }
+
+    @Test
+    fun `a merge with a branch that still has the deleted note does not bring its decisions back`() = runBlocking {
+        fun git(vararg args: String): String {
+            val (code, out) = GitCli.run(fx.root, "-c", "user.name=t", "-c", "user.email=t@example.com", *args)
+            assertEquals(0, code, out)
+            return out
+        }
+        write("a.md", proposal, helper)
+        val approve = review("a.md", MemoryReview.Action.APPROVE)
+        assertTrue(engine.delete("a.md", engine.read("a.md")!!.revision, person) is WriteOutcome.Success)
+        write("a.md", proposal, scout)
+        val recreated = git("rev-parse", "HEAD")
+        git("checkout", "-q", "-b", "side", approve)
+        git("commit", "-q", "--allow-empty", "-m", "side")
+        git("merge", "-q", "--no-ff", "-m", "merge", recreated)
+
+        assertEquals(ReviewLog.Log(emptyList(), emptyList()), build())
+    }
+
+    @Test
     fun `an imported reviewed_at is untraced, and an agent's decision carries the agent`() = runBlocking {
         write("imported.md", "---\nstatus: active\nreviewed_at: \"2026-01-01T00:00:00Z\"\n---\nx\n", person)
         write("by-agent.md", proposal, helper)
