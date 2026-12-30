@@ -18,6 +18,11 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine doctor <config.json> --connect [--agent ID]` logs in to the running engine's MCP endpoint with that
+  agent's token and reports whether the login works (or why not), the tools offered, each vault reached and whether it
+  can be written, and whether remembered memories wait for review. It changes no notes, config or audit log and never
+  prints the token.
+
 - `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
   the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
   `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.

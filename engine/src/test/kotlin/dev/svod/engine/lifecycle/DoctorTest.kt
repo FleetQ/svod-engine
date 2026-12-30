@@ -54,6 +54,19 @@ class DoctorTest {
     private fun List<Doctor.Check>.warns() = filter { it.status == Status.WARN }
     private fun List<Doctor.Check>.text() = Doctor.format(this).joinToString("\n")
 
+    @Test
+    fun `expectRunning leaves out the engine and ports checks`() {
+        val config = validConfig()
+        ServerSocket().use { busy ->
+            busy.bind(InetSocketAddress(InetAddress.getByName(config.host), config.mcpPort))
+            val names = Doctor.run(config, env()).map { it.name }
+            assertTrue("ports" in names, "$names")
+            val running = Doctor.run(config, env(), expectRunning = true)
+            assertTrue(running.none { it.name == "ports" || it.name == "engine" }, running.text())
+            assertTrue(running.any { it.name == "config" }, running.text())
+        }
+    }
+
     private val expiryNow = java.time.Instant.parse("2027-01-01T00:00:00Z")
     private fun expiryChecks(expiresAt: String?, host: String = "127.0.0.1") =
         Doctor.run(

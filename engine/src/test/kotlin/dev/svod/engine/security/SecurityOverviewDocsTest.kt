@@ -444,6 +444,11 @@ class SecurityOverviewDocsTest {
     }
 
     @Test
+    fun outboundConnectionsNameDoctorConnect() {
+        assertTrue("doctor --connect" in section("Outbound connections"), "$PAGE '## Outbound connections' does not name doctor --connect")
+    }
+
+    @Test
     fun outboundConnectionsListEveryNetworkClient() {
         val out = section("Outbound connections")
         // Every main source file that opens an HTTP connection or a git transport must be linked

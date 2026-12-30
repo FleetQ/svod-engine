@@ -457,6 +457,10 @@ The engine makes no outbound connections except these:
   engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
   in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)
   ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)).
+- **Connection check (opt-in).** `svod-engine doctor --connect` sends one agent's token to the MCP address
+  from the config to test the login. It refuses plain HTTP to a non-loopback address, follows no redirects
+  and sends no note text
+  ([`lifecycle/DoctorConnect.kt`](../engine/src/main/kotlin/dev/svod/engine/lifecycle/DoctorConnect.kt)).
 - **Terminal review.** `svod-engine review` does not run an engine either: it sends the note path, the decision
   with its optional reason, and the personal key from `SVOD_API_KEY` (if set) to the App API in `--url` (default the
   address in the config). It refuses plain HTTP to a non-loopback address and follows no redirects

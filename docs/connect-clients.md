@@ -133,15 +133,18 @@ Or install the extension with `gemini extensions install https://github.com/Flee
 1. Run `svod-engine doctor ~/svod/config.json`. No check should say `FAIL` and the exit code should be 0. With the
    engine running, doctor warns that an engine is already running and that its ports are in use. That is expected here.
 2. Run `curl -s http://127.0.0.1:7517/ready`. It should return `"ready":true`.
-3. Restart your client and ask the agent to call `remember` with a test fact, then `search` for it.
-4. Run `git -C ~/svod/vault log -1 --format='%an <%ae> %s'`. The newest commit is authored by your agent: its `name`
+3. Run `svod-engine doctor ~/svod/config.json --connect --agent <agentId>` (`init` names its agent `agent`). It logs in
+   to the running engine with that agent's token and lists its tools and vaults. It tests the engine and the token,
+   not your client's own config file.
+4. Restart your client and ask the agent to call `remember` with a test fact, then `search` for it.
+5. Run `git -C ~/svod/vault log -1 --format='%an <%ae> %s'`. The newest commit is authored by your agent: its `name`
    (`agentId` if it has none) and `<agentId>@agents.svod.local` unless the agent sets an `email`.
 
 If it fails:
 
-- A 401 or unauthorized error means the token is wrong.
+- A 401 or unauthorized error means the token is wrong or expired. `svod-engine doctor ~/svod/config.json --connect --agent <agentId>` says which.
 - A refused write means the agent is `READ_ONLY`, or its `tools` allowlist leaves out that tool.
-- If the client cannot connect, the engine is not running or a port differs from your config. `svod-engine doctor` shows the ports.
+- If the client cannot connect, the engine is not running or a port differs from your config. The same `--connect` command shows the address it tries and why it fails.
 
 ## Next: tell your agent how to use memory
 

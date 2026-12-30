@@ -108,6 +108,11 @@ class ConnectClientsDocsConsistencyTest {
     }
 
     @Test
+    fun `Check it works names doctor --connect`() {
+        assertTrue("--connect --agent" in section("Check it works"), "$PAGE '## Check it works' does not name `--connect --agent`")
+    }
+
+    @Test
     fun `the Gemini CLI section names the extension install command`() {
         assertTrue(
             "gemini extensions install https://github.com/FleetQ/svod-engine" in section("Gemini CLI"),

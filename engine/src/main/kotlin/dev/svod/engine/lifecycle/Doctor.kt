@@ -85,10 +85,14 @@ object Doctor {
         }
     }
 
-    fun run(config: SvodConfig, env: Env = Env()): List<Check> {
-        val engine = runningEngine(env)
+    /**
+     * With [expectRunning] (`--connect`) the `engine` and `ports` checks are left out: they answer "can I start an
+     * engine here" and would warn or fail about the very engine being tested.
+     */
+    fun run(config: SvodConfig, env: Env = Env(), expectRunning: Boolean = false): List<Check> {
+        val engine = if (expectRunning) null else runningEngine(env)
         return validation(config) + agents(config) + grants(config) + separateReviewer(config) + expiry(config, env.now) + secrets(config, env) + vaults(config) + obsidian(config) +
-            listOfNotNull(engine?.let { engineCheck(it) }) + ports(config, env, engine) + embedder(config, env)
+            listOfNotNull(engine?.let { engineCheck(it) }) + (if (expectRunning) emptyList() else ports(config, env, engine)) + embedder(config, env)
     }
 
     fun format(checks: List<Check>): List<String> = checks.map { c ->
@@ -179,31 +183,37 @@ object Doctor {
         }
     }
 
+    /** The configured vaults [a] reaches. */
+    private fun reach(config: SvodConfig, a: SvodConfig.AgentSettings): List<String> {
+        val ids = config.resolvedVaults().map { it.id }.toSet()
+        return a.vaults.ifEmpty { listOf(config.defaultVaultId()) }.filter { it in ids }
+    }
+
+    /** Whether [a] may call any writing tool on vault [v], by the config. */
+    internal fun canWrite(config: SvodConfig, a: SvodConfig.AgentSettings, v: String): Boolean {
+        if (v !in reach(config, a)) return false
+        val readOnly = config.resolvedVaults().filter { it.readOnly }.map { it.id }.toSet()
+        // Ask GrantResolver (the same rules the MCP server enforces) instead of re-deriving them here.
+        val id = AgentIdentity(
+            a.agentId,
+            if (a.role.equals("WRITE", ignoreCase = true)) AgentRole.WRITE else AgentRole.READ_ONLY,
+            Author.SYSTEM,
+            userId = a.user?.takeIf { uid -> config.users.any { it.userId == uid } },
+            grantRoles = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap(),
+            tools = a.tools?.toSet(),
+        )
+        val writerTools = GrantResolver.REQUIRED.filterValues { it.covers(GrantRole.WRITER) }.keys
+        return writerTools.any { t ->
+            GrantResolver.advertised(id, t) && GrantResolver.deny(id, v, t) == null && GrantResolver.denyReadOnly(v, t, readOnly) == null
+        }
+    }
+
     // (b2) grant layout across vaults: warnings only, never a FAIL.
     internal fun grants(config: SvodConfig): List<Check> {
         val vaultList = config.resolvedVaults()
         val ids = vaultList.map { it.id }.toSet()
         val readOnly = vaultList.filter { it.readOnly }.map { it.id }.toSet()
-        val reach = config.agents.associateWith { a -> a.vaults.ifEmpty { listOf(config.defaultVaultId()) }.filter { it in ids } }
-        // Ask GrantResolver (the same rules the MCP server enforces) instead of re-deriving them here.
-        val identities = config.agents.associateWith { a ->
-            AgentIdentity(
-                a.agentId,
-                if (a.role.equals("WRITE", ignoreCase = true)) AgentRole.WRITE else AgentRole.READ_ONLY,
-                Author.SYSTEM,
-                userId = a.user?.takeIf { uid -> config.users.any { it.userId == uid } },
-                grantRoles = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap(),
-                tools = a.tools?.toSet(),
-            )
-        }
-        val writerTools = GrantResolver.REQUIRED.filterValues { it.covers(GrantRole.WRITER) }.keys
-        fun canWrite(a: SvodConfig.AgentSettings, v: String): Boolean {
-            if (v !in reach.getValue(a)) return false
-            val id = identities.getValue(a)
-            return writerTools.any { t ->
-                GrantResolver.advertised(id, t) && GrantResolver.deny(id, v, t) == null && GrantResolver.denyReadOnly(v, t, readOnly) == null
-            }
-        }
+        val reach = config.agents.associateWith { reach(config, it) }
         return buildList {
             for (a in config.agents) {
                 val u = a.user?.let { uid -> config.users.firstOrNull { it.userId == uid } }
@@ -219,7 +229,7 @@ object Doctor {
                                 "$narrow or grant '${u.userId}' the vault",
                             ),
                         )
-                    } else if (g.role.equals("READER", ignoreCase = true) && canWrite(a, v)) {
+                    } else if (g.role.equals("READER", ignoreCase = true) && canWrite(config, a, v)) {
                         add(
                             Check(
                                 Status.WARN, "grants",
@@ -234,7 +244,7 @@ object Doctor {
                 if (v in readOnly) continue
                 val roles = config.users.filter { !it.admin }.mapNotNull { p -> p.grants.firstOrNull { it.vault == v }?.role }
                 if (roles.isEmpty() || !roles.all { it.equals("READER", ignoreCase = true) }) continue
-                for (a in config.agents.filter { it.user == null && canWrite(it, v) }) {
+                for (a in config.agents.filter { it.user == null && canWrite(config, it, v) }) {
                     add(
                         Check(
                             Status.WARN, "grants",
