@@ -80,6 +80,10 @@
         <p id="noteMeta" class="muted note-meta"></p>
         <pre id="noteContent" class="note-content" tabindex="0" role="region" aria-label="Note content"></pre>
         <div id="noteLinks" class="note-links" role="region" aria-label="Linked notes" hidden></div>
+        <div id="noteRecalls" class="note-recalls" role="region" aria-label="Who received this note">
+          <button type="button" id="recallLoad" class="ghost">Who received this</button>
+          <div id="recallResult" class="recall-result" aria-live="polite" hidden></div>
+        </div>
         <ol id="noteHistory" class="history"></ol>
       </div>
       <div class="pane-head">
@@ -210,6 +214,7 @@
           <option value="bad_request">bad_request</option>
           <option value="internal_error">internal_error</option>
           <option value="not_configured">not_configured</option>
+          <option value="recalled">recalled</option>
         </select>
         <input id="auditSince" type="datetime-local" aria-label="Since" />
         <button type="submit">Filter</button>

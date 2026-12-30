@@ -228,6 +228,11 @@ enforced *before* the engine is touched.
   another subject, it returns them as `similarSubjects` with a `subjectHint`. The agent decides; nothing is merged.
 - **Close memories.** `GET /api/v1/memory/clusters` lists active memories of one type that say nearly the same thing,
   as a starting point for consolidating them by hand. It writes nothing and calls no model.
+- `"memory": { "recallTrail": false }` (default `true`) stops recording which notes each successful
+  `context_pack` call delivered to which agent. While on, the paths (never the query or note text) go to the
+  vault's agent audit log, which grows with each call; an engine admin reads them per note with
+  `GET /api/v1/audit/recalls?path=…` or the web viewer's "Who received this" button. `read`, `search`, `grep`
+  and MCP resources are not recorded.
 - `"memory": { "selfContainmentCheck": true }` (default `false`) stores a remembered memory that only makes
   sense inside its conversation (relative time, "as discussed above", a leading pronoun) with
   `needs-review: true` and returns `selfContainment` findings plus a `hint` to rewrite it.
@@ -461,7 +466,8 @@ versioned single source of truth for every client — currently **0.49.0**):
 - **People & agents** ([ADR-0019](docs/adr/0019-app-api-principals.md),
   [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md)): `me` · `users` · `users/{id}` ·
   `users/{id}/key` · `agents` · `agents/{id}` · `stats` (engine admin only) ·
-  `audit` (agent audit trail, engine admin only) · `lint` (vault health report, engine admin only)
+  `audit` (agent audit trail, engine admin only) ·
+  `audit/recalls` (which agents `context_pack` delivered a note to, engine admin only) · `lint` (vault health report, engine admin only)
 - **Memory:** `memory/review` (GET queue / POST approve, decline, reopen, defer until a date) ·
   `memory/review/decided` (approved and declined memories) · `memory/rulebook` ·
   `memory/clusters` ·

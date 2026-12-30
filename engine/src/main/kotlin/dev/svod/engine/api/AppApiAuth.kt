@@ -55,7 +55,7 @@ object AppApiAuth {
         Rule(null, Regex("^/api/v1/agents(/.*)?$")),
         Rule(null, Regex("^/api/v1/users(/.*)?$")),
         Rule(null, Regex("^/api/v1/stats$")),
-        Rule(setOf("GET"), Regex("^/api/v1/audit$")),
+        Rule(setOf("GET"), Regex("^/api/v1/audit(/recalls)?$")),
         Rule(setOf("GET"), Regex("^/api/v1/lint$")),
         Rule(setOf("POST"), Regex("^/api/v1/secrets$")),
         Rule(setOf("PUT"), Regex("^/api/v1/settings/backup$")),

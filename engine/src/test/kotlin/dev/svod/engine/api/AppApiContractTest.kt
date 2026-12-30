@@ -634,6 +634,24 @@ class AppApiContractTest {
     }
 
     @Test
+    fun `audit recalls and recalled entries conform to the contract`() = runBlocking {
+        ApiFixture.create().use { fx ->
+            val ap = "/api/v1/audit"
+            val empty = fx.get("$ap/recalls?path=a.md")
+            assertEquals(200, empty.statusCode(), empty.body())
+            validate("$ap/recalls", Request.Method.GET, 200, empty.body())
+            fx.audit.record("scribe", "context_pack", "recalled", paths = listOf("a.md"))
+            val one = fx.get("$ap/recalls?path=a.md")
+            assertTrue("\"agentId\":\"scribe\"" in one.body(), one.body())
+            validate("$ap/recalls", Request.Method.GET, 200, one.body())
+            validate(ap, Request.Method.GET, 200, fx.get(ap).body())
+            val bad = fx.get("$ap/recalls")
+            assertEquals(400, bad.statusCode(), bad.body())
+            validate("$ap/recalls", Request.Method.GET, 400, bad.body())
+        }
+    }
+
+    @Test
     fun `every path declared in the contract is implemented`() {
         val openApi = OpenAPIV3Parser().read(specPath.toString())
         val declared = openApi.paths.keys.toSet()
@@ -647,7 +665,7 @@ class AppApiContractTest {
             "/api/v1/tags", "/api/v1/settings", "/api/v1/index/status",
             "/api/v1/vaults", "/api/v1/vaults/{id}", "/api/v1/agents", "/api/v1/agents/{id}",
             "/api/v1/users", "/api/v1/users/{id}", "/api/v1/users/{id}/key", "/api/v1/me", "/api/v1/secrets", "/api/v1/stats",
-            "/api/v1/audit",
+            "/api/v1/audit", "/api/v1/audit/recalls",
             "/api/v1/lint",
             "/api/v1/update/check", "/api/v1/update/apply",
             "/api/v1/metrics", "/api/v1/conflicts", "/api/v1/conflicts/resolve",

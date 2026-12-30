@@ -38,7 +38,17 @@ class WebViewerAuditTest {
     /** Every outcome SvodTools writes to the audit trail. */
     private val outcomes = listOf(
         "ok", "blocked", "denied", "rate_limited", "conflict", "not_found", "deduped", "bad_request", "internal_error", "not_configured",
+        "recalled",
     )
+
+    @Test
+    fun `the audit pane draws entry paths as text, ten and then a count`(): Unit = withViewer { _, port ->
+        val js = get(port, "/app.js").body()
+        val start = js.indexOf("function auditRow(e)")
+        val row = js.substring(start, js.indexOf("function renderAudit", start))
+        for (s in listOf("e.paths", "slice(0, 10)", "more", "textContent")) assertTrue(row.contains(s), "auditRow must use $s: $row")
+        assertFalse(row.contains("innerHTML"))
+    }
 
     private fun withViewer(block: suspend (Path, Int) -> Unit) = runBlocking {
         assertTrue(Files.isRegularFile(viewer.resolve("index.html")), "bundled viewer at $viewer")

@@ -287,6 +287,20 @@ class SecurityOverviewDocsTest {
     }
 
     @Test
+    fun recallTrailIsDocumented() {
+        assertEquals(true, defaults.memory.recallTrail, "memory.recallTrail default changed; update $PAGE '## Audit trail'")
+        val audit = section("Audit trail")
+        assertBackticked(audit, "context_pack", "## Audit trail")
+        assertBackticked(audit, "memory.recallTrail", "## Audit trail")
+        assertTrue("/api/v1/audit/recalls" in audit, "$PAGE '## Audit trail' must name the recalls route")
+        assertTrue(
+            !Regex("""`context_pack` and the like\) are not logged""").containsMatchIn(audit) &&
+                "Successful agent reads and searches are not logged" !in page,
+            "$PAGE still says successful context_pack calls are not logged",
+        )
+    }
+
+    @Test
     fun auditRotationIsDocumented() {
         val audit = section("Audit trail")
         assertTrue("`svod-engine audit-rotate" in audit, "$PAGE '## Audit trail' must name `svod-engine audit-rotate`")
