@@ -120,6 +120,16 @@ class WebViewerTouchTargetsTest {
     }
 
     @Test
+    fun `the Copy link button gets a 44px tap target on touch screens`() {
+        val css = css()
+        val (_, block) = touchBlock(css)
+        val copy = rule(block, "button.ghost.linkish.copy-link")
+        assertTrue(copy.contains("padding: 12px 0"), "the Copy link hit area is 44px tall")
+        assertTrue(copy.contains("margin: -12px 0 -12px 12px"), "the hit area leaves the pane head's layout alone")
+        assertTrue(css.contains("button.ghost.linkish.copy-link[hidden] { display: none; }"), "a hidden Copy link stays hidden")
+    }
+
+    @Test
     fun `the desktop layout is unchanged`() {
         val css = css().replace("\r\n", "\n") // a CRLF checkout must not hide the multi-line merge-edit rule
         val (_, block, end) = touchBlock(css)

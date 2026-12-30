@@ -73,9 +73,11 @@
         <div class="pane-head">
           <h2 id="noteHeading" tabindex="-1">Note</h2>
           <span id="notePath" class="muted mono"></span>
+          <button type="button" id="noteCopy" class="ghost linkish copy-link" hidden>Copy link</button>
           <button type="button" id="noteBack" class="ghost linkish back-link" hidden>Back to results</button>
         </div>
         <p id="noteMeta" class="muted note-meta"></p>
+        <p id="noteCopyMsg" class="muted note-meta" role="status"></p>
         <pre id="noteContent" class="note-content" tabindex="0" role="region" aria-label="Note content"></pre>
         <div id="noteLinks" class="note-links" role="region" aria-label="Linked notes" hidden></div>
         <ol id="noteHistory" class="history"></ol>

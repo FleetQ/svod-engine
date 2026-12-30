@@ -18,6 +18,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer opens a note from a link ending in `#note=<path>&vault=<id>`, and a **Copy link** button in the open
+  note's header makes one. It says when the note or vault is not available. The link carries no key or token. The App
+  API contract does not change.
 - `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
   the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
   `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.
