@@ -99,6 +99,22 @@ class WebViewerRulesTest {
     }
 
     @Test
+    fun `a rule row can retire its note`() {
+        val js = page("/app.js")
+        val rules = section(js, "// ── rules ", "// ── sync conflicts ")
+        for (s in listOf(
+            "data-rule-retire aria-label=\"Retire \${esc(rule.path)}\"",
+            "closest(\"[data-rule-retire]\")",
+            "open().then(() => showRetire(rule.path))",
+            "return openNote(rule.path, li);",
+        )) assertTrue(rules.contains(s), "the rules script must contain '$s'")
+        val render = section(js, "function renderRules(j)", "function ruleGroup")
+        for (s in listOf("closest(\".rule-item\")", "matches(\"[data-rule-retire]\")", "querySelector(\"[data-rule-retire]\")")) {
+            assertTrue(render.contains(s), "renderRules must contain '$s'")
+        }
+    }
+
+    @Test
     fun `the rules pane follows the connection and the live events`() {
         val js = page("/app.js")
         val reset = section(js, "function resetLists()", "function showLocked()")

@@ -129,6 +129,13 @@ In the scoped agent's client, ask: "Search memory for the staging database." The
 Expected output: the approved memory is among the hits. Before the approval it was not returned. The demo config
 has no embedder, so this is keyword search: use words that are in the note.
 
+Then spot it and fix it. Say the memory turned out to be wrong. Open the web viewer at `http://127.0.0.1:7517/`, open
+that memory from the search results, press **Retire**, give a reason and confirm with **Retire memory**. Ask the agent
+to search again.
+
+Expected output: the memory is no longer among the hits. In the viewer, **Recently decided** under Memory review lists it
+with your reason and a **Reopen** button.
+
 Objection: "How good is the search on our data?" You can measure it on your own vault. See [Retrieval quality](retrieval-quality.md).
 
 ## 4. Agent isolation

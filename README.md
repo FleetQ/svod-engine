@@ -212,7 +212,9 @@ enforced *before* the engine is touched.
   or the memory is not in the default vault.
   Review of agent-written memory is chosen per agent. By default (since 1.30.0) there is none: every
   memory enters `active` at once, an `UNCERTAIN` one with `needs-review: true` so a person can still
-  look at it, and a `CONTRADICTION` with its `contradicts:` link to the other side. An agent with
+  look at it, and a `CONTRADICTION` with its `contradicts:` link to the other side. A memory that became active
+  without review can be retired from its open note or its Rules row in the web viewer; this is the decline action.
+  An agent with
   `"requireReview": true` in its `agents[]` entry (or set via `PUT /api/v1/agents/{id}`) has its
   fact/policy/procedure stored `provisional`, waiting in the review queue until a person approves it in the
   reference web viewer's Memory review pane (`examples/web-viewer`), with `svod-engine review` in a terminal, or through
