@@ -379,6 +379,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .browse-file { cursor: pointer; border-radius: 8px; border: 1px solid transparent; }
 .browse summary:hover, .browse-file:hover { background: var(--panel); }
 .browse-file.active { background: var(--panel-2); border-color: var(--line); }
+/* The type is agent-supplied: a long one wraps instead of scrolling the tree sideways. */
+.browse-file .badge { white-space: normal; overflow-wrap: anywhere; }
 
 /* sync conflicts pane */
 .conflicts { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
@@ -499,8 +501,11 @@ button:disabled { opacity: 0.5; cursor: default; }
   .review-decided summary { min-height: 44px; }
   .rule-item { min-height: 44px; }
   .browse-file { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-  .browse-folder summary { min-height: 44px; line-height: 38px; }
+  /* Padding, not line-height, so a wrapped folder name keeps normal line spacing. */
+  .browse-folder summary { min-height: 44px; padding-top: 11px; padding-bottom: 11px; }
   .browse-link { min-height: 44px; display: inline-flex; align-items: center; }
+  /* min-height has no effect on an inline button. */
+  .browse-more button.ghost.linkish { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; }
   .audit-filters input, .audit-filters select, .audit-filters button { min-height: 44px; font-size: 16px; }
   .audit-filters { gap: 8px; }
   .tag-chip { min-height: 44px; padding: 6px 12px; font-size: 13px; display: inline-flex; align-items: center; }
