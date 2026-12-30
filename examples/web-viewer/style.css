@@ -375,6 +375,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   font: inherit; font-weight: 400; text-align: left; overflow-wrap: anywhere;
 }
 .similar-member:hover { background: var(--panel); }
+.similar-title { font-weight: 600; }
 /* The wider layouts scroll the opened note into view: keep it clear of the sticky header. */
 .note { scroll-margin-top: var(--header-h); }
 
