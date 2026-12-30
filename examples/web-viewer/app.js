@@ -608,6 +608,7 @@
     history.innerHTML = "";
     $("noteLinks").textContent = "";
     $("noteLinks").hidden = true;
+    resetRecalls();
     loadNoteLinks(path, seq); // not awaited: slow or failed links must not hold back the note
     try {
       const [fr, hr] = await Promise.all([
@@ -715,6 +716,72 @@
     }
     box.hidden = !box.childElementCount;
   }
+
+  // GET /api/v1/audit/recalls is admin-only and reads the whole audit log, so it loads only on a press.
+  function resetRecalls() {
+    $("recallResult").textContent = "";
+    $("recallResult").hidden = true;
+    $("recallLoad").disabled = false;
+  }
+
+  async function loadRecalls(path, seq) {
+    const box = $("recallResult");
+    $("recallLoad").disabled = true;
+    box.textContent = "loading…";
+    box.hidden = false;
+    try {
+      const r = await api(`${base}/api/v1/audit/recalls?path=${encodeURIComponent(path)}`, { cache: "no-store" });
+      if (seq !== noteSeq) return;
+      if (r.status === 401) { resetRecalls(); showLocked(); return; }
+      if (r.status === 403) {
+        box.textContent = "Admin key needed. Only engine admins can see who received a note; enter an admin API key above. ";
+        box.append(keyButton());
+        return;
+      }
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      if (seq !== noteSeq) return;
+      renderRecalls(j);
+    } catch (err) {
+      if (seq !== noteSeq) return;
+      console.error("recall trail failed", err);
+      box.textContent = "Could not load who received this note. ";
+      box.append(retryButton(() => loadRecalls(path, seq)));
+    } finally {
+      if (seq === noteSeq) $("recallLoad").disabled = false;
+    }
+  }
+
+  // textContent only: agent ids are not ours.
+  function renderRecalls(j) {
+    const line = (tag, text, className = "") => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = className;
+      return node;
+    };
+    const at = (iso) => new Date(iso).toLocaleString();
+    const box = $("recallResult");
+    box.textContent = "";
+    const agents = j.agents || [];
+    if (agents.length) {
+      const list = document.createElement("ul");
+      for (const a of agents) {
+        const times = a.count === 1 ? "1 time" : `${a.count} times`;
+        const li = document.createElement("li");
+        li.append(line("span", a.agentId, "agent " + colorFor(a.agentId)), ` first ${at(a.firstAt)}, last ${at(a.lastAt)}, ${times}`);
+        list.append(li);
+      }
+      box.append(list);
+    } else {
+      box.append(line("p", "No delivery of this note is recorded."));
+    }
+    const since = j.recordedSince ? `Recorded since ${at(j.recordedSince)}.` : "Nothing has been recorded yet.";
+    box.append(line("p", `${since} Only context_pack deliveries are recorded.`, "muted"));
+    if (j.skipped > 0) box.append(line("p", `Unreadable log lines skipped: ${j.skipped}.`, "muted"));
+  }
+
+  $("recallLoad").addEventListener("click", () => loadRecalls($("notePath").textContent, noteSeq));
 
   // No source row, so "Back to results" still returns to where the reader started. openNote removes
   // the clicked button, so focus moves to the note's heading.
@@ -2834,6 +2901,13 @@
       p.textContent = e.path && e.target ? `${e.path} → ${e.target}` : String(where);
       li.append(p);
     }
+    if (Array.isArray(e.paths) && e.paths.length) {
+      const p = document.createElement("div");
+      p.className = "path";
+      const rest = e.paths.length - 10;
+      p.textContent = e.paths.slice(0, 10).join(", ") + (rest > 0 ? ` and ${rest} more` : "");
+      li.append(p);
+    }
     if (e.detail) {
       const d = document.createElement("div");
       d.className = "muted detail";
@@ -3080,6 +3154,7 @@
     $("noteHistory").innerHTML = "";
     $("noteLinks").textContent = "";
     $("noteLinks").hidden = true;
+    resetRecalls();
     $("diff").innerHTML = diffPlaceholder;
     $("diff").setAttribute("aria-label", "Diff");
     $("diff").removeAttribute("aria-busy");

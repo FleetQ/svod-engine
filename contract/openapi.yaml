@@ -793,8 +793,11 @@ paths:
         The vault's agent audit trail (admin only), newest first. ADDITIVE in 0.42.0 (no contract
         version bump; older clients never call it). Read-only: the route never creates, writes or
         truncates the trail. Lines record agent writes, blocked writes, conflicts, role denials, rate
-        limits and secret overrides. A malformed or half-written line is skipped and counted in
-        `skipped`, never an error. A non-admin gets 403; an unknown or ungranted vault 404.
+        limits, secret overrides and, with outcome `recalled` (ADDITIVE, no contract version bump), the
+        paths of the notes a `context_pack` call delivered (`memory.recallTrail`, on by default; never
+        the query or note text). Other successful reads are not recorded. A malformed or half-written
+        line is skipped and counted in `skipped`, never an error. A non-admin gets 403; an unknown or
+        ungranted vault 404.
       operationId: getAudit
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
@@ -829,6 +832,33 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuditPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/audit/recalls:
+    get:
+      tags: [meta]
+      summary: >
+        Which agents `context_pack` delivered one note to (admin only). ADDITIVE (no contract version
+        bump; older clients never call it). Read-only; reads the live audit log and the archived ones.
+        Only `context_pack` deliveries are recorded, so an empty list does not mean no agent saw the
+        note. The trail is keyed by the path at delivery time, and the note need not exist any more.
+      operationId: getAuditRecalls
+      parameters:
+        - $ref: "#/components/parameters/VaultQuery"
+        - name: path
+          in: query
+          required: true
+          description: Vault-relative note path. Missing or invalid is 400.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The note's deliveries per agent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecallTrail" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -3022,7 +3052,7 @@ components:
         tsMs: { type: integer, format: int64, description: "Same instant as `ts`, in epoch milliseconds." }
         agentId: { type: string }
         tool: { type: string, description: "MCP tool (or App API action, e.g. conflicts.resolve) that was attempted." }
-        outcome: { type: string, description: "e.g. ok, blocked, conflict, denied, rate_limited, not_found, secret-override." }
+        outcome: { type: string, description: "e.g. ok, blocked, conflict, denied, rate_limited, not_found, secret-override, recalled." }
         path: { type: string, nullable: true }
         target: { type: string, nullable: true }
         revision: { type: string, nullable: true }
@@ -3030,6 +3060,33 @@ components:
           type: string
           nullable: true
           description: Scanner rule names and commit ids only — never the matched (secret) values.
+        paths:
+          type: array
+          items: { type: string }
+          description: "ADDITIVE. Only on `recalled` entries: the note paths one `context_pack` call delivered, at most 100 per entry."
+
+    RecallTrail:
+      type: object
+      description: ADDITIVE. GET /api/v1/audit/recalls.
+      required: [path, agents, skipped]
+      properties:
+        path: { type: string }
+        agents:
+          type: array
+          description: Newest last delivery first.
+          items: { $ref: "#/components/schemas/RecallAgent" }
+        recordedSince: { type: string, format: date-time, description: "Earliest recorded delivery of any note; absent when nothing is recorded." }
+        skipped: { type: integer, description: "Lines that could not be read and were left out." }
+
+    RecallAgent:
+      type: object
+      description: ADDITIVE. One agent's deliveries of a note.
+      required: [agentId, firstAt, lastAt, count]
+      properties:
+        agentId: { type: string }
+        firstAt: { type: string, format: date-time }
+        lastAt: { type: string, format: date-time }
+        count: { type: integer }
 
     Metrics:
       type: object

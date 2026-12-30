@@ -18,6 +18,13 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Recall trail, **on by default**: each successful `context_pack` call records the paths of the notes it delivered,
+  per agent, in the vault's hash-chained audit log (never the query or note text). The log grows with each
+  `context_pack` call. Set `"memory": { "recallTrail": false }` to turn it off. Engine admins read it per note with
+  `GET /api/v1/audit/recalls` or the web viewer's "Who received this" button; audit entries gain an optional `paths`.
+  `read`, `search`, `grep` and MCP resources are not recorded. An older engine's `audit-verify` and `audit-rotate`
+  report a log with these lines as broken: see the [upgrade guide](docs/upgrade.md#roll-back).
+
 - `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
   the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
   `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.

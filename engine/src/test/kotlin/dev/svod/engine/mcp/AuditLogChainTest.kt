@@ -24,6 +24,39 @@ class AuditLogChainTest {
     private fun writeLines(ls: List<String>) = Files.writeString(file, ls.joinToString("\n") + "\n")
 
     @Test
+    fun `a log mixing pre-chain, old-format and paths lines verifies, and a changed path is BROKEN`() {
+        val preChain = """{"ts":1,"agentId":"a","tool":"write","outcome":"ok","path":"old.md"}"""
+        // A chained line as the previous version wrote it: no `paths` key, hash taken over these very bytes.
+        val unhashed = """{"ts":2,"agentId":"a","tool":"write","outcome":"ok","path":"n.md","prevHash":"${"0".repeat(64)}"}"""
+        val old = unhashed.dropLast(1) + ""","hash":"${dev.svod.engine.index.sha256Hex(unhashed)}"}"""
+        Files.createDirectories(file.parent)
+        writeLines(listOf(preChain, old))
+        val log = AuditLog(file)
+        log.record("a", "context_pack", "recalled", paths = listOf("n.md", "m.md"))
+        log.record("a", "write", "ok", "n.md")
+
+        val ok = AuditLog.verify(file)
+        assertEquals(AuditChainReport.Status.OK, ok.status, ok.toString())
+        assertEquals(3, ok.chained)
+        assertEquals(1, ok.preChain)
+        assertFalse("\"paths\"" in lines().last(), "an entry without paths encodes as before")
+
+        val good = lines()
+        val recalled = good[2]
+        for (changed in listOf(
+            recalled.replace("m.md", "x.md"),
+            recalled.replace(""","m.md"""", ""),
+            recalled.replace(""""m.md"""", """"m.md","extra.md""""),
+        )) {
+            assertTrue(changed != recalled, "the edit must change the line")
+            writeLines(good.take(2) + changed + good.drop(3))
+            val r = AuditLog.verify(file)
+            assertEquals(AuditChainReport.Status.BROKEN, r.status, changed)
+            assertEquals(3L, r.brokenLine)
+        }
+    }
+
+    @Test
     fun `entries are chained from genesis`() {
         val log = AuditLog(file)
         log.record("a", "write", "ok", "n.md")

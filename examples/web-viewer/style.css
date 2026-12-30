@@ -278,6 +278,14 @@ button {
 .note-links li { padding: 1px 0; font-size: 12.5px; }
 .note-links button.ghost.linkish { text-align: left; }
 
+/* who received the open note; loaded on a press */
+.note-recalls { padding: 6px 16px 0; overflow: auto; max-height: 22vh; flex: none; overflow-wrap: anywhere; font-size: 12.5px; }
+.recall-result[hidden] { display: none; }
+.recall-result ul { list-style: none; margin: 4px 0; padding: 0; }
+.recall-result li { padding: 1px 0; }
+.recall-result p { margin: 4px 0; }
+.recall-result .agent { white-space: normal; }
+
 /* memory review pane */
 .review-tools { display: flex; align-items: baseline; gap: 10px; }
 .review-msg { margin: 0 16px 4px; min-height: 1em; }
@@ -524,4 +532,5 @@ button:disabled { opacity: 0.5; cursor: default; }
   :root { --jump-h: 57px; }
   /* min-height has no effect on an inline button. */
   .note-links button.ghost.linkish { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; }
+  .note-recalls button.ghost { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0 12px; }
 }

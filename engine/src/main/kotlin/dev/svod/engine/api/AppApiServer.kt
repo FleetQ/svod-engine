@@ -811,9 +811,25 @@ class AppApiServer(
                 call.respond(AuditPageDto(
                     page.entries.map {
                         AuditEntryDto(it.seq, java.time.Instant.ofEpochMilli(it.ts).toString(), it.ts, it.agentId, it.tool,
-                            it.outcome, it.path, it.target, it.revision, it.detail)
+                            it.outcome, it.path, it.target, it.revision, it.detail, it.paths)
                     },
                     page.total, page.skipped, page.nextBefore,
+                ))
+            }
+            // Engine-admin only (ADMIN_ROUTES); read-only. The note need not exist: a deleted note's trail stays readable.
+            get("/api/v1/audit/recalls") {
+                val vc = vault() ?: return@get call.notFound("vault")
+                val path = call.request.queryParameters["path"]?.let { dev.svod.engine.core.VaultPath.ofOrNull(it)?.value }
+                    ?: return@get call.badRequest("path must be a vault-relative note path")
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dev.svod.engine.mcp.AuditLog.recalls(dev.svod.engine.mcp.AuditLog.fileFor(vc.engine.root), path)
+                }
+                fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms).toString()
+                call.respond(RecallTrailDto(
+                    path,
+                    r.agents.map { RecallAgentDto(it.agentId, at(it.firstTs), at(it.lastTs), it.count) },
+                    r.recordedSince?.let(::at),
+                    r.skipped,
                 ))
             }
             // Engine-admin only (ADMIN_ROUTES); read-only: VaultLint writes nothing to the vault.

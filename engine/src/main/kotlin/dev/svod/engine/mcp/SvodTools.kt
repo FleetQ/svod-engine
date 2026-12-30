@@ -32,7 +32,8 @@ import kotlinx.serialization.json.putJsonArray
  * The MCP tool surface, transport-agnostic. Every call:
  *  1. is rate-limited per agent (quota),
  *  2. is authorized by role (mutations require WRITE),
- *  3. is audited (mutations always; the agent identity flows to git as the commit author),
+ *  3. is audited (mutations always; a `context_pack` delivery as note paths only, unless `recallTrail` is off;
+ *     other successful reads are not; the agent identity flows to git as the commit author),
  *  4. maps engine outcomes to a structured [ToolResult].
  *
  * This class has no knowledge of HTTP or the MCP wire format, so it is unit-testable
@@ -90,7 +91,11 @@ class SvodTools(
     private val reviewViewerUrl: () -> String? = { null },
     /** Author emails of the configured agents, so `tree` can tell a person's `AGENTS.md` from an agent's. */
     private val agentEmails: Set<String> = emptySet(),
+    /** `memory.recallTrail`: record the paths each `context_pack` call delivers in the audit log. */
+    private val recallTrail: Boolean = true,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(SvodTools::class.java)
+
     /** Classifies an incoming memory against existing memory of the same type/subject. */
     private val classifier = FactClassifier(engine, index, adjudicator)
 
@@ -697,6 +702,8 @@ class SvodTools(
                     total += est
                 }
             }
+            // Blocks only: an `index` row hands over a title, not the note.
+            recordRecall(agent, blocks.map { it.path }, asOfCommit.takeIf { asOfEpoch != null })
             ToolResult.ok {
                 put("query", query.text); put("mode", mode)
                 put("tokenBudget", tokenBudget); put("estimatedTokens", total)
@@ -722,6 +729,24 @@ class SvodTools(
                 }
             }
         }
+
+    /**
+     * Audits which notes a `context_pack` call delivered: paths only, never the query or note text. A failed
+     * append is logged and contained, so a full disk or a read-only log cannot break recall.
+     */
+    private fun recordRecall(agent: AgentIdentity, paths: List<String>, asOfCommit: String?) {
+        if (!recallTrail) return
+        try {
+            for (chunk in paths.distinct().chunked(AuditLog.RECALL_PATHS_PER_LINE)) {
+                audit.record(agent.agentId, "context_pack", AuditLog.RECALLED, detail = asOfCommit, paths = chunk)
+            }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The exception's message names the file; its class is enough and carries no note path or query.
+            log.warn("could not record a context_pack delivery for agent '{}': {}", agent.agentId, e.javaClass.simpleName)
+        }
+    }
 
     /** One-line title of the note [raw] for `indexRest`, without private text; null for a private note. */
     private fun indexTitle(path: String, raw: String): String? {
