@@ -59,9 +59,14 @@ object SessionNotes {
     fun pathFor(endedAt: Long, project: String?, sessionId: String): String =
         "$SESSIONS_PREFIX$endedAt-${slug(project)}-${sessionId.takeWhole(8).ifEmpty { "session" }}.md"
 
-    /** Frontmatter + RAW transcript. `bytes` is the transcript's UTF-8 size (captured-byte accounting). */
-    fun buildNote(project: String?, sessionId: String, startedAt: Long, endedAt: Long, transcript: String): String {
-        val bytes = transcript.toByteArray(Charsets.UTF_8).size
+    /**
+     * Frontmatter + transcript. `bytes` is the UTF-8 size of the transcript as received (captured-byte
+     * accounting), which the caller passes when [transcript] has been redacted.
+     */
+    fun buildNote(
+        project: String?, sessionId: String, startedAt: Long, endedAt: Long, transcript: String,
+        bytes: Long = transcript.toByteArray(Charsets.UTF_8).size.toLong(),
+    ): String {
         val sb = StringBuilder()
         sb.append("---\n")
         sb.append("type: session\n")

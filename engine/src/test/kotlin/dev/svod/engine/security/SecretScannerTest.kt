@@ -161,6 +161,185 @@ class SecretScannerTest {
         }
     }
 
+    // ---- redact: used for captured session transcripts ----
+
+    private fun mark(rule: String) = "[redacted:$rule]"
+
+    /** One token per single-token rule id, built at runtime. */
+    private fun tokens(): Map<String, String> = mapOf(
+        "aws-access-key-id" to "AK" + "IA" + "ABCDEFGH23456789",
+        "github-token" to "gh" + "p_" + alnum(36),
+        "slack-token" to "xo" + "xb-" + alnum(24),
+        "google-api-key" to "AI" + "za" + alnum(35),
+        "jwt" to "ey" + "Jhdrhdrhdr.ey" + "Jbodybodyb.signaturepartx",
+        "openai-api-key" to "sk-" + "proj-" + alnum(48),
+        "anthropic-api-key" to "sk-" + "ant-" + "api03-" + alnum(90),
+        "stripe-live-key" to "sk_" + "live_" + alnum(30),
+        "github-fine-grained-token" to "github_" + "pat_" + alnum(60),
+        "gitlab-token" to "gl" + "pat-" + alnum(20),
+        "npm-token" to "npm" + "_" + alnum(36),
+        "huggingface-token" to "hf" + "_" + alnum(34),
+    )
+
+    private fun assertRedacted(input: String, expected: String) {
+        val out = scanner.redact(input)
+        assertEquals(expected, out)
+        assertEquals(emptyList(), scanner.scan(out))
+    }
+
+    @Test
+    fun `every rule id is redacted and the surrounding text is kept`() {
+        val value = alnum(32)
+        val cases = tokens().mapValues { (rule, token) -> "before $token after" to "before ${mark(rule)} after" } + mapOf(
+            "private-key" to ("before\n" + pem("PRIVATE KEY", realKeyDer()) + "\nafter" to "before\n${mark("private-key")}\nafter"),
+            "private-key-assignment" to
+                ("x api_key = \"$value\" y" to "x api_key = \"${mark("private-key-assignment")}\" y"),
+        )
+        assertEquals(SecretScanner.RULE_NAMES.toSet(), cases.keys)
+        cases.values.forEach { (input, expected) -> assertRedacted(input, expected) }
+    }
+
+    private fun jsonLine(text: String) =
+        kotlinx.serialization.json.buildJsonObject { put("text", kotlinx.serialization.json.JsonPrimitive(text)) }.toString()
+
+    private fun assertJsonLines(out: String) =
+        out.lines().forEach { kotlinx.serialization.json.Json.parseToJsonElement(it) }
+
+    @Test
+    fun `JSON-escaped secrets are redacted and each line still parses`() {
+        tokens().forEach { (rule, token) ->
+            val out = scanner.redact(jsonLine("first\n$token") + "\n" + jsonLine("tab\t$token\r\nend"))
+            assertTrue(token !in out, "$rule left in $out")
+            assertEquals(2, out.split(mark(rule)).size - 1, out)
+            assertJsonLines(out)
+        }
+
+        val value = alnum(32)
+        val assigned = scanner.redact(jsonLine("{\"api_key\": \"$value\"}"))
+        assertTrue(value !in assigned && mark("private-key-assignment") in assigned, assigned)
+        assertJsonLines(assigned)
+
+        val key = pem("RSA PRIVATE KEY", realKeyDer())
+        val once = jsonLine("key:\n$key\ndone")
+        for (input in listOf(once, jsonLine(once))) {
+            val out = scanner.redact(input)
+            assertNoKeyMaterial(out, key)
+            assertTrue(mark("private-key") in out, out)
+            assertJsonLines(out)
+        }
+    }
+
+    private fun assertNoKeyMaterial(out: String, key: String) =
+        key.lines().filter { !it.startsWith(DASHES) }.forEach { assertTrue(it !in out, "key material left: $out") }
+
+    @Test
+    fun `private keys lose all key material`() {
+        val key = pem("RSA PRIVATE KEY", realKeyDer())
+        val lines = key.lines()
+        val marker = mark("private-key")
+
+        assertRedacted("a\n$key\nb", "a\n$marker\nb")
+        val encrypted = (listOf(lines.first(), "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,0123456789ABCDEF", "") + lines.drop(1))
+            .joinToString("\n")
+        assertRedacted("$encrypted\nb", "$marker\nb")
+        assertRedacted(lines.take(4).joinToString("\n") + "\nThen some prose.", "$marker\nThen some prose.")
+        assertRedacted(lines.joinToString("\n") { "    $it" }, "    $marker")
+
+        val quoted = "the `$BEGIN_RSA` header, then $key"
+        assertRedacted(quoted, "the `$BEGIN_RSA` header, then $marker")
+        assertRedacted("$BEGIN_RSA and ${lines.joinToString("\\n")}", "$BEGIN_RSA and $marker")
+    }
+
+    @Test
+    fun `a private key as tools and encoders print it loses all key material`() {
+        val key = pem("RSA PRIVATE KEY", realKeyDer())
+        val lines = key.lines()
+        val marker = mark("private-key")
+
+        assertRedacted("KEY=${lines.joinToString(" ")} end", "KEY=$marker end")
+        val listing = lines.mapIndexed { i, l -> "     ${i + 1}\u2192$l" }.joinToString("\n")
+        val shapes = listOf(
+            listing,
+            lines.mapIndexed { i, l -> "${i + 1}\t$l" }.joinToString("\n"),
+            lines.joinToString("\n") { "> $it" },
+            lines.joinToString("\n") { "-$it" },
+            lines.joinToString("\n") { "+$it" },
+        )
+        for (shape in shapes) {
+            for (input in listOf(shape, jsonLine(shape), jsonLine(jsonLine(shape)))) {
+                val out = scanner.redact("$input\nafter")
+                assertNoKeyMaterial(out, key)
+                assertTrue(marker in out && out.endsWith("\nafter") && "END RSA" !in out, out)
+            }
+            assertJsonLines(scanner.redact(jsonLine(shape)))
+        }
+        assertNoKeyMaterial(scanner.redact(jsonLine(listing).replace("\u2192", "\\u2192")), key)
+
+        // Slashes, plus and padding signs escaped by the encoder, also inside a second JSON string.
+        val body = "aB3/dE5+gH7jK9m/".repeat(4)
+        val escaped = listOf<(String) -> String>(
+            { it.replace("/", "\\/") },
+            { it.replace("+", "\\u002B").replace("=", "\\u003d") },
+        )
+        for (escape in escaped) {
+            val once = "{\"k\":\"$BEGIN\\n" + escape("$body\\n$body\\naB3dE5gH7jK9mN==") + "\\n$END\\n\"}"
+            assertEquals("{\"k\":\"$marker\\n\"}", scanner.redact(once))
+            assertEquals(jsonLine("{\"k\":\"$marker\\n\"}"), scanner.redact(jsonLine(once)))
+        }
+    }
+
+    @Test
+    fun `whatever the scan reports as a key is redacted`() {
+        val marker = mark("private-key")
+        // An END marker after other text on its line.
+        assertRedacted("$BEGIN\nMIIabc\n# $END\nafter", "$marker\nafter")
+        // A short inline key, then a line that starts with a long word.
+        assertRedacted("$BEGIN MIIabcDEFghiJKLmnoPQR\nInternationalization is next", "$marker is next")
+    }
+
+    @Test
+    fun `a quoted header followed by labelled lines keeps the text after it`() {
+        // A conversation: each turn looks like a PEM header line, and two commit ids follow on their own lines.
+        val turns = "$BEGIN\nUser: is it caught?\nAssistant: yes\nUser: and now?\nAssistant: these commits\n" +
+            "0123456789abcdef".repeat(3).take(40) + "\n" + "fedcba9876543210".repeat(3).take(40) + "\ndone"
+        for (input in listOf(turns, jsonLine(turns))) assertEquals(input, scanner.redact(input))
+
+        // The labelled line ends its JSON string; the next field holds a long one-word line.
+        val record = "{\"text\":\"$BEGIN\\nNote: only the header\",\"stdout\":\"files\\nsrc/main/kotlin/dev/svod/SecretScanner\\n\"}"
+        for (input in listOf(record, jsonLine(record))) assertEquals(input, scanner.redact(input))
+    }
+
+    @Test
+    fun `a token after a unicode escape or a terminal color code is redacted`() {
+        tokens().forEach { (rule, token) ->
+            for (before in listOf("\\u201c", "\\\\u201c", "\\u001b[32m", "\u001b[01;31m\u001b[K")) {
+                assertRedacted("x $before$token y", "x $before${mark(rule)} y")
+            }
+        }
+    }
+
+    @Test
+    fun `a bare header in prose is unchanged and a long body does not overflow`() {
+        listOf(
+            "the scrubber must catch\n$BEGIN\nbefore the note is written.",
+            "Also the inline form `$BEGIN` and $BEGIN_RSA blocks are covered.",
+            "$BEGIN\n$END",
+            "$BEGIN and $END lines",
+            BEGIN,
+        ).forEach { assertEquals(it, scanner.redact(it)) }
+
+        val long = BEGIN + "\n" + (alnum(64) + "\n").repeat(100_000) + END
+        assertEquals(mark("private-key"), scanner.redact(long))
+    }
+
+    @Test
+    fun `redact leaves clean text and a disabled scanner's input unchanged`() {
+        val clean = "# Notes\r\nThe secret to good tea is patience.\n"
+        assertEquals(clean, scanner.redact(clean))
+        val dirty = "token " + tokens().getValue("github-token") + "\n" + pem("PRIVATE KEY", realKeyDer())
+        assertEquals(dirty, SecretScanner(enabled = false).redact(dirty))
+    }
+
     private companion object {
         /** A mixed-case alphanumeric run of [n] chars, for token bodies built at runtime. */
         fun alnum(n: Int): String = "aB3dE5gH7jK9mN2pQ4sT6vW8yZ".repeat(n / 26 + 1).take(n)

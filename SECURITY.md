@@ -39,10 +39,11 @@ Svod's threat model assumes the local machine is trusted and the network is not.
   by default; enable it with `secretScanning` in the config (configs written by
   `svod-engine init` already do). When enabled, it
   rejects note writes that contain high-confidence credentials (API keys, tokens,
-  private keys) before they are committed. It does **not** cover session
-  transcripts stored through `POST /api/v1/memory/capture` (kept verbatim by
-  design) or binary files: credentials in those are committed to git history
-  even with the scan on.
+  private keys) before they are committed. Session transcripts stored through
+  `POST /api/v1/memory/capture` are not rejected: recognised secrets in them are
+  redacted before the commit when the scan is on. Only recognised patterns are
+  covered. Binary files are not scanned, and transcripts captured earlier or with
+  the scan off remain in git history, so rotate those credentials.
 
 For the full data-handling summary (data location, authentication, audit trail,
 deletion, outbound connections and known gaps), see

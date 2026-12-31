@@ -204,14 +204,18 @@ not a running, unlocked host.
   - `huggingface-token`: Hugging Face tokens (`hf_`).
   - `jwt`: JSON Web Tokens.
   - `private-key-assignment`: `api_key = "…"`-style assignments of a long literal value.
+- **Session transcripts are redacted, not blocked.** In a session transcript sent to
+  `POST /api/v1/memory/capture`, every secret the rules above recognise, also in JSON-escaped form,
+  is redacted to `[redacted:‹rule-id›]` before the commit when the scan is on. If the finished note
+  still holds a match (for example in the project name), the capture is refused with 422 and
+  nothing is written. With the scan off, the transcript is stored verbatim. Transcripts captured
+  earlier or with the scan off remain in git history, so rotate those credentials. See
+  [`api/AppApiServer.kt`](../engine/src/main/kotlin/dev/svod/engine/api/AppApiServer.kt).
 - **Not scanned, even when the scan is on:**
-  - **Session transcripts.** `POST /api/v1/memory/capture` stores raw session transcripts
-    verbatim and commits them to git without scanning, by design: transcripts routinely contain
-    tokens, and the capture store keeps them out of recall instead of blocking them.
-    `/api/v1/memory/sessions/mark-distilled` rewrites those notes the same way. A token in a
-    captured transcript therefore **does** enter git history. See
-    [`api/AppApiServer.kt`](../engine/src/main/kotlin/dev/svod/engine/api/AppApiServer.kt) and
-    `writeBytes` in [`core/SvodEngine.kt`](../engine/src/main/kotlin/dev/svod/engine/core/SvodEngine.kt).
+  - **Marking sessions distilled.** `/api/v1/memory/sessions/mark-distilled` only flips a flag in
+    an already committed session note and rewrites it without scanning (`writeBytes` in
+    [`core/SvodEngine.kt`](../engine/src/main/kotlin/dev/svod/engine/core/SvodEngine.kt)), so a
+    secret already in that note stays there.
   - **Binary files.** Attachments and other non-Markdown files written through `writeBytes` or
     imported as binary entries are stored without scanning.
 - Imported text files that trip the scanner are skipped, and incoming synced files are
@@ -513,10 +517,11 @@ The engine makes no outbound connections except these:
 - **Purge does not rewrite git history** (see [Deletion and retention](#deletion-and-retention)).
 - **Limited expiry.** Person App API keys have no expiry and stay valid until revoked or rotated. Agent token
   expiry is opt-in per agent (`expiresAt`), with no automatic rotation.
-- **The secret scan has exceptions.** Session transcripts stored through
-  `POST /api/v1/memory/capture`, and binary files, are committed without scanning, so
-  credentials in them reach git history even with `secretScanning` on (see
-  [Pre-commit secret scan](#pre-commit-secret-scan)). Removing them means rewriting git history.
+- **The secret scan has exceptions.** Binary files are committed without scanning. In session
+  transcripts stored through `POST /api/v1/memory/capture`, only recognised patterns are redacted,
+  and only when `secretScanning` is on; transcripts captured earlier or with the scan off remain in
+  git history (see [Pre-commit secret scan](#pre-commit-secret-scan)). Rotate those credentials;
+  removing them means rewriting git history.
 
 ## Reporting a vulnerability
 

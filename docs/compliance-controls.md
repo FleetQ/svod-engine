@@ -38,7 +38,7 @@ None of these change the vault. `doctor` and `audit-verify` can run while the en
 - Svod holds no certification. See [Certifications](security-questionnaire.md#certifications).
 - Svod has no built-in encryption at rest. See [Encryption at rest](security-overview.md#encryption-at-rest).
 - The audit log's hash chain has no outside anchor. Someone with write access to the log can rewrite it in full or cut lines off the end, and `audit-verify` will not notice. Copy the log or its last hash off the machine to detect that; see [Known gaps](security-overview.md#known-gaps).
-- `secretScanning` does not block captured session transcripts or binary files, so credentials in them reach git history even with the scan on.
+- `secretScanning` does not block captured session transcripts: with the scan on, only recognised patterns in them are redacted. It does not block binary files either. Transcripts captured earlier or with the scan off remain in git history, so rotate those credentials.
 - `lint` does not scan git history, binary files, `messy/` drafts (captured session transcripts included) or dot-folders such as `.trash/`.
 - Purge does not remove data from git history or remotes; see the [erasure guide](erasure-guide.md).
 - There is no audit log rotation or retention. The files grow until the operator rotates them.

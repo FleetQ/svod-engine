@@ -340,6 +340,9 @@ class SvodEngine private constructor(
     /** Secret-scan [content] (defense-in-depth for incoming sync files); empty ⇒ clean. */
     fun scanSecrets(content: String): List<String> = secretScanner.scan(content).map { "${it.rule} (line ${it.line})" }
 
+    /** [content] with recognised secrets replaced by markers; unchanged when the scan is off. */
+    fun redactSecrets(content: String): String = secretScanner.redact(content)
+
     /**
      * Fast-forward the vault to [commit] (a descendant fetched from a peer). When [expectedHead] is
      * given, the move is applied on the actor ONLY if HEAD still equals it — so a local write that
