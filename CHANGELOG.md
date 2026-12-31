@@ -23,6 +23,8 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer can retire an active memory from its open note or its Rules row, with an optional reason (the
+  existing decline action, so it can be reopened under Recently decided). The App API contract does not change.
 - Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
   procedures (at most 6000 characters), and `svod-engine hook session-end` sends the newest part of the finished
   session to `extract_memories`, so every result waits for review. A session with a possible secret is not sent.

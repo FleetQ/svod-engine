@@ -608,6 +608,7 @@
     history.innerHTML = "";
     $("noteLinks").textContent = "";
     $("noteLinks").hidden = true;
+    resetRetire();
     resetRecalls();
     loadNoteLinks(path, seq); // not awaited: slow or failed links must not hold back the note
     try {
@@ -622,6 +623,7 @@
         $("noteContent").textContent = f.content;
         const by = f.lastModifiedBy;
         if (by) $("noteMeta").textContent = "last modified by " + (by.agent ? `${by.agent} (${by.name})` : by.name);
+        armRetire(path, f);
       } else {
         $("noteContent").textContent = "(note unavailable)";
       }
@@ -790,6 +792,153 @@
     openNote(path);
     $("noteHeading").focus({ preventScroll: true });
   }
+
+  // ── retire ────────────────────────────────────────────────────────────
+  // Retiring an active memory is the review decline action, sent with the revision on screen. It is
+  // offered only for notes that Recently decided lists afterwards, so it can be reopened here. The
+  // engine stays the final judge.
+  const MEMORY_TYPES = ["policy", "preference", "fact", "episode", "procedure"];
+  let retireTarget = null; // { engine, vault, path, revision, type, eligible } of the note on screen
+
+  // Top-level frontmatter values, lower-cased, without quotes or trailing comments.
+  function frontmatterValues(content) {
+    const values = Object.create(null);
+    for (const line of splitNote(content).head.split(/\r?\n/)) {
+      const m = line.match(/^([A-Za-z_][A-Za-z0-9_-]*)\s*:(.*)$/);
+      if (!m) continue;
+      const raw = m[2].trim();
+      const quoted = raw.match(/^(["'])(.*?)\1/);
+      values[m[1]] = (quoted ? quoted[2] : raw.replace(/(^|\s)#.*$/, "")).trim().toLowerCase();
+    }
+    return values;
+  }
+
+  function canRetire(path, meta) {
+    if (path.startsWith("messy/sessions/") || path.startsWith(".trash/")) return false;
+    const active = meta.status === "active" || (!meta.status && MEMORY_TYPES.includes(meta.type));
+    if (!active || meta.superseded_by || meta.supersededBy || meta.private === "true") return false;
+    return !["expires_at", "expiresAt", "expires"].some((k) => Date.parse((meta[k] || "").toUpperCase()) < Date.now());
+  }
+
+  function armRetire(path, file) {
+    const meta = frontmatterValues(file.content);
+    retireTarget = {
+      engine: base, vault: vaultId, path, revision: file.revision, type: meta.type, eligible: canRetire(path, meta),
+    };
+    $("noteRetire").hidden = !retireTarget.eligible;
+  }
+
+  function setRetireBusy(busy) {
+    $("noteRetireConfirm").disabled = busy;
+    $("noteRetireCancel").disabled = busy;
+  }
+
+  function resetRetire() {
+    retireTarget = null;
+    $("noteRetire").hidden = true;
+    $("noteRetireForm").hidden = true;
+    $("noteRetireText").textContent = "";
+    $("noteRetireReason").value = "";
+    $("noteRetireMsg").textContent = "";
+    setRetireBusy(false);
+  }
+
+  function showRetire(path, reason) {
+    const target = retireTarget;
+    if (!target || target.path !== path || target.engine !== base || target.vault !== vaultId) return;
+    if (!target.eligible) {
+      $("noteRetireMsg").textContent = "This note cannot be retired here.";
+      return;
+    }
+    // A near match of a declined procedure is let through: only the same text is refused.
+    const refused = target.type === "procedure"
+      ? " Agents cannot store the same text again through remember."
+      : MEMORY_TYPES.includes(target.type)
+        ? " Agents cannot store it again through remember, even in slightly different words."
+        : "";
+    $("noteRetireText").textContent = "Retiring hides this memory from recall at once. It stays in git, " +
+      "is listed under Recently decided and can be reopened there." + refused;
+    $("noteRetireMsg").textContent = "";
+    if (reason !== undefined) $("noteRetireReason").value = reason;
+    $("noteRetireForm").hidden = false;
+    // Leave focus alone if the person has moved to another control while the note loaded.
+    const at = document.activeElement;
+    const fromRule = at && at.matches("[data-rule-retire]") && at.closest(".rule-item").dataset.path === path;
+    if (!at || at === document.body || at === $("noteHeading") || at === $("noteRetireBtn") || fromRule) {
+      $("noteRetireReason").focus();
+    }
+  }
+
+  async function submitRetire() {
+    const target = retireTarget;
+    if (!target || target.engine !== base || target.vault !== vaultId) return;
+    const { path, revision, engine, vault } = target;
+    const reason = $("noteRetireReason").value;
+    const moved = () => base !== engine || vaultId !== vault;
+    const stillOpen = () => $("notePath").textContent === path;
+    const say = (text) => {
+      reviewMsg.textContent = `${path}: ${text}`;
+      if (stillOpen()) $("noteRetireMsg").textContent = text;
+    };
+    setRetireBusy(true);
+    try {
+      const r = await postReview(path, "decline", revision, reason);
+      // The engine or vault was switched mid-request: this answer belongs to the previous one.
+      if (moved()) return;
+      if (r.ok) {
+        reviewMsg.textContent = `${path} → revoked`;
+        loadReview();
+        if (!stillOpen()) return;
+        await openNote(path);
+        if (moved()) return;
+        if (!stillOpen()) return;
+        $("noteRetireMsg").textContent = "Retired. It is under Recently decided, where you can reopen it.";
+        $("noteHeading").focus({ preventScroll: true });
+        return;
+      }
+      if (r.status === 409 || r.status === 403) {
+        const j = await r.json().catch(() => null);
+        if (moved()) return;
+        if (r.status === 409 && j && j.error === "superseded" && j.message) {
+          say(j.message);
+        } else if (r.status === 409) {
+          say("This note changed since it was opened.");
+          if (stillOpen()) {
+            $("noteRetireMsg").append(" ", linkButton("Reload", async () => {
+              const typed = $("noteRetireReason").value;
+              await openNote(path);
+              showRetire(path, typed);
+            }));
+          }
+        } else if (r.status === 403 && j && j.error === "not_approver" && j.message) {
+          say(j.message);
+        } else {
+          say("This engine needs a writer or admin to retire memories.");
+        }
+      } else if (r.status === 401) {
+        say("An API key is needed to retire a memory.");
+      } else {
+        const text = await errorText(r, "retire failed");
+        if (moved()) return;
+        say(text);
+      }
+    } catch (err) {
+      if (moved()) return;
+      say("Retire failed: " + err);
+    }
+    if (retireTarget === target) setRetireBusy(false);
+  }
+
+  $("noteRetireBtn").addEventListener("click", () => {
+    if (retireTarget) showRetire(retireTarget.path);
+  });
+  $("noteRetireCancel").addEventListener("click", () => {
+    $("noteRetireForm").hidden = true;
+    $("noteRetireReason").value = "";
+    $("noteRetireMsg").textContent = "";
+    $("noteRetireBtn").focus();
+  });
+  $("noteRetireConfirm").addEventListener("click", submitRetire);
 
   // ── memory review ─────────────────────────────────────────────────────
   // The queue (GET /api/v1/memory/review) lists only provisional or needs-review memories, so a row
@@ -1936,7 +2085,8 @@
   $("reviewLaterSelected").addEventListener("click", () => actOnSelected("defer"));
 
   // ── rules ─────────────────────────────────────────────────────────────
-  // GET /api/v1/memory/rulebook lists the active rules, one line each; a row only opens its note.
+  // GET /api/v1/memory/rulebook lists the active rules, one line each; a row opens its note, and its
+  // Retire button opens the note with the retire form.
   const rulesList = $("rulesList");
   const rulesMsg = $("rulesMsg");
   const RULE_GROUPS = [["policy", "Policies"], ["preference", "Preferences"], ["procedure", "Procedures"]];
@@ -1995,7 +2145,9 @@
 
     const scroll = rulesList.scrollTop;
     const activePath = rulesList.querySelector(".rule-item.active")?.dataset.path;
-    const focusedPath = rulesList.contains(document.activeElement) ? document.activeElement.dataset.path : undefined;
+    const focused = rulesList.contains(document.activeElement) ? document.activeElement : null;
+    const focusedPath = focused?.closest(".rule-item")?.dataset.path;
+    const onRetire = focused?.matches("[data-rule-retire]");
     const back = backFor.noteHeading.row;
     const backPath = back && rulesList.contains(back) ? back.dataset.path : undefined;
 
@@ -2011,7 +2163,8 @@
     const rowFor = (path) => rows.find((li) => li.dataset.path === path);
     rowFor(activePath)?.classList.add("active");
     rulesList.scrollTop = scroll;
-    rowFor(focusedPath)?.focus({ preventScroll: true });
+    const focusRow = rowFor(focusedPath);
+    (onRetire ? focusRow?.querySelector("[data-rule-retire]") : focusRow)?.focus({ preventScroll: true });
     if (backPath !== undefined) backFor.noteHeading.row = rowFor(backPath) || back;
   }
 
@@ -2029,12 +2182,15 @@
         `<div class="rule-title">${esc(rule.title)}</div>` +
         (rule.subject ? `<div class="muted">${esc(rule.subject)}</div>` : "") +
         (rule.summary ? `<div class="rule-summary">${esc(rule.summary)}</div>` : "") +
-        `<div class="path">${esc(rule.path)}</div>`;
-      activatable(li, () => {
+        `<div class="path">${esc(rule.path)}</div>` +
+        `<div class="review-actions"><button type="button" class="ghost" data-rule-retire aria-label="Retire ${esc(rule.path)}">Retire</button></div>`;
+      const open = () => {
         document.querySelectorAll(".result.active, .rule-item.active, .browse-file.active").forEach((x) => x.classList.remove("active"));
         li.classList.add("active");
-        openNote(rule.path, li);
-      });
+        return openNote(rule.path, li);
+      };
+      activatable(li, (ev) => { if (!ev.target.closest("[data-rule-retire]")) open(); });
+      li.querySelector("[data-rule-retire]").addEventListener("click", () => open().then(() => showRetire(rule.path)));
       list.append(li);
     }
     group.append(heading, list);
@@ -3141,6 +3297,7 @@
     browseMsg.textContent = "";
     auditMsg.textContent = "";
     hideRevert();
+    resetRetire();
     // Replies still in flight for the note, diff and search must not draw.
     noteSeq++;
     diffSeq++;
@@ -3178,7 +3335,8 @@
   function hasUnsavedWork() {
     return bulkRunning || conflictDrafts.size > 0 ||
       [...reviewEdits.values()].some((e) => e.text !== null) ||
-      [...reviewReasons.values()].some((t) => t.trim());
+      [...reviewReasons.values()].some((t) => t.trim()) ||
+      !!$("noteRetireReason").value.trim();
   }
 
   $("vaultPicker").addEventListener("change", () => {

@@ -255,6 +255,11 @@ button {
 .note { display: flex; flex-direction: column; min-height: 0; max-height: 55%; border-bottom: 1px solid var(--line); }
 .note.hidden { display: none; }
 .note-meta { margin: 0 16px 6px; }
+.note-retire { flex: 0 0 auto; padding: 0 16px 6px; }
+.note-retire[hidden] { display: none; }
+.note-retire p { margin: 6px 0 0; font-size: 12.5px; }
+#noteRetireMsg { margin: 0 16px 6px; }
+#noteRetireMsg:empty { margin: 0; }
 .note-content {
   margin: 0 16px; padding: 10px 12px; overflow: auto; max-height: 40vh;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
@@ -358,7 +363,7 @@ button.ghost.linkish:focus-visible { outline: 2px solid var(--accent); outline-o
 @media (pointer: coarse) { button.ghost.linkish { padding: 7px 0; margin: -7px 0; } }
 button:disabled { opacity: 0.5; cursor: default; }
 
-/* rules pane (read-only) */
+/* rules pane */
 .rules-intro { margin: 0 16px 4px; }
 .rules { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
 .rules .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }

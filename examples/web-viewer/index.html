@@ -78,6 +78,20 @@
           <button type="button" id="noteBack" class="ghost linkish back-link" hidden>Back to results</button>
         </div>
         <p id="noteMeta" class="muted note-meta"></p>
+        <div id="noteRetire" class="note-retire" hidden>
+          <div class="review-actions">
+            <button type="button" id="noteRetireBtn" class="ghost">Retire</button>
+          </div>
+          <div id="noteRetireForm" hidden>
+            <p id="noteRetireText"></p>
+            <input type="text" id="noteRetireReason" class="review-reason" maxlength="500" placeholder="Reason (optional)" aria-label="Reason (optional)" />
+            <div class="review-actions">
+              <button type="button" id="noteRetireConfirm">Retire memory</button>
+              <button type="button" id="noteRetireCancel" class="ghost">Cancel</button>
+            </div>
+          </div>
+        </div>
+        <p id="noteRetireMsg" class="muted" role="status"></p>
         <pre id="noteContent" class="note-content" tabindex="0" role="region" aria-label="Note content"></pre>
         <div id="noteLinks" class="note-links" role="region" aria-label="Linked notes" hidden></div>
         <div id="noteRecalls" class="note-recalls" role="region" aria-label="Who received this note">
