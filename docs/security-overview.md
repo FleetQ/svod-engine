@@ -204,6 +204,14 @@ not a running, unlocked host.
   - `huggingface-token`: Hugging Face tokens (`hf_`).
   - `jwt`: JSON Web Tokens.
   - `private-key-assignment`: `api_key = "…"`-style assignments of a long literal value.
+  - `sendgrid-api-key`: SendGrid API keys (`SG.`).
+  - `slack-webhook`: Slack incoming-webhook URLs (`hooks.slack.com/services/…`).
+  - `discord-webhook`: Discord webhook URLs, on `discord.com` and `discordapp.com`.
+  - `curl-user-password`: a literal `user:password` given to `curl -u` or `--user`. Not matched:
+    variables, placeholders, passwords shorter than 8 characters or without both a letter and a
+    digit, and a command split over several lines with a backslash. In a transcript, only the
+    password is redacted (up to a backslash, if it holds one), and a quoted pair written with
+    JSON-escaped quotes (`\"user:…\"`) is not recognised.
 - **Session transcripts are redacted, not blocked.** In a session transcript sent to
   `POST /api/v1/memory/capture`, every secret the rules above recognise, also in JSON-escaped form,
   is redacted to `[redacted:‹rule-id›]` before the commit when the scan is on. If the finished note
