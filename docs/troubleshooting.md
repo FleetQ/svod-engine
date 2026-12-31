@@ -26,7 +26,8 @@ config file.
 - `logged in`, the tools offered, then one line per vault (`read and write`, `read-only`, or granted but not checked
   when the agent has no `graph_status` tool) and whether remembered memories wait for review. Write access and
   `writePaths` are read from the config file.
-- `cannot connect`: no engine answers at that address. Start it.
+- `cannot connect`: no engine answers at that address. Start it. When the line says the host does not resolve, fix
+  `publicMcpUrl` or `host` instead.
 - `TLS failure`: Java does not trust the certificate, or it is for another name.
 - `401`: the token expired (the line names the instant) or the running engine does not accept it, for example
   because it was started with another token or config.

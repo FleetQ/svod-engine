@@ -15,15 +15,19 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import java.io.IOException
 import java.net.ConnectException
 import java.net.URI
+import java.net.UnknownHostException
 import java.net.http.HttpClient
 import java.net.http.HttpConnectTimeoutException
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
+import java.nio.channels.UnresolvedAddressException
 import java.time.Duration
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 
@@ -102,8 +106,10 @@ object DoctorConnect {
         if (uri == null || scheme !in setOf("http", "https") || uri.host.isNullOrEmpty() || uri.rawUserInfo != null) {
             throw Stop(fail("the MCP address from the config is not an http(s) URL with a host and no user info", "fix publicMcpUrl or host in the config"))
         }
+        // URI accepts any port number; the HTTP client throws on one that is not a port.
+        if (uri.port > 65535) throw Stop(fail("port ${uri.port} in the MCP address is out of range", "fix publicMcpUrl or mcpPort in the config"))
         if (scheme == "http" && uri.host.lowercase().removeSurrounding("[", "]") !in SvodConfig.LOOPBACK) {
-            throw Stop(fail("$uri is plain http to another host; the token was not sent", "set publicMcpUrl to an https address, or set mcpTls"))
+            throw Stop(fail("${shown(uri)} is plain http to another host; the token was not sent", "set publicMcpUrl to an https address, or set mcpTls"))
         }
         return uri
     }
@@ -127,20 +133,24 @@ object DoctorConnect {
             },
         )
         session.notify("notifications/initialized")
-        checks += ok("logged in as '${agent.agentId}' at $url")
+        checks += ok("logged in as '${agent.agentId}' at ${shown(url)}")
 
         val tools = (session.request("tools/list", JsonObject(emptyMap()))["tools"] as? JsonArray)
             ?.mapNotNull { ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull }
-            ?: throw Stop(wrongUrl(url))
+            ?: throw Stop(wrongUrl(shown(url)))
         checks += ok("${tools.size} tools offered: ${tools.take(MAX_TOOLS).joinToString { clean(it) }}")
 
         val configured = config.resolvedVaults().map { it.id }.toSet()
-        for (vault in agent.vaults.ifEmpty { listOf(config.defaultVaultId()) }.filter { it in configured }) {
+        val vaults = agent.vaults.ifEmpty { listOf(config.defaultVaultId()) }.filter { it in configured }
+        for (vault in vaults) {
             checks += vault(config, agent, vault, "graph_status" in tools, session)
         }
 
         if (tools.none { it in WRITER_TOOLS }) {
             checks += ok("no writer tools are offered: this agent is read-only")
+        } else if (vaults.none { Doctor.canWrite(config, agent, it) }) {
+            // Vault grants never hide a tool, so `remember` may be offered and still be denied everywhere.
+            checks += ok("writer tools are offered, but the config lets this agent write no vault: it is read-only")
         } else if ("remember" in tools) {
             checks += ok(review(config, agent, (init["instructions"] as? JsonPrimitive)?.contentOrNull))
         }
@@ -191,7 +201,10 @@ object DoctorConnect {
         return if (fromEngine != null) text else "$text (from the config; the running engine's answer was not recognised)"
     }
 
-    private fun wrongUrl(url: URI) = fail("$url is not the engine's MCP endpoint", "point publicMcpUrl, or host and mcpPort, at the engine's /mcp")
+    /** [url] for a report that people paste elsewhere: a proxy key may stand in the query. */
+    private fun shown(url: URI): String = url.toString().substringBefore('#').substringBefore('?')
+
+    private fun wrongUrl(url: String) = fail("$url is not the engine's MCP endpoint", "point publicMcpUrl, or host and mcpPort, at the engine's /mcp")
 
     /** A server-supplied name on one line, without control or format characters, and not overlong. */
     private fun clean(s: String): String = buildString {
@@ -205,7 +218,7 @@ object DoctorConnect {
 
     /** One 2025-11-25 MCP session, as clients open it; [close] ends it on the engine. */
     private class Session(
-        private val url: URI,
+        private val address: URI,
         private val token: String,
         private val agent: SvodConfig.AgentSettings,
         private val env: Doctor.Env,
@@ -218,6 +231,7 @@ object DoctorConnect {
             .followRedirects(HttpClient.Redirect.NEVER)
             .apply { sslContext?.let { sslContext(it) } }
             .build()
+        private val url = shown(address) // for messages only
         private var sessionId: String? = null
         private var nextId = 0
 
@@ -244,7 +258,7 @@ object DoctorConnect {
         }
 
         private fun builder(): HttpRequest.Builder {
-            val builder = HttpRequest.newBuilder(url)
+            val builder = HttpRequest.newBuilder(address)
                 .timeout(timeout)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
@@ -258,12 +272,27 @@ object DoctorConnect {
             return builder
         }
 
+        /**
+         * The request's own timeout stops at the response headers, so a body that never ends is cut off here. Twice
+         * [timeout], so that a failed connect or a missing answer is still reported as what it is.
+         */
+        private fun <T> send(request: HttpRequest, handler: HttpResponse.BodyHandler<T>): HttpResponse<T> {
+            val future = http.sendAsync(request, handler)
+            try {
+                return future.get(timeout.multipliedBy(2).toMillis(), TimeUnit.MILLISECONDS)
+            } finally {
+                future.cancel(true) // no effect once it is done
+            }
+        }
+
         private fun post(message: JsonObject): HttpResponse<String> {
             val request = builder().POST(HttpRequest.BodyPublishers.ofString(message.toString())).build()
             val response = try {
-                http.send(request, HttpResponse.BodyHandlers.ofString())
-            } catch (e: IOException) {
-                throw Stop(failure(e))
+                send(request, HttpResponse.BodyHandlers.ofString())
+            } catch (e: ExecutionException) {
+                throw Stop(failure(e.cause ?: e))
+            } catch (_: TimeoutException) {
+                throw Stop(noAnswer())
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw Stop(fail("interrupted while waiting for $url", "run it again"))
@@ -291,7 +320,10 @@ object DoctorConnect {
             )
         }
 
-        private fun failure(e: IOException): Check {
+        private fun noAnswer() =
+            fail("no complete answer from $url in time", "check the engine log and anything between this machine and the engine")
+
+        private fun failure(e: Throwable): Check {
             val causes = generateSequence<Throwable>(e) { it.cause }.take(20).toList()
             return when {
                 causes.any { it is SSLException } -> fail(
@@ -299,10 +331,11 @@ object DoctorConnect {
                     "trust the certificate with JAVA_TOOL_OPTIONS=-Djavax.net.ssl.trustStore=<file> (read by a Java runtime, " +
                         "not by the native binary), or set publicMcpUrl to the name in the certificate",
                 )
+                causes.any { it is UnresolvedAddressException || it is UnknownHostException } ->
+                    fail("cannot connect: host '${address.host}' does not resolve", "fix publicMcpUrl or host in the config, or this machine's DNS")
                 causes.any { it is ConnectException || it is HttpConnectTimeoutException } ->
                     fail("cannot connect to $url: the engine is not running there", "start it: svod-engine <config.json>")
-                causes.any { it is HttpTimeoutException } ->
-                    fail("no answer from $url within ${timeout.toSeconds()} s", "check the engine log and anything between this machine and the engine")
+                causes.any { it is HttpTimeoutException } -> noAnswer()
                 else -> fail("the request to $url failed (${e.javaClass.simpleName})", "check that the address uses the right scheme (http or https) and port")
             }
         }
@@ -310,7 +343,7 @@ object DoctorConnect {
         override fun close() {
             if (sessionId == null) return
             // Best effort: the engine also drops an idle session by itself.
-            runCatching { http.send(builder().DELETE().build(), HttpResponse.BodyHandlers.discarding()) }
+            runCatching { send(builder().DELETE().build(), HttpResponse.BodyHandlers.discarding()) }
         }
     }
 }

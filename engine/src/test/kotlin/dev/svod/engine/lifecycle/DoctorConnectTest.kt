@@ -227,6 +227,52 @@ class DoctorConnectTest {
     }
 
     @Test
+    fun `an answer whose body never ends is cut off`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val release = java.util.concurrent.CountDownLatch(1)
+        server.createContext("/") { ex ->
+            ex.requestBody.readBytes()
+            ex.sendResponseHeaders(200, 0)
+            ex.responseBody.write(' '.code)
+            ex.responseBody.flush()
+            release.await()
+        }
+        server.start()
+        cleanup += { server.stop(0) }
+        cleanup += { release.countDown() }
+        val checks = org.junit.jupiter.api.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20)) {
+            DoctorConnect.run(config().copy(mcpPort = server.address.port), null, env(), timeout = java.time.Duration.ofMillis(500))
+        }
+        assertTrue("no complete answer" in checks.fail().message, checks.text())
+    }
+
+    @Test
+    fun `a port out of range is a failed check, not a crash`() {
+        for (cfg in listOf(config().copy(mcpPort = 70000), config().copy(publicMcpUrl = "https://example.test:70000/mcp"))) {
+            val c = connect(cfg).fail()
+            assertTrue("70000" in c.message && "out of range" in c.message, c.message)
+        }
+    }
+
+    @Test
+    fun `a host that does not resolve is not reported as a stopped engine`() {
+        // `.invalid` is reserved for names that never resolve (RFC 6761).
+        val c = connect(config().copy(publicMcpUrl = "https://svod-doctor.invalid/mcp")).fail()
+        assertTrue("does not resolve" in c.message, c.message)
+    }
+
+    @Test
+    fun `an agent that only reads every vault gets no line about remembered memories`() {
+        val bot = agent(vaults = listOf("main")).copy(vaultRoles = mapOf("main" to "reader"))
+        val (_, cfg) = start(config(listOf(bot)))
+        val checks = connect(cfg)
+        assertNoFail(checks)
+        val text = checks.text()
+        assertTrue("write no vault" in text, text)
+        assertFalse("remembered facts" in text, text)
+    }
+
+    @Test
     fun `port 0 without a running engine fails`() {
         val c = connect(config()).fail()
         assertTrue("mcpPort" in c.message, c.message)
@@ -275,6 +321,19 @@ class DoctorConnectTest {
             checks.fail()
             assertFalse("hunter2" in checks.text(), checks.text())
         }
+    }
+
+    @Test
+    fun `the query of the MCP address is sent but never printed`() {
+        val (_, cfg) = start(config())
+        val query = "?key=hunter2"
+        val ok = connect(cfg.copy(publicMcpUrl = "http://127.0.0.1:${cfg.mcpPort}/mcp$query"))
+        assertNoFail(ok)
+        assertTrue("at http://127.0.0.1:${cfg.mcpPort}/mcp" in ok.text(), ok.text())
+        val wrongPath = connect(cfg.copy(publicMcpUrl = "http://127.0.0.1:${cfg.mcpPort}/nope$query"))
+        val plain = connect(cfg.copy(publicMcpUrl = "http://mcp.example.test/mcp$query"))
+        listOf(wrongPath, plain).forEach { it.fail() }
+        listOf(ok, wrongPath, plain).forEach { assertNoSecret(it, "hunter2") }
     }
 
     @Test
