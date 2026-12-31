@@ -89,6 +89,47 @@ class HostileGitConfigTest {
         assertNothingRan()
     }
 
+    /**
+     * Newer git versions also take hooks from `hook.<name>.command` in the config, which core.hooksPath may not switch
+     * off. An older git ignores them, so the check that holds on every version is that the index is not
+     * written: that write is what triggers post-index-change.
+     */
+    @Test
+    fun `a hook defined in the config does not run on the status check`() {
+        val root = vault()
+        val index = root.resolve(".git/index")
+        git(root, "config", "hook.x.command", script(tools.resolve("config-hook.sh")).toString())
+        git(root, "config", "hook.x.event", "post-index-change")
+        touch(root.resolve("a.md"), 1000)
+        val stale = Files.readAllBytes(index)
+        GitCli.run(root, "-c", "core.hooksPath=/dev/null", "status", "--porcelain")
+        assertFalse(stale.contentEquals(Files.readAllBytes(index)), "control: git status should have written the index")
+        val gitRunsConfigHooks = Files.deleteIfExists(marker)
+
+        touch(root.resolve("a.md"), 2000)
+        val before = Files.readAllBytes(index)
+        GitRepo.openExisting(root).use { assertTrue(it.isDefinitelyClean()) }
+        assertNothingRan()
+        assertTrue(
+            before.contentEquals(Files.readAllBytes(index)),
+            "the status check wrote the index (this git runs hooks from the config: $gitRunsConfigHooks)",
+        )
+    }
+
+    @Test
+    fun `an engine write stores the exact bytes and runs no matching filter`() {
+        VaultFixture.create().use { fx ->
+            val engine = fx.open()
+            Files.writeString(fx.root.resolve(".gitattributes"), "*.md filter=x\n")
+            runBlocking { engine.ingestExternalChanges(listOf(".gitattributes")) }
+            git(fx.root, "config", "filter.x.clean", script(tools.resolve("upper.sh"), "tr a-z A-Z").toString())
+
+            runBlocking { engine.write("note.md", "plain text", null, author) }
+            assertEquals(0 to "plain text", GitCli.run(fx.root, "cat-file", "blob", "HEAD:note.md"))
+            assertNothingRan()
+        }
+    }
+
     @Test
     fun `repo-local filter does not run on the status check`() {
         val root = vault(".gitattributes" to "*.md filter=x\n")

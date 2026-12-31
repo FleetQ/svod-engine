@@ -420,14 +420,22 @@ does not start a program through Svod.
 
 - **Hooks** in the vault are not run, neither by the engine's JGit nor by the native `git` it calls.
 - `core.fsmonitor`, `log.showSignature` (which would start `gpg.program`) and a hooks path are switched off on every
-  native `git` call, and no such call fetches from a remote.
-- A remote's own `uploadpack` or `receivepack` program is not run; sync with such a remote fails.
+  native `git` call. No such call fetches from a remote or refreshes the index, which could trigger a hook.
+- A remote's own `uploadpack` or `receivepack` program is not run; a fetch from a remote with its own `uploadpack`
+  fails.
 - **Filters** (`clean`, `smudge`, `process`) defined in the repository's own config, or in a file it includes, are
-  refused: a commit that would need one fails, and sync does not fast-forward while one is defined, even if no
-  `.gitattributes` line uses it. If you trust a filter, move it to your user git config.
+  never run. Sync does not fast-forward while one is defined, even if no `.gitattributes` line uses it. Where Svod
+  stages the whole vault (recovery when it opens, a full scan for outside changes, a sync merge), a file that needs
+  such a filter makes the commit fail.
 - **Submodules** have a git config of their own, so Svod does not look for uncommitted edits inside them.
 
-Your user-level and system-level git config stays trusted, so a filter such as git-lfs installed there keeps working.
+**Do not rely on a filter to encrypt a vault.** Notes written, moved, reverted or restored through Svod, and outside
+edits picked up by the file watcher, are committed as their exact bytes. No filter is applied to them, wherever it is
+defined. With git-crypt, for example, those notes are stored unencrypted in git history and reach your remotes that
+way; with git-lfs, the file itself is stored instead of a pointer. See [Encryption at rest](#encryption-at-rest).
+
+Your user-level and system-level git config stays trusted: Svod does not block a filter defined there where it stages
+the whole vault or sync checks files out.
 
 With `--code-root`, a treeless partial clone lacks history that Svod does not fetch, so the changed-code check is
 incomplete there. Use a full clone.

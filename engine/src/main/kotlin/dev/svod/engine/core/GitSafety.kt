@@ -25,6 +25,9 @@ internal fun safeGit(dir: File, args: List<String>): ProcessBuilder =
         .redirectError(ProcessBuilder.Redirect.DISCARD)
         .apply {
             environment()["GIT_LITERAL_PATHSPECS"] = "1"
+            // `git status` then does not write the index, which would trigger a post-index-change hook. Newer git
+            // versions also read hooks from the config (hook.<name>.command), where core.hooksPath may not apply.
+            environment()["GIT_OPTIONAL_LOCKS"] = "0"
             environment()["GIT_NO_LAZY_FETCH"] = "1"
             // No protocol has this name: it also stops a lazy fetch on a git that ignores GIT_NO_LAZY_FETCH.
             environment()["GIT_ALLOW_PROTOCOL"] = "none"

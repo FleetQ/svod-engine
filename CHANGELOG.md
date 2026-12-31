@@ -60,9 +60,11 @@ independently of the engine; each entry notes the contract version it ships.
 ### Security
 
 - Git settings stored in a vault or a `lint --code-root` folder no longer start programs through Svod. Behaviour
-  changes: the vault's git hooks are no longer run; filters defined in the vault's own git config are refused (move a
-  trusted one to your user git config); `core.fsmonitor` is ignored; a remote's own `uploadpack`/`receivepack`
-  program is not run; and missing history in a partial clone is not fetched. See
+  changes: the vault's git hooks are no longer run; filters defined in the vault's own git config are never run, so
+  sync does not fast-forward while one is defined and a full-vault commit that needs one fails (move a trusted one to
+  your user git config); `core.fsmonitor` is ignored; a remote's own `uploadpack`/`receivepack` program is not run;
+  and missing history in a partial clone is not fetched. Unchanged, and now documented: single-note writes store the
+  exact bytes and apply no filter, so a filter such as git-crypt does not encrypt them. See
   [Programs named in git config](docs/security-overview.md#programs-named-in-git-config).
 
 ## v1.42.0 — 2026-12-29 (App API contract 0.48.0, additive)
