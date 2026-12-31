@@ -429,7 +429,7 @@ class AppApiServer(
 
             get("/api/v1/tree") {
                 val vc = vault() ?: return@get call.notFound("vault")
-                call.respond(buildTree(vc.engine.list()))
+                call.respond(buildTree(vc.engine.list(), types = vc.index.noteTypes()))
             }
 
             // The soft-deleted files, as a tree rooted at the vault with the `.trash/` prefix kept on every path.
@@ -811,9 +811,25 @@ class AppApiServer(
                 call.respond(AuditPageDto(
                     page.entries.map {
                         AuditEntryDto(it.seq, java.time.Instant.ofEpochMilli(it.ts).toString(), it.ts, it.agentId, it.tool,
-                            it.outcome, it.path, it.target, it.revision, it.detail)
+                            it.outcome, it.path, it.target, it.revision, it.detail, it.paths)
                     },
                     page.total, page.skipped, page.nextBefore,
+                ))
+            }
+            // Engine-admin only (ADMIN_ROUTES); read-only. The note need not exist: a deleted note's trail stays readable.
+            get("/api/v1/audit/recalls") {
+                val vc = vault() ?: return@get call.notFound("vault")
+                val path = call.request.queryParameters["path"]?.let { dev.svod.engine.core.VaultPath.ofOrNull(it)?.value }
+                    ?: return@get call.badRequest("path must be a vault-relative note path")
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dev.svod.engine.mcp.AuditLog.recalls(dev.svod.engine.mcp.AuditLog.fileFor(vc.engine.root), path)
+                }
+                fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms).toString()
+                call.respond(RecallTrailDto(
+                    path,
+                    r.agents.map { RecallAgentDto(it.agentId, at(it.firstTs), at(it.lastTs), it.count) },
+                    r.recordedSince?.let(::at),
+                    r.skipped,
                 ))
             }
             // Engine-admin only (ADMIN_ROUTES); read-only: VaultLint writes nothing to the vault.
@@ -1666,7 +1682,11 @@ class AppApiServer(
         r.startsWith("file:") || r.startsWith("env:") || r.startsWith("keychain:")
     }
 
-    private fun buildTree(paths: List<String>, trash: Map<String, SvodEngine.TrashEntry> = emptyMap()): TreeNodeDto {
+    private fun buildTree(
+        paths: List<String>,
+        trash: Map<String, SvodEngine.TrashEntry> = emptyMap(),
+        types: Map<String, String> = emptyMap(),
+    ): TreeNodeDto {
         class M(val name: String, val path: String) {
             val children = LinkedHashMap<String, M>()
             var isFile = false
@@ -1683,7 +1703,7 @@ class AppApiServer(
             }
         }
         fun toDto(m: M): TreeNodeDto =
-            if (m.isFile && m.children.isEmpty()) TreeNodeDto(m.name, m.path, "file", originalPath = trash[m.path]?.originalPath, deletedAt = trash[m.path]?.deletedAt)
+            if (m.isFile && m.children.isEmpty()) TreeNodeDto(m.name, m.path, "file", originalPath = trash[m.path]?.originalPath, deletedAt = trash[m.path]?.deletedAt, memoryType = types[m.path])
             else TreeNodeDto(m.name, m.path, "dir", m.children.values.map { toDto(it) })
         return toDto(root)
     }

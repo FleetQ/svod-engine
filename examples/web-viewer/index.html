@@ -26,6 +26,7 @@
       <a href="#search">Search</a>
       <a href="#activity">Activity</a>
       <a href="#review">Review <span id="jumpReviewCount" class="jump-count"></span></a>
+      <a href="#browse">Browse</a>
       <a href="#health" id="jumpHealth" hidden>Health</a>
       <a href="#rules">Rules</a>
       <a href="#conflicts">Conflicts</a>
@@ -52,6 +53,7 @@
         </div>
         <button type="submit">Search</button>
       </form>
+      <p class="muted browse-hint"><a class="browse-link" href="#browse">Or browse all notes by folder</a></p>
       <p id="searchStatus" class="muted search-status" role="status"></p>
       <ol id="searchResults" class="results"></ol>
     </section>
@@ -92,6 +94,10 @@
         <p id="noteRetireMsg" class="muted" role="status"></p>
         <pre id="noteContent" class="note-content" tabindex="0" role="region" aria-label="Note content"></pre>
         <div id="noteLinks" class="note-links" role="region" aria-label="Linked notes" hidden></div>
+        <div id="noteRecalls" class="note-recalls" role="region" aria-label="Who received this note">
+          <button type="button" id="recallLoad" class="ghost">Who received this</button>
+          <div id="recallResult" class="recall-result" aria-live="polite" hidden></div>
+        </div>
         <ol id="noteHistory" class="history"></ol>
       </div>
       <div class="pane-head">
@@ -128,6 +134,21 @@
         <summary>Recently decided <span id="decidedCount" class="muted"></span></summary>
         <ol id="decidedList" class="review"></ol>
       </details>
+    </section>
+
+    <section class="browse-pane" id="browse" data-svod-browse aria-labelledby="browseHeading">
+      <div class="pane-head">
+        <h2 id="browseHeading">Browse</h2>
+        <span class="review-tools">
+          <span id="browseCount" class="muted"></span>
+          <button type="button" id="browseRefresh" class="ghost" aria-label="Refresh browse">Refresh</button>
+        </span>
+      </div>
+      <p id="browseTypes" class="muted browse-types" hidden></p>
+      <p id="browseMsg" class="muted review-msg" role="status"></p>
+      <ul id="browseList" class="browse" aria-busy="true">
+        <li class="empty">Loading...</li>
+      </ul>
     </section>
 
     <section class="health-pane" id="health" data-svod-health aria-labelledby="healthHeading" hidden>
@@ -207,6 +228,7 @@
           <option value="bad_request">bad_request</option>
           <option value="internal_error">internal_error</option>
           <option value="not_configured">not_configured</option>
+          <option value="recalled">recalled</option>
         </select>
         <input id="auditSince" type="datetime-local" aria-label="Since" />
         <button type="submit">Filter</button>

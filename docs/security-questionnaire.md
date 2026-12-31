@@ -38,8 +38,10 @@ refuses to start unless TLS is on for both ports, an admin user exists and `loca
 **Q: Is activity logged?**
 **A:** Yes. Agent writes and refused or rate-limited agent calls go to `.svod/audit/audit.log` in each vault,
 keyed App API requests go to `audit-api.log` in the config directory, and every change is a git commit with
-its author. Successful agent reads and searches, and keyless local requests on a single-user engine, are not
-logged. See [Audit trail](security-overview.md#audit-trail).
+its author. The paths of the notes a successful `context_pack` call delivers are logged per agent, unless
+`memory.recallTrail` is `false`; `read`, `search`, `grep` and MCP resources are not logged, and neither are
+keyless local requests on a single-user engine. `GET /api/v1/audit/recalls` shows per note who received it,
+from the live and the archived logs. See [Audit trail](security-overview.md#audit-trail).
 
 **Q: Can the audit log be tampered with?**
 **A:** The agent log is a SHA-256 hash chain and `audit-verify` detects edited, reordered or removed lines

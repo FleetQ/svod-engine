@@ -21,6 +21,8 @@ data class AuditEntry(
     val target: String? = null,
     val revision: String? = null,
     val detail: String? = null,
+    /** Note paths a `recalled` entry delivered. Omitted when null, so older lines keep their bytes and hashes. */
+    val paths: List<String>? = null,
     /** The previous chained entry's [hash], or [AuditLog.GENESIS] for the first one. Null on pre-chain lines. */
     val prevHash: String? = null,
     /** Lowercase hex SHA-256 of this entry with [prevHash] set and [hash] left out ([AuditLog.hashOf]). */
@@ -56,13 +58,14 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
         target: String? = null,
         revision: String? = null,
         detail: String? = null,
+        paths: List<String>? = null,
     ) {
         synchronized(lock) {
             // Chain from the last decodable entry, skipping undecodable (torn) lines, so removing a torn line
             // restores a valid chain. A missing file or a pre-chain last entry starts the chain at GENESIS.
             val tail = readTail(file)
             val prev = tail.last?.hash ?: GENESIS
-            val unhashed = AuditEntry(clock(), agentId, tool, outcome, path, target, revision, detail, prevHash = prev)
+            val unhashed = AuditEntry(clock(), agentId, tool, outcome, path, target, revision, detail, paths, prevHash = prev)
             val entry = unhashed.copy(hash = hashOf(unhashed))
             // A torn last line (crash mid-write) has no newline: end it first so the new entry is not glued onto it.
             val line = (if (tail.endsWithNewline) "" else "\n") + json.encodeToString(AuditEntry.serializer(), entry) + "\n"
@@ -83,6 +86,11 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
         private val json = Json { encodeDefaults = false }
         private val locks = ConcurrentHashMap<Path, Any>()
         private const val TAIL_CHUNK = 8192
+
+        /** [AuditEntry.outcome] of a `context_pack` delivery, and the most paths one such line holds. */
+        const val RECALLED = "recalled"
+        const val RECALL_PATHS_PER_LINE = 100
+        private const val RECALL_TOOL = "context_pack"
 
         /** [AuditEntry.prevHash] of the first chained entry. */
         val GENESIS: String = "0".repeat(64)
@@ -163,13 +171,7 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
          */
         fun verify(file: Path): AuditChainReport {
             val archiveDir = archiveDirFor(file)
-            val archived: List<Path> = if (Files.isDirectory(archiveDir)) {
-                try {
-                    Files.list(archiveDir).use { s -> s.filter { SEGMENT_NAME.matches(it.fileName.toString()) }.toList() }
-                } catch (e: java.io.UncheckedIOException) {
-                    throw e.cause ?: e   // callers handle IOException as "cannot read"
-                }
-            } else emptyList()
+            val archived = segmentsIn(archiveDir)
             if (!Files.isRegularFile(file)) {
                 if (archived.isNotEmpty()) {
                     return AuditChainReport(AuditChainReport.Status.BROKEN, 0, 0, 1L, "archived segment not linked from the live log (live log missing)")
@@ -184,6 +186,42 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
                 return r.copy(status = AuditChainReport.Status.BROKEN, brokenLine = 1L, headHash = null, lastHash = null, reason = "archived segment archive/$stray not linked from the live log")
             }
             return r
+        }
+
+        /** The archived segment files [rotate] left in [archiveDir]. */
+        private fun segmentsIn(archiveDir: Path): List<Path> {
+            if (!Files.isDirectory(archiveDir)) return emptyList()
+            return try {
+                Files.list(archiveDir).use { s -> s.filter { SEGMENT_NAME.matches(it.fileName.toString()) }.toList() }
+            } catch (e: java.io.UncheckedIOException) {
+                throw e.cause ?: e   // callers handle IOException as "cannot read"
+            }
+        }
+
+        /**
+         * Which agents `context_pack` delivered [path] (exact match) to, from the live log [file] and its archived
+         * segments, newest last delivery first. Read-only. Does not check the hash chain (see [verify]).
+         */
+        fun recalls(file: Path, path: String): AuditRecalls {
+            var skipped = 0
+            var recordedSince: Long? = null
+            val byAgent = LinkedHashMap<String, AgentRecall>()
+            // plusElement: a Path is itself an Iterable<Path>, so `+ file` would add its name parts.
+            for (f in segmentsIn(archiveDirFor(file)).plusElement(file)) {
+                if (!Files.isRegularFile(f)) continue
+                for (line in splitLines(Files.readAllBytes(f))) {
+                    if (line != null && line.isBlank()) continue
+                    val e = line?.let { runCatching { lenient.decodeFromString(AuditEntry.serializer(), it) }.getOrNull() }
+                    if (e == null) { skipped++; continue }
+                    if (e.tool != RECALL_TOOL || e.outcome != RECALLED) continue
+                    recordedSince = minOf(e.ts, recordedSince ?: e.ts)
+                    if (e.paths?.contains(path) != true) continue
+                    val a = byAgent[e.agentId]
+                    byAgent[e.agentId] = if (a == null) AgentRecall(e.agentId, e.ts, e.ts, 1)
+                    else AgentRecall(e.agentId, minOf(a.firstTs, e.ts), maxOf(a.lastTs, e.ts), a.count + 1)
+                }
+            }
+            return AuditRecalls(byAgent.values.sortedByDescending { it.lastTs }, recordedSince, skipped)
         }
 
         /** Verifies one file of the chain; [visited] collects the archived segment names reached through anchors. */
@@ -331,7 +369,7 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
                 if (agent != null && e.agentId != agent) return@forEachIndexed
                 if (!outcomes.isNullOrEmpty() && e.outcome !in outcomes) return@forEachIndexed
                 if (sinceMs != null && e.ts < sinceMs) return@forEachIndexed
-                matches += AuditRecord(i + 1L, e.ts, e.agentId, e.tool, e.outcome, e.path, e.target, e.revision, e.detail)
+                matches += AuditRecord(i + 1L, e.ts, e.agentId, e.tool, e.outcome, e.path, e.target, e.revision, e.detail, e.paths)
             }
             matches.reverse()   // lines are in append order, so reversed is seq descending
             val eligible = if (before == null) matches else matches.filter { it.seq < before }
@@ -354,7 +392,17 @@ data class AuditRecord(
     val target: String? = null,
     val revision: String? = null,
     val detail: String? = null,
+    val paths: List<String>? = null,
 )
+
+/** One agent's deliveries of a note: first and last time (epoch ms) and how many `context_pack` lines named it. */
+data class AgentRecall(val agentId: String, val firstTs: Long, val lastTs: Long, val count: Int)
+
+/**
+ * Result of [AuditLog.recalls]. [recordedSince] is the earliest recorded delivery of any note (null when none),
+ * [skipped] counts undecodable lines.
+ */
+data class AuditRecalls(val agents: List<AgentRecall>, val recordedSince: Long?, val skipped: Int)
 
 /**
  * One page of [AuditLog.query]. [total] counts all matches of the filters (before paging); [skipped]

@@ -18,7 +18,7 @@ For the question-by-question version, see [security-questionnaire.md](security-q
 | How do users authenticate? | People: personal API keys (`svk_…`, 256 random bits). Agents: one MCP bearer token per agent. |
 | Role-based access? | Yes. Per-vault grants: `READER` / `EDITOR` for people, plus engine admin. Agents get per-vault roles. |
 | SSO / SAML / OIDC? | OIDC (App API, people only); no SAML. |
-| Audit logging? | Yes. Append-only JSON-lines logs for agent writes and refused agent calls and for keyed App API requests, plus git authorship on every commit. Successful agent reads and searches are not logged. |
+| Audit logging? | Yes. Append-only JSON-lines logs for agent writes and refused agent calls and for keyed App API requests, plus git authorship on every commit. Note paths delivered by `context_pack` are logged; `read`, `search`, `grep` and MCP resources are not. |
 | Deletion? | Soft delete to `.trash/`, restore, and admin purge. Purged content remains in git history. |
 | Telemetry? | No usage or analytics telemetry. Opt-in error reporting: ERROR log lines go to Sentry only when the operator sets the `SENTRY_DSN` environment variable. |
 | Third-party data processors? | None by default. Note text goes only to endpoints the operator configures: an embedder (Ollama or OpenAI-compatible), a remote reranker, a graph-summary or memory-extraction LLM (Ollama), and sync/backup git remotes. Error logs go to Sentry only if `SENTRY_DSN` is set. See [Outbound connections](#outbound-connections). |
@@ -357,7 +357,12 @@ not a running, unlocked host.
   ([`mcp/AuditLog.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/AuditLog.kt),
   [`mcp/SvodTools.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/SvodTools.kt),
   wired in [`lifecycle/SvodNode.kt`](../engine/src/main/kotlin/dev/svod/engine/lifecycle/SvodNode.kt)).
-  Successful read-only calls (`read`, `search`, `context_pack` and the like) are not logged.
+  A successful `context_pack` call is logged as the paths of the notes it delivered (outcome
+  `recalled`, at most 100 per line; never the query or note text; `index` rows from `indexRest` are
+  titles only and are not logged). This is on by default; `memory.recallTrail` set to `false` stops it.
+  Other successful reads (`read`, `search`, `grep`, MCP resources and the like) are not logged.
+  `GET /api/v1/audit/recalls?path=...` (engine admins only) lists per note which agents received it,
+  first, last and how often, from the live log and the archived ones.
   A `READ_ONLY` agent's attempt to call a write tool never reaches a tool, so it is not logged.
   Engine admins can read the trail over the App API at `GET /api/v1/audit?vault=...`: read-only
   (the route never creates, writes or truncates the file), newest first, filterable by agent,
@@ -379,7 +384,7 @@ not a running, unlocked host.
   (agent `svod-audit-rotate`) carrying the archived file's last hash. It never deletes or rewrites
   anything, and it refuses when the chain is already broken. `audit-verify` checks every archived
   file and fails on a missing, edited or unlinked one. The App API audit route and `agent-report`
-  read only the live file.
+  read only the live file; the `audit/recalls` route also reads the archived ones.
 - **People.** Every keyed App API request, and every refusal, is one JSON line in
   `audit-api.log` in the config directory. The file is created 0600 and never contains request
   bodies, query strings (except the `vault` parameter) or `Authorization` values
@@ -387,7 +392,8 @@ not a running, unlocked host.
 - **Content history.** Every change is a git commit authored by the person or agent who made it.
   An agent acting for a person adds a `Svod-Agent:` trailer.
 - Not audited: keyless loopback requests on a single-user engine (the local UI), and successful
-  read-only MCP calls by agents.
+  read-only MCP calls by agents other than `context_pack` deliveries (`read`, `search`, `grep`, MCP
+  resources and the like).
 
 ## Deletion and retention
 
@@ -456,7 +462,11 @@ The engine makes no outbound connections except these:
 - **Stdio bridge.** `svod-engine stdio` (started by an MCP client such as Claude Desktop) does not run an
   engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
   in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)
-  ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)).
+  ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)). The opt-in Claude
+  Code hooks (`svod-engine hook`) use the same bridge, with the token from `SVOD_TOKEN` or `SVOD_AGENT_TOKEN`:
+  `session-end` sends the session's user prompts and assistant text to that MCP endpoint, after a secret check
+  on your machine that does not depend on the engine's `secretScanning`
+  ([`mcp/ClaudeCodeHook.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/ClaudeCodeHook.kt)).
 - **Terminal review.** `svod-engine review` does not run an engine either: it sends the note path, the decision
   with its optional reason, and the personal key from `SVOD_API_KEY` (if set) to the App API in `--url` (default the
   address in the config). It refuses plain HTTP to a non-loopback address and follows no redirects

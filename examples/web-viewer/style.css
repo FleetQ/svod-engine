@@ -108,7 +108,7 @@ main#main:focus { outline: none; }
   gap: 1px; background: var(--line);
   height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h));
 }
-.search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+.search-pane, .feed-pane, .diff-pane, .review-pane, .browse-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
 /* Jump bar: anchor links to each pane, shown in the one-column layout only. */
 .jump-bar {
   display: none; gap: 4px; overflow-x: auto; white-space: nowrap; padding: 6px 12px;
@@ -127,7 +127,8 @@ main#main:focus { outline: none; }
   .grid { grid-template-columns: minmax(280px, 1fr) minmax(300px, 1fr) minmax(380px, 1.3fr) minmax(320px, 1fr);
     grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane, .review-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
+  .browse-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 70vh; max-height: 70dvh; }
+  .browse-pane { scroll-margin-top: var(--header-h); }
   /* An open review row widens its column so two notes fit beside each other. */
   .grid:has(.review-item.open) { grid-template-columns: minmax(200px, .6fr) minmax(220px, .6fr) minmax(300px, .9fr) minmax(640px, 2fr); }
 }
@@ -135,11 +136,12 @@ main#main:focus { outline: none; }
 @media (min-width: 1101px) and (max-width: 1499px) {
   .grid { grid-template-rows: minmax(0, 1fr) auto; height: auto; min-height: calc(100vh - var(--header-h)); min-height: calc(100dvh - var(--header-h)); }
   .search-pane, .feed-pane, .diff-pane { height: calc(100vh - var(--header-h)); height: calc(100dvh - var(--header-h)); }
-  .review-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
+  .review-pane, .browse-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { grid-column: 1 / -1; max-height: 60vh; max-height: 60dvh; }
+  .browse-pane { scroll-margin-top: var(--header-h); }
 }
 @media (max-width: 1100px) {
   .grid { grid-template-columns: 1fr; height: auto; }
-  .search-pane, .feed-pane, .diff-pane, .review-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
+  .search-pane, .feed-pane, .diff-pane, .review-pane, .browse-pane, .rules-pane, .health-pane, .conflicts-pane, .trash-pane, .audit-pane { max-height: 80vh; max-height: 80dvh; }
   .jump-bar { display: flex; position: sticky; top: var(--header-h); z-index: 4; }
   /* Anchor jumps and revealPane's scrollIntoView stop below both sticky bars, not under them. */
   html { scroll-padding-top: calc(var(--header-h) + var(--jump-h)); }
@@ -281,6 +283,14 @@ button {
 .note-links li { padding: 1px 0; font-size: 12.5px; }
 .note-links button.ghost.linkish { text-align: left; }
 
+/* who received the open note; loaded on a press */
+.note-recalls { padding: 6px 16px 0; overflow: auto; max-height: 22vh; flex: none; overflow-wrap: anywhere; font-size: 12.5px; }
+.recall-result[hidden] { display: none; }
+.recall-result ul { list-style: none; margin: 4px 0; padding: 0; }
+.recall-result li { padding: 1px 0; }
+.recall-result p { margin: 4px 0; }
+.recall-result .agent { white-space: normal; }
+
 /* memory review pane */
 .review-tools { display: flex; align-items: baseline; gap: 10px; }
 .review-msg { margin: 0 16px 4px; min-height: 1em; }
@@ -367,6 +377,23 @@ button:disabled { opacity: 0.5; cursor: default; }
 .rule-item.active { background: var(--panel-2); border-color: var(--line); }
 .rule-title { font-weight: 600; }
 .rule-summary { color: var(--ink-dim); font-size: 12.5px; }
+
+/* browse pane (read-only folder tree) */
+.browse-hint { margin: 6px 16px 0; }
+.browse-link { color: var(--accent); text-underline-offset: 2px; }
+.browse-link:hover { color: var(--ink); }
+.browse-types { margin: 0 16px 4px; overflow-wrap: anywhere; }
+.browse-types[hidden] { display: none; }
+.browse { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
+.browse .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
+.browse ul { list-style: none; margin: 0; padding: 0 0 0 16px; }
+.browse summary, .browse-file, .browse-other, .browse-more { padding: 3px 8px; overflow-wrap: anywhere; }
+.browse summary { cursor: pointer; border-radius: 8px; font-weight: 600; }
+.browse-file { cursor: pointer; border-radius: 8px; border: 1px solid transparent; }
+.browse summary:hover, .browse-file:hover { background: var(--panel); }
+.browse-file.active { background: var(--panel-2); border-color: var(--line); }
+/* The type is agent-supplied: a long one wraps instead of scrolling the tree sideways. */
+.browse-file .badge { white-space: normal; overflow-wrap: anywhere; }
 
 /* sync conflicts pane */
 .conflicts { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
@@ -486,6 +513,12 @@ button:disabled { opacity: 0.5; cursor: default; }
   .review-bulk { gap: 8px; }
   .review-decided summary { min-height: 44px; }
   .rule-item { min-height: 44px; }
+  .browse-file { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  /* Padding, not line-height, so a wrapped folder name keeps normal line spacing. */
+  .browse-folder summary { min-height: 44px; padding-top: 11px; padding-bottom: 11px; }
+  .browse-link { min-height: 44px; display: inline-flex; align-items: center; }
+  /* min-height has no effect on an inline button. */
+  .browse-more button.ghost.linkish { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; }
   .audit-filters input, .audit-filters select, .audit-filters button { min-height: 44px; font-size: 16px; }
   .audit-filters { gap: 8px; }
   .tag-chip { min-height: 44px; padding: 6px 12px; font-size: 13px; display: inline-flex; align-items: center; }
@@ -504,4 +537,5 @@ button:disabled { opacity: 0.5; cursor: default; }
   :root { --jump-h: 57px; }
   /* min-height has no effect on an inline button. */
   .note-links button.ghost.linkish { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; }
+  .note-recalls button.ghost { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0 12px; }
 }

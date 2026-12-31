@@ -95,7 +95,10 @@ class WebViewerRulesTest {
         )) assertTrue(rules.contains(s), "the rules script must contain '$s'")
         val reveal = section(js, "function revealPane", "for (const [headingId, back]")
         assertTrue(reveal.contains("from.closest(\"#rulesList\") ? \"Back to rules\""), "a rule's note links back to the rules")
-        assertEquals(4, js.split("\".result.active, .rule-item.active\"").size - 1, "search, rules, linked notes and vault health clear each other's active row")
+        assertEquals(
+            5, js.split("\".result.active, .rule-item.active, .browse-file.active\"").size - 1,
+            "search, rules, linked notes, vault health and browse clear each other's active row",
+        )
     }
 
     @Test

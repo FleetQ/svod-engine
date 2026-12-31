@@ -230,6 +230,11 @@ enforced *before* the engine is touched.
   another subject, it returns them as `similarSubjects` with a `subjectHint`. The agent decides; nothing is merged.
 - **Close memories.** `GET /api/v1/memory/clusters` lists active memories of one type that say nearly the same thing,
   as a starting point for consolidating them by hand. It writes nothing and calls no model.
+- `"memory": { "recallTrail": false }` (default `true`) stops recording which notes each successful
+  `context_pack` call delivered to which agent. While on, the paths (never the query or note text) go to the
+  vault's agent audit log, which grows with each call; an engine admin reads them per note with
+  `GET /api/v1/audit/recalls?path=…` or the web viewer's "Who received this" button. `read`, `search`, `grep`
+  and MCP resources are not recorded.
 - `"memory": { "selfContainmentCheck": true }` (default `false`) stores a remembered memory that only makes
   sense inside its conversation (relative time, "as discussed above", a leading pronoun) with
   `needs-review: true` and returns `selfContainment` findings plus a `hint` to rewrite it.
@@ -261,7 +266,8 @@ enforced *before* the engine is touched.
   (`~/.claude/projects/<project>/<session>.jsonl`) as the `transcript` and keeps only the user's
   prompts and the assistant's text: tool calls, tool results, thinking, subagent (sidechain),
   `/compact` summary, local command output and summary lines are dropped. Svod reads no files itself and makes no network call; the results stay
-  provisional in the Memory review queue.
+  provisional in the Memory review queue. To send a finished Claude Code session automatically, add the
+  opt-in [Claude Code hooks](examples/claude-code-hooks/README.md).
 - `write` / `delete` / `move` take an optional `expectedRevision` for optimistic concurrency —
   a mismatch returns a structured `conflict` (with current content), not a protocol error.
 - `move` rewrites all backlinks atomically.
@@ -349,6 +355,10 @@ claude mcp add --transport http svod-memory http://127.0.0.1:7518/mcp --header "
 
 Or install the Claude Code plugin (`/plugin install svod@svod`, see [Find Svod in MCP directories](#find-svod-in-mcp-directories)),
 which reads the token from `SVOD_AGENT_TOKEN`.
+
+The plugin enables no hooks. The opt-in [Claude Code hooks](examples/claude-code-hooks/README.md) print the
+vault's active rules at session start and send the finished session to `extract_memories`, where every
+result waits for review.
 
 Codex CLI — add to `~/.codex/config.toml`:
 
@@ -452,7 +462,7 @@ For read-only, reviewed-write and multi-vault variants and where to put them (AG
 ## The UI interface — local App API
 
 Loopback HTTP/JSON, validated against [`contract/openapi.yaml`](contract/openapi.yaml) (the
-versioned single source of truth for every client — currently **0.48.0**):
+versioned single source of truth for every client — currently **0.49.0**):
 
 - **Health:** `/health` · `/ready`
 - **Content:** `/api/v1/` `tree` · `file` (GET/PUT/DELETE; DELETE under `.trash/` purges, admin only) ·
@@ -463,7 +473,8 @@ versioned single source of truth for every client — currently **0.48.0**):
 - **People & agents** ([ADR-0019](docs/adr/0019-app-api-principals.md),
   [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md)): `me` · `users` · `users/{id}` ·
   `users/{id}/key` · `agents` · `agents/{id}` · `stats` (engine admin only) ·
-  `audit` (agent audit trail, engine admin only) · `lint` (vault health report, engine admin only)
+  `audit` (agent audit trail, engine admin only) ·
+  `audit/recalls` (which agents `context_pack` delivered a note to, engine admin only) · `lint` (vault health report, engine admin only)
 - **Memory:** `memory/review` (GET queue / POST approve, decline, reopen, defer until a date) ·
   `memory/review/decided` (approved and declined memories) · `memory/rulebook` ·
   `memory/clusters` ·
@@ -1061,7 +1072,7 @@ person-authored commits) → trash listing/purge → SSRF
 guard for hosted engines (`denyPrivateRemotes`) → admin-only `GET /stats` counters.
 Full suite green;
 CI gates every change; packaged as self-contained app-images **and** GraalVM `native-image` single
-binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.48.0**
+binaries for macOS / Linux / Windows (see **Download & install**). App API **contract 0.49.0**
 (versioned independently of the engine). See [`docs/adr/`](docs/adr/) (ADR-0001 through 0022) for the decision record.
 
 Deferred (documented, not hidden): encryption built into the engine. Encryption at rest is handled by host volume encryption with a key the customer holds ([ADR-0021](docs/adr/0021-encryption-at-rest.md), [paths to put on the volume](docs/security-overview.md#encryption-at-rest)).

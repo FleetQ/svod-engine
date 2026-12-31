@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 /**
  * Keeps docs/compare-agentmemory.md honest: it is linked from README, the decision guide and llms.txt; every Svod
- * tool, extract format, MCP prompt and CLI subcommand it names exists; it never claims Svod has hooks; its tool
+ * tool, extract format, MCP prompt and CLI subcommand it names exists; it describes the hooks as opt-in; its tool
  * count matches tools/list; and every agentmemory fact is marked ⚠️ with a date.
  */
 class CompareAgentmemoryDocsConsistencyTest {
@@ -61,7 +61,7 @@ class CompareAgentmemoryDocsConsistencyTest {
             "What both share",
             "Where Svod differs",
             "Where agentmemory is ahead",
-            "What Svod offers instead of hooks",
+            "What Svod offers: opt-in Claude Code hooks",
             "Sources and date",
         )
 
@@ -138,15 +138,14 @@ class CompareAgentmemoryDocsConsistencyTest {
     }
 
     @Test
-    fun `the page never claims Svod has hooks`() {
-        assertTrue("Svod has no hooks" in page, "$PAGE must say plainly that Svod has no hooks")
-        val claims = Regex(
-            """Svod(?:'s)? (?:\w+ )?hooks?\b|svod-engine hooks?\b|hooks? (?:in|from|of) Svod""",
-            RegexOption.IGNORE_CASE,
-        )
-        // Denials such as "Svod has no hooks" or "What Svod offers instead of hooks" do not match these patterns.
-        val bad = claims.findAll(page).map { "line ${lineOf(page, it.range.first)}: '${it.value}'" }.toList()
-        assertTrue(bad.isEmpty(), "$PAGE must not claim Svod hooks exist: $bad")
+    fun `the page describes the hooks as opt-in with captured memories waiting for approval`() {
+        val hooks = section("What Svod offers: opt-in Claude Code hooks").replace(Regex("""\s+"""), " ")
+        listOf("`svod-engine hook session-start`", "`svod-engine hook session-end`", "opt-in", "wait for approval").forEach {
+            assertTrue(it in hooks, "$PAGE hooks section does not say '$it'")
+        }
+        listOf(page to PAGE, read("docs/choose-memory-tool.md") to "docs/choose-memory-tool.md").forEach { (text, name) ->
+            assertTrue("Svod has no hooks" !in text.replace(Regex("""\s+"""), " "), "$name still says Svod has no hooks")
+        }
         assertTrue("snapshot" !in page.lowercase(), "$PAGE must not mention snapshots: Svod has no snapshot feature")
     }
 

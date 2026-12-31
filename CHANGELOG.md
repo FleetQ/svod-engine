@@ -3,7 +3,7 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.48.0, additive)
+## Unreleased (App API contract 0.49.0, additive)
 
 ### Changed
 
@@ -20,9 +20,24 @@ independently of the engine; each entry notes the contract version it ships.
 
 - The web viewer can retire an active memory from its open note or its Rules row, with an optional reason (the
   existing decline action, so it can be reopened under Recently decided). The App API contract does not change.
+- Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
+  procedures (at most 6000 characters), and `svod-engine hook session-end` sends the newest part of the finished
+  session to `extract_memories`, so every result waits for review. A session with a possible secret is not sent.
+  Installing the plugin enables nothing; see `examples/claude-code-hooks`.
+- Recall trail, **on by default**: each successful `context_pack` call records the paths of the notes it delivered,
+  per agent, in the vault's hash-chained audit log (never the query or note text). The log grows with each
+  `context_pack` call. Set `"memory": { "recallTrail": false }` to turn it off. Engine admins read it per note with
+  `GET /api/v1/audit/recalls` or the web viewer's "Who received this" button; audit entries gain an optional `paths`.
+  `read`, `search`, `grep` and MCP resources are not recorded. An older engine's `audit-verify` and `audit-rotate`
+  report a log with these lines as broken: see the [upgrade guide](docs/upgrade.md#roll-back).
+
 - `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
   the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
   `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.
+- The web viewer has a read-only **Browse** pane: a folder tree of the chosen vault with note counts, a memory type
+  badge per note and a summary of types. A note opens on click; the pane follows the vault picker and commits.
+- `GET /api/v1/tree` file nodes carry an optional `memoryType`, the note's frontmatter `type` from the search index
+  (contract 0.49.0). Private notes have none.
 - `svod-engine evidence-pack` also writes `reviews.json`: every approve, decline and reopen decision found in the git
   history of the default vault's current, non-private memories, with path, decision, reviewer (commit author), dates,
   commit and proposing agent. It is listed in `manifest.json` and `SHA256SUMS`, honours `--since` and holds no note text
