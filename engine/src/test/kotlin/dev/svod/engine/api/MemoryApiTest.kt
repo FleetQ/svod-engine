@@ -235,6 +235,10 @@ class MemoryApiTest {
             assertEquals(422, res.statusCode(), res.body())
             assertTrue("blocked" in res.body() && "github-token" in res.body(), res.body())
             assertTrue(token !in res.body(), res.body())
+            // The note escapes the quotes of this one, so it is only recognised as received.
+            val assigned = captureRaw(fx, "sess-scan0005", "api_key = \"${token.replace('_', '-')}\"", "hello")
+            assertEquals(422, assigned.statusCode(), assigned.body())
+            assertTrue("private-key-assignment" in assigned.body(), assigned.body())
             assertEquals(0, arr(fx.get("/api/v1/memory/sessions").body()).size)
             assertEquals(head, fx.engine.head(), "no commit")
         }

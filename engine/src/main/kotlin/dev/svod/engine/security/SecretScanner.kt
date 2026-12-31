@@ -62,29 +62,40 @@ class SecretScanner(private val enabled: Boolean) {
     private fun keyEnd(s: String, from: Int): Int? {
         var pos = from
         var end = from
+        var headers = 0
         var chunks = 0
         var first = 0
         var total = 0
         var multiLine = false
-        var lastWhole = false
+        var wholeKey = false
         while (true) {
-            val gap = gap(s, pos)
+            // A gap without a newline is a key flattened to one line (`echo` of an unquoted variable).
+            val gap = lineGap(s, pos)
             pos = gap.end
             if (chunks == 0) multiLine = multiLine || gap.realNewline
             if (chunks > 0) {
-                val marker = PEM_END.matchAt(s, pos)
-                if (marker != null) return if (multiLine || total >= 16) marker.range.last + 1 else null
-                if (!gap.newline) break
+                val marker = endMarker(s, pos, anywhereInLine = gap.realNewline)
+                if (marker != null && (multiLine || total >= 16)) return marker
             } else if (gap.newline) {
-                val pemHeader = PEM_HEADER_NAME.matchAt(s, pos)
+                // As many as [isPrivateKey] skips: more `Name: text` lines are a conversation, not a key.
+                val pemHeader = if (headers < 3) PEM_HEADER_NAME.matchAt(s, pos) else null
                 if (pemHeader != null) {
-                    pos = lineEnd(s, pemHeader.range.last + 1)
+                    headers++
+                    val headerEnd = lineEnd(s, pemHeader.range.last + 1)
+                    // A quote closes the JSON string, and what follows is another field.
+                    if (!gap.realNewline && '"' in s.substring(pos, headerEnd)) break
+                    pos = headerEnd
                     continue
                 }
             }
             var length = 0
             while (pos < s.length) {
-                if (s[pos].isBase64()) pos++ else if (s.startsWith("\\/", pos)) pos += 2 else break
+                if (s[pos].isBase64()) {
+                    pos++
+                } else {
+                    if (s[pos] != '\\') break
+                    pos = (ESCAPED_BASE64.matchAt(s, pos) ?: break).range.last + 1
+                }
                 length++
             }
             if (length == 0) break
@@ -94,14 +105,32 @@ class SecretScanner(private val enabled: Boolean) {
             if (chunks == 0) first = length
             chunks++
             total += length
-            lastWhole = whole
+            if (whole && total >= 16) wholeKey = true
             end = pos
         }
-        val isKey = if (multiLine) chunks >= 2 && first >= 40 else first >= 40 || (total >= 16 && lastWhole)
+        val isKey = if (multiLine) chunks >= 2 && first >= 40 else first >= 40 || wholeKey
         return if (isKey) end else null
     }
 
+    /** Where the END marker at [from] stops; with [anywhereInLine], also one later on that line, as [isPrivateKey] accepts. */
+    private fun endMarker(s: String, from: Int, anywhereInLine: Boolean): Int? {
+        PEM_END.matchAt(s, from)?.let { return it.range.last + 1 }
+        if (!anywhereInLine) return null
+        return PEM_END.find(s.substring(from, lineEnd(s, from)))?.let { from + it.range.last + 1 }
+    }
+
     private data class Gap(val end: Int, val newline: Boolean, val realNewline: Boolean)
+
+    /** [gap], and after a line break also what a tool or a quote puts before each line ([LINE_PREFIX]). */
+    private fun lineGap(s: String, from: Int): Gap {
+        var found = gap(s, from)
+        while (found.newline) {
+            val prefix = LINE_PREFIX.matchAt(s, found.end) ?: break
+            val next = gap(s, prefix.range.last + 1)
+            found = Gap(next.end, true, found.realNewline || next.realNewline)
+        }
+        return found
+    }
 
     /** The run of whitespace and escaped whitespace (`\n`, `\\n`, ...) starting at [from]. */
     private fun gap(s: String, from: Int): Gap {
@@ -202,15 +231,22 @@ class SecretScanner(private val enabled: Boolean) {
         )
 
         private val PEM_HEADER_NAME = Regex("[A-Za-z][A-Za-z0-9-]*: ")
+        /** `/`, `+` and `=` as JSON encoders may write them, at any escaping depth. */
+        private val ESCAPED_BASE64 = Regex("""\\+(?:/|u00(?:2[bBfF]|3[dD]))""")
+        /** Before a key line in a transcript: a file listing's line number, a `>` quote or a diff's `-` (`+` is base64). */
+        private val LINE_PREFIX = Regex("""\d{1,6}(?:\u2192|\\+u2192|\t|\\+t)|>|-(?=-----END|[A-Za-z0-9+/])""")
         private val LEADING_BOUNDARY = Regex("""(^|\|)\\b""")
+        /** A word boundary, or the end of a `\n`-style or `\u001b`-style escape or of a terminal color code (`[32m`). */
+        private const val TOKEN_START =
+            """(?:\b|(?<=\\[nrtbf])|(?<=\\u[0-9a-fA-F]{4})|(?<=[mK])(?<=\[[0-9;]{0,16}[mK]))"""
 
         /**
-         * [RULES] widened for [redact]: a token may start right after a literal `\n`-style escape, and
-         * the quotes of an assignment may be backslash-escaped (only its value is grouped, so replaced).
+         * [RULES] widened for [redact]: a token may start at any [TOKEN_START], and the quotes of an
+         * assignment may be backslash-escaped (only its value is grouped, so replaced).
          */
         private val REDACTIONS = RULES.map { rule ->
             val source = rule.pattern.pattern
-                .replace(LEADING_BOUNDARY) { it.groupValues[1] + """(?:\b|(?<=\\[nrtbf]))""" }
+                .replace(LEADING_BOUNDARY) { it.groupValues[1] + TOKEN_START }
                 .replace("\"", """\\*"""")
                 .replace("""[A-Za-z0-9_\-]{24,}\\*"""", """([A-Za-z0-9_\-]{24,})\\*"""")
             Rule(rule.name, Regex(source))

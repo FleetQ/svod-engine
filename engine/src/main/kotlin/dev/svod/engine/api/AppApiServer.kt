@@ -1186,13 +1186,16 @@ class AppApiServer(
                 val path = listed?.path ?: SessionNotes.pathFor(req.endedAt, req.project, req.sessionId)
                 val startedAt = existing?.startedAt?.takeIf { it > 0 }?.let { minOf(it, req.startedAt) } ?: req.startedAt
                 // A rewrite carries `distilled: false` again on purpose: the new tail has not been distilled.
+                val project = req.project ?: existing?.project
                 val note = SessionNotes.buildNote(
-                    req.project ?: existing?.project, req.sessionId, startedAt, req.endedAt,
+                    project, req.sessionId, startedAt, req.endedAt,
                     vc.engine.redactSecrets(req.transcript), bytes = newBytes,
                 )
                 // With the scan on, recognised secrets in the transcript are redacted above. Anything the
-                // scanner still finds (also in `project` or `sessionId`) refuses the capture.
+                // scanner still finds refuses the capture. `project` and `sessionId` are also scanned as
+                // received: the YAML escaping of quotes in the note hides an assignment from the scanner.
                 val remaining = vc.engine.scanSecrets(note)
+                    .ifEmpty { listOfNotNull(project, req.sessionId).flatMap { vc.engine.scanSecrets(it) } }
                 if (remaining.isNotEmpty()) {
                     return@post call.respond(HttpStatusCode.UnprocessableEntity, ErrorDto("blocked", remaining.joinToString(", ")))
                 }

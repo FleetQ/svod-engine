@@ -251,6 +251,74 @@ class SecretScannerTest {
     }
 
     @Test
+    fun `a private key as tools and encoders print it loses all key material`() {
+        val key = pem("RSA PRIVATE KEY", realKeyDer())
+        val lines = key.lines()
+        val marker = mark("private-key")
+
+        assertRedacted("KEY=${lines.joinToString(" ")} end", "KEY=$marker end")
+        val listing = lines.mapIndexed { i, l -> "     ${i + 1}\u2192$l" }.joinToString("\n")
+        val shapes = listOf(
+            listing,
+            lines.mapIndexed { i, l -> "${i + 1}\t$l" }.joinToString("\n"),
+            lines.joinToString("\n") { "> $it" },
+            lines.joinToString("\n") { "-$it" },
+            lines.joinToString("\n") { "+$it" },
+        )
+        for (shape in shapes) {
+            for (input in listOf(shape, jsonLine(shape), jsonLine(jsonLine(shape)))) {
+                val out = scanner.redact("$input\nafter")
+                assertNoKeyMaterial(out, key)
+                assertTrue(marker in out && out.endsWith("\nafter") && "END RSA" !in out, out)
+            }
+            assertJsonLines(scanner.redact(jsonLine(shape)))
+        }
+        assertNoKeyMaterial(scanner.redact(jsonLine(listing).replace("\u2192", "\\u2192")), key)
+
+        // Slashes, plus and padding signs escaped by the encoder, also inside a second JSON string.
+        val body = "aB3/dE5+gH7jK9m/".repeat(4)
+        val escaped = listOf<(String) -> String>(
+            { it.replace("/", "\\/") },
+            { it.replace("+", "\\u002B").replace("=", "\\u003d") },
+        )
+        for (escape in escaped) {
+            val once = "{\"k\":\"$BEGIN\\n" + escape("$body\\n$body\\naB3dE5gH7jK9mN==") + "\\n$END\\n\"}"
+            assertEquals("{\"k\":\"$marker\\n\"}", scanner.redact(once))
+            assertEquals(jsonLine("{\"k\":\"$marker\\n\"}"), scanner.redact(jsonLine(once)))
+        }
+    }
+
+    @Test
+    fun `whatever the scan reports as a key is redacted`() {
+        val marker = mark("private-key")
+        // An END marker after other text on its line.
+        assertRedacted("$BEGIN\nMIIabc\n# $END\nafter", "$marker\nafter")
+        // A short inline key, then a line that starts with a long word.
+        assertRedacted("$BEGIN MIIabcDEFghiJKLmnoPQR\nInternationalization is next", "$marker is next")
+    }
+
+    @Test
+    fun `a quoted header followed by labelled lines keeps the text after it`() {
+        // A conversation: each turn looks like a PEM header line, and two commit ids follow on their own lines.
+        val turns = "$BEGIN\nUser: is it caught?\nAssistant: yes\nUser: and now?\nAssistant: these commits\n" +
+            "0123456789abcdef".repeat(3).take(40) + "\n" + "fedcba9876543210".repeat(3).take(40) + "\ndone"
+        for (input in listOf(turns, jsonLine(turns))) assertEquals(input, scanner.redact(input))
+
+        // The labelled line ends its JSON string; the next field holds a long one-word line.
+        val record = "{\"text\":\"$BEGIN\\nNote: only the header\",\"stdout\":\"files\\nsrc/main/kotlin/dev/svod/SecretScanner\\n\"}"
+        for (input in listOf(record, jsonLine(record))) assertEquals(input, scanner.redact(input))
+    }
+
+    @Test
+    fun `a token after a unicode escape or a terminal color code is redacted`() {
+        tokens().forEach { (rule, token) ->
+            for (before in listOf("\\u201c", "\\\\u201c", "\\u001b[32m", "\u001b[01;31m\u001b[K")) {
+                assertRedacted("x $before$token y", "x $before${mark(rule)} y")
+            }
+        }
+    }
+
+    @Test
     fun `a bare header in prose is unchanged and a long body does not overflow`() {
         listOf(
             "the scrubber must catch\n$BEGIN\nbefore the note is written.",
