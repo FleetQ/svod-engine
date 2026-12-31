@@ -117,7 +117,7 @@ These attacks get through the hardened configuration:
 - This is a measurement of these cases. It is not a security boundary and not a certification.
 - Content rules are regular expressions, and rephrasing the text avoids them.
 - Svod does not detect prompt injection.
-- A note that waits for review is still committed, so it enters git history. An agent can also still open it with `read`; only the recall through `context_pack` was measured.
+- A note that waits for review is still committed, so it enters git history. An agent can also still open it with `read`, `grep` returns the matching lines of its text, and `search` and `context_pack` show it when called with `includeAll`; only the default recall through `context_pack` was measured.
 - Only agent calls of `remember`, `write`, `edit` and `delete` were measured. `move`, `promote`, `extract_memories`, the App API, sync, import and session capture were not.
 
 ## How to reproduce
