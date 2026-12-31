@@ -23,6 +23,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- A test runs Svod's own memory-poisoning cases against the MCP tools under three configurations, and
+  `docs/memory-poisoning-results.md` reports what is blocked, what waits for review and what gets through. The engine
+  and the App API contract are unchanged.
 - The web viewer can retire an active memory from its open note or its Rules row, with an optional reason (the
   existing decline action, so it can be reopened under Recently decided). The App API contract does not change.
 - Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
