@@ -88,9 +88,7 @@ class GitRepo private constructor(
      * via `.gitignore`, so they are never staged.
      */
     fun commitAll(message: String, author: Author): String? {
-        git.add().addFilepattern(".").call()                 // new + modified
-        git.add().setUpdate(true).addFilepattern(".").call() // deletions of tracked paths
-
+        stageAll()
         val status = status()
         val nothingStaged = status.added.isEmpty() && status.changed.isEmpty() && status.removed.isEmpty()
         if (nothingStaged) return headId()
@@ -102,6 +100,20 @@ class GitRepo private constructor(
             .setSign(false)
             .call()
         return commit.name
+    }
+
+    /**
+     * Stages the whole working tree. jgit reads every file through its filter, changed or not, and reports a refused
+     * one only as "Exception caught during execution of add command", so the reason is put in front.
+     */
+    private fun stageAll() {
+        try {
+            git.add().addFilepattern(".").call()                 // new + modified
+            git.add().setUpdate(true).addFilepattern(".").call() // deletions of tracked paths
+        } catch (e: Exception) {
+            val refused = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is RefusedFilterException } ?: throw e
+            throw IllegalStateException(refused.message, e)
+        }
     }
 
     /** The subset of [paths] that is untracked (no index entry), a regular file, and ignored by git's rules. */
@@ -229,7 +241,7 @@ class GitRepo private constructor(
     fun fastForwardTo(commit: String, expectedOld: String?): Boolean {
         // Checked before the ref moves: a reset that failed afterwards would leave the old files to be committed
         // over the new ones on the next open.
-        repoFilterSetting(repo.directory)?.let { throw IOException(refusedFilter(it)) }
+        repoFilterSetting(repo.directory)?.let { throw RefusedFilterException(it) }
         val ru = repo.updateRef(Constants.HEAD)
         ru.setNewObjectId(ObjectId.fromString(commit))
         expectedOld?.let { ru.setExpectedOldObjectId(ObjectId.fromString(it)) }
@@ -248,8 +260,7 @@ class GitRepo private constructor(
      * by compare-and-swap against [expectedHead] (current HEAD when null); null when it moved.
      */
     fun commitMerge(message: String, author: Author, theirs: String, expectedHead: String?): String? {
-        git.add().addFilepattern(".").call()
-        git.add().setUpdate(true).addFilepattern(".").call()
+        stageAll()
         val ours = ObjectId.fromString(expectedHead ?: headId() ?: return null)
         val commitId = repo.newObjectInserter().use { inserter ->
             val cb = CommitBuilder().apply {

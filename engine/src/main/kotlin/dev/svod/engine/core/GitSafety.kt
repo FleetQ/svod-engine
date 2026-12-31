@@ -56,12 +56,14 @@ private fun requireTrusted(gitDir: File, args: Array<String>) {
     } catch (e: Exception) {
         throw IOException("cannot read the git config in $gitDir, so no program is run", e)
     }
-    if (setting != null) throw IOException(refusedFilter(setting))
+    if (setting != null) throw RefusedFilterException(setting)
 }
 
-internal fun refusedFilter(setting: String): String =
+/** The repository's own config defines the filter program [setting], and it was needed. */
+internal class RefusedFilterException(setting: String) : IOException(
     "the vault's own git config sets $setting; Svod does not run programs named in a vault's own config. " +
-        "If you trust this filter, move it to your user git config."
+        "If you trust this filter, move it to your user git config.",
+)
 
 /** The file system jgit uses for the repository in [gitDir]: no hooks, and no program named by the repository. */
 internal fun safeFs(gitDir: File): FS = if (FS.DETECTED is FS_Win32) SafeWin32Fs(gitDir) else SafePosixFs(gitDir)

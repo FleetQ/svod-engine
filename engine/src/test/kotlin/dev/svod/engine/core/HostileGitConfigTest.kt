@@ -254,6 +254,26 @@ class HostileGitConfigTest {
         assertNothingRan()
     }
 
+    /** docs/security-overview.md says so: jgit reads unchanged files through the filter too. */
+    @Test
+    fun `a clean vault that needs a repo-local filter does not open and says why`() {
+        VaultFixture.create().use { fx ->
+            val engine = fx.open()
+            Files.writeString(fx.root.resolve(".gitattributes"), "*.md filter=x\n")
+            runBlocking {
+                engine.ingestExternalChanges(listOf(".gitattributes"))
+                engine.write("note.md", "x\n", null, author)
+            }
+            fx.simulateCrash()
+            assertTrue(GitCli.isWorkingTreeClean(fx.root))
+            git(fx.root, "config", "filter.x.clean", filterScript().toString())
+
+            val error = assertFails { fx.open() }
+            assertTrue("filter.x.clean" in error.message.orEmpty(), "unhelpful error: ${error.message}")
+            assertNothingRan()
+        }
+    }
+
     @Test
     fun `an unused repo-local filter does not stop the vault`() {
         VaultFixture.create().use { fx ->
