@@ -255,6 +255,30 @@ class SecretScannerTest {
         assertEquals(jsonLine("first\ncurl -u admin:$marker\r\nend"), out)
     }
 
+    @Test
+    fun `scan finds nothing in a redacted curl transcript`() {
+        val marker = mark("curl-user-password")
+        // The text after an escaped newline is not part of the password.
+        val placeholder = jsonLine("curl https://x.example -u elastic:changeme\npython3 a.py")
+        assertEquals(emptyList(), scanner.scan(placeholder))
+        assertRedacted(placeholder, placeholder)
+
+        listOf<(String) -> String>(
+            { "curl https://x.example -u admin:$it\npython3 a.py" },
+            { "curl -u \"admin:$it\" https://x.example/v1" },
+            { "curl -u 'admin:$it'\npython3 a.py" },
+            { "curl -u CORP\\admin:$it https://x.example/v1" },
+            { "curl -u a:$it https://x.example --next -u b:$it https://y.example" },
+            { "curl -u a:$it x\ncurl -u b:$it y\npython3 a.py" },
+        ).forEach { command ->
+            val dirty = command(password)
+            val clean = command(marker)
+            assertRedacted(dirty, clean)
+            assertRedacted(jsonLine(dirty), jsonLine(clean))
+            assertRedacted(jsonLine(jsonLine(dirty)), jsonLine(jsonLine(clean)))
+        }
+    }
+
     // ---- redact: used for captured session transcripts ----
 
     private fun mark(rule: String) = "[redacted:$rule]"

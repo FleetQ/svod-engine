@@ -32,14 +32,23 @@ class SecretScanner(private val enabled: Boolean) {
         if (!enabled) return content
         // Keys first: a token rule must not cut a key body into pieces.
         return REDACTIONS.fold(redactPrivateKeys(content)) { text, rule ->
-            rule.pattern.replace(text) { m ->
-                val marker = "[redacted:${rule.name}]"
-                // A rule with a group replaces only that group (the value of an assignment).
-                val value = if (m.groups.size > 1) m.groups[1] else null
-                if (value == null) marker
-                else m.value.replaceRange(value.range.first - m.range.first, value.range.last - m.range.first + 1, marker)
+            var before = text
+            var after = redactRule(before, rule)
+            // Again until nothing matches: one `curl` can be followed by several passwords, and a pass takes only the first.
+            while (after != before) {
+                before = after
+                after = redactRule(before, rule)
             }
+            after
         }
+    }
+
+    private fun redactRule(text: String, rule: Rule): String = rule.pattern.replace(text) { m ->
+        val marker = "[redacted:${rule.name}]"
+        // A rule with a group replaces only that group (the value of an assignment).
+        val value = if (m.groups.size > 1) m.groups[1] else null
+        if (value == null) marker
+        else m.value.replaceRange(value.range.first - m.range.first, value.range.last - m.range.first + 1, marker)
     }
 
     private fun redactPrivateKeys(content: String): String {
@@ -234,8 +243,10 @@ class SecretScanner(private val enabled: Boolean) {
             Rule("discord-webhook", Regex("https://(?:canary\\.|ptb\\.)?discord(?:app)?\\.com/api/(?:v\\d+/)?webhooks/\\d{17,20}/[A-Za-z0-9_\\-]{60,}")),
             // Only a literal password of 8+ characters with a letter and a digit counts, so variables, placeholders
             // and words such as `password` do not block a note. The group makes redact replace the password alone.
-            // The 500 bound keeps long lines cheap to scan.
-            Rule("curl-user-password", Regex("\\bcurl\\s[^|]{0,500}?(?<=\\s)(?:-[A-Za-z]{0,8}u\\s+|-u|--user(?:=|\\s+))[\"']?[^\\s:\"'`\\x24<>{}]+:(?!//)(?=[^\\s\"'`]*[0-9])(?=[^\\s\"'`]*[A-Za-z])([^\\s\"'`\\x24<>{}*%]{8,})(?=[\"'`\\s]|\\z)")),
+            // The 500 bound keeps long lines cheap to scan. A backslash ends the password: in JSONL it starts `\n` or
+            // `\"`. The double quote is written \x22 so that REDACTIONS does not rewrite the character classes: scan
+            // and redact must agree here, or a redacted transcript is still refused.
+            Rule("curl-user-password", Regex("\\bcurl\\s[^|]{0,500}?(?<=\\s)(?:-[A-Za-z]{0,8}u\\s+|-u|--user(?:=|\\s+))(?:\\\\*[\\x22'])?[^\\s:\\x22'`\\x24<>{}]+:(?!//)(?=[^\\s\\x22'`\\\\]*[0-9])(?=[^\\s\\x22'`\\\\]*[A-Za-z])([^\\s\\x22'`\\\\\\x24<>{}*%]{8,})(?=[\\x22'`\\\\\\s]|\\z)")),
         )
 
         private val PEM_HEADER_NAME = Regex("[A-Za-z][A-Za-z0-9-]*: ")
