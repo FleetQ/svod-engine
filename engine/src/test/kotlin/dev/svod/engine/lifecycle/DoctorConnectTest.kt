@@ -132,6 +132,22 @@ class DoctorConnectTest {
     }
 
     @Test
+    fun `a role edited since the engine started warns and is not reported as in force`() {
+        val (_, writer) = start(config())
+        val demoted = connect(writer.copy(agents = listOf(agent(role = "READ_ONLY"))))
+        assertNoFail(demoted)
+        assertTrue("offers writer tools" in demoted.single { it.status == Status.WARN }.message, demoted.text())
+        assertTrue("vault 'main': reached, write access unknown" in demoted.text(), demoted.text())
+        assertFalse("it is read-only" in demoted.text(), demoted.text())
+
+        val (_, reader) = start(config(listOf(agent(role = "READ_ONLY")), listOf(vault("second"))))
+        val promoted = connect(reader.copy(agents = listOf(agent())))
+        assertNoFail(promoted)
+        assertTrue("offers none" in promoted.single { it.status == Status.WARN }.message, promoted.text())
+        assertTrue("vault 'second': reached, read-only" in promoted.text(), promoted.text())
+    }
+
+    @Test
     fun `review state comes from the running engine`() {
         val (_, cfg) = start(config(listOf(agent().copy(requireReview = true))))
         val waiting = "remembered facts, policies and procedures wait for a person; direct `write` and `edit` do not"

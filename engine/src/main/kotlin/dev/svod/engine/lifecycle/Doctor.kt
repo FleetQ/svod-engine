@@ -189,20 +189,29 @@ object Doctor {
         return a.vaults.ifEmpty { listOf(config.defaultVaultId()) }.filter { it in ids }
     }
 
+    private val writerTools = GrantResolver.REQUIRED.filterValues { it.covers(GrantRole.WRITER) }.keys
+
+    /** [a] as [GrantResolver] (the same rules the MCP server enforces) sees it, by the config. */
+    private fun identity(config: SvodConfig, a: SvodConfig.AgentSettings) = AgentIdentity(
+        a.agentId,
+        if (a.role.equals("WRITE", ignoreCase = true)) AgentRole.WRITE else AgentRole.READ_ONLY,
+        Author.SYSTEM,
+        userId = a.user?.takeIf { uid -> config.users.any { it.userId == uid } },
+        grantRoles = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap(),
+        tools = a.tools?.toSet(),
+    )
+
+    /** Whether tools/list offers [a] any writing tool, by the config. */
+    internal fun offersWriterTools(config: SvodConfig, a: SvodConfig.AgentSettings): Boolean {
+        val id = identity(config, a)
+        return writerTools.any { GrantResolver.advertised(id, it) }
+    }
+
     /** Whether [a] may call any writing tool on vault [v], by the config. */
     internal fun canWrite(config: SvodConfig, a: SvodConfig.AgentSettings, v: String): Boolean {
         if (v !in reach(config, a)) return false
         val readOnly = config.resolvedVaults().filter { it.readOnly }.map { it.id }.toSet()
-        // Ask GrantResolver (the same rules the MCP server enforces) instead of re-deriving them here.
-        val id = AgentIdentity(
-            a.agentId,
-            if (a.role.equals("WRITE", ignoreCase = true)) AgentRole.WRITE else AgentRole.READ_ONLY,
-            Author.SYSTEM,
-            userId = a.user?.takeIf { uid -> config.users.any { it.userId == uid } },
-            grantRoles = a.vaultRoles.mapNotNull { (v, r) -> GrantRole.parse(r)?.let { v to it } }.toMap(),
-            tools = a.tools?.toSet(),
-        )
-        val writerTools = GrantResolver.REQUIRED.filterValues { it.covers(GrantRole.WRITER) }.keys
+        val id = identity(config, a)
         return writerTools.any { t ->
             GrantResolver.advertised(id, t) && GrantResolver.deny(id, v, t) == null && GrantResolver.denyReadOnly(v, t, readOnly) == null
         }

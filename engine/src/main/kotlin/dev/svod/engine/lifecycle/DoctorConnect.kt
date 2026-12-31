@@ -144,13 +144,31 @@ object DoctorConnect {
 
         val configured = config.resolvedVaults().map { it.id }.toSet()
         val vaults = agent.vaults.ifEmpty { listOf(config.defaultVaultId()) }.filter { it in configured }
+        val writerOffered = tools.any { it in WRITER_TOOLS }
+        // The engine reads the config at start, so an edited role or tools list is not in force until a restart.
+        val stale = writerOffered != Doctor.offersWriterTools(config, agent)
         for (vault in vaults) {
-            checks += vault(config, agent, vault, "graph_status" in tools, session)
+            val access = when {
+                !writerOffered -> "read-only"
+                stale -> "write access unknown"
+                Doctor.canWrite(config, agent, vault) ->
+                    "read and write" + (agent.writePaths?.let { " (writes limited to ${it.joinToString()})" } ?: "")
+                else -> "read-only"
+            }
+            checks += vault(agent, vault, access, "graph_status" in tools, session)
         }
 
-        if (tools.none { it in WRITER_TOOLS }) {
+        if (stale) {
+            checks += Check(
+                Status.WARN, NAME,
+                if (writerOffered) "the running engine offers writer tools, but the config makes this agent read-only"
+                else "the config gives this agent writer tools, but the running engine offers none",
+                "restart the engine so that it uses this config, or check that this is the config it was started with",
+            )
+        }
+        if (!writerOffered) {
             checks += ok("no writer tools are offered: this agent is read-only")
-        } else if (vaults.none { Doctor.canWrite(config, agent, it) }) {
+        } else if (!stale && vaults.none { Doctor.canWrite(config, agent, it) }) {
             // Vault grants never hide a tool, so `remember` may be offered and still be denied everywhere.
             checks += ok("writer tools are offered, but the config lets this agent write no vault: it is read-only")
         } else if ("remember" in tools) {
@@ -159,9 +177,9 @@ object DoctorConnect {
     }
 
     private fun vault(
-        config: SvodConfig,
         agent: SvodConfig.AgentSettings,
         vault: String,
+        access: String,
         canCheck: Boolean,
         session: Session,
     ): Check {
@@ -176,12 +194,7 @@ object DoctorConnect {
         val text = (((result["content"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull
         val body = text?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
         return when (val status = (body?.get("status") as? JsonPrimitive)?.contentOrNull) {
-            "ok" -> {
-                val access = if (Doctor.canWrite(config, agent, vault)) {
-                    "read and write" + (agent.writePaths?.let { " (writes limited to ${it.joinToString()})" } ?: "")
-                } else "read-only"
-                ok("vault '$vault': reached, $access")
-            }
+            "ok" -> ok("vault '$vault': reached, $access")
             "rate_limited" -> Check(Status.WARN, NAME, "vault '$vault': not checked, the agent is rate limited", "run it again in a moment")
             else -> fail(
                 "vault '$vault': the engine answered ${clean(status ?: "with an error")}",

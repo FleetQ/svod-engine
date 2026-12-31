@@ -25,7 +25,8 @@ config file.
 
 - `logged in`, the tools offered, then one line per vault (`read and write`, `read-only`, or granted but not checked
   when the agent has no `graph_status` tool) and whether remembered memories wait for review. Write access and
-  `writePaths` are read from the config file.
+  `writePaths` are read from the config file. A warning says when the running engine's tools do not match the agent's
+  role or `tools` in that file: restart the engine.
 - `cannot connect`: no engine answers at that address. Start it. When the line says the host does not resolve, fix
   `publicMcpUrl` or `host` instead.
 - `TLS failure`: Java does not trust the certificate, or it is for another name.
