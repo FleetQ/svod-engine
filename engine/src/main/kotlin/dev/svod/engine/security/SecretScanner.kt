@@ -225,8 +225,8 @@ class SecretScanner(private val enabled: Boolean) {
             Rule("aws-access-key-id", Regex("\\bAKIA[0-9A-Z]{16}\\b")),
             Rule("github-token", Regex("\\bgh[pousr]_[A-Za-z0-9]{36,}\\b")),
             Rule("slack-token", Regex("\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b")),
-            // The lookahead skips the all-X placeholder of Slack's documentation.
-            Rule("slack-webhook", Regex("https://hooks\\.slack\\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/(?!X+\\b)[A-Za-z0-9]{20,}")),
+            // The lookahead skips the all-X placeholder of Slack's documentation, also in lower case.
+            Rule("slack-webhook", Regex("https://hooks\\.slack\\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/(?![Xx]+\\b)[A-Za-z0-9]{20,}")),
             Rule("google-api-key", Regex("\\bAIza[0-9A-Za-z_\\-]{35}\\b")),
             Rule("jwt", Regex("\\beyJ[A-Za-z0-9_\\-]{8,}\\.eyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}\\b")),
             Rule("private-key-assignment", Regex("(?i)(?:api[_-]?key|secret[_-]?key|access[_-]?token)\"?\\s*[:=]\\s*\"[A-Za-z0-9_\\-]{24,}\"")),
@@ -245,8 +245,9 @@ class SecretScanner(private val enabled: Boolean) {
             // and words such as `password` do not block a note. The group makes redact replace the password alone.
             // The 500 bound keeps long lines cheap to scan. A backslash ends the password: in JSONL it starts `\n` or
             // `\"`. The double quote is written \x22 so that REDACTIONS does not rewrite the character classes: scan
-            // and redact must agree here, or a redacted transcript is still refused.
-            Rule("curl-user-password", Regex("\\bcurl\\s[^|]{0,500}?(?<=\\s)(?:-[A-Za-z]{0,8}u\\s+|-u|--user(?:=|\\s+))(?:\\\\*[\\x22'])?[^\\s:\\x22'`\\x24<>{}]+:(?!//)(?=[^\\s\\x22'`\\\\]*[0-9])(?=[^\\s\\x22'`\\\\]*[A-Za-z])([^\\s\\x22'`\\\\\\x24<>{}*%]{8,})(?=[\\x22'`\\\\\\s]|\\z)")),
+            // and redact must agree here, or a redacted transcript is still refused. The user name may be a variable.
+            // `***` in the password means it is masked, and `%NAME%` is a Windows variable.
+            Rule("curl-user-password", Regex("\\bcurl(?:\\.exe)?\\s[^|]{0,500}?(?<=\\s)(?:-[A-Za-z]{0,8}u(?:\\s+|(?=\\\\*[\\x22']))|-u|--user(?:=|\\s+))(?:\\\\*[\\x22'])?[^\\s:\\x22'`<>]+:(?!//)(?!%\\w+%)(?![^\\s\\x22'`\\\\]*\\*{3})(?=[^\\s\\x22'`\\\\]*[0-9])(?=[^\\s\\x22'`\\\\]*[A-Za-z])([^\\s\\x22'`\\\\\\x24<>{}]{8,})(?=[\\x22'`\\\\\\s]|\\z)")),
         )
 
         private val PEM_HEADER_NAME = Regex("[A-Za-z][A-Za-z0-9-]*: ")
@@ -261,13 +262,17 @@ class SecretScanner(private val enabled: Boolean) {
 
         /**
          * [RULES] widened for [redact]: a token may start at any [TOKEN_START], and the quotes of an
-         * assignment may be backslash-escaped (only its value is grouped, so replaced).
+         * assignment may be backslash-escaped (only its value is grouped, so replaced). So may the
+         * slashes of a URL. The reach of a `curl` is longer than in [RULES]: a marker can be longer than
+         * the secret it replaces, and must not push a later password of the same command out of reach.
          */
         private val REDACTIONS = RULES.map { rule ->
             val source = rule.pattern.pattern
                 .replace(LEADING_BOUNDARY) { it.groupValues[1] + TOKEN_START }
                 .replace("\"", """\\*"""")
                 .replace("""[A-Za-z0-9_\-]{24,}\\*"""", """([A-Za-z0-9_\-]{24,})\\*"""")
+                .replace("/", """\\*/""")
+                .replace("{0,500}", "{0,2000}")
             Rule(rule.name, Regex(source))
         }
 
