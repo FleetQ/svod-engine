@@ -115,6 +115,11 @@ and proof point, **not** an embedded client. The engine itself stays FleetQ-agno
 [ADR-0002](../docs/adr/0002-repo-split-and-license.md)). The FleetQ example will live here
 once the MCP server (Step 3) is in place.
 
+## Claude Code hooks — `claude-code-hooks/`
+
+Opt-in session-start and session-end hooks for Claude Code: load the vault's active rules, and send the
+finished session for review; see [claude-code-hooks/README.md](claude-code-hooks/README.md).
+
 ## Vault CI — `vault-ci/`
 
 A GitHub Actions workflow and a git pre-push hook that run `svod-engine lint --json` on a vault repository; see [vault-ci/README.md](vault-ci/README.md) and [docs/vault-ci.md](../docs/vault-ci.md).

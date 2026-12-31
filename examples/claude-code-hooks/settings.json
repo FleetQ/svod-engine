@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          { "type": "command", "command": "svod-engine hook session-start", "timeout": 30 }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh /ABSOLUTE/PATH/TO/session-end.sh", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

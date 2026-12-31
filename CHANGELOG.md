@@ -18,6 +18,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
+  procedures (at most 6000 characters), and `svod-engine hook session-end` sends the newest part of the finished
+  session to `extract_memories`, so every result waits for review. A session with a possible secret is not sent.
+  Installing the plugin enables nothing; see `examples/claude-code-hooks`.
 - Recall trail, **on by default**: each successful `context_pack` call records the paths of the notes it delivered,
   per agent, in the vault's hash-chained audit log (never the query or note text). The log grows with each
   `context_pack` call. Set `"memory": { "recallTrail": false }` to turn it off. Engine admins read it per note with

@@ -40,15 +40,19 @@ that locally with no extra service.
 ## Where agentmemory is ahead
 
 - ⚠️ **Automatic capture.** agentmemory is reported to record memory through agent hooks, with no
-  explicit write call from the agent (as of 2026-12-04). Svod has no hooks: agents write through
-  MCP tools, so an agent (or a person) has to decide to save something.
+  explicit write call from the agent (as of 2026-12-04). In Svod, capture is opt-in: you add the Claude
+  Code hooks yourself, they need a configured local model, and what they capture waits for approval.
 - ⚠️ **More install channels.** agentmemory is reported to ship plugins for Claude Code, Codex,
   Cursor and Copilot CLI (as of 2026-12-04). Svod connects through each agent's own MCP configuration.
 - ⚠️ **A larger community.** The agentmemory repository was reported at about 30.8k GitHub stars
   (as of 2026-12-04, not confirmed).
 
-## What Svod offers instead of hooks
+## What Svod offers: opt-in Claude Code hooks
 
+- **Two hooks you add yourself.** `svod-engine hook session-start` prints the vault's active policies,
+  preferences and procedures into a new session. `svod-engine hook session-end` sends the newest part of the
+  finished session to `extract_memories`, so what it captures is stored provisional and will wait for
+  approval. Both are opt-in; see the [setup example](../examples/claude-code-hooks/README.md).
 - **Extract memories from a Claude Code session.** `extract_memories` with `format: "claude-code"`
   takes the contents of a Claude Code session JSONL file and keeps only the user prompts and the
   assistant text; tool calls, tool results and thinking are dropped. It needs a configured local
