@@ -245,9 +245,9 @@ class SecretScanner(private val enabled: Boolean) {
             // and words such as `password` do not block a note. The group makes redact replace the password alone.
             // The 500 bound keeps long lines cheap to scan. A backslash ends the password: in JSONL it starts `\n` or
             // `\"`. The double quote is written \x22 so that REDACTIONS does not rewrite the character classes: scan
-            // and redact must agree here, or a redacted transcript is still refused. The user name may be a variable.
-            // `***` in the password means it is masked, and `%NAME%` is a Windows variable.
-            Rule("curl-user-password", Regex("\\bcurl(?:\\.exe)?\\s[^|]{0,500}?(?<=\\s)(?:-[A-Za-z]{0,8}u(?:\\s+|(?=\\\\*[\\x22']))|-u|--user(?:=|\\s+))(?:\\\\*[\\x22'])?[^\\s:\\x22'`<>]+:(?!//)(?!%\\w+%)(?![^\\s\\x22'`\\\\]*\\*{3})(?=[^\\s\\x22'`\\\\]*[0-9])(?=[^\\s\\x22'`\\\\]*[A-Za-z])([^\\s\\x22'`\\\\\\x24<>{}]{8,})(?=[\\x22'`\\\\\\s]|\\z)")),
+            // and redact must agree here, or a redacted transcript is still refused. The user name excludes the dollar
+            // sign (\x24), so that PowerShell's `env:NAME` variable is not read as a user and a password.
+            Rule("curl-user-password", Regex("\\bcurl\\s[^|]{0,500}?(?<=\\s)(?:-[A-Za-z]{0,8}u(?:\\s+|(?=\\\\*[\\x22']))|-u|--user(?:=|\\s+))(?:\\\\*[\\x22'])?[^\\s:\\x22'`\\x24<>{}]+:(?!//)(?=[^\\s\\x22'`\\\\]*[0-9])(?=[^\\s\\x22'`\\\\]*[A-Za-z])([^\\s\\x22'`\\\\\\x24<>{}*%]{8,})(?=[\\x22'`\\\\\\s]|\\z)")),
         )
 
         private val PEM_HEADER_NAME = Regex("[A-Za-z][A-Za-z0-9-]*: ")

@@ -209,11 +209,11 @@ not a running, unlocked host.
   - `discord-webhook`: Discord webhook URLs, on `discord.com` and `discordapp.com`.
   - `curl-user-password`: a literal `user:password` given to `curl -u` or `--user`. Not matched:
     variables, placeholders, passwords shorter than 8 characters or without both a letter and a
-    digit, passwords with `$`, `<`, `>`, `{`, `}` or `***` in them, an option that comes after a `|`
-    or more than 500 characters after `curl`, and a command split over several lines with a
-    backslash. The user name may be a variable. A backslash, quote or backtick ends the password,
-    so only the part before it is checked. In a transcript, only that part is redacted and the
-    rest of the command is kept.
+    digit, passwords with `$`, `<`, `>`, `{`, `}`, `*` or `%` in them, user names with `$`, `<`, `>`,
+    `{` or `}` in them (so also a variable user name with a literal password), an option that comes
+    after a `|` or more than 500 characters after `curl`, and a command split over several lines
+    with a backslash. A backslash, quote or backtick ends the password, so only the part before it
+    is checked. In a transcript, only that part is redacted and the rest of the command is kept.
 - **Session transcripts are redacted, not blocked.** In a session transcript sent to
   `POST /api/v1/memory/capture`, every secret the rules above recognise, also in JSON-escaped form,
   is redacted to `[redacted:‹rule-id›]` before the commit when the scan is on. If the finished note

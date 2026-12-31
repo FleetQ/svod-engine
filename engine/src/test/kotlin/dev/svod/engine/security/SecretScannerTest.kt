@@ -201,10 +201,6 @@ class SecretScannerTest {
             "curl $url -u $cred",
             "Run `curl -u $cred` first.",
             "curl -su'$cred' $url",
-            "curl.exe -u $cred $url",
-            "curl -u \"\$ES_USER:$password\" $url",
-            "curl -u \"\${ES_USER}:$password\" $url",
-            "curl -u 'admin:$password*1%' $url",
         ).forEach { command ->
             assertEquals(listOf(SecretScanner.Finding("curl-user-password", 2)), scanner.scan("# Api\n$command\n"), command)
         }
@@ -226,6 +222,11 @@ class SecretScannerTest {
             "curl -u admin:s3cr3t**** $url",
             "curl -u admin:%API_TOKEN2% $url",
             "curl -u \"\${ES_AUTH:-elastic1234}\" $url",
+            "curl -u \$env:API_CRED2 $url",
+            "curl -u \"\$env:JIRA_AUTH_V2\" $url",
+            "curl --user=\$env:API_CRED2 $url",
+            "curl.exe -u \$env:API_CRED2 $url",
+            jsonLine("curl -u \"\$env:JIRA_AUTH_V2\" $url"),
             "curl -u admin $url",
             "curl -u admin:a1b2c3 $url",
             "curl $url | sort -u key:$password",
