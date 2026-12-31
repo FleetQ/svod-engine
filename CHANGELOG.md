@@ -23,6 +23,8 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Reference web viewer: a link ending in `#note=‹path›&vault=‹id›` opens that note in that vault and says when the
+  note or vault is not available. **Copy link** in the open note's header copies such a link; it holds no key or token.
 - Four new secret scan rules: `sendgrid-api-key`, `slack-webhook`, `discord-webhook` and `curl-user-password` (a literal
   password given to `curl -u` or `--user`). They apply to the write check, sync quarantine, import, session transcript
   redaction and `svod-engine lint`. Notes that already hold such a value now give a `secret` lint error and, with

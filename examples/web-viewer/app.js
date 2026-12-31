@@ -596,6 +596,9 @@
   let noteSeq = 0;
   async function openNote(path, from) {
     const seq = ++noteSeq;
+    noteTarget = null;
+    $("noteCopy").hidden = true;
+    $("noteCopyMsg").textContent = "";
     const p = encodeURIComponent(path);
     $("note").classList.remove("hidden");
     revealPane("noteHeading", from);
@@ -624,8 +627,11 @@
         const by = f.lastModifiedBy;
         if (by) $("noteMeta").textContent = "last modified by " + (by.agent ? `${by.agent} (${by.name})` : by.name);
         armRetire(path, f);
+        $("noteCopy").hidden = false;
       } else {
-        $("noteContent").textContent = "(note unavailable)";
+        $("noteContent").textContent = fr.status === 404
+          ? "This note is not in this vault. It may have been moved, renamed or deleted."
+          : "(note unavailable)";
       }
       for (const c of (h && h.commits) || []) {
         const li = document.createElement("li");
@@ -792,6 +798,88 @@
     openNote(path);
     $("noteHeading").focus({ preventScroll: true });
   }
+
+  // ── note links ────────────────────────────────────────────────────────
+  // A #note=<path>&vault=<id> link opens a note. It carries no key: the reader needs their own access.
+  let noteTarget = null; // { path, vault } from a link, not opened yet
+  let vaultSettled = false; // the engine accepted us and the vault is chosen
+
+  function readNoteLink() {
+    if (!location.hash.startsWith("#note=")) {
+      noteTarget = null;
+      return;
+    }
+    noteTarget = null;
+    const [rawPath, ...rest] = location.hash.slice("#note=".length).split("&");
+    const rawVault = rest.find((part) => part.startsWith("vault="));
+    try {
+      const path = decodeURIComponent(rawPath);
+      const vault = rawVault ? decodeURIComponent(rawVault.slice("vault=".length)) : "";
+      if (path) noteTarget = { path, vault };
+    } catch (_) {}
+  }
+  window.addEventListener("hashchange", () => { readNoteLink(); followNoteLink(); });
+  // As for a review link: a late connect must not take focus from someone typing.
+  document.addEventListener("input", (ev) => { if (!ev.target.closest(".bar")) noteTarget = null; });
+
+  // In place of a note that cannot be asked for.
+  function showNoteMessage(path, text) {
+    noteSeq++;
+    $("note").classList.remove("hidden");
+    revealPane("noteHeading");
+    $("notePath").textContent = path;
+    $("noteContent").setAttribute("aria-label", "Note " + path);
+    $("noteContent").textContent = text;
+    $("noteContent").removeAttribute("aria-busy");
+    $("noteMeta").textContent = "";
+    $("noteHistory").textContent = "";
+    $("noteLinks").textContent = "";
+    $("noteLinks").hidden = true;
+    $("noteCopy").hidden = true;
+    $("noteCopyMsg").textContent = "";
+    resetRetire();
+    resetRecalls();
+    $("recallLoad").disabled = true; // the next openNote enables it
+  }
+
+  function followNoteLink() {
+    if (!noteTarget || wasOnline !== true || !vaultSettled) return;
+    const { path, vault } = noteTarget;
+    if (vault && !vaults.some((v) => v.id === vault)) {
+      showNoteMessage(path, "The vault of this link is not available with this key or on this engine.");
+      return; // kept: another key may open it
+    }
+    if (vault && vault !== vaultId) {
+      // The picker's own handler asks about unsaved work, resets and reloads.
+      $("vaultPicker").value = vault;
+      $("vaultPicker").dispatchEvent(new Event("change"));
+      if (vaultId !== vault) {
+        noteTarget = null;
+        return;
+      }
+    }
+    noteTarget = null;
+    openLinkedNote(path);
+  }
+
+  // Origin and path of the engine that holds the note: no user info, query or old hash.
+  function noteLink(path) {
+    const url = new URL(base, location.href);
+    return url.origin + url.pathname.replace(/\/*$/, "/") +
+      "#note=" + encodeURIComponent(path).replace(/%2F/g, "/") +
+      (vaultId ? "&vault=" + encodeURIComponent(vaultId) : "");
+  }
+
+  $("noteCopy").addEventListener("click", async () => {
+    const link = noteLink($("notePath").textContent), seq = noteSeq;
+    try {
+      await navigator.clipboard.writeText(link);
+      if (seq === noteSeq) $("noteCopyMsg").textContent = "Link copied.";
+    } catch (_) {
+      // No clipboard over plain http on a LAN, or it refused.
+      window.prompt("Copy this link:", link);
+    }
+  });
 
   // ── retire ────────────────────────────────────────────────────────────
   // Retiring an active memory is the review decline action, sent with the revision on screen. It is
@@ -3190,7 +3278,7 @@
     const has = (id) => listed.some((v) => v.id === id);
     // While no vault is named, requests go to the default one: work typed there keeps us on it.
     const defaultId = listed.find((v) => v.default)?.id;
-    const current = vaultId || (hasUnsavedWork() ? defaultId : "");
+    const current = vaultId || (hasUnsavedWork() ? defaultId : "") || noteTarget?.vault;
     const next = [current, sessionStorage.getItem(vaultStoreKey()), defaultId]
       .find((id) => id && has(id)) || listed[0]?.id || "";
     const changed = next !== vaultId;
@@ -3311,6 +3399,8 @@
     $("noteHistory").innerHTML = "";
     $("noteLinks").textContent = "";
     $("noteLinks").hidden = true;
+    $("noteCopy").hidden = true;
+    $("noteCopyMsg").textContent = "";
     resetRecalls();
     $("diff").innerHTML = diffPlaceholder;
     $("diff").setAttribute("aria-label", "Diff");
@@ -3449,6 +3539,7 @@
   }
 
   function showLocked() {
+    vaultSettled = false;
     const text = apiKey
       ? "The API key was rejected. Enter another above to load this."
       : "API key needed. Enter an API key above to load this.";
@@ -3489,6 +3580,7 @@
   async function connect() {
     const seq = ++connectSeq;
     vaultSeq++; // a vault list still in flight is for the previous engine or key
+    vaultSettled = false;
     try {
       const r = await fetch(`${base}/ready`, { cache: "no-store" });
       if (seq !== connectSeq) return;
@@ -3506,6 +3598,7 @@
       if (feedEmpty && feedEmpty.isConnected) feedEmpty.textContent = feedWatching;
       const usable = await loadVaults();
       if (seq !== connectSeq || !usable) return;
+      vaultSettled = true;
       refreshIndexInfo();
       loadReview();
       loadConflicts();
@@ -3518,6 +3611,7 @@
       // An empty status means a vault or engine switch cleared the search and nothing has repeated it
       // yet: the switch was made offline, or this engine lists no vaults.
       if (currentSearch && !searchStatus.textContent) runSearch(null, true);
+      followNoteLink();
       connectWs();
     } catch (e) {
       if (seq !== connectSeq) return;
@@ -3569,6 +3663,7 @@
     if ($("searchQuery").value.trim()) runSearch();
   });
 
+  readNoteLink();
   readReviewLink();
   connect();
 })();
