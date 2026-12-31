@@ -25,6 +25,127 @@ class SecretScanner(private val enabled: Boolean) {
     }
 
     /**
+     * [content] with every recognised secret replaced by `[redacted:<rule-id>]`, also in JSON-escaped
+     * form (a transcript is usually JSONL). Unchanged when disabled or when nothing matches.
+     */
+    fun redact(content: String): String {
+        if (!enabled) return content
+        // Keys first: a token rule must not cut a key body into pieces.
+        return REDACTIONS.fold(redactPrivateKeys(content)) { text, rule ->
+            rule.pattern.replace(text) { m ->
+                val marker = "[redacted:${rule.name}]"
+                // A rule with a group replaces only that group (the value of an assignment).
+                val value = if (m.groups.size > 1) m.groups[1] else null
+                if (value == null) marker
+                else m.value.replaceRange(value.range.first - m.range.first, value.range.last - m.range.first + 1, marker)
+            }
+        }
+    }
+
+    private fun redactPrivateKeys(content: String): String {
+        val out = StringBuilder()
+        var copied = 0
+        for (header in PEM_BEGIN.findAll(content)) {
+            if (header.range.first < copied) continue
+            val end = keyEnd(content, header.range.last + 1) ?: continue
+            out.append(content, copied, header.range.first).append("[redacted:private-key]")
+            copied = end
+        }
+        return if (copied == 0) content else out.append(content, copied, content.length).toString()
+    }
+
+    /**
+     * Where the key whose BEGIN marker ends at [from] stops, or null when no key follows. Walks by
+     * hand (a repeated-group regex overflows the stack on a long body), with the thresholds of
+     * [isPrivateKey].
+     */
+    private fun keyEnd(s: String, from: Int): Int? {
+        var pos = from
+        var end = from
+        var chunks = 0
+        var first = 0
+        var total = 0
+        var multiLine = false
+        var lastWhole = false
+        while (true) {
+            val gap = gap(s, pos)
+            pos = gap.end
+            if (chunks == 0) multiLine = multiLine || gap.realNewline
+            if (chunks > 0) {
+                val marker = PEM_END.matchAt(s, pos)
+                if (marker != null) return if (multiLine || total >= 16) marker.range.last + 1 else null
+                if (!gap.newline) break
+            } else if (gap.newline) {
+                val pemHeader = PEM_HEADER_NAME.matchAt(s, pos)
+                if (pemHeader != null) {
+                    pos = lineEnd(s, pemHeader.range.last + 1)
+                    continue
+                }
+            }
+            var length = 0
+            while (pos < s.length) {
+                if (s[pos].isBase64()) pos++ else if (s.startsWith("\\/", pos)) pos += 2 else break
+                length++
+            }
+            if (length == 0) break
+            val whole = endsLine(s, pos)
+            // A short word followed by more text is prose, not the next line of a key.
+            if (!whole && length < 16) break
+            if (chunks == 0) first = length
+            chunks++
+            total += length
+            lastWhole = whole
+            end = pos
+        }
+        val isKey = if (multiLine) chunks >= 2 && first >= 40 else first >= 40 || (total >= 16 && lastWhole)
+        return if (isKey) end else null
+    }
+
+    private data class Gap(val end: Int, val newline: Boolean, val realNewline: Boolean)
+
+    /** The run of whitespace and escaped whitespace (`\n`, `\\n`, ...) starting at [from]. */
+    private fun gap(s: String, from: Int): Gap {
+        var pos = from
+        var newline = false
+        var real = false
+        while (pos < s.length) {
+            if (s[pos].isWhitespace()) {
+                if (s[pos] == '\n' || s[pos] == '\r') real = true
+                pos++
+                continue
+            }
+            var next = pos
+            while (next < s.length && s[next] == '\\') next++
+            if (next == pos || next == s.length || s[next] !in "nrt") break
+            if (s[next] != 't') newline = true
+            pos = next + 1
+        }
+        return Gap(pos, newline || real, real)
+    }
+
+    /** Whether nothing but a line break, the end of a string or the END marker follows [from]. */
+    private fun endsLine(s: String, from: Int): Boolean {
+        var pos = from
+        while (pos < s.length && (s[pos] == ' ' || s[pos] == '\t')) pos++
+        if (pos == s.length || s[pos] in "\r\n\"" || PEM_END.matchAt(s, pos) != null) return true
+        var next = pos
+        while (next < s.length && s[next] == '\\') next++
+        return next > pos && next < s.length && s[next] in "nr\""
+    }
+
+    /** Where the line holding [from] ends: at a real or an escaped line break. */
+    private fun lineEnd(s: String, from: Int): Int {
+        var pos = from
+        while (pos < s.length && s[pos] != '\n' && s[pos] != '\r') {
+            if (s[pos] == '\\' && pos + 1 < s.length && s[pos + 1] in "nr") break
+            pos++
+        }
+        return pos
+    }
+
+    private fun Char.isBase64(): Boolean = this in 'A'..'Z' || this in 'a'..'z' || this in '0'..'9' || this in "+/="
+
+    /**
      * A private key, not just its header: notes that discuss redaction quote the BEGIN line on its
      * own, and that alone must not block a write or quarantine a synced file. Counts as a key when
      * the BEGIN line at [i] is followed by key material — on the same line (inline PEM, or JSON with
@@ -79,6 +200,21 @@ class SecretScanner(private val enabled: Boolean) {
             Rule("npm-token", Regex("\\bnpm_[A-Za-z0-9]{36}\\b")),
             Rule("huggingface-token", Regex("\\bhf_[A-Za-z0-9]{34,}\\b")),
         )
+
+        private val PEM_HEADER_NAME = Regex("[A-Za-z][A-Za-z0-9-]*: ")
+        private val LEADING_BOUNDARY = Regex("""(^|\|)\\b""")
+
+        /**
+         * [RULES] widened for [redact]: a token may start right after a literal `\n`-style escape, and
+         * the quotes of an assignment may be backslash-escaped (only its value is grouped, so replaced).
+         */
+        private val REDACTIONS = RULES.map { rule ->
+            val source = rule.pattern.pattern
+                .replace(LEADING_BOUNDARY) { it.groupValues[1] + """(?:\b|(?<=\\[nrtbf]))""" }
+                .replace("\"", """\\*"""")
+                .replace("""[A-Za-z0-9_\-]{24,}\\*"""", """([A-Za-z0-9_\-]{24,})\\*"""")
+            Rule(rule.name, Regex(source))
+        }
 
         /** Every rule id [scan] can report, in the order it checks them (read by the docs test). */
         val RULE_NAMES: List<String> = listOf("private-key") + RULES.map { it.name }

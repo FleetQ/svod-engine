@@ -77,8 +77,10 @@ are owner-only (0600). See
 [Secrets](security-overview.md#secrets).
 
 **Q: Are credentials blocked from entering notes?**
-**A:** Optionally. The pre-commit scan (`secretScanning`) is opt-in and off by default. Session transcripts
-and binary files are not scanned. See
+**A:** Optionally. The pre-commit scan (`secretScanning`) is opt-in and off by default. When it is on,
+recognised secrets in captured session transcripts are redacted before the commit; only recognised patterns
+are covered. Binary files are not scanned, and transcripts captured earlier or with the scan off remain in
+git history, so rotate those credentials. See
 [Pre-commit secret scan](security-overview.md#pre-commit-secret-scan).
 
 ## Data location

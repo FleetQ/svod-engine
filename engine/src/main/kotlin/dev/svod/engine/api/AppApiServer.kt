@@ -1186,11 +1186,19 @@ class AppApiServer(
                 val path = listed?.path ?: SessionNotes.pathFor(req.endedAt, req.project, req.sessionId)
                 val startedAt = existing?.startedAt?.takeIf { it > 0 }?.let { minOf(it, req.startedAt) } ?: req.startedAt
                 // A rewrite carries `distilled: false` again on purpose: the new tail has not been distilled.
-                val note = SessionNotes.buildNote(req.project ?: existing?.project, req.sessionId, startedAt, req.endedAt, req.transcript)
+                val note = SessionNotes.buildNote(
+                    req.project ?: existing?.project, req.sessionId, startedAt, req.endedAt,
+                    vc.engine.redactSecrets(req.transcript), bytes = newBytes,
+                )
+                // With the scan on, recognised secrets in the transcript are redacted above. Anything the
+                // scanner still finds (also in `project` or `sessionId`) refuses the capture.
+                val remaining = vc.engine.scanSecrets(note)
+                if (remaining.isNotEmpty()) {
+                    return@post call.respond(HttpStatusCode.UnprocessableEntity, ErrorDto("blocked", remaining.joinToString(", ")))
+                }
                 val expectedRevision = current?.revision
-                // writeBytes (not write) — raw transcripts routinely contain secrets; the capture store
-                // keeps them verbatim and quarantines them from recall, so the write-path secret scanner
-                // is deliberately bypassed here (it would otherwise Block a transcript carrying a token).
+                // writeBytes (not write): the note was redacted and scanned above; with the scan off it is
+                // stored verbatim. Either way it is quarantined from recall.
                 when (val o = vc.engine.writeBytes(path, note.toByteArray(Charsets.UTF_8), expectedRevision, principal().author)) {
                     is WriteOutcome.Success -> {
                         publishCommit(vc, o, "memory.capture", principal().author)
