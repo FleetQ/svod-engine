@@ -88,10 +88,8 @@ class GitRepo private constructor(
      * via `.gitignore`, so they are never staged.
      */
     fun commitAll(message: String, author: Author): String? {
-        git.add().addFilepattern(".").call()                 // new + modified
-        git.add().setUpdate(true).addFilepattern(".").call() // deletions of tracked paths
-
-        val status = git.status().call()
+        stageAll()
+        val status = status()
         val nothingStaged = status.added.isEmpty() && status.changed.isEmpty() && status.removed.isEmpty()
         if (nothingStaged) return headId()
 
@@ -102,6 +100,20 @@ class GitRepo private constructor(
             .setSign(false)
             .call()
         return commit.name
+    }
+
+    /**
+     * Stages the whole working tree. jgit reads every file through its filter, changed or not, and reports a refused
+     * one only as "Exception caught during execution of add command", so the reason is put in front.
+     */
+    private fun stageAll() {
+        try {
+            git.add().addFilepattern(".").call()                 // new + modified
+            git.add().setUpdate(true).addFilepattern(".").call() // deletions of tracked paths
+        } catch (e: Exception) {
+            val refused = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is RefusedFilterException } ?: throw e
+            throw IllegalStateException(refused.message, e)
+        }
     }
 
     /** The subset of [paths] that is untracked (no index entry), a regular file, and ignored by git's rules. */
@@ -202,8 +214,18 @@ class GitRepo private constructor(
         }
     }
 
-    /** True if the working tree differs from the index/HEAD in any tracked way. */
-    fun isClean(): Boolean = git.status().call().isClean
+    /**
+     * True when the working tree matches the index and HEAD. Uncommitted edits inside a submodule do not count,
+     * a submodule at another commit does.
+     */
+    fun isClean(): Boolean = status().isClean
+
+    /**
+     * jgit's status without looking into submodule working trees: there it would run the filters named in the
+     * submodule's own config, which the vault's [safeFs] does not check.
+     */
+    private fun status(): org.eclipse.jgit.api.Status =
+        git.status().setIgnoreSubmodules(org.eclipse.jgit.submodule.SubmoduleWalk.IgnoreSubmoduleMode.DIRTY).call()
 
     /** Current branch name (e.g. "master"). */
     fun branch(): String = repo.branch
@@ -217,6 +239,9 @@ class GitRepo private constructor(
      * run by hand in the vault; engine writes are already excluded by the write-actor).
      */
     fun fastForwardTo(commit: String, expectedOld: String?): Boolean {
+        // Checked before the ref moves: a reset that failed afterwards would leave the old files to be committed
+        // over the new ones on the next open.
+        repoFilterSetting(repo.directory)?.let { throw RefusedFilterException(it) }
         val ru = repo.updateRef(Constants.HEAD)
         ru.setNewObjectId(ObjectId.fromString(commit))
         expectedOld?.let { ru.setExpectedOldObjectId(ObjectId.fromString(it)) }
@@ -235,8 +260,7 @@ class GitRepo private constructor(
      * by compare-and-swap against [expectedHead] (current HEAD when null); null when it moved.
      */
     fun commitMerge(message: String, author: Author, theirs: String, expectedHead: String?): String? {
-        git.add().addFilepattern(".").call()
-        git.add().setUpdate(true).addFilepattern(".").call()
+        stageAll()
         val ours = ObjectId.fromString(expectedHead ?: headId() ?: return null)
         val commitId = repo.newObjectInserter().use { inserter ->
             val cb = CommitBuilder().apply {
@@ -428,10 +452,7 @@ class GitRepo private constructor(
      */
     private fun commitIds(path: String, start: String): List<String> {
         val native = try {
-            val proc = ProcessBuilder(GIT_BIN, "log", "--no-follow", "--no-show-signature", "--format=%H", start, "--", path)
-                .directory(repo.workTree)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .apply { environment()["GIT_LITERAL_PATHSPECS"] = "1" }
+            val proc = safeGit(repo.workTree, listOf("log", "--no-follow", "--no-show-signature", "--format=%H", start, "--", path))
                 .start()
             val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
             if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
@@ -610,14 +631,10 @@ class GitRepo private constructor(
         // separator byte in it would shift the fields and hide or fake who changed a note.
         // A user's log.showSignature would print text in front of the id, so it is switched off.
         val args = listOf(
-            GIT_BIN, "log", "--full-history", "--no-merges", "--no-renames", "--no-show-signature", "--name-only", "-z",
+            "log", "--full-history", "--no-merges", "--no-renames", "--no-show-signature", "--name-only", "-z",
             "--format=/%H", head.name, "--",
         ) + paths
-        val proc = ProcessBuilder(args)
-            .directory(repo.workTree)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .apply { environment()["GIT_LITERAL_PATHSPECS"] = "1" }
-            .start()
+        val proc = safeGit(repo.workTree, args).start()
         val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
         if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
         if (proc.exitValue() != 0) throw IOException("git log exited ${proc.exitValue()}")
@@ -644,32 +661,43 @@ class GitRepo private constructor(
      * Exists because jgit's `add`/`status` (what [commitAll] uses) run a `FileTreeIterator` that
      * stats every tracked file: measured 15.3 s at boot on a 3,370-note vault, versus **20 ms** for
      * the same question asked natively.
+     *
+     * `git status` runs a repository's filters, so with any filter outside the user and system config the answer
+     * is false without asking. A submodule's working tree is not looked into: git would use its own config there.
      */
     fun isDefinitelyClean(): Boolean = try {
-        val proc = ProcessBuilder(GIT_BIN, "status", "--porcelain")
-            .directory(repo.workTree)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start()
-        val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
-        if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); false }
-        else proc.exitValue() == 0 && out.isBlank()
+        if (!onlyTrustedFilters()) false
+        else {
+            val proc = safeGit(repo.workTree, listOf("status", "--porcelain", "--ignore-submodules=dirty")).start()
+            val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
+            if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); false }
+            else proc.exitValue() == 0 && out.isBlank()
+        }
     } catch (_: Exception) {
         false
+    }
+
+    private fun onlyTrustedFilters(): Boolean {
+        val proc = safeGit(repo.workTree, listOf("config", "--show-scope", "--name-only", "--get-regexp", "^filter\\."))
+            .start()
+        val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
+        if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); return false }
+        return when (proc.exitValue()) {
+            1 -> true // no filter is configured
+            0 -> out.lines().filter { it.isNotEmpty() }.all { it.substringBefore('\t') in setOf("system", "global") }
+            else -> false
+        }
     }
 
     private fun nativeLog(path: String?, max: Int, extra: List<String> = emptyList()): List<CommitInfo> {
         // %x1f (unit sep) between fields, %x1e (record sep) between commits — bytes that
         // never occur in commit metadata, so parsing survives multi-line messages.
         val args = mutableListOf<String>(
-            GIT_BIN, "log", "-n", max.toString(),
+            "log", "-n", max.toString(),
             "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%B%x1e",
         ) .also { it.addAll(extra) }
         if (path != null) { args += "--"; args += path }
-        val proc = ProcessBuilder(args)
-            .directory(repo.workTree)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .apply { environment()["GIT_LITERAL_PATHSPECS"] = "1" } // literal path match, no glob magic
-            .start()
+        val proc = safeGit(repo.workTree, args).start() // literal path match, no glob magic
         val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
         if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
         if (proc.exitValue() != 0) throw IOException("git log exited ${proc.exitValue()}")
@@ -939,6 +967,7 @@ class GitRepo private constructor(
                 "cannot read the git repository of $root (no readable .git/HEAD): check that this user may read it"
             }
             val repo = FileRepositoryBuilder()
+                .setFS(safeFs(gitDir))
                 .setGitDir(gitDir)
                 .setWorkTree(root.toFile())
                 .build()
@@ -949,6 +978,7 @@ class GitRepo private constructor(
             val gitDir = root.resolve(".git").toFile()
             val existed = gitDir.isDirectory
             val repo = FileRepositoryBuilder()
+                .setFS(safeFs(gitDir))
                 .setGitDir(gitDir)
                 .setWorkTree(root.toFile())
                 .build()

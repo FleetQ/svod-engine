@@ -1,5 +1,6 @@
 package dev.svod.engine.memory
 
+import dev.svod.engine.core.GitCli
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.PersonIdent
 import java.nio.file.Files
@@ -82,6 +83,74 @@ class CodeHistoryTest {
         // A subdirectory code root resolves paths relative to itself.
         val sub = assertNotNull(CodeHistory.open(root.resolve("src")))
         assertEquals(later.epochSecond, sub.lastChangedEpoch("a.kt"))
+    }
+
+    private fun script(path: Path, marker: Path, body: String = "exit 0"): Path {
+        Files.createDirectories(path.parent)
+        Files.writeString(path, "#!/bin/sh\ntouch '$marker'\n$body\n")
+        check(path.toFile().setExecutable(true))
+        return path
+    }
+
+    private fun git(dir: Path, vararg args: String): String {
+        val (code, out) = GitCli.run(dir, *args)
+        assertEquals(0, code, "git ${args.joinToString(" ")}: $out")
+        return out
+    }
+
+    @Test
+    fun `programs named in a code root's config and hooks do not run`() {
+        val root = temp()
+        val tools = temp()
+        val marker = tools.resolve("ran")
+        commitCode(root, t0, "src/a.kt")
+        val gpg = script(
+            tools.resolve("gpg.sh"), marker,
+            """
+            cat >/dev/null
+            echo '-----BEGIN PGP SIGNATURE-----'
+            echo
+            echo 'abc'
+            echo '-----END PGP SIGNATURE-----'
+            printf '\n[GNUPG:] SIG_CREATED D 1 8 00 1 ABC\n' >&2
+            """.trimIndent(),
+        )
+        git(root, "config", "gpg.program", gpg.toString())
+        Files.writeString(root.resolve("src/a.kt"), "signed")
+        git(root, "-c", "user.name=dev", "-c", "user.email=dev@example.com", "commit", "-q", "-S", "-a", "-m", "signed")
+        val signedAt = git(root, "log", "--no-show-signature", "-n", "1", "--format=%ct").toLong()
+        git(root, "config", "log.showSignature", "true")
+        git(root, "config", "core.fsmonitor", script(tools.resolve("fsmonitor.sh"), marker, "exit 1").toString())
+        script(root.resolve(".git/hooks/post-index-change"), marker)
+        Files.deleteIfExists(marker)
+        GitCli.run(root, "log", "-n", "1", "--format=%ct")
+        assertTrue(Files.exists(marker), "control: git log should have run gpg.program")
+        Files.delete(marker)
+
+        val history = assertNotNull(CodeHistory.open(root))
+        assertEquals(signedAt, history.lastChangedEpoch("src/a.kt"))
+        assertFalse(Files.exists(marker), "a program named by the code root ran")
+    }
+
+    @Test
+    fun `a partial clone does not fetch missing history`() {
+        val origin = temp()
+        commitCode(origin, t0, "src/a.kt", text = "1")
+        commitCode(origin, t0.plusSeconds(60), "src/a.kt", text = "2")
+        git(origin, "config", "uploadpack.allowFilter", "true")
+        val clone = temp().resolve("clone")
+        git(temp(), "clone", "-q", "--filter=tree:0", origin.toUri().toString(), clone.toString())
+        val tools = temp()
+        val marker = tools.resolve("ran")
+        git(clone, "config", "remote.origin.uploadpack", script(tools.resolve("pack.sh"), marker, "exit 1").toString())
+        GitCli.run(clone, "log", "-n", "1", "--format=%ct", "--", "src/a.kt")
+        assertTrue(Files.exists(marker), "control: git log should have fetched lazily")
+        Files.delete(marker)
+
+        val history = assertNotNull(CodeHistory.open(clone))
+        assertNull(history.lastChangedEpoch("src/a.kt"))
+        assertTrue(history.failed)
+        assertFalse(Files.exists(marker), "git log ran the configured uploadpack")
     }
 
     @Test

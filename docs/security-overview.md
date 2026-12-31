@@ -417,6 +417,40 @@ not a running, unlocked host.
   and with `--apply` adds one `svod-undo` commit. It rewrites no history and only soft-deletes (into `.trash/`).
   Restored bytes come from git history and are not secret-scanned again.
 
+## Programs named in git config
+
+A vault, and a folder given to `svod-engine lint --code-root`, is treated as data: what is stored in its repository
+does not start a program through Svod.
+
+- **Hooks** are not run, neither by the engine's JGit nor by the native `git` it calls. That includes hooks from a
+  `core.hooksPath` in your own user-level or system-level config: a `pre-push` check there does not see Svod's pushes.
+- `core.fsmonitor`, `log.showSignature` (which would start `gpg.program`) and a hooks path are switched off on every
+  native `git` call. No such call fetches from a remote or refreshes the index, which could trigger a hook.
+- A remote's own `uploadpack` or `receivepack` program is not run; a fetch from a remote with its own `uploadpack`
+  fails.
+- **Filters** (`clean`, `smudge`, `process`) defined in the repository's own config, or in a file it includes, are
+  never run. Sync does not fast-forward while one is defined, even if no `.gitattributes` line uses it. Where Svod
+  stages the whole vault (recovery when it opens, a full scan for outside changes, a sync merge), a file that needs
+  such a filter makes the commit fail. The recovery step runs on every open while a filter is defined there, so a
+  vault with such a file does not open, even with no uncommitted change, and an engine that serves it does not start.
+- **Submodules** have a git config of their own, so Svod does not look for uncommitted edits inside them.
+
+**Do not rely on a filter to encrypt a vault.** Notes written, moved, reverted or restored through Svod, and outside
+edits picked up by the file watcher, are committed as their exact bytes. No filter is applied to them, wherever it is
+defined. With git-crypt, for example, those notes are stored unencrypted in git history and reach your remotes that
+way; with git-lfs, the file itself is stored instead of a pointer. See [Encryption at rest](#encryption-at-rest).
+
+Filters in your user-level and system-level git config stay trusted: Svod does not block one where it stages the whole
+vault or sync checks files out, as long as the vault's own config defines no filter at all. While it defines one, even
+an unrelated or unused one, your own filters are refused there too, so a vault with a file that needs one of them does
+not open. The error names the setting to remove from the vault's config. A trusted filter is a program of its own and
+may read the vault's git config: git-lfs, for example, takes extension and transfer programs from there. Svod does not
+control what it starts.
+
+Svod does not fetch history that a partial clone lacks. With a treeless clone (`--filter=tree:0`) as `--code-root`, the
+changed-code check is incomplete. With a treeless clone as the vault, reading a note's history fails, and `lint` stops
+with an error (exit code 2). Use a full clone for both.
+
 ## Outbound connections
 
 The engine makes no outbound connections except these:
