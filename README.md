@@ -184,6 +184,10 @@ enforced *before* the engine is touched.
   `includeAll=true`). `context_pack`
   with `enumerate=true` returns *every* note matching a `type`/`tags` filter **in full, unranked** —
   the "rule book" (all active policies/preferences) loaded verbatim, vs. the ranked semantic recall.
+- **What was in force on a date.** `search` and `context_pack` take `asOf` (an ISO-8601 instant, or a date meaning
+  the end of that UTC day). The answer uses the notes, provenance and lifecycle of the last commit at or before that
+  time, and names the commit it used: `context_pack` `enumerate=true` `type=policy` `asOf=2026-03-01`. An `asOf`
+  query is keyword-only and cannot be combined with `graphExpand`.
 - **Procedures.** `type: procedure` holds ordered how-to steps (one per line) for a `subject`. A new
   `active` version for a subject is an attributed git commit that revokes and links the previous one
   when the similarity search for the new text finds it (no model judges it; a full rewrite may not

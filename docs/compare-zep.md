@@ -22,6 +22,7 @@ so each one is marked ⚠️ with the date it was reported.
 | | Svod | Zep |
 |---|---|---|
 | **History** | Every change is a git commit; `history`, `diff` and `blame` work on every procedure note. A new `active` procedure version revokes the previous one and links to it when the similarity search finds it or `supersedes` names it (when an agent's version waits for review, this happens when a person approves it) | ⚠️ Not checked (as of 2026-11-30) |
+| **Past state** | `search` and `context_pack` with `asOf` return the notes in force at a past date, judged by commit time | ⚠️ Reported to track how facts change over time (as of 2026-11-30) |
 | **Who wrote it** | Each agent has its own bearer token, and the agent (or the person it is bound to, with a `Svod-Agent:` trailer) becomes the git commit author; every MCP action goes to a hash-chained, append-only audit log | ⚠️ Not checked (as of 2026-11-30) |
 | **Review** | Set per agent with `requireReview` (agents without a setting use `memory.requireReview`, off by default); held writes wait in the Memory review queue | ⚠️ Skill approval in the Zep dashboard (as of 2026-11-30) |
 | **Where it runs** | On your machine or your own server: one JVM process, embeddings in-process | ⚠️ Hosted service (as of 2026-11-30) |
@@ -42,7 +43,9 @@ Moving over? See [Moving from Zep](migrate-from-zep.md).
   review happens in the reference web viewer or through the App API.
 - **A managed temporal knowledge graph.** ⚠️ Zep's store is reported to be a temporal knowledge
   graph (Graphiti) that tracks how facts change over time (as of 2026-11-30). Svod stores Markdown
-  notes with links; its graph features are built from those notes, not a managed temporal graph.
+  notes with links; its graph features are built from those notes, not a managed temporal graph. Its `asOf`
+  uses the time a change was committed; there is no separate valid-time for when a fact became true
+  in the world.
 - **Content policies as a plan feature.** ⚠️ Zep is reported to offer typed content policies on its
   Enterprise plan (as of 2026-11-30). Svod has two fixed, opt-in scanners, not configurable
   policies.

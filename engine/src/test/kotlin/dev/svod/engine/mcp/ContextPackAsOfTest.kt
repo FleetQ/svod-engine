@@ -1,5 +1,6 @@
 package dev.svod.engine.mcp
 
+import dev.svod.engine.index.SearchFilters
 import dev.svod.engine.index.SearchQuery
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -117,6 +118,38 @@ class ContextPackAsOfTest {
                 assertEquals("bad_request", withGraph.status)
                 assertEquals("bad_request", fx.tools.contextPack(fx.read, q, 4000, asOf = "last tuesday").status)
                 assertEquals("bad_request", fx.tools.search(fx.read, q, asOf = "not-a-date").status)
+            }
+        }
+    }
+
+    /** The audit question: which policy was in force before it was superseded? */
+    @Test
+    fun `enumerate as of a time before a supersede returns the policy then in force`() {
+        McpFixture().use { fx ->
+            runBlocking {
+                // The fixture's tools review memory by default, which would hold both policies `provisional`.
+                val writer = fx.write.copy(requireReview = false)
+                suspend fun policy(text: String, supersedes: String?): String {
+                    val r = fx.tools.remember(writer, text, "policy", "log-retention", null, null, "active", null, supersedes)
+                    assertEquals("ok", r.status, "$r")
+                    return r.data["path"]!!.jsonPrimitive.content
+                }
+                val oldPath = policy("Keep audit logs for 90 days.", null)
+                val oldTime = fx.engine.history(oldPath, 1).first().epochSeconds
+                Thread.sleep(1100)
+                val newPath = policy("Audit logs are retained for one full year.", oldPath)
+                fx.index.reconcileNow()
+
+                val q = SearchQuery("", filters = SearchFilters(type = "policy"))
+                val then = blocks(fx.tools.contextPack(fx.read, q, 4000, enumerate = true, asOf = iso(oldTime))).single()
+                assertEquals(oldPath, then["path"]!!.jsonPrimitive.content)
+                val thenText = then["content"]!!.jsonPrimitive.content
+                assertTrue(thenText.contains("90 days"), thenText)
+                assertTrue(!thenText.contains("superseded_by"), thenText)
+
+                val now = blocks(fx.tools.contextPack(fx.read, q, 4000, enumerate = true)).single()
+                assertEquals(newPath, now["path"]!!.jsonPrimitive.content)
+                assertTrue(now["content"]!!.jsonPrimitive.content.contains("one full year"), "$now")
             }
         }
     }
