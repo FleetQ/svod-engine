@@ -413,6 +413,24 @@ not a running, unlocked host.
   and with `--apply` adds one `svod-undo` commit. It rewrites no history and only soft-deletes (into `.trash/`).
   Restored bytes come from git history and are not secret-scanned again.
 
+## Programs named in git config
+
+A vault, and a folder given to `svod-engine lint --code-root`, is treated as data: what is stored in its repository
+does not start a program through Svod.
+
+- **Hooks** in the vault are not run, neither by the engine's JGit nor by the native `git` it calls.
+- `core.fsmonitor`, `log.showSignature` (which would start `gpg.program`) and a hooks path are switched off on every
+  native `git` call, and no such call fetches from a remote.
+- A remote's own `uploadpack` or `receivepack` program is not run; sync with such a remote fails.
+- **Filters** (`clean`, `smudge`, `process`) defined in the repository's own config, or in a file it includes, are
+  refused: a commit that would need one fails, and sync does not fast-forward while one is defined, even if no
+  `.gitattributes` line uses it. If you trust a filter, move it to your user git config.
+
+Your user-level and system-level git config stays trusted, so a filter such as git-lfs installed there keeps working.
+
+With `--code-root`, a treeless partial clone lacks history that Svod does not fetch, so the changed-code check is
+incomplete there. Use a full clone.
+
 ## Outbound connections
 
 The engine makes no outbound connections except these:

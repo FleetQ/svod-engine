@@ -1,0 +1,195 @@
+package dev.svod.engine.core
+
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/**
+ * Deliberately hostile vaults: settings, hooks and filters stored in the repository itself must not
+ * start a program through Svod. Each program only creates a marker file.
+ */
+class HostileGitConfigTest {
+
+    private val tools: Path = Files.createTempDirectory("svod-hostile-")
+    private val marker: Path = tools.resolve("ran")
+    private val author = Author("tester", "t@svod.test")
+
+    private fun script(path: Path, body: String = "exit 0"): Path {
+        Files.createDirectories(path.parent)
+        Files.writeString(path, "#!/bin/sh\ntouch '$marker'\n$body\n")
+        check(path.toFile().setExecutable(true))
+        return path
+    }
+
+    private fun filterScript(): Path = script(tools.resolve("filter.sh"), "cat")
+
+    private fun git(root: Path, vararg args: String) {
+        val (code, out) = GitCli.run(
+            root, "-c", "user.name=t", "-c", "user.email=t@svod.test", "-c", "commit.gpgsign=false", *args,
+        )
+        assertEquals(0, code, "git ${args.joinToString(" ")}: $out")
+    }
+
+    /** A committed vault with one note at `a.md`, plus [files]. */
+    private fun vault(vararg files: Pair<String, String>): Path {
+        val root = Files.createTempDirectory("svod-hostile-vault-")
+        GitRepo.openOrInit(root).use { repo ->
+            Files.writeString(root.resolve("a.md"), "one\n")
+            files.forEach { (name, text) -> Files.writeString(root.resolve(name), text) }
+            assertNotNull(repo.commitAll("seed", author))
+        }
+        return root
+    }
+
+    /** Makes the index's stat data stale, so git has to look at the content again. */
+    private fun touch(file: Path, secondsAgo: Long) {
+        Files.setLastModifiedTime(file, FileTime.from(Instant.now().minusSeconds(secondsAgo)))
+    }
+
+    private fun assertControlRuns(root: Path, vararg args: String) {
+        GitCli.run(root, *args)
+        assertTrue(Files.exists(marker), "control: git ${args.joinToString(" ")} should have run the program")
+        Files.delete(marker)
+    }
+
+    private fun assertNothingRan() = assertFalse(Files.exists(marker), "a program named by the vault ran")
+
+    @Test
+    fun `core fsmonitor does not run`() {
+        VaultFixture.create().use { fx ->
+            val engine = fx.open()
+            runBlocking { engine.write("note.md", "x\n", null, author) }
+            fx.simulateCrash()
+            git(fx.root, "config", "core.fsmonitor", script(tools.resolve("fsmonitor.sh"), "exit 1").toString())
+            assertControlRuns(fx.root, "status", "--porcelain")
+
+            GitRepo.openExisting(fx.root).use { assertTrue(it.isDefinitelyClean()) }
+            fx.open()
+            assertNothingRan()
+        }
+    }
+
+    @Test
+    fun `post-index-change hook does not run on the status check`() {
+        val root = vault()
+        script(root.resolve(".git/hooks/post-index-change"))
+        touch(root.resolve("a.md"), 1000)
+        assertControlRuns(root, "status", "--porcelain")
+
+        touch(root.resolve("a.md"), 2000)
+        GitRepo.openExisting(root).use { assertTrue(it.isDefinitelyClean()) }
+        assertNothingRan()
+    }
+
+    @Test
+    fun `repo-local filter does not run on the status check`() {
+        val root = vault(".gitattributes" to "*.md filter=x\n")
+        git(root, "config", "filter.x.clean", filterScript().toString())
+        touch(root.resolve("a.md"), 1000)
+        assertControlRuns(root, "status", "--porcelain")
+
+        touch(root.resolve("a.md"), 2000)
+        GitRepo.openExisting(root).use { assertFalse(it.isDefinitelyClean()) }
+        assertNothingRan()
+    }
+
+    @Test
+    fun `a submodule's own filter does not run on the status check`() {
+        val source = vault(".gitattributes" to "*.md filter=x\n")
+        val root = vault()
+        git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source.toString(), "sub")
+        git(root, "commit", "-q", "-m", "submodule")
+        git(root.resolve("sub"), "config", "filter.x.clean", filterScript().toString())
+        touch(root.resolve("sub/a.md"), 1000)
+        assertControlRuns(root, "status", "--porcelain")
+
+        touch(root.resolve("sub/a.md"), 2000)
+        GitRepo.openExisting(root).use { it.isDefinitelyClean() }
+        assertNothingRan()
+    }
+
+    @Test
+    fun `commit hooks do not run`() {
+        val root = vault()
+        listOf("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit")
+            .forEach { script(root.resolve(".git/hooks/$it")) }
+
+        GitRepo.openOrInit(root).use { repo ->
+            val before = repo.headId()
+            Files.writeString(root.resolve("a.md"), "two\n")
+            assertTrue(repo.commitAll("change", author) != before)
+        }
+        assertNothingRan()
+    }
+
+    @Test
+    fun `repo-local clean filter is refused`() {
+        val root = vault(".gitattributes" to "*.md filter=x\n")
+        git(root, "config", "filter.x.clean", filterScript().toString())
+
+        GitRepo.openOrInit(root).use { repo ->
+            Files.writeString(root.resolve("a.md"), "changed content\n")
+            assertFails { repo.commitAll("change", author) }
+        }
+        assertNothingRan()
+    }
+
+    @Test
+    fun `repo-local filter from an included file is refused`() {
+        val root = vault(".gitattributes" to "*.md filter=x\n")
+        Files.writeString(root.resolve(".git/extra"), "[filter \"x\"]\n\tclean = ${filterScript()}\n")
+        git(root, "config", "include.path", "extra")
+
+        GitRepo.openOrInit(root).use { repo ->
+            Files.writeString(root.resolve("a.md"), "changed content\n")
+            assertFails { repo.commitAll("change", author) }
+        }
+        assertNothingRan()
+    }
+
+    @Test
+    fun `fast-forward with a repo-local filter fails before the ref moves`() {
+        val root = vault(".gitattributes" to "*.md filter=x\n")
+        GitRepo.openOrInit(root).use { repo ->
+            val first = assertNotNull(repo.headId())
+            Files.writeString(root.resolve("a.md"), "two, longer\n")
+            val second = assertNotNull(repo.commitAll("second", author))
+            git(root, "reset", "-q", "--hard", first)
+            git(root, "config", "filter.x.smudge", filterScript().toString())
+
+            val error = assertFails { repo.fastForwardTo(second, first) }
+            assertTrue("filter.x.smudge" in error.message.orEmpty(), "unhelpful error: ${error.message}")
+            assertTrue("does not run programs" in error.message.orEmpty(), "unhelpful error: ${error.message}")
+            assertEquals(first, repo.headId())
+        }
+        assertNothingRan()
+    }
+
+    @Test
+    fun `an unused repo-local filter does not stop the vault`() {
+        VaultFixture.create().use { fx ->
+            fx.open()
+            fx.simulateCrash()
+            git(fx.root, "config", "filter.x.clean", filterScript().toString())
+            val engine = fx.open()
+            val before = GitCli.commitCount(fx.root)
+            runBlocking { engine.write("note.md", "x\n", null, author) }
+            assertEquals(before + 1, GitCli.commitCount(fx.root))
+            assertNothingRan()
+        }
+    }
+
+    @Test
+    fun `a normal vault still reads as definitely clean`() {
+        val root = vault()
+        GitRepo.openExisting(root).use { assertTrue(it.isDefinitelyClean()) }
+    }
+}

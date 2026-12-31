@@ -217,6 +217,9 @@ class GitRepo private constructor(
      * run by hand in the vault; engine writes are already excluded by the write-actor).
      */
     fun fastForwardTo(commit: String, expectedOld: String?): Boolean {
+        // Checked before the ref moves: a reset that failed afterwards would leave the old files to be committed
+        // over the new ones on the next open.
+        repoFilterSetting(repo.directory)?.let { throw IOException(refusedFilter(it)) }
         val ru = repo.updateRef(Constants.HEAD)
         ru.setNewObjectId(ObjectId.fromString(commit))
         expectedOld?.let { ru.setExpectedOldObjectId(ObjectId.fromString(it)) }
@@ -428,10 +431,7 @@ class GitRepo private constructor(
      */
     private fun commitIds(path: String, start: String): List<String> {
         val native = try {
-            val proc = ProcessBuilder(GIT_BIN, "log", "--no-follow", "--no-show-signature", "--format=%H", start, "--", path)
-                .directory(repo.workTree)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .apply { environment()["GIT_LITERAL_PATHSPECS"] = "1" }
+            val proc = safeGit(repo.workTree, listOf("log", "--no-follow", "--no-show-signature", "--format=%H", start, "--", path))
                 .start()
             val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
             if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
@@ -610,14 +610,10 @@ class GitRepo private constructor(
         // separator byte in it would shift the fields and hide or fake who changed a note.
         // A user's log.showSignature would print text in front of the id, so it is switched off.
         val args = listOf(
-            GIT_BIN, "log", "--full-history", "--no-merges", "--no-renames", "--no-show-signature", "--name-only", "-z",
+            "log", "--full-history", "--no-merges", "--no-renames", "--no-show-signature", "--name-only", "-z",
             "--format=/%H", head.name, "--",
         ) + paths
-        val proc = ProcessBuilder(args)
-            .directory(repo.workTree)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .apply { environment()["GIT_LITERAL_PATHSPECS"] = "1" }
-            .start()
+        val proc = safeGit(repo.workTree, args).start()
         val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
         if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
         if (proc.exitValue() != 0) throw IOException("git log exited ${proc.exitValue()}")
@@ -644,32 +640,43 @@ class GitRepo private constructor(
      * Exists because jgit's `add`/`status` (what [commitAll] uses) run a `FileTreeIterator` that
      * stats every tracked file: measured 15.3 s at boot on a 3,370-note vault, versus **20 ms** for
      * the same question asked natively.
+     *
+     * `git status` runs a repository's filters, so with any filter outside the user and system config the answer
+     * is false without asking. A submodule's working tree is not looked into: git would use its own config there.
      */
     fun isDefinitelyClean(): Boolean = try {
-        val proc = ProcessBuilder(GIT_BIN, "status", "--porcelain")
-            .directory(repo.workTree)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start()
-        val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
-        if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); false }
-        else proc.exitValue() == 0 && out.isBlank()
+        if (!onlyTrustedFilters()) false
+        else {
+            val proc = safeGit(repo.workTree, listOf("status", "--porcelain", "--ignore-submodules=dirty")).start()
+            val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
+            if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); false }
+            else proc.exitValue() == 0 && out.isBlank()
+        }
     } catch (_: Exception) {
         false
+    }
+
+    private fun onlyTrustedFilters(): Boolean {
+        val proc = safeGit(repo.workTree, listOf("config", "--show-scope", "--name-only", "--get-regexp", "^filter\\."))
+            .start()
+        val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
+        if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); return false }
+        return when (proc.exitValue()) {
+            1 -> true // no filter is configured
+            0 -> out.lines().filter { it.isNotEmpty() }.all { it.substringBefore('\t') in setOf("system", "global") }
+            else -> false
+        }
     }
 
     private fun nativeLog(path: String?, max: Int, extra: List<String> = emptyList()): List<CommitInfo> {
         // %x1f (unit sep) between fields, %x1e (record sep) between commits — bytes that
         // never occur in commit metadata, so parsing survives multi-line messages.
         val args = mutableListOf<String>(
-            GIT_BIN, "log", "-n", max.toString(),
+            "log", "-n", max.toString(),
             "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%B%x1e",
         ) .also { it.addAll(extra) }
         if (path != null) { args += "--"; args += path }
-        val proc = ProcessBuilder(args)
-            .directory(repo.workTree)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .apply { environment()["GIT_LITERAL_PATHSPECS"] = "1" } // literal path match, no glob magic
-            .start()
+        val proc = safeGit(repo.workTree, args).start() // literal path match, no glob magic
         val out = proc.inputStream.use { it.readBytes().toString(StandardCharsets.UTF_8) }
         if (!proc.waitFor(30, TimeUnit.SECONDS)) { proc.destroyForcibly(); throw IOException("git log timed out") }
         if (proc.exitValue() != 0) throw IOException("git log exited ${proc.exitValue()}")
@@ -939,6 +946,7 @@ class GitRepo private constructor(
                 "cannot read the git repository of $root (no readable .git/HEAD): check that this user may read it"
             }
             val repo = FileRepositoryBuilder()
+                .setFS(safeFs(gitDir))
                 .setGitDir(gitDir)
                 .setWorkTree(root.toFile())
                 .build()
@@ -949,6 +957,7 @@ class GitRepo private constructor(
             val gitDir = root.resolve(".git").toFile()
             val existed = gitDir.isDirectory
             val repo = FileRepositoryBuilder()
+                .setFS(safeFs(gitDir))
                 .setGitDir(gitDir)
                 .setWorkTree(root.toFile())
                 .build()
