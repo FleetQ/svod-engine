@@ -44,8 +44,8 @@ Moving over? See [Moving from Zep](migrate-from-zep.md).
 - **A managed temporal knowledge graph.** ⚠️ Zep's store is reported to be a temporal knowledge
   graph (Graphiti) that tracks how facts change over time (as of 2026-11-30). Svod stores Markdown
   notes with links; its graph features are built from those notes, not a managed temporal graph. Its `asOf`
-  uses the time a change was committed; there is no separate valid-time for when a fact became true
-  in the world.
+  uses the time a change was committed (or merged, when it came in through a sync merge); there is
+  no separate valid-time for when a fact became true in the world.
 - **Content policies as a plan feature.** ⚠️ Zep is reported to offer typed content policies on its
   Enterprise plan (as of 2026-11-30). Svod has two fixed, opt-in scanners, not configurable
   policies.
