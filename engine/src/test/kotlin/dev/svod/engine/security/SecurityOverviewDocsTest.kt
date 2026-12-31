@@ -239,6 +239,9 @@ class SecurityOverviewDocsTest {
 
         val security = Files.readString(repoRoot.resolve("SECURITY.md"))
         assertTrue("/api/v1/memory/capture" in security, "SECURITY.md must state the transcript-capture scan exception")
+        val redacted = Regex("""transcripts?\b[^.]*\bredacted\b[^.]*\bscan is on""", RegexOption.IGNORE_CASE)
+        assertTrue(redacted.containsMatchIn(scan), "$PAGE '## Pre-commit secret scan' must say captured transcripts are redacted when the scan is on")
+        assertTrue(redacted.containsMatchIn(security), "SECURITY.md must say captured transcripts are redacted when the scan is on")
         assertTrue(
             !Regex("""preventing\s+accidental\s+disclosure""").containsMatchIn(security),
             "SECURITY.md must not claim the scan prevents disclosure in history without exceptions",

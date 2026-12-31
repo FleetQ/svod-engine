@@ -1559,10 +1559,13 @@ paths:
       summary: Capture a raw session transcript into the recall quarantine (idempotent on sessionId)
       operationId: captureSession
       description: >
-        Writes the raw transcript to messy/sessions/ (frontmatter type=session). UNCONDITIONALLY
+        Writes the transcript to messy/sessions/ (frontmatter type=session). UNCONDITIONALLY
         excluded from recall (search + context_pack) — like <private>. Idempotent on sessionId:
-        a re-capture returns the existing note (deduped=true), never a duplicate. The write-path
-        secret scanner is bypassed so a transcript carrying a token is never rejected.
+        a re-capture returns the existing note (deduped=true), never a duplicate. With
+        `secretScanning` on, every secret the scanner recognises in the transcript is replaced by
+        `[redacted:<rule-id>]` before the note is written, and a note that still holds one is refused
+        with 422. With it off, the transcript is stored verbatim. The note's `bytes` is the size of
+        the transcript as received.
       parameters:
         - $ref: "#/components/parameters/VaultQuery"
       requestBody:
@@ -1577,6 +1580,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CaptureResult" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422":
+          description: >
+            `blocked`: with `secretScanning` on, the finished note still holds a secret (for example
+            in `project` or `sessionId`). The detail lists rule ids and lines; nothing is written.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/v1/memory/sessions:
     get:
@@ -3308,7 +3318,7 @@ components:
         sessionId: { type: string }
         startedAt: { type: integer, format: int64 }
         endedAt: { type: integer, format: int64 }
-        bytes: { type: integer, format: int64 }
+        bytes: { type: integer, format: int64, description: "UTF-8 size of the transcript as received, before any redaction" }
         distilled: { type: boolean }
 
     MarkDistilledRequest:
