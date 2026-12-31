@@ -23,6 +23,8 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The README, the Zep comparison and the compliance use-case page now document the existing `asOf` parameter of
+  `search` and `context_pack`, with its limits. The engine and the App API contract are unchanged.
 - The web viewer can retire an active memory from its open note or its Rules row, with an optional reason (the
   existing decline action, so it can be reopened under Recently decided). The App API contract does not change.
 - Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
