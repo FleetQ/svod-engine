@@ -32,14 +32,23 @@ class SecretScanner(private val enabled: Boolean) {
         if (!enabled) return content
         // Keys first: a token rule must not cut a key body into pieces.
         return REDACTIONS.fold(redactPrivateKeys(content)) { text, rule ->
-            rule.pattern.replace(text) { m ->
-                val marker = "[redacted:${rule.name}]"
-                // A rule with a group replaces only that group (the value of an assignment).
-                val value = if (m.groups.size > 1) m.groups[1] else null
-                if (value == null) marker
-                else m.value.replaceRange(value.range.first - m.range.first, value.range.last - m.range.first + 1, marker)
+            var before = text
+            var after = redactRule(before, rule)
+            // Again until nothing matches: one `curl` can be followed by several passwords, and a pass takes only the first.
+            while (after != before) {
+                before = after
+                after = redactRule(before, rule)
             }
+            after
         }
+    }
+
+    private fun redactRule(text: String, rule: Rule): String = rule.pattern.replace(text) { m ->
+        val marker = "[redacted:${rule.name}]"
+        // A rule with a group replaces only that group (the value of an assignment).
+        val value = if (m.groups.size > 1) m.groups[1] else null
+        if (value == null) marker
+        else m.value.replaceRange(value.range.first - m.range.first, value.range.last - m.range.first + 1, marker)
     }
 
     private fun redactPrivateKeys(content: String): String {
@@ -216,6 +225,8 @@ class SecretScanner(private val enabled: Boolean) {
             Rule("aws-access-key-id", Regex("\\bAKIA[0-9A-Z]{16}\\b")),
             Rule("github-token", Regex("\\bgh[pousr]_[A-Za-z0-9]{36,}\\b")),
             Rule("slack-token", Regex("\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b")),
+            // The lookahead skips the all-X placeholder of Slack's documentation, also in lower case.
+            Rule("slack-webhook", Regex("https://hooks\\.slack\\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/(?![Xx]+\\b)[A-Za-z0-9]{20,}")),
             Rule("google-api-key", Regex("\\bAIza[0-9A-Za-z_\\-]{35}\\b")),
             Rule("jwt", Regex("\\beyJ[A-Za-z0-9_\\-]{8,}\\.eyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}\\b")),
             Rule("private-key-assignment", Regex("(?i)(?:api[_-]?key|secret[_-]?key|access[_-]?token)\"?\\s*[:=]\\s*\"[A-Za-z0-9_\\-]{24,}\"")),
@@ -228,6 +239,15 @@ class SecretScanner(private val enabled: Boolean) {
             Rule("gitlab-token", Regex("\\bglpat-[A-Za-z0-9_\\-]{20,}")),
             Rule("npm-token", Regex("\\bnpm_[A-Za-z0-9]{36}\\b")),
             Rule("huggingface-token", Regex("\\bhf_[A-Za-z0-9]{34,}\\b")),
+            Rule("sendgrid-api-key", Regex("\\bSG\\.[A-Za-z0-9_\\-]{22}\\.[A-Za-z0-9_\\-]{43}(?![A-Za-z0-9_\\-])")),
+            Rule("discord-webhook", Regex("https://(?:canary\\.|ptb\\.)?discord(?:app)?\\.com/api/(?:v\\d+/)?webhooks/\\d{17,20}/[A-Za-z0-9_\\-]{60,}")),
+            // Only a literal password of 8+ characters with a letter and a digit counts, so variables, placeholders
+            // and words such as `password` do not block a note. The group makes redact replace the password alone.
+            // The 500 bound keeps long lines cheap to scan. A backslash ends the password: in JSONL it starts `\n` or
+            // `\"`. The double quote is written \x22 so that REDACTIONS does not rewrite the character classes: scan
+            // and redact must agree here, or a redacted transcript is still refused. The user name excludes the dollar
+            // sign (\x24), so that PowerShell's `env:NAME` variable is not read as a user and a password.
+            Rule("curl-user-password", Regex("\\bcurl\\s[^|]{0,500}?(?<=\\s)(?:-[A-Za-z]{0,8}u(?:\\s+|(?=\\\\*[\\x22']))|-u|--user(?:=|\\s+))(?:\\\\*[\\x22'])?[^\\s:\\x22'`\\x24<>{}]+:(?!//)(?=[^\\s\\x22'`\\\\]*[0-9])(?=[^\\s\\x22'`\\\\]*[A-Za-z])([^\\s\\x22'`\\\\\\x24<>{}*%]{8,})(?=[\\x22'`\\\\\\s]|\\z)")),
         )
 
         private val PEM_HEADER_NAME = Regex("[A-Za-z][A-Za-z0-9-]*: ")
@@ -242,13 +262,17 @@ class SecretScanner(private val enabled: Boolean) {
 
         /**
          * [RULES] widened for [redact]: a token may start at any [TOKEN_START], and the quotes of an
-         * assignment may be backslash-escaped (only its value is grouped, so replaced).
+         * assignment may be backslash-escaped (only its value is grouped, so replaced). So may the
+         * slashes of a URL. The reach of a `curl` is longer than in [RULES]: a marker can be longer than
+         * the secret it replaces, and must not push a later password of the same command out of reach.
          */
         private val REDACTIONS = RULES.map { rule ->
             val source = rule.pattern.pattern
                 .replace(LEADING_BOUNDARY) { it.groupValues[1] + TOKEN_START }
                 .replace("\"", """\\*"""")
                 .replace("""[A-Za-z0-9_\-]{24,}\\*"""", """([A-Za-z0-9_\-]{24,})\\*"""")
+                .replace("/", """\\*/""")
+                .replace("{0,500}", "{0,2000}")
             Rule(rule.name, Regex(source))
         }
 

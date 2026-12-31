@@ -132,6 +132,7 @@ class SecurityOverviewDocsTest {
         listOf(
             "openai-api-key", "anthropic-api-key", "stripe-live-key", "github-fine-grained-token",
             "gitlab-token", "npm-token", "huggingface-token",
+            "sendgrid-api-key", "slack-webhook", "discord-webhook", "curl-user-password",
         ).forEach { assertTrue(it in SecretScanner.RULE_NAMES, "SecretScanner no longer has the $it rule: ${SecretScanner.RULE_NAMES}") }
     }
 

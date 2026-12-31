@@ -23,6 +23,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Four new secret scan rules: `sendgrid-api-key`, `slack-webhook`, `discord-webhook` and `curl-user-password` (a literal
+  password given to `curl -u` or `--user`). They apply to the write check, sync quarantine, import, session transcript
+  redaction and `svod-engine lint`. Notes that already hold such a value now give a `secret` lint error and, with
+  `secretScanning` on, cannot be saved again until it is removed. The App API contract does not change.
 - The README, the Zep comparison and the compliance use-case page now document the existing `asOf` parameter of
   `search` and `context_pack`, with its limits. The engine and the App API contract are unchanged.
 - The web viewer can retire an active memory from its open note or its Rules row, with an optional reason (the
