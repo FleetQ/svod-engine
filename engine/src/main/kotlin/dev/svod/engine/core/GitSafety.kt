@@ -45,7 +45,7 @@ internal fun repoFilterSetting(gitDir: File): String? {
     return null
 }
 
-/** True when jgit may start a shell command: it has no arguments and the repository defines no filter program. */
+/** Throws unless jgit may start a shell command: it has no arguments and the repository defines no filter program. */
 private fun requireTrusted(gitDir: File, args: Array<String>) {
     if (args.isNotEmpty()) throw IOException("Svod does not run a program named for a git remote")
     val setting = try {

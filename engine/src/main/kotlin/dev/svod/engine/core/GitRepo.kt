@@ -91,7 +91,7 @@ class GitRepo private constructor(
         git.add().addFilepattern(".").call()                 // new + modified
         git.add().setUpdate(true).addFilepattern(".").call() // deletions of tracked paths
 
-        val status = git.status().call()
+        val status = status()
         val nothingStaged = status.added.isEmpty() && status.changed.isEmpty() && status.removed.isEmpty()
         if (nothingStaged) return headId()
 
@@ -202,8 +202,18 @@ class GitRepo private constructor(
         }
     }
 
-    /** True if the working tree differs from the index/HEAD in any tracked way. */
-    fun isClean(): Boolean = git.status().call().isClean
+    /**
+     * True when the working tree matches the index and HEAD. Uncommitted edits inside a submodule do not count,
+     * a submodule at another commit does.
+     */
+    fun isClean(): Boolean = status().isClean
+
+    /**
+     * jgit's status without looking into submodule working trees: there it would run the filters named in the
+     * submodule's own config, which the vault's [safeFs] does not check.
+     */
+    private fun status(): org.eclipse.jgit.api.Status =
+        git.status().setIgnoreSubmodules(org.eclipse.jgit.submodule.SubmoduleWalk.IgnoreSubmoduleMode.DIRTY).call()
 
     /** Current branch name (e.g. "master"). */
     fun branch(): String = repo.branch

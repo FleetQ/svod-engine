@@ -425,6 +425,7 @@ does not start a program through Svod.
 - **Filters** (`clean`, `smudge`, `process`) defined in the repository's own config, or in a file it includes, are
   refused: a commit that would need one fails, and sync does not fast-forward while one is defined, even if no
   `.gitattributes` line uses it. If you trust a filter, move it to your user git config.
+- **Submodules** have a git config of their own, so Svod does not look for uncommitted edits inside them.
 
 Your user-level and system-level git config stays trusted, so a filter such as git-lfs installed there keeps working.
 

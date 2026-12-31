@@ -101,8 +101,8 @@ class HostileGitConfigTest {
         assertNothingRan()
     }
 
-    @Test
-    fun `a submodule's own filter does not run on the status check`() {
+    /** A vault with a committed submodule `sub` whose own config defines the filter its `.gitattributes` uses. */
+    private fun vaultWithHostileSubmodule(): Path {
         val source = vault(".gitattributes" to "*.md filter=x\n")
         val root = vault()
         git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source.toString(), "sub")
@@ -110,10 +110,50 @@ class HostileGitConfigTest {
         git(root.resolve("sub"), "config", "filter.x.clean", filterScript().toString())
         touch(root.resolve("sub/a.md"), 1000)
         assertControlRuns(root, "status", "--porcelain")
-
         touch(root.resolve("sub/a.md"), 2000)
+        return root
+    }
+
+    @Test
+    fun `a submodule's own filter does not run on the status check`() {
+        val root = vaultWithHostileSubmodule()
         GitRepo.openExisting(root).use { it.isDefinitelyClean() }
         assertNothingRan()
+    }
+
+    @Test
+    fun `a submodule's own filter does not run when the vault is committed`() {
+        val root = vaultWithHostileSubmodule()
+        GitRepo.openOrInit(root).use { repo ->
+            val before = repo.headId()
+            Files.writeString(root.resolve("a.md"), "changed\n")
+            assertTrue(repo.commitAll("change", author) != before)
+        }
+        assertNothingRan()
+    }
+
+    @Test
+    fun `a submodule's own filter does not run on the jgit clean check`() {
+        val root = vaultWithHostileSubmodule()
+        GitRepo.openExisting(root).use { repo ->
+            assertTrue(repo.isClean())
+            assertNothingRan()
+            Files.writeString(root.resolve("a.md"), "changed\n")
+            assertFalse(repo.isClean())
+        }
+        assertNothingRan()
+    }
+
+    @Test
+    fun `a submodule's own filter does not run when the engine recovers a dirty vault`() {
+        val root = vaultWithHostileSubmodule()
+        Files.writeString(root.resolve("a.md"), "changed\n")
+        VaultFixture(root).use { fx ->
+            val before = GitCli.commitCount(root)
+            fx.open()
+            assertTrue(GitCli.commitCount(root) > before, "the uncommitted change was not recovered")
+            assertNothingRan()
+        }
     }
 
     @Test
