@@ -7,6 +7,11 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Changed
 
+- With `secretScanning` on, `POST /api/v1/memory/capture` now replaces every secret the scanner recognises in a
+  session transcript with `[redacted:‹rule-id›]` before the note is committed, and answers 422 if the finished note
+  still holds one. Vaults that already have the scan on, including those created by `svod-engine init`, get this
+  without a config change. Transcripts captured earlier or with the scan off remain in git history: rotate those
+  credentials.
 - With `requireReview` on, `remember` ignores a caller's `status` for a fact, policy or procedure: the memory is
   stored `provisional`, and the result has `ignoredStatus` and `statusNote` when another status was asked for.
 - A `provisional` update (memory review, `extract_memories`, a content-rule or personal-data match, or
@@ -18,6 +23,8 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer can retire an active memory from its open note or its Rules row, with an optional reason (the
+  existing decline action, so it can be reopened under Recently decided). The App API contract does not change.
 - Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
   procedures (at most 6000 characters), and `svod-engine hook session-end` sends the newest part of the finished
   session to `extract_memories`, so every result waits for review. A session with a possible secret is not sent.

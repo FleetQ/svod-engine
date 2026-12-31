@@ -76,8 +76,9 @@ These come from the security overview, mostly its [Known gaps](security-overview
 - **No audit log rotation or retention.** The audit log files grow until the operator rotates them.
 - **Purge does not rewrite git history.** A purged note stays in git history and in sync or backup
   remotes.
-- **The secret scan has exceptions.** Session transcripts stored through memory capture, and binary
-  files, are committed without scanning, even with `secretScanning` on.
+- **The secret scan has exceptions.** Binary files are not scanned. Session transcripts stored
+  through memory capture have only recognised patterns redacted, and only with `secretScanning` on;
+  those captured earlier or with it off remain in git history, so rotate those credentials.
 - **No SAML SSO** and no SCIM provisioning; OIDC sign-in covers people on the App API only, not MCP agents.
 - **No key or token expiry.** Keys stay valid until revoked or rotated.
 - **Personal-data scanning and content rules are review aids**, not a security boundary.

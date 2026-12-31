@@ -150,6 +150,19 @@ class DeclinedMemoryTest {
     }
 
     @Test
+    fun `a memory that was active at once and then declined is not stored again`(): Unit = runBlocking {
+        Fixture(requireReview = false).use { fx ->
+            val written = fx.remember(base)
+            assertEquals("active", str(written, "memoryStatus"), written.data.toString())
+            val path = str(written, "path")!!
+            fx.review(path, MemoryReview.Action.DECLINE)
+            assertRefused(fx.remember(base), path)
+            assertRefused(fx.remember(near), path)
+            assertEquals(listOf(path), fx.notes())
+        }
+    }
+
+    @Test
     fun `exact and case or punctuation restatements say the memory was declined`(): Unit = runBlocking {
         Fixture().use { fx ->
             val path = fx.declined(base)

@@ -239,6 +239,15 @@ class DemoScriptDocsConsistencyTest {
     }
 
     @Test
+    fun `step 3 retires a memory in the web viewer`() {
+        val step3 = section(page, "3. Search finds it", PAGE)
+        for (needle in listOf("web viewer", "**Retire**", "Recently decided", "http://127.0.0.1:7517/")) {
+            assertTrue(needle in step3, "$PAGE step 3 must mention $needle")
+        }
+        assertTrue(step3.indexOf("**Retire**") < step3.indexOf("Objection:"), "$PAGE step 3 retires before the objection")
+    }
+
+    @Test
     fun `every relative link and anchor resolves`() {
         val targets = linkTargets(page).filter(::isRelative)
         assertTrue(targets.isNotEmpty(), "$PAGE has no relative links")

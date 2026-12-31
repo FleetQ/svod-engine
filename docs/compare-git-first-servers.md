@@ -58,8 +58,9 @@ These come from [Known gaps](security-overview.md#known-gaps) in the security ov
   ([Encryption at rest](security-overview.md#encryption-at-rest)).
 - **Purge does not rewrite git history.** A purged note stays in git history and in sync or backup
   remotes; erasing it fully means rewriting git history outside Svod.
-- **The secret scan has exceptions.** Session transcripts stored through the memory capture API,
-  and binary files, are committed without scanning, so credentials in them reach git history.
+- **The secret scan has exceptions.** Binary files are not scanned. Session transcripts stored
+  through the memory capture API have only recognised patterns redacted, and only with the scan on;
+  those captured earlier or with it off remain in git history, so rotate those credentials.
 - **No SOC 2, ISO 27001 or HIPAA attestation.** Svod is software you run yourself.
 
 Svod's agent interface is 24 MCP tools; none of them rolls a note back to an earlier version in
