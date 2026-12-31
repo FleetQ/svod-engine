@@ -461,6 +461,16 @@ class SecurityOverviewDocsTest {
     }
 
     @Test
+    fun programsNamedInGitConfigAreDocumented() {
+        val s = section("Programs named in git config")
+        val lower = s.lowercase()
+        assertTrue("hooks" in lower && "filters" in lower, "$PAGE '## Programs named in git config' must cover hooks and filters")
+        listOf("core.fsmonitor", "gpg.program", "--code-root").forEach { assertBackticked(s, it, "## Programs named in git config") }
+        // GitRepo.commitPaths applies no filter: HostileGitConfigTest pins that, and the page must not promise otherwise.
+        assertTrue("exact bytes" in lower && "unencrypted" in lower, "$PAGE '## Programs named in git config' must say engine writes bypass filters")
+    }
+
+    @Test
     fun outboundConnectionsListEveryNetworkClient() {
         val out = section("Outbound connections")
         // Every main source file that opens an HTTP connection or a git transport must be linked

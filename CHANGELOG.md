@@ -66,6 +66,18 @@ independently of the engine; each entry notes the contract version it ships.
 - The example Obsidian review plugin shows loading and busy states, does not send a decision twice on a double click,
   and reports an unreachable engine. The App API contract is unchanged.
 
+### Security
+
+- Git settings stored in a vault or a `lint --code-root` folder no longer start programs through Svod. Behaviour
+  changes: git hooks are no longer run, including those from a `core.hooksPath` in your user git config; filters
+  defined in the vault's own git config are never run, so sync does not fast-forward while one is defined, a full-vault
+  commit that needs one fails and a vault with a file that needs one no longer opens (move a trusted one to your user
+  git config before you upgrade); `core.fsmonitor` is ignored; a remote's own `uploadpack`/`receivepack` program is not run;
+  and missing history in a partial clone is not fetched, so `lint` needs a vault clone that is not treeless
+  (`--filter=tree:0`). Unchanged, and now documented: single-note writes store the
+  exact bytes and apply no filter, so a filter such as git-crypt does not encrypt them. See
+  [Programs named in git config](docs/security-overview.md#programs-named-in-git-config).
+
 ## v1.42.0 — 2026-12-29 (App API contract 0.48.0, additive)
 
 Libraries with known vulnerabilities are updated, the review queue says why each memory waits, and every import command can
