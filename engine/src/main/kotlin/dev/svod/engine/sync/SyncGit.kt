@@ -1,5 +1,6 @@
 package dev.svod.engine.sync
 
+import dev.svod.engine.core.safeFs
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.Repository
@@ -50,6 +51,7 @@ open class SyncGit(
     }
 
     private val repo: Repository = FileRepositoryBuilder()
+        .setFS(safeFs(root.resolve(".git").toFile()))
         .setGitDir(root.resolve(".git").toFile())
         .setWorkTree(root.toFile())
         .build()

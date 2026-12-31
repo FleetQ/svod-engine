@@ -64,6 +64,13 @@ claude mcp add --transport http svod-memory http://127.0.0.1:7518/mcp --header "
 
 Or install the plugin with `/plugin marketplace add FleetQ/svod-engine` then `/plugin install svod@svod`. It reads the token from `SVOD_AGENT_TOKEN`.
 
+## Claude Code hooks (opt-in)
+
+Neither the command above nor the plugin adds hooks. If you want Claude Code to get the vault's active rules
+at session start (`svod-engine hook session-start`) and to send each finished session to `extract_memories`
+for review (`svod-engine hook session-end`), set them up from the
+[hooks example](../examples/claude-code-hooks/README.md).
+
 ## Codex CLI
 
 add to `~/.codex/config.toml`:

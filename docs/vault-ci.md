@@ -21,7 +21,7 @@ On every push and pull request it checks out the full history, downloads the `sv
 Copy `examples/vault-ci/pre-push` to `.git/hooks/pre-push` in a human working clone of the vault and `chmod +x` it. **Never install it in the folder an engine has open.**
 
 - `lint` opens the vault the way the engine does, and on open the engine commits any uncommitted change as a `recovery: complete interrupted write` commit. Linting your working tree would therefore commit your half-finished edits. Instead, for every ref you push (git passes them to the hook), the hook makes a temporary `git clone`, checks out the commit being pushed and lints that. So `git push origin feature` checks `feature` even when you are on another branch. It removes the clone afterwards. Deleting a remote ref is not checked.
-- The engine commits and pushes through JGit, which runs the vault's hooks. So the hook exits 0 at once when `.svod/lock` exists, which means an engine has opened that folder.
+- The engine does not run the vault's hooks (see [Programs named in git config](security-overview.md#programs-named-in-git-config)), but git commands you run by hand in its folder still do. So the hook exits 0 at once when `.svod/lock` exists, which means an engine has opened that folder.
 
 Skip it once with `git push --no-verify`.
 

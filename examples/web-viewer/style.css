@@ -156,6 +156,15 @@ button.ghost.linkish.back-link[hidden] { display: none; }
    by space-between, and the link keeps 12px from it when the path wraps. */
 #notePath, #diffPath { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 button.ghost.linkish.back-link { flex: none; white-space: nowrap; margin-left: 12px; }
+button.ghost.linkish.copy-link[hidden] { display: none; }
+button.ghost.linkish.copy-link { flex: none; white-space: nowrap; margin-left: 12px; }
+#noteCopyMsg:empty { margin: 0; }
+/* Phones: two links leave the note path only a few characters of width, so it takes its own line. */
+@media (max-width: 640px) {
+  #note .pane-head { flex-wrap: wrap; }
+  #note .pane-head h2 { margin-right: auto; }
+  #notePath { order: 1; flex-basis: 100%; text-align: left; }
+}
 /* Phones: drop the tagline and let the URL field shrink so the status pill stays on screen. */
 @media (max-width: 640px) {
   .tag { display: none; }
@@ -255,6 +264,11 @@ button {
 .note { display: flex; flex-direction: column; min-height: 0; max-height: 55%; border-bottom: 1px solid var(--line); }
 .note.hidden { display: none; }
 .note-meta { margin: 0 16px 6px; }
+.note-retire { flex: 0 0 auto; padding: 0 16px 6px; }
+.note-retire[hidden] { display: none; }
+.note-retire p { margin: 6px 0 0; font-size: 12.5px; }
+#noteRetireMsg { margin: 0 16px 6px; }
+#noteRetireMsg:empty { margin: 0; }
 .note-content {
   margin: 0 16px; padding: 10px 12px; overflow: auto; max-height: 40vh;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
@@ -277,6 +291,14 @@ button {
 .note-links ul { list-style: none; margin: 0; padding: 0; }
 .note-links li { padding: 1px 0; font-size: 12.5px; }
 .note-links button.ghost.linkish { text-align: left; }
+
+/* who received the open note; loaded on a press */
+.note-recalls { padding: 6px 16px 0; overflow: auto; max-height: 22vh; flex: none; overflow-wrap: anywhere; font-size: 12.5px; }
+.recall-result[hidden] { display: none; }
+.recall-result ul { list-style: none; margin: 4px 0; padding: 0; }
+.recall-result li { padding: 1px 0; }
+.recall-result p { margin: 4px 0; }
+.recall-result .agent { white-space: normal; }
 
 /* memory review pane */
 .review-tools { display: flex; align-items: baseline; gap: 10px; }
@@ -350,7 +372,7 @@ button.ghost.linkish:focus-visible { outline: 2px solid var(--accent); outline-o
 @media (pointer: coarse) { button.ghost.linkish { padding: 7px 0; margin: -7px 0; } }
 button:disabled { opacity: 0.5; cursor: default; }
 
-/* rules pane (read-only) */
+/* rules pane */
 .rules-intro { margin: 0 16px 4px; }
 .rules { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
 .rules .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
@@ -520,8 +542,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   .offline button { min-height: 44px; padding: 10px 16px; font-size: 16px; }
   /* The back link is a phone control: a 44px hit area that leaves the pane head's layout alone. */
   button.ghost.linkish.back-link { padding: 12px 0; margin: -12px 0 -12px 12px; }
+  button.ghost.linkish.copy-link { padding: 12px 0; margin: -12px 0 -12px 12px; }
   .jump-bar a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; }
   :root { --jump-h: 57px; }
   /* min-height has no effect on an inline button. */
   .note-links button.ghost.linkish { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; }
+  .note-recalls button.ghost { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0 12px; }
 }

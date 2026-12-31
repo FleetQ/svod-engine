@@ -180,6 +180,19 @@ class FolderApproversTest {
     }
 
     @Test
+    fun `only an approver can retire an active never-reviewed memory in a covered folder`(): Unit = runBlocking {
+        Fixture(rules).use { fx ->
+            fx.put(path, note(status = "active"))
+            assertRefused(fx.review("decline", path, "k-ivan"), path)
+            assertEquals(403, fx.review("decline", path, "k-rita").statusCode())
+            assertEquals(1, fx.engine.history(path).size, "no commit is written")
+            assertEquals("active", fx.status(path))
+            assertOk(fx.review("decline", path, "k-maria"))
+            assertEquals("revoked", fx.status(path))
+        }
+    }
+
+    @Test
     fun `a folder without approvers is open to any editor`(): Unit = runBlocking {
         Fixture(rules).use { fx ->
             fx.put("security-archive/x.md", note())

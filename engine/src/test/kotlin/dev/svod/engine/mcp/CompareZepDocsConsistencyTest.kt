@@ -138,6 +138,20 @@ class CompareZepDocsConsistencyTest {
     }
 
     @Test
+    fun `the page describes asOf and says Svod has no separate valid-time`() {
+        val row = section("Where Svod differs").lines().firstOrNull { it.startsWith("| **Past state**") }
+        assertTrue(row != null, "$PAGE '## Where Svod differs' has no '**Past state**' row")
+        val svod = row.split('|')[2]
+        listOf("`asOf`", "`context_pack`", "commit time").forEach {
+            assertTrue(it in svod, "$PAGE Past state Svod cell does not say $it: '$svod'")
+        }
+        assertTrue(
+            bullets("Where Zep fits better").any { "no separate valid-time" in it },
+            "$PAGE '## Where Zep fits better' must say Svod has no separate valid-time",
+        )
+    }
+
+    @Test
     fun `the Svod column names procedure history and per-agent review`() {
         val table = section("Where Svod differs")
         listOf("blame", "requireReview", "Memory review queue", "bearer token").forEach {

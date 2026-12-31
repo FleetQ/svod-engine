@@ -416,6 +416,32 @@ class MemoryReviewApiTest {
     }
 
     @Test
+    fun `A2 declining an active never-reviewed memory retires it and lists it as decided`(): Unit = runBlocking {
+        ApiFixture.create().use { fx ->
+            val path = "memory/fact/retire.md"
+            note(fx, path, "type: fact\nstatus: active", "Staging uses axolotls.")
+            fx.index.waitIdle()
+            assertTrue(path in searchPaths(fx, "axolotls"))
+            val revision = obj(fx.get("/api/v1/file?path=${ApiFixture.enc(path)}").body()).s("revision")
+
+            val body = Json.encodeToString(
+                MemoryReviewActionDto.serializer(),
+                MemoryReviewActionDto(path, "decline", revision, reason = "Out of date"),
+            )
+            val r = fx.post("/api/v1/memory/review", body)
+            assertEquals(200, r.statusCode(), r.body())
+            assertEquals("revoked", obj(r.body()).s("status"))
+            val text = fx.engine.read(path)!!.text
+            assertTrue(text.endsWith("Staging uses axolotls."), text)
+            assertFalse(path in searchPaths(fx, "axolotls"))
+
+            val decided = items(obj(fx.get("/api/v1/memory/review/decided").body())).single { it.s("path") == path }
+            assertEquals("revoked", decided.s("status"))
+            assertEquals("Out of date", decided.s("reviewReason"))
+        }
+    }
+
+    @Test
     fun `A3 reopen after approve and after decline makes the memory provisional again`(): Unit = runBlocking {
         ApiFixture.create().use { fx ->
             val path = "memory/fact/reopen.md"

@@ -38,8 +38,10 @@ refuses to start unless TLS is on for both ports, an admin user exists and `loca
 **Q: Is activity logged?**
 **A:** Yes. Agent writes and refused or rate-limited agent calls go to `.svod/audit/audit.log` in each vault,
 keyed App API requests go to `audit-api.log` in the config directory, and every change is a git commit with
-its author. Successful agent reads and searches, and keyless local requests on a single-user engine, are not
-logged. See [Audit trail](security-overview.md#audit-trail).
+its author. The paths of the notes a successful `context_pack` call delivers are logged per agent, unless
+`memory.recallTrail` is `false`; `read`, `search`, `grep` and MCP resources are not logged, and neither are
+keyless local requests on a single-user engine. `GET /api/v1/audit/recalls` shows per note who received it,
+from the live and the archived logs. See [Audit trail](security-overview.md#audit-trail).
 
 **Q: Can the audit log be tampered with?**
 **A:** The agent log is a SHA-256 hash chain and `audit-verify` detects edited, reordered or removed lines
@@ -75,8 +77,10 @@ are owner-only (0600). See
 [Secrets](security-overview.md#secrets).
 
 **Q: Are credentials blocked from entering notes?**
-**A:** Optionally. The pre-commit scan (`secretScanning`) is opt-in and off by default. Session transcripts
-and binary files are not scanned. See
+**A:** Optionally. The pre-commit scan (`secretScanning`) is opt-in and off by default. When it is on,
+recognised secrets in captured session transcripts are redacted before the commit; only recognised patterns
+are covered. Binary files are not scanned, and transcripts captured earlier or with the scan off remain in
+git history, so rotate those credentials. See
 [Pre-commit secret scan](security-overview.md#pre-commit-secret-scan).
 
 ## Data location

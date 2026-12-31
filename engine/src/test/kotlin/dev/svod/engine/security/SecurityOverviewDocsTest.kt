@@ -132,6 +132,7 @@ class SecurityOverviewDocsTest {
         listOf(
             "openai-api-key", "anthropic-api-key", "stripe-live-key", "github-fine-grained-token",
             "gitlab-token", "npm-token", "huggingface-token",
+            "sendgrid-api-key", "slack-webhook", "discord-webhook", "curl-user-password",
         ).forEach { assertTrue(it in SecretScanner.RULE_NAMES, "SecretScanner no longer has the $it rule: ${SecretScanner.RULE_NAMES}") }
     }
 
@@ -239,6 +240,9 @@ class SecurityOverviewDocsTest {
 
         val security = Files.readString(repoRoot.resolve("SECURITY.md"))
         assertTrue("/api/v1/memory/capture" in security, "SECURITY.md must state the transcript-capture scan exception")
+        val redacted = Regex("""transcripts?\b[^.]*\bredacted\b[^.]*\bscan is on""", RegexOption.IGNORE_CASE)
+        assertTrue(redacted.containsMatchIn(scan), "$PAGE '## Pre-commit secret scan' must say captured transcripts are redacted when the scan is on")
+        assertTrue(redacted.containsMatchIn(security), "SECURITY.md must say captured transcripts are redacted when the scan is on")
         assertTrue(
             !Regex("""preventing\s+accidental\s+disclosure""").containsMatchIn(security),
             "SECURITY.md must not claim the scan prevents disclosure in history without exceptions",
@@ -283,6 +287,20 @@ class SecurityOverviewDocsTest {
         assertTrue(
             """configDir.resolve("audit-api.log")""" in node,
             "SvodNode.kt no longer writes the App API audit log to audit-api.log in the config dir; update $PAGE '## Audit trail'",
+        )
+    }
+
+    @Test
+    fun recallTrailIsDocumented() {
+        assertEquals(true, defaults.memory.recallTrail, "memory.recallTrail default changed; update $PAGE '## Audit trail'")
+        val audit = section("Audit trail")
+        assertBackticked(audit, "context_pack", "## Audit trail")
+        assertBackticked(audit, "memory.recallTrail", "## Audit trail")
+        assertTrue("/api/v1/audit/recalls" in audit, "$PAGE '## Audit trail' must name the recalls route")
+        assertTrue(
+            !Regex("""`context_pack` and the like\) are not logged""").containsMatchIn(audit) &&
+                "Successful agent reads and searches are not logged" !in page,
+            "$PAGE still says successful context_pack calls are not logged",
         )
     }
 
@@ -446,6 +464,16 @@ class SecurityOverviewDocsTest {
     @Test
     fun outboundConnectionsNameDoctorConnect() {
         assertTrue("doctor --connect" in section("Outbound connections"), "$PAGE '## Outbound connections' does not name doctor --connect")
+    }
+
+    @Test
+    fun programsNamedInGitConfigAreDocumented() {
+        val s = section("Programs named in git config")
+        val lower = s.lowercase()
+        assertTrue("hooks" in lower && "filters" in lower, "$PAGE '## Programs named in git config' must cover hooks and filters")
+        listOf("core.fsmonitor", "gpg.program", "--code-root").forEach { assertBackticked(s, it, "## Programs named in git config") }
+        // GitRepo.commitPaths applies no filter: HostileGitConfigTest pins that, and the page must not promise otherwise.
+        assertTrue("exact bytes" in lower && "unencrypted" in lower, "$PAGE '## Programs named in git config' must say engine writes bypass filters")
     }
 
     @Test

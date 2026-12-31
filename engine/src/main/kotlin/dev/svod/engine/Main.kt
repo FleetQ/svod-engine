@@ -171,6 +171,11 @@ import kotlin.system.exitProcess
  * `$SVOD_MCP_URL`, else the default loopback port) with the bearer token from `$SVOD_TOKEN` (see [StdioBridge]).
  * It loads no config, starts no node and prints nothing else on stdout.
  *
+ * Claude Code hooks: `svod-engine hook session-start|session-end [--url <mcp-url>]` calls a running engine's MCP
+ * endpoint (URL as for stdio) with the token from `$SVOD_TOKEN`, else `$SVOD_AGENT_TOKEN`: session-start prints the
+ * vault's active rules, session-end sends the finished session to `extract_memories`. A runtime failure is one line
+ * on stderr and exit 0; wrong arguments exit 1 (see [dev.svod.engine.mcp.ClaudeCodeHook]).
+ *
  * `svod-engine --help` (`-h`) prints usage and `svod-engine --version` (`-V`) prints the engine
  * and App API contract versions; both exit before any config is read.
  *
@@ -238,6 +243,7 @@ fun main(args: Array<String>) {
         is Command.EvidencePack -> return runEvidencePack(cmd.args)
         is Command.RestoreCheck -> return runRestoreCheck(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
+        is Command.Hook -> return runHook(cmd.args)
         is Command.Run -> cmd.configPath
     }
     var loaded: SvodConfig? = null
@@ -301,6 +307,7 @@ internal sealed interface Command {
     data class EvidencePack(val args: List<String>) : Command
     data class RestoreCheck(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
+    data class Hook(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
 
@@ -339,6 +346,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "evidence-pack" -> Command.EvidencePack(args.drop(1))
         first == "restore-check" -> Command.RestoreCheck(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
+        first == "hook" -> Command.Hook(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> configPathOrUnknown(first)
     }
@@ -500,6 +508,8 @@ internal fun usageText(): String = """
     |      fetch each vault's backup ref into a temp folder, open and lint it there and compare it with the live vault; read-only, deletes the temp folder; exits 1 when a backup cannot be restored
     |  svod-engine stdio [--url <mcp-url>]
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
+    |  svod-engine hook session-start|session-end [--url <mcp-url>]
+    |      Claude Code hooks (opt-in): print the vault's active rules, or send the finished session to extract_memories for review; token from SVOD_TOKEN or SVOD_AGENT_TOKEN
     |  svod-engine import <config.json> <obsidian-dir> [into] [--dry-run]
     |      import an Obsidian vault into the configured vault, then exit (engine stopped)
     |      every import command takes --dry-run: it prints what would be imported and writes nothing, and works with the engine running
@@ -775,12 +785,9 @@ private fun runStdio(argv: List<String>) {
         System.err.println(usage)
         exitProcess(2)
     }
-    val url = ((if (flag >= 0) argv[flag + 1] else null)
-        ?: System.getenv("SVOD_MCP_URL")?.takeIf { it.isNotBlank() }
-        ?: ConfigInit.mcpUrl(SvodConfig())).trim()
+    val url = mcpEndpoint(if (flag >= 0) argv[flag + 1] else null)
     // A malformed URL would otherwise only fail inside the first request, after the client is waiting.
-    val uri = runCatching { java.net.URI(url) }.getOrNull()
-    if (uri == null || uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrEmpty()) {
+    if (!isHttpUrl(url)) {
         System.err.println("svod-engine stdio: '$url' is not an http(s) URL; pass the engine's MCP endpoint, e.g. http://127.0.0.1:7518/mcp")
         exitProcess(2)
     }
@@ -797,6 +804,54 @@ private fun runStdio(argv: List<String>) {
     System.setOut(System.err)
     val input = System.`in`.bufferedReader(Charsets.UTF_8)
     dev.svod.engine.mcp.StdioBridge(url, token, input, out, System.err, java.time.Duration.ofMillis(timeoutMs)).run()
+}
+
+/** The engine's MCP endpoint for a client command: [flag] (`--url`), else `$SVOD_MCP_URL`, else the default. */
+private fun mcpEndpoint(flag: String?): String =
+    (flag ?: System.getenv("SVOD_MCP_URL")?.takeIf { it.isNotBlank() } ?: ConfigInit.mcpUrl(SvodConfig())).trim()
+
+private fun isHttpUrl(url: String): Boolean {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+    return uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrEmpty()
+}
+
+/** The hooks' agent token: `SVOD_TOKEN`, else `SVOD_AGENT_TOKEN` (the Claude Code plugin's); blank is missing. */
+internal fun hookToken(env: (String) -> String?): String? =
+    listOf("SVOD_TOKEN", "SVOD_AGENT_TOKEN").firstNotNullOfOrNull { env(it)?.trim()?.takeIf(String::isNotEmpty) }
+
+/**
+ * `svod-engine hook session-start|session-end [--url <mcp-url>]`. Exit 1, never 2, for wrong arguments: Claude Code
+ * reads exit 2 as "block". Everything else exits 0, so a hook cannot get in the way of a session.
+ */
+private fun runHook(argv: List<String>) {
+    val event = argv.firstOrNull()
+    val options = argv.drop(1)
+    val validOptions = options.isEmpty() || (options.size == 2 && options[0] == "--url")
+    if (event !in setOf("session-start", "session-end") || !validOptions) {
+        System.err.println("usage: svod-engine hook session-start|session-end [--url <mcp-url>]  (token from SVOD_TOKEN or SVOD_AGENT_TOKEN)")
+        exitProcess(1)
+    }
+    val url = mcpEndpoint(options.getOrNull(1))
+    if (!isHttpUrl(url)) {
+        System.err.println("svod-engine hook: the MCP URL is not an http(s) URL")
+        return
+    }
+    val token = hookToken(System::getenv)
+    if (token == null) {
+        System.err.println("svod-engine hook: neither SVOD_TOKEN nor SVOD_AGENT_TOKEN is set")
+        return
+    }
+    fun positive(name: String) = System.getenv(name)?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+    // stdout is what Claude Code reads: only the rule book goes there.
+    val out = java.io.OutputStreamWriter(System.out, Charsets.UTF_8)
+    System.setOut(System.err)
+    val hook = dev.svod.engine.mcp.ClaudeCodeHook(
+        url, token, System.`in`, out, System.err,
+        timeout = positive("SVOD_HOOK_TIMEOUT_MS")?.let { java.time.Duration.ofMillis(it) },
+        maxTranscriptChars = positive("SVOD_HOOK_MAX_TRANSCRIPT_CHARS")?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
+            ?: dev.svod.engine.mcp.ClaudeCodeHook.DEFAULT_MAX_TRANSCRIPT_CHARS,
+    )
+    if (event == "session-start") hook.sessionStart() else hook.sessionEnd()
 }
 
 /** Removes every `--json` from [args]; the first value says whether one was present. */

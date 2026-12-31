@@ -81,7 +81,7 @@ index. The result:
 | **Team vault sharing** | People are App API principals with personal keys, an `admin` flag and per-vault grants ([ADR-0019](docs/adr/0019-app-api-principals.md)). An agent can be bound to a person (`agents[].user`) and get a role per vault (`reader` / `writer` / `maintainer`); a bound agent's commits are authored by the person with a `Svod-Agent:` trailer, so history shows who stands behind each change. See [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md). |
 | **Multiple vaults** | Run N vaults in one engine (e.g. `personal` + `work`), each its own git repo, lock, index, and sync remote. Routes select a vault via `?vault=`; agents are scoped to their granted vault. Cross-vault `[[vault:note]]` links resolve and surface as backlinks. |
 | **Multi-host sync** | Replicate the vault across machines over git transport. Frontmatter-aware structured merge (YAML keys union, body via git 3-way). A designated merge authority keeps history deterministic; real conflicts are *surfaced*, never auto-resolved. |
-| **Hardening** | Opt-in pre-commit secret scanning of note writes (`secretScanning`; transcript capture and binary files are not scanned, see [`docs/security-overview.md`](docs/security-overview.md)), opt-in personal-data review (`personalDataScanning`: agent writes that add emails, phone numbers, IBANs or card numbers wait in the Memory review queue), opt-in operator regex rules (`contentRules`: an agent write that adds a match is refused or waits for review), live metrics (write latency, queue depth, index lag, conflicts, sync status), secret refs (`env:` / `file:` / macOS `keychain:`) instead of plaintext tokens. |
+| **Hardening** | Opt-in pre-commit secret scanning of note writes (`secretScanning`; with it on, recognised secrets in captured transcripts are redacted; binary files are not scanned, see [`docs/security-overview.md`](docs/security-overview.md)), opt-in personal-data review (`personalDataScanning`: agent writes that add emails, phone numbers, IBANs or card numbers wait in the Memory review queue), opt-in operator regex rules (`contentRules`: an agent write that adds a match is refused or waits for review), live metrics (write latency, queue depth, index lag, conflicts, sync status), secret refs (`env:` / `file:` / macOS `keychain:`) instead of plaintext tokens. |
 | **Obsidian import, zero lock-in** | One-shot migration of an existing Obsidian vault — markdown + **attachments** (images/PDF) preserved, frontmatter + wikilinks intact, `.obsidian/` skipped. Idempotent (re-run reconciles, never clobbers). Symlinks are skipped by default or, with `followSymlinks`, materialized (file + whole directory links copied in). `--dry-run` previews the CLI import without writing. Leaving is just `git clone`. See [Using a Svod vault with Obsidian](docs/obsidian.md). |
 | **Basic Memory import** | `svod-engine import-basic-memory <config.json> <dir> [into] [--dry-run]` (engine stopped) imports a Basic Memory project the same way: observations, relations and frontmatter kept verbatim, and relations that point at a note's `title` or `permalink` turned into resolvable `[[path\|Original]]` wikilinks. Idempotent, never clobbers. See [Moving from Basic Memory](docs/migrate-from-basic-memory.md). |
 | **Claude Code memory import** | `svod-engine import-claude-memory <config.json> <memory-dir> [into] [--review] [--dry-run]` (engine stopped) imports a Claude Code auto-memory folder (`~/.claude/projects/*/memory/`) under `into` (default `claude-memory`), one note per memory: frontmatter and body kept, the memory's type (`metadata.type` or `type`) added as a tag next to `claude-memory`, and `[[name]]` links to another memory's `name` turned into resolvable `[[path\|name]]` wikilinks. The top-level `MEMORY.md` index is skipped. Idempotent, never clobbers. `--review` marks the notes `status: provisional`, so they wait in the review queue and stay out of recall until approved. See [Moving from Claude Code memory](docs/migrate-from-claude-code-memory.md). |
@@ -184,6 +184,11 @@ enforced *before* the engine is touched.
   `includeAll=true`). `context_pack`
   with `enumerate=true` returns *every* note matching a `type`/`tags` filter **in full, unranked** —
   the "rule book" (all active policies/preferences) loaded verbatim, vs. the ranked semantic recall.
+- **What was in force on a date.** `search` and `context_pack` take `asOf` (an ISO-8601 instant, or a date meaning
+  the end of that UTC day). The answer uses the notes, provenance and lifecycle of the last commit at or before that
+  time, and names the commit it used: `context_pack` `enumerate=true` `type=policy` `asOf=2026-03-01`. A change that
+  came in through a sync merge counts from the merge, not from its own commit time. An `asOf` query is keyword-only
+  and cannot be combined with `graphExpand`.
 - **Procedures.** `type: procedure` holds ordered how-to steps (one per line) for a `subject`. A new
   `active` version for a subject is an attributed git commit that revokes and links the previous one
   when the similarity search for the new text finds it (no model judges it; a full rewrite may not
@@ -212,7 +217,9 @@ enforced *before* the engine is touched.
   or the memory is not in the default vault.
   Review of agent-written memory is chosen per agent. By default (since 1.30.0) there is none: every
   memory enters `active` at once, an `UNCERTAIN` one with `needs-review: true` so a person can still
-  look at it, and a `CONTRADICTION` with its `contradicts:` link to the other side. An agent with
+  look at it, and a `CONTRADICTION` with its `contradicts:` link to the other side. A memory that became active
+  without review can be retired from its open note or its Rules row in the web viewer; this is the decline action.
+  An agent with
   `"requireReview": true` in its `agents[]` entry (or set via `PUT /api/v1/agents/{id}`) has its
   fact/policy/procedure stored `provisional`, waiting in the review queue until a person approves it in the
   reference web viewer's Memory review pane (`examples/web-viewer`), with `svod-engine review` in a terminal, or through
@@ -228,6 +235,11 @@ enforced *before* the engine is touched.
   another subject, it returns them as `similarSubjects` with a `subjectHint`. The agent decides; nothing is merged.
 - **Close memories.** `GET /api/v1/memory/clusters` lists active memories of one type that say nearly the same thing,
   as a starting point for consolidating them by hand. It writes nothing and calls no model.
+- `"memory": { "recallTrail": false }` (default `true`) stops recording which notes each successful
+  `context_pack` call delivered to which agent. While on, the paths (never the query or note text) go to the
+  vault's agent audit log, which grows with each call; an engine admin reads them per note with
+  `GET /api/v1/audit/recalls?path=…` or the web viewer's "Who received this" button. `read`, `search`, `grep`
+  and MCP resources are not recorded.
 - `"memory": { "selfContainmentCheck": true }` (default `false`) stores a remembered memory that only makes
   sense inside its conversation (relative time, "as discussed above", a leading pronoun) with
   `needs-review: true` and returns `selfContainment` findings plus a `hint` to rewrite it.
@@ -259,7 +271,8 @@ enforced *before* the engine is touched.
   (`~/.claude/projects/<project>/<session>.jsonl`) as the `transcript` and keeps only the user's
   prompts and the assistant's text: tool calls, tool results, thinking, subagent (sidechain),
   `/compact` summary, local command output and summary lines are dropped. Svod reads no files itself and makes no network call; the results stay
-  provisional in the Memory review queue.
+  provisional in the Memory review queue. To send a finished Claude Code session automatically, add the
+  opt-in [Claude Code hooks](examples/claude-code-hooks/README.md).
 - `write` / `delete` / `move` take an optional `expectedRevision` for optimistic concurrency —
   a mismatch returns a structured `conflict` (with current content), not a protocol error.
 - `move` rewrites all backlinks atomically.
@@ -347,6 +360,10 @@ claude mcp add --transport http svod-memory http://127.0.0.1:7518/mcp --header "
 
 Or install the Claude Code plugin (`/plugin install svod@svod`, see [Find Svod in MCP directories](#find-svod-in-mcp-directories)),
 which reads the token from `SVOD_AGENT_TOKEN`.
+
+The plugin enables no hooks. The opt-in [Claude Code hooks](examples/claude-code-hooks/README.md) print the
+vault's active rules at session start and send the finished session to `extract_memories`, where every
+result waits for review.
 
 Codex CLI — add to `~/.codex/config.toml`:
 
@@ -461,7 +478,8 @@ versioned single source of truth for every client — currently **0.49.0**):
 - **People & agents** ([ADR-0019](docs/adr/0019-app-api-principals.md),
   [ADR-0020](docs/adr/0020-team-sharing-users-and-roles.md)): `me` · `users` · `users/{id}` ·
   `users/{id}/key` · `agents` · `agents/{id}` · `stats` (engine admin only) ·
-  `audit` (agent audit trail, engine admin only) · `lint` (vault health report, engine admin only)
+  `audit` (agent audit trail, engine admin only) ·
+  `audit/recalls` (which agents `context_pack` delivered a note to, engine admin only) · `lint` (vault health report, engine admin only)
 - **Memory:** `memory/review` (GET queue / POST approve, decline, reopen, defer until a date) ·
   `memory/review/decided` (approved and declined memories) · `memory/rulebook` ·
   `memory/clusters` ·

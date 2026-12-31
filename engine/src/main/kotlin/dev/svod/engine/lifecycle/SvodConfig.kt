@@ -235,6 +235,11 @@ data class SvodConfig(
          */
         val selfContainmentCheck: Boolean = false,
         /**
+         * Each `context_pack` call records the paths it delivered, per agent, in the vault's audit log
+         * (never the query or note text). False stops recording new deliveries; recorded ones stay.
+         */
+        val recallTrail: Boolean = true,
+        /**
          * Opt-in: an agent's MCP write, edit, delete, move, promote or `remember` cannot change, remove
          * or retire a note a person approved or declined; the call is `denied`. People are not limited.
          */

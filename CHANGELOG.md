@@ -7,6 +7,11 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Changed
 
+- With `secretScanning` on, `POST /api/v1/memory/capture` now replaces every secret the scanner recognises in a
+  session transcript with `[redacted:‹rule-id›]` before the note is committed, and answers 422 if the finished note
+  still holds one. Vaults that already have the scan on, including those created by `svod-engine init`, get this
+  without a config change. Transcripts captured earlier or with the scan off remain in git history: rotate those
+  credentials.
 - With `requireReview` on, `remember` ignores a caller's `status` for a fact, policy or procedure: the memory is
   stored `provisional`, and the result has `ignoredStatus` and `statusNote` when another status was asked for.
 - A `provisional` update (memory review, `extract_memories`, a content-rule or personal-data match, or
@@ -22,7 +27,26 @@ independently of the engine; each entry notes the contract version it ships.
   agent's token and reports whether the login works (or why not), the tools offered, each vault reached and whether it
   can be written, and whether remembered memories wait for review. It changes no notes, config or audit log and never
   prints the token.
-
+- Reference web viewer: a link ending in `#note=‹path›&vault=‹id›` opens that note in that vault and says when the
+  note or vault is not available. **Copy link** in the open note's header copies such a link; it holds no key or token.
+- Four new secret scan rules: `sendgrid-api-key`, `slack-webhook`, `discord-webhook` and `curl-user-password` (a literal
+  password given to `curl -u` or `--user`). They apply to the write check, sync quarantine, import, session transcript
+  redaction and `svod-engine lint`. Notes that already hold such a value now give a `secret` lint error and, with
+  `secretScanning` on, cannot be saved again until it is removed. The App API contract does not change.
+- The README, the Zep comparison and the compliance use-case page now document the existing `asOf` parameter of
+  `search` and `context_pack`, with its limits. The engine and the App API contract are unchanged.
+- The web viewer can retire an active memory from its open note or its Rules row, with an optional reason (the
+  existing decline action, so it can be reopened under Recently decided). The App API contract does not change.
+- Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
+  procedures (at most 6000 characters), and `svod-engine hook session-end` sends the newest part of the finished
+  session to `extract_memories`, so every result waits for review. A session with a possible secret is not sent.
+  Installing the plugin enables nothing; see `examples/claude-code-hooks`.
+- Recall trail, **on by default**: each successful `context_pack` call records the paths of the notes it delivered,
+  per agent, in the vault's hash-chained audit log (never the query or note text). The log grows with each
+  `context_pack` call. Set `"memory": { "recallTrail": false }` to turn it off. Engine admins read it per note with
+  `GET /api/v1/audit/recalls` or the web viewer's "Who received this" button; audit entries gain an optional `paths`.
+  `read`, `search`, `grep` and MCP resources are not recorded. An older engine's `audit-verify` and `audit-rotate`
+  report a log with these lines as broken: see the [upgrade guide](docs/upgrade.md#roll-back).
 - `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
   the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
   `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.
@@ -50,6 +74,18 @@ independently of the engine; each entry notes the contract version it ships.
 
 - The example Obsidian review plugin shows loading and busy states, does not send a decision twice on a double click,
   and reports an unreachable engine. The App API contract is unchanged.
+
+### Security
+
+- Git settings stored in a vault or a `lint --code-root` folder no longer start programs through Svod. Behaviour
+  changes: git hooks are no longer run, including those from a `core.hooksPath` in your user git config; filters
+  defined in the vault's own git config are never run, so sync does not fast-forward while one is defined, a full-vault
+  commit that needs one fails and a vault with a file that needs one no longer opens (move a trusted one to your user
+  git config before you upgrade); `core.fsmonitor` is ignored; a remote's own `uploadpack`/`receivepack` program is not run;
+  and missing history in a partial clone is not fetched, so `lint` needs a vault clone that is not treeless
+  (`--filter=tree:0`). Unchanged, and now documented: single-note writes store the
+  exact bytes and apply no filter, so a filter such as git-crypt does not encrypt them. See
+  [Programs named in git config](docs/security-overview.md#programs-named-in-git-config).
 
 ## v1.42.0 — 2026-12-29 (App API contract 0.48.0, additive)
 

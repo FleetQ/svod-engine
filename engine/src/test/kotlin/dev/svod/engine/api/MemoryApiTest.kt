@@ -6,9 +6,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.lib.ObjectId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -168,6 +172,101 @@ class MemoryApiTest {
             assertEquals(100, d["capturedBytes"]!!.jsonPrimitive.int(), d.toString())
             assertEquals(10, d["distilledBytes"]!!.jsonPrimitive.int())
             assertEquals(10.0, d["compressionRatio"]!!.jsonPrimitive.content.toDouble(), d.toString())
+        }
+    }
+
+    // Built at runtime: no token literal is committed.
+    private val token = "gh" + "p_" + "aB3dE5gH7jK9mN2pQ4sT6vW8yZaB3dE5gH7j"
+    private val marker = "[redacted:github-token]"
+
+    private fun captureRaw(fx: ApiFixture, sessionId: String, project: String, transcript: String) =
+        fx.post(
+            "/api/v1/memory/capture",
+            buildJsonObject {
+                put("sessionId", sessionId); put("project", project); put("transcript", transcript)
+                put("startedAt", 1000); put("endedAt", 2000)
+            }.toString(),
+        )
+
+    private fun blob(fx: ApiFixture, revision: String): String =
+        Git.open(fx.root.toFile()).use { String(it.repository.open(ObjectId.fromString(revision)).bytes, Charsets.UTF_8) }
+
+    @Test
+    fun `with the scan on a captured token never reaches the note or git`() = runBlocking {
+        ApiFixture(scanSecrets = true).use { fx ->
+            val res = captureRaw(fx, "sess-scan0001", "proj", "export T=$token\n")
+            assertEquals(200, res.statusCode(), res.body())
+            val r = obj(res.body())
+            for (text in listOf(fx.engine.read(str(r, "path"))!!.text, blob(fx, str(r, "revision")))) {
+                assertTrue(marker in text, text)
+                assertTrue(token !in text, text)
+            }
+        }
+    }
+
+    @Test
+    fun `with the scan on a JSONL transcript with curl credentials is captured, not refused`() = runBlocking {
+        val password = "s3cr" + "etPa55w"
+        fun line(cred: String) =
+            buildJsonObject { put("command", "curl https://x.example -u $cred\npython3 a.py") }.toString() + "\n"
+        ApiFixture(scanSecrets = true).use { fx ->
+            val placeholder = captureRaw(fx, "curlfake-0001", "proj", line("elastic:changeme"))
+            assertEquals(200, placeholder.statusCode(), placeholder.body())
+            assertTrue("elastic:changeme" in fx.engine.read(str(obj(placeholder.body()), "path"))!!.text)
+
+            val real = captureRaw(fx, "curlreal-0002", "proj", line("admin:$password"))
+            assertEquals(200, real.statusCode(), real.body())
+            val text = fx.engine.read(str(obj(real.body()), "path"))!!.text
+            assertTrue("admin:[redacted:curl-user-password]" in text, text)
+            assertTrue(password !in text, text)
+        }
+    }
+
+    @Test
+    fun `with the scan on dedup and bytes follow the transcript as received`() = runBlocking {
+        ApiFixture(scanSecrets = true).use { fx ->
+            val raw = "export T=$token\n"
+            val first = obj(captureRaw(fx, "sess-scan0002", "proj", raw).body())
+            val path = str(first, "path")
+            val head = fx.engine.head()
+
+            val again = obj(captureRaw(fx, "sess-scan0002", "proj", raw).body())
+            assertEquals(true, flag(again, "deduped"), again.toString())
+            assertEquals(head, fx.engine.head(), "no new commit")
+
+            val longer = raw + "again $token\n"
+            val grown = obj(captureRaw(fx, "sess-scan0002", "proj", longer).body())
+            assertEquals(true, flag(grown, "updated"), grown.toString())
+            assertEquals(path, str(grown, "path"))
+            val text = blob(fx, str(grown, "revision"))
+            assertTrue(token !in text && text.endsWith("again $marker\n"), text)
+            val s = arr(fx.get("/api/v1/memory/sessions").body()).single().jsonObject
+            assertEquals(longer.length.toString(), str(s, "bytes"))
+        }
+    }
+
+    @Test
+    fun `with the scan on a secret that is not redacted refuses the capture`() = runBlocking {
+        ApiFixture(scanSecrets = true).use { fx ->
+            val head = fx.engine.head()
+            val res = captureRaw(fx, "sess-scan0003", token, "hello")
+            assertEquals(422, res.statusCode(), res.body())
+            assertTrue("blocked" in res.body() && "github-token" in res.body(), res.body())
+            assertTrue(token !in res.body(), res.body())
+            // The note escapes the quotes of this one, so it is only recognised as received.
+            val assigned = captureRaw(fx, "sess-scan0005", "api_key = \"${token.replace('_', '-')}\"", "hello")
+            assertEquals(422, assigned.statusCode(), assigned.body())
+            assertTrue("private-key-assignment" in assigned.body(), assigned.body())
+            assertEquals(0, arr(fx.get("/api/v1/memory/sessions").body()).size)
+            assertEquals(head, fx.engine.head(), "no commit")
+        }
+    }
+
+    @Test
+    fun `with the scan off a transcript is stored verbatim`() = runBlocking {
+        ApiFixture.create().use { fx ->
+            val r = obj(captureRaw(fx, "sess-scan0004", "proj", "export T=$token\n").body())
+            assertTrue(fx.engine.read(str(r, "path"))!!.text.endsWith("export T=$token\n"))
         }
     }
 

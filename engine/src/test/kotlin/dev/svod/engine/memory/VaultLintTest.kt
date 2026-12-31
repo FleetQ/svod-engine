@@ -66,6 +66,15 @@ class VaultLintTest {
     }
 
     @Test
+    fun `a SendGrid key already in the vault is reported, never its value`() = runBlocking {
+        val key = "S" + "G." + "a1".repeat(11) + "." + "b".repeat(43)
+        write("mail.md", note("type: fact\n", "key: $key"))
+        val findings = lint()
+        assertEquals(listOf(Finding(Kind.SECRET, "mail.md", "sendgrid-api-key on line 4")), findings)
+        assertFalse(findings.any { key in it.detail || key in it.path })
+    }
+
+    @Test
     fun `secrets are found whatever the scan setting is, and a quoted PEM BEGIN line is not`() = runBlocking {
         // The fixture's engine runs with secret scanning off, so every write below is accepted.
         val pemHeader = "-----BEGIN RSA " + "PRIVATE KEY-----"

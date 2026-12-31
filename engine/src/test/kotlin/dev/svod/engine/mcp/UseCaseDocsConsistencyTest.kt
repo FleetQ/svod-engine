@@ -123,6 +123,20 @@ class UseCaseDocsConsistencyTest {
     }
 
     @Test
+    fun `the compliance page describes asOf and its limit`() {
+        val page = read(PAGES[1])
+        val solves = section(page, "How Svod solves it", PAGES[1])
+        listOf("`asOf`", "`context_pack`", "`enumerate=true`").forEach {
+            assertTrue(it in solves, "compliance page '## How Svod solves it' does not mention $it")
+        }
+        val limits = section(page, "What Svod does not do", PAGES[1])
+        assertTrue(
+            "`asOf`" in limits && "not proof of what an agent actually read" in limits,
+            "compliance page '## What Svod does not do' must say asOf does not prove what an agent read",
+        )
+    }
+
+    @Test
     fun `use-case pages are linked from README and llms txt`() {
         val readme = Files.readString(repoRoot.resolve("README.md"))
         val llms = Files.readString(repoRoot.resolve("llms.txt"))

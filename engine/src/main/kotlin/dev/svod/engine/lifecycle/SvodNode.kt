@@ -133,6 +133,7 @@ class SvodNode private constructor(
                         // A review link names no vault: it is for the default one, which the viewer opens first.
                         reviewViewerUrl = { if (vc.id == defaultId) reviewViewer.get() else null },
                         agentEmails = dev.svod.engine.agentEmails(config),
+                        recallTrail = config.memory.recallTrail,
                     )
                 }
                 for (vc in vaults.contexts()) toolsByVault[vc.id] = toolsFor(vc)
