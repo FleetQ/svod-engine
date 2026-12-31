@@ -802,6 +802,7 @@
   // ── note links ────────────────────────────────────────────────────────
   // A #note=<path>&vault=<id> link opens a note. It carries no key: the reader needs their own access.
   let noteTarget = null; // { path, vault } from a link, not opened yet
+  let noteTargetShown = false; // whether its "not available" message was scrolled to, once per link
   let vaultSettled = false; // the engine accepted us and the vault is chosen
 
   function readNoteLink() {
@@ -810,6 +811,7 @@
       return;
     }
     noteTarget = null;
+    noteTargetShown = false;
     const [rawPath, ...rest] = location.hash.slice("#note=".length).split("&");
     const rawVault = rest.find((part) => part.startsWith("vault="));
     try {
@@ -826,7 +828,9 @@
   function showNoteMessage(path, text) {
     noteSeq++;
     $("note").classList.remove("hidden");
-    revealPane("noteHeading");
+    // The target is kept, so each reconnect comes back here: only the first time may move scroll and focus.
+    if (!noteTargetShown) revealPane("noteHeading");
+    noteTargetShown = true;
     $("notePath").textContent = path;
     $("noteContent").setAttribute("aria-label", "Note " + path);
     $("noteContent").textContent = text;
@@ -844,9 +848,15 @@
 
   function followNoteLink() {
     if (!noteTarget || wasOnline !== true || !vaultSettled) return;
+    // Taking focus from a half-typed URL or key would commit it. Kept: committing it connects again.
+    if (document.activeElement?.closest(".bar") &&
+      (endpointEl.value.trim().replace(/\/$/, "") !== base || keyEl.value.trim() !== apiKey)) return;
     const { path, vault } = noteTarget;
-    if (vault && !vaults.some((v) => v.id === vault)) {
-      showNoteMessage(path, "The vault of this link is not available with this key or on this engine.");
+    // Without a vault list (its request failed) the vault in use may still be the linked one.
+    if (vault && vault !== vaultId && !vaults.some((v) => v.id === vault)) {
+      showNoteMessage(path, vaults.length
+        ? "The vault of this link is not available with this key or on this engine."
+        : "This engine gave no list of vaults, so the vault of this link could not be checked. Reload the page to try again.");
       return; // kept: another key may open it
     }
     if (vault && vault !== vaultId) {

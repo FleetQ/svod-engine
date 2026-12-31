@@ -102,6 +102,23 @@ class WebViewerNoteLinkTest {
     }
 
     @Test
+    fun `an unavailable vault takes scroll and focus once and a failed vault list is told apart`() {
+        val js = script()
+        assertContains(functionBody(js, "function readNoteLink("), "noteTargetShown = false;")
+        assertInOrder(functionBody(js, "function showNoteMessage("),
+            "if (!noteTargetShown) revealPane(\"noteHeading\");", "noteTargetShown = true;")
+        assertInOrder(functionBody(js, "function followNoteLink("),
+            "if (vault && vault !== vaultId && !vaults.some(", "vaults.length", "This engine gave no list of vaults")
+    }
+
+    @Test
+    fun `a link waits while an engine URL or key is half typed`() {
+        assertInOrder(functionBody(script(), "function followNoteLink("),
+            "document.activeElement?.closest(\".bar\")", "endpointEl.value.trim()", "!== base",
+            "keyEl.value.trim() !== apiKey", "return;", "showNoteMessage(", "openLinkedNote(path)")
+    }
+
+    @Test
     fun `a missing note says so`() = runBlocking<Unit> {
         val open = functionBody(script(), "async function openNote(path, from)")
         assertContains(open, "noteTarget = null;", "fr.status === 404",
