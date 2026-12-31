@@ -2,6 +2,10 @@ package dev.svod.engine.lifecycle
 
 import com.sun.net.httpserver.HttpServer
 import dev.svod.engine.lifecycle.Doctor.Status
+import dev.svod.engine.mcp.McpFixture
+import dev.svod.engine.mcp.RateLimiter
+import dev.svod.engine.mcp.SvodMcpServer
+import dev.svod.engine.mcp.WRITE_AGENT
 import io.ktor.network.tls.certificates.buildKeyStore
 import io.ktor.network.tls.certificates.saveToFile
 import org.eclipse.jgit.api.Git
@@ -176,6 +180,30 @@ class DoctorConnectTest {
         val text = checks.text()
         assertTrue("granted in the config but not checked" in text, text)
         assertFalse("reached" in text, text)
+    }
+
+    @Test
+    fun `a rate limited agent gets a warning and the engine audits only what it refused`() {
+        // Capacity 0: every tool call is refused, while the login and the tool list still succeed.
+        McpFixture(rateLimiter = RateLimiter(capacity = 0.0, refillPerSecond = 0.0)).use { fx ->
+            val server = SvodMcpServer(fx.tools, fx.registry).start(0)
+            try {
+                val headBefore = head(fx.root.toString())
+                val checks = connect(config(listOf(agent(token = WRITE_AGENT.token))).copy(mcpPort = server.port))
+
+                assertNoFail(checks)
+                val warning = checks.single { it.status == Status.WARN }
+                assertTrue("vault 'main': not checked" in warning.message && "rate limited" in warning.message, warning.message)
+                assertFalse("reached" in checks.text(), checks.text())
+                assertNoSecret(checks, WRITE_AGENT.token)
+                assertEquals(headBefore, head(fx.root.toString()))
+                // `read` is the engine's own listing of the agent's resources at `initialize`.
+                assertEquals(
+                    listOf(Triple("scribe", "read", "rate_limited"), Triple("scribe", "graph_status", "rate_limited")),
+                    fx.audit.entries().map { Triple(it.agentId, it.tool, it.outcome) },
+                )
+            } finally { server.stop() }
+        }
     }
 
     @Test

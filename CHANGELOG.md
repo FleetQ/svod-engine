@@ -25,8 +25,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 - `svod-engine doctor <config.json> --connect [--agent ID]` logs in to the running engine's MCP endpoint with that
   agent's token and reports whether the login works (or why not), the tools offered, each vault reached and whether it
-  can be written, and whether remembered memories wait for review. It changes no notes, config or audit log and never
-  prints the token.
+  can be written, and whether remembered memories wait for review. It changes no notes or config and never prints the
+  token. It adds nothing to the audit log unless the agent is over its rate limit: the engine then records what it
+  refused during the login or a vault check as `rate_limited`, as it does for any client.
 - Reference web viewer: a link ending in `#note=‹path›&vault=‹id›` opens that note in that vault and says when the
   note or vault is not available. **Copy link** in the open note's header copies such a link; it holds no key or token.
 - Four new secret scan rules: `sendgrid-api-key`, `slack-webhook`, `discord-webhook` and `curl-user-password` (a literal

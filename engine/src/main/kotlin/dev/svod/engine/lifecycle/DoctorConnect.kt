@@ -34,7 +34,9 @@ import javax.net.ssl.SSLException
 /**
  * `svod-engine doctor <config.json> --connect [--agent ID]`: logs in to the running engine's MCP endpoint with one
  * agent's token and reports what that agent gets, as [Doctor] checks named `connect`. It calls only `initialize`,
- * `tools/list` and `graph_status`, so it changes no note, config or audit log. The token never appears in a check:
+ * `tools/list` and `graph_status`, so it changes no note or config. The audit log grows only when the agent is over
+ * its rate limit: the engine then records `rate_limited` for the refused `graph_status`, and for the note listing it
+ * does itself at `initialize` (tool `read`), as for any client. The token never appears in a check:
  * exception texts and response bodies are not printed, because either may quote a header value.
  */
 object DoctorConnect {
