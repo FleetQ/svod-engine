@@ -69,11 +69,14 @@ class StdioBridge(
                 continue
             }
             if ("method" !in msg) continue // a response to a server request; the engine sends none
-            if ("id" in msg) handleRequest(msg) else handleNotification(msg)
+            if ("id" in msg) handleRequest(msg) else notify(msg)
         }
     }
 
-    private fun handleRequest(msg: JsonObject) {
+    private fun handleRequest(msg: JsonObject) = send(answer(msg))
+
+    /** The reply to one request, the engine's own or a JSON-RPC error; never throws for a failed call. */
+    internal fun answer(msg: JsonObject): JsonElement {
         val id = msg["id"] ?: JsonNull
         val method = msg["method"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
         if (method == "initialize") {
@@ -82,7 +85,7 @@ class StdioBridge(
             // answered as "already initialized".
             sessionId = null
         }
-        val answer: JsonElement = try {
+        return try {
             val sentSession = sessionId
             var r = post(msg)
             // Only a request that carried a session id can have lost it; a 404 without one means
@@ -114,14 +117,13 @@ class StdioBridge(
             log("$method id=$id failed: $why")
             rpcError(id, why)
         }
-        send(answer)
     }
 
     /** The `error.message` of a JSON-RPC error body, if [json] is one. */
     private fun engineMessage(json: JsonElement?): String? =
         (((json as? JsonObject)?.get("error") as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull
 
-    private fun handleNotification(msg: JsonObject) {
+    internal fun notify(msg: JsonObject) {
         try {
             post(msg)
         } catch (e: IOException) {
