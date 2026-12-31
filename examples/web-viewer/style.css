@@ -159,6 +159,12 @@ button.ghost.linkish.back-link { flex: none; white-space: nowrap; margin-left: 1
 button.ghost.linkish.copy-link[hidden] { display: none; }
 button.ghost.linkish.copy-link { flex: none; white-space: nowrap; margin-left: 12px; }
 #noteCopyMsg:empty { margin: 0; }
+/* Phones: two links leave the note path only a few characters of width, so it takes its own line. */
+@media (max-width: 640px) {
+  #note .pane-head { flex-wrap: wrap; }
+  #note .pane-head h2 { margin-right: auto; }
+  #notePath { order: 1; flex-basis: 100%; text-align: left; }
+}
 /* Phones: drop the tagline and let the URL field shrink so the status pill stays on screen. */
 @media (max-width: 640px) {
   .tag { display: none; }
