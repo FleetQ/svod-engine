@@ -41,9 +41,17 @@ the note or vault is not available, the note view says so.
 A collapsed **Recently decided** section lists approved and declined memories, newest decision first, with
 status, reviewer, time and reason (`GET /api/v1/memory/review/decided`, App API contract 0.46.0). Its
 **Reopen** button also works after a page reload.
-A read-only **Rules** pane lists the active policies, preferences and procedures of the vault, grouped by type
+A **Rules** pane lists the active policies, preferences and procedures of the vault, grouped by type
 (`GET /api/v1/memory/rulebook`, up to 200), and a row opens its note. A listed rule was not necessarily reviewed
 by a person.
+**Retire**, on an open active memory and on each Rules row, hides the memory from recall with an optional reason. It
+sends the decline action with the revision on screen, so the memory is listed under **Recently decided**, where it can
+be reopened. Private, expired and session notes are not offered. Someone who may not decide the memory (a reader, or
+not one of the folder's approvers) gets the engine's 403 shown as a message.
+A read-only **Browse** pane shows the vault's folders and files as a tree (`GET /api/v1/tree`) with a note count
+per folder, each note's memory type and a summary of types; a note opens on click. Folders start closed and show
+200 entries at a time. It follows the vault picker and reloads on commits. Private notes show no type, because
+they are never indexed, and are counted as without a type.
 A read-only **Vault health** pane, for engine admins only, lists the findings of `GET /api/v1/lint` with their fix
 hints, and a finding opens its note. It follows the vault picker and loads on connect, on a vault switch and on
 **Refresh**, not on live events. The secret, orphan, code-reference and unapproved checks remain CLI only.
@@ -114,6 +122,11 @@ FleetQ attaches to Svod like any other MCP client — a first-party *reference* 
 and proof point, **not** an embedded client. The engine itself stays FleetQ-agnostic (see
 [ADR-0002](../docs/adr/0002-repo-split-and-license.md)). The FleetQ example will live here
 once the MCP server (Step 3) is in place.
+
+## Claude Code hooks — `claude-code-hooks/`
+
+Opt-in session-start and session-end hooks for Claude Code: load the vault's active rules, and send the
+finished session for review; see [claude-code-hooks/README.md](claude-code-hooks/README.md).
 
 ## Vault CI — `vault-ci/`
 

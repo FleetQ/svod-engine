@@ -96,6 +96,8 @@ class WebViewerNoteLinkTest {
             "\$(\"noteContent\").textContent", "\$(\"noteMeta\").textContent = \"\"", "\$(\"noteHistory\")",
             "\$(\"noteLinks\")", "removeAttribute(\"aria-busy\")", "\$(\"noteCopy\").hidden = true")
         assertTrue("innerHTML = path" !in unavailable)
+        // The Retire and "Who received this" controls of the note shown before must not act on this message.
+        assertInOrder(unavailable, "resetRetire();", "resetRecalls();", "\$(\"recallLoad\").disabled = true;")
     }
 
     @Test

@@ -95,7 +95,26 @@ class WebViewerRulesTest {
         )) assertTrue(rules.contains(s), "the rules script must contain '$s'")
         val reveal = section(js, "function revealPane", "for (const [headingId, back]")
         assertTrue(reveal.contains("from.closest(\"#rulesList\") ? \"Back to rules\""), "a rule's note links back to the rules")
-        assertEquals(4, js.split("\".result.active, .rule-item.active\"").size - 1, "search, rules, linked notes and vault health clear each other's active row")
+        assertEquals(
+            5, js.split("\".result.active, .rule-item.active, .browse-file.active\"").size - 1,
+            "search, rules, linked notes, vault health and browse clear each other's active row",
+        )
+    }
+
+    @Test
+    fun `a rule row can retire its note`() {
+        val js = page("/app.js")
+        val rules = section(js, "// ── rules ", "// ── sync conflicts ")
+        for (s in listOf(
+            "data-rule-retire aria-label=\"Retire \${esc(rule.path)}\"",
+            "closest(\"[data-rule-retire]\")",
+            "open().then(() => showRetire(rule.path))",
+            "return openNote(rule.path, li);",
+        )) assertTrue(rules.contains(s), "the rules script must contain '$s'")
+        val render = section(js, "function renderRules(j)", "function ruleGroup")
+        for (s in listOf("closest(\".rule-item\")", "matches(\"[data-rule-retire]\")", "querySelector(\"[data-rule-retire]\")")) {
+            assertTrue(render.contains(s), "renderRules must contain '$s'")
+        }
     }
 
     @Test

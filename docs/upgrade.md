@@ -104,6 +104,11 @@ If the release reindexes, the engine serves a fast text-only pass first and fill
 
 The vault needs no restore, because notes are plain git and the history is intact.
 
+If the newer release wrote `recalled` lines to an agent audit log (the recall trail, see `memory.recallTrail`), an
+older engine's `audit-verify` and `audit-rotate` report that log as `BROKEN`, because it does not know their `paths`
+field. The notes and the log are intact, and the newer engine verifies the log again. After a rollback, keep the
+newer launcher for audit checks.
+
 If agents wrote bad notes while you tried the new version, preview what one agent changed since a commit or
 date, then apply it:
 

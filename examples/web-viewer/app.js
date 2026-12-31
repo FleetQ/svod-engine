@@ -148,6 +148,7 @@
       back.row = from;
       const btn = $(back.btn);
       btn.textContent = from.closest("#rulesList") ? "Back to rules"
+        : from.closest("#browseList") ? "Back to browse"
         : from.closest("#healthList") ? "Back to vault health"
         : from.closest("#searchResults") ? "Back to results"
         : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
@@ -163,6 +164,8 @@
     $(back.btn).addEventListener("click", () => {
       const row = back.row;
       if (row && row.isConnected) {
+        // A row in a closed folder of the tree cannot be scrolled to or focused.
+        for (let d = row.closest("details:not([open])"); d; d = row.closest("details:not([open])")) d.open = true;
         row.scrollIntoView({ block: "nearest" });
         row.focus({ preventScroll: true });
         return;
@@ -580,7 +583,7 @@
           runSearch();
           return;
         }
-        document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
+        document.querySelectorAll(".result.active, .rule-item.active, .browse-file.active").forEach((x) => x.classList.remove("active"));
         li.classList.add("active");
         openNote(h.path, li);
       });
@@ -608,6 +611,8 @@
     noteTarget = null; // a note opened now replaces a linked one still waiting
     $("noteCopy").hidden = true;
     $("noteCopyMsg").textContent = "";
+    resetRetire();
+    resetRecalls();
     loadNoteLinks(path, seq); // not awaited: slow or failed links must not hold back the note
     try {
       const [fr, hr] = await Promise.all([
@@ -622,6 +627,7 @@
         const by = f.lastModifiedBy;
         if (by) $("noteMeta").textContent = "last modified by " + (by.agent ? `${by.agent} (${by.name})` : by.name);
         $("noteCopy").hidden = false;
+        armRetire(path, f);
       } else {
         $("noteContent").textContent = fr.status === 404
           ? "This note is not in this vault. It may have been moved, renamed or deleted."
@@ -719,10 +725,76 @@
     box.hidden = !box.childElementCount;
   }
 
+  // GET /api/v1/audit/recalls is admin-only and reads the whole audit log, so it loads only on a press.
+  function resetRecalls() {
+    $("recallResult").textContent = "";
+    $("recallResult").hidden = true;
+    $("recallLoad").disabled = false;
+  }
+
+  async function loadRecalls(path, seq) {
+    const box = $("recallResult");
+    $("recallLoad").disabled = true;
+    box.textContent = "loading…";
+    box.hidden = false;
+    try {
+      const r = await api(`${base}/api/v1/audit/recalls?path=${encodeURIComponent(path)}`, { cache: "no-store" });
+      if (seq !== noteSeq) return;
+      if (r.status === 401) { resetRecalls(); showLocked(); return; }
+      if (r.status === 403) {
+        box.textContent = "Admin key needed. Only engine admins can see who received a note; enter an admin API key above. ";
+        box.append(keyButton());
+        return;
+      }
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      if (seq !== noteSeq) return;
+      renderRecalls(j);
+    } catch (err) {
+      if (seq !== noteSeq) return;
+      console.error("recall trail failed", err);
+      box.textContent = "Could not load who received this note. ";
+      box.append(retryButton(() => loadRecalls(path, seq)));
+    } finally {
+      if (seq === noteSeq) $("recallLoad").disabled = false;
+    }
+  }
+
+  // textContent only: agent ids are not ours.
+  function renderRecalls(j) {
+    const line = (tag, text, className = "") => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = className;
+      return node;
+    };
+    const at = (iso) => new Date(iso).toLocaleString();
+    const box = $("recallResult");
+    box.textContent = "";
+    const agents = j.agents || [];
+    if (agents.length) {
+      const list = document.createElement("ul");
+      for (const a of agents) {
+        const times = a.count === 1 ? "1 time" : `${a.count} times`;
+        const li = document.createElement("li");
+        li.append(line("span", a.agentId, "agent " + colorFor(a.agentId)), ` first ${at(a.firstAt)}, last ${at(a.lastAt)}, ${times}`);
+        list.append(li);
+      }
+      box.append(list);
+    } else {
+      box.append(line("p", "No delivery of this note is recorded."));
+    }
+    const since = j.recordedSince ? `Recorded since ${at(j.recordedSince)}.` : "Nothing has been recorded yet.";
+    box.append(line("p", `${since} Only context_pack deliveries are recorded.`, "muted"));
+    if (j.skipped > 0) box.append(line("p", `Unreadable log lines skipped: ${j.skipped}.`, "muted"));
+  }
+
+  $("recallLoad").addEventListener("click", () => loadRecalls($("notePath").textContent, noteSeq));
+
   // No source row, so "Back to results" still returns to where the reader started. openNote removes
   // the clicked button, so focus moves to the note's heading.
   function openLinkedNote(path) {
-    document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
+    document.querySelectorAll(".result.active, .rule-item.active, .browse-file.active").forEach((x) => x.classList.remove("active"));
     openNote(path);
     $("noteHeading").focus({ preventScroll: true });
   }
@@ -783,6 +855,9 @@
     $("noteLinks").hidden = true;
     $("noteCopy").hidden = true;
     $("noteCopyMsg").textContent = "";
+    resetRetire();
+    resetRecalls();
+    $("recallLoad").disabled = true; // it would ask the current vault about a note that was not opened
     revealPane("noteHeading");
   }
 
@@ -804,6 +879,153 @@
       window.prompt("Copy this link:", link); // no clipboard over plain http, or it refused
     }
   });
+
+  // ── retire ────────────────────────────────────────────────────────────
+  // Retiring an active memory is the review decline action, sent with the revision on screen. It is
+  // offered only for notes that Recently decided lists afterwards, so it can be reopened here. The
+  // engine stays the final judge.
+  const MEMORY_TYPES = ["policy", "preference", "fact", "episode", "procedure"];
+  let retireTarget = null; // { engine, vault, path, revision, type, eligible } of the note on screen
+
+  // Top-level frontmatter values, lower-cased, without quotes or trailing comments.
+  function frontmatterValues(content) {
+    const values = Object.create(null);
+    for (const line of splitNote(content).head.split(/\r?\n/)) {
+      const m = line.match(/^([A-Za-z_][A-Za-z0-9_-]*)\s*:(.*)$/);
+      if (!m) continue;
+      const raw = m[2].trim();
+      const quoted = raw.match(/^(["'])(.*?)\1/);
+      values[m[1]] = (quoted ? quoted[2] : raw.replace(/(^|\s)#.*$/, "")).trim().toLowerCase();
+    }
+    return values;
+  }
+
+  function canRetire(path, meta) {
+    if (path.startsWith("messy/sessions/") || path.startsWith(".trash/")) return false;
+    const active = meta.status === "active" || (!meta.status && MEMORY_TYPES.includes(meta.type));
+    if (!active || meta.superseded_by || meta.supersededBy || meta.private === "true") return false;
+    return !["expires_at", "expiresAt", "expires"].some((k) => Date.parse((meta[k] || "").toUpperCase()) < Date.now());
+  }
+
+  function armRetire(path, file) {
+    const meta = frontmatterValues(file.content);
+    retireTarget = {
+      engine: base, vault: vaultId, path, revision: file.revision, type: meta.type, eligible: canRetire(path, meta),
+    };
+    $("noteRetire").hidden = !retireTarget.eligible;
+  }
+
+  function setRetireBusy(busy) {
+    $("noteRetireConfirm").disabled = busy;
+    $("noteRetireCancel").disabled = busy;
+  }
+
+  function resetRetire() {
+    retireTarget = null;
+    $("noteRetire").hidden = true;
+    $("noteRetireForm").hidden = true;
+    $("noteRetireText").textContent = "";
+    $("noteRetireReason").value = "";
+    $("noteRetireMsg").textContent = "";
+    setRetireBusy(false);
+  }
+
+  function showRetire(path, reason) {
+    const target = retireTarget;
+    if (!target || target.path !== path || target.engine !== base || target.vault !== vaultId) return;
+    if (!target.eligible) {
+      $("noteRetireMsg").textContent = "This note cannot be retired here.";
+      return;
+    }
+    // A near match of a declined procedure is let through: only the same text is refused.
+    const refused = target.type === "procedure"
+      ? " Agents cannot store the same text again through remember."
+      : MEMORY_TYPES.includes(target.type)
+        ? " Agents cannot store it again through remember, even in slightly different words."
+        : "";
+    $("noteRetireText").textContent = "Retiring hides this memory from recall at once. It stays in git, " +
+      "is listed under Recently decided and can be reopened there." + refused;
+    $("noteRetireMsg").textContent = "";
+    if (reason !== undefined) $("noteRetireReason").value = reason;
+    $("noteRetireForm").hidden = false;
+    // Leave focus alone if the person has moved to another control while the note loaded.
+    const at = document.activeElement;
+    const fromRule = at && at.matches("[data-rule-retire]") && at.closest(".rule-item").dataset.path === path;
+    if (!at || at === document.body || at === $("noteHeading") || at === $("noteRetireBtn") || fromRule) {
+      $("noteRetireReason").focus();
+    }
+  }
+
+  async function submitRetire() {
+    const target = retireTarget;
+    if (!target || target.engine !== base || target.vault !== vaultId) return;
+    const { path, revision, engine, vault } = target;
+    const reason = $("noteRetireReason").value;
+    const moved = () => base !== engine || vaultId !== vault;
+    const stillOpen = () => $("notePath").textContent === path;
+    const say = (text) => {
+      reviewMsg.textContent = `${path}: ${text}`;
+      if (stillOpen()) $("noteRetireMsg").textContent = text;
+    };
+    setRetireBusy(true);
+    try {
+      const r = await postReview(path, "decline", revision, reason);
+      // The engine or vault was switched mid-request: this answer belongs to the previous one.
+      if (moved()) return;
+      if (r.ok) {
+        reviewMsg.textContent = `${path} → revoked`;
+        loadReview();
+        if (!stillOpen()) return;
+        await openNote(path);
+        if (moved()) return;
+        if (!stillOpen()) return;
+        $("noteRetireMsg").textContent = "Retired. It is under Recently decided, where you can reopen it.";
+        $("noteHeading").focus({ preventScroll: true });
+        return;
+      }
+      if (r.status === 409 || r.status === 403) {
+        const j = await r.json().catch(() => null);
+        if (moved()) return;
+        if (r.status === 409 && j && j.error === "superseded" && j.message) {
+          say(j.message);
+        } else if (r.status === 409) {
+          say("This note changed since it was opened.");
+          if (stillOpen()) {
+            $("noteRetireMsg").append(" ", linkButton("Reload", async () => {
+              const typed = $("noteRetireReason").value;
+              await openNote(path);
+              showRetire(path, typed);
+            }));
+          }
+        } else if (r.status === 403 && j && j.error === "not_approver" && j.message) {
+          say(j.message);
+        } else {
+          say("This engine needs a writer or admin to retire memories.");
+        }
+      } else if (r.status === 401) {
+        say("An API key is needed to retire a memory.");
+      } else {
+        const text = await errorText(r, "retire failed");
+        if (moved()) return;
+        say(text);
+      }
+    } catch (err) {
+      if (moved()) return;
+      say("Retire failed: " + err);
+    }
+    if (retireTarget === target) setRetireBusy(false);
+  }
+
+  $("noteRetireBtn").addEventListener("click", () => {
+    if (retireTarget) showRetire(retireTarget.path);
+  });
+  $("noteRetireCancel").addEventListener("click", () => {
+    $("noteRetireForm").hidden = true;
+    $("noteRetireReason").value = "";
+    $("noteRetireMsg").textContent = "";
+    $("noteRetireBtn").focus();
+  });
+  $("noteRetireConfirm").addEventListener("click", submitRetire);
 
   // ── memory review ─────────────────────────────────────────────────────
   // The queue (GET /api/v1/memory/review) lists only provisional or needs-review memories, so a row
@@ -1950,7 +2172,8 @@
   $("reviewLaterSelected").addEventListener("click", () => actOnSelected("defer"));
 
   // ── rules ─────────────────────────────────────────────────────────────
-  // GET /api/v1/memory/rulebook lists the active rules, one line each; a row only opens its note.
+  // GET /api/v1/memory/rulebook lists the active rules, one line each; a row opens its note, and its
+  // Retire button opens the note with the retire form.
   const rulesList = $("rulesList");
   const rulesMsg = $("rulesMsg");
   const RULE_GROUPS = [["policy", "Policies"], ["preference", "Preferences"], ["procedure", "Procedures"]];
@@ -2009,7 +2232,9 @@
 
     const scroll = rulesList.scrollTop;
     const activePath = rulesList.querySelector(".rule-item.active")?.dataset.path;
-    const focusedPath = rulesList.contains(document.activeElement) ? document.activeElement.dataset.path : undefined;
+    const focused = rulesList.contains(document.activeElement) ? document.activeElement : null;
+    const focusedPath = focused?.closest(".rule-item")?.dataset.path;
+    const onRetire = focused?.matches("[data-rule-retire]");
     const back = backFor.noteHeading.row;
     const backPath = back && rulesList.contains(back) ? back.dataset.path : undefined;
 
@@ -2025,7 +2250,8 @@
     const rowFor = (path) => rows.find((li) => li.dataset.path === path);
     rowFor(activePath)?.classList.add("active");
     rulesList.scrollTop = scroll;
-    rowFor(focusedPath)?.focus({ preventScroll: true });
+    const focusRow = rowFor(focusedPath);
+    (onRetire ? focusRow?.querySelector("[data-rule-retire]") : focusRow)?.focus({ preventScroll: true });
     if (backPath !== undefined) backFor.noteHeading.row = rowFor(backPath) || back;
   }
 
@@ -2043,12 +2269,15 @@
         `<div class="rule-title">${esc(rule.title)}</div>` +
         (rule.subject ? `<div class="muted">${esc(rule.subject)}</div>` : "") +
         (rule.summary ? `<div class="rule-summary">${esc(rule.summary)}</div>` : "") +
-        `<div class="path">${esc(rule.path)}</div>`;
-      activatable(li, () => {
-        document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
+        `<div class="path">${esc(rule.path)}</div>` +
+        `<div class="review-actions"><button type="button" class="ghost" data-rule-retire aria-label="Retire ${esc(rule.path)}">Retire</button></div>`;
+      const open = () => {
+        document.querySelectorAll(".result.active, .rule-item.active, .browse-file.active").forEach((x) => x.classList.remove("active"));
         li.classList.add("active");
-        openNote(rule.path, li);
-      });
+        return openNote(rule.path, li);
+      };
+      activatable(li, (ev) => { if (!ev.target.closest("[data-rule-retire]")) open(); });
+      li.querySelector("[data-rule-retire]").addEventListener("click", () => open().then(() => showRetire(rule.path)));
       list.append(li);
     }
     group.append(heading, list);
@@ -2482,6 +2711,208 @@
     restoreTrash(li.dataset.path, li.dataset.to);
   });
 
+  // ── browse ────────────────────────────────────────────────────────────
+  // GET /api/v1/tree lists the vault's files: drawn as a folder tree with note counts and memory
+  // types; a note row only opens its note. Paths and types are untrusted text: textContent only.
+  const browseList = $("browseList");
+  const browseMsg = $("browseMsg");
+  const BROWSE_PAGE = 200;
+  const browseOpen = new Map(); // folder path ("" is the vault root) → entries shown
+
+  let browseSeq = 0;
+  let browseTimer = null;
+  let browseShown = null; // the tree on screen, as JSON
+
+  function scheduleBrowse() {
+    clearTimeout(browseTimer);
+    browseTimer = setTimeout(loadBrowse, 500);
+  }
+
+  async function loadBrowse() {
+    clearTimeout(browseTimer);
+    const seq = ++browseSeq;
+    const fail = (msg) => {
+      if (seq !== browseSeq) return;
+      browseMsg.textContent = msg;
+      // Rows already drawn stay; otherwise the pane must not look empty or still loading.
+      if (browseList.querySelector("li:not(.empty)")) return;
+      browseShown = null;
+      $("browseCount").textContent = "";
+      $("browseTypes").hidden = true;
+      browseList.removeAttribute("aria-busy");
+      // A Retry that fails again is replaced by a new one, which takes over its focus.
+      const held = browseList.contains(document.activeElement);
+      const retry = retryButton(() => loadBrowse());
+      setPlaceholder(browseList, "The notes could not be listed. ").append(retry);
+      if (held) retry.focus({ preventScroll: true });
+    };
+    try {
+      const r = await api(`${base}/api/v1/tree`, { cache: "no-store" });
+      if (r.status === 401) {
+        if (seq === browseSeq) showLocked();
+        return;
+      }
+      if (!r.ok) {
+        fail(await errorText(r, "note list failed"));
+        return;
+      }
+      const tree = await r.json();
+      if (seq === browseSeq) renderBrowse(tree);
+    } catch (err) {
+      fail("note list failed: " + err);
+    }
+  }
+
+  function renderBrowse(tree) {
+    browseList.removeAttribute("aria-busy");
+    browseMsg.textContent = "";
+    // Most events change no file: leave the rows, scroll and focus alone.
+    const shown = JSON.stringify(tree);
+    if (shown === browseShown) return;
+    browseShown = shown;
+    drawBrowseSummary(tree);
+
+    const scroll = browseList.scrollTop;
+    const activePath = browseList.querySelector(".browse-file.active")?.dataset.path;
+    const focused = browseList.contains(document.activeElement) ? document.activeElement : null;
+    const focusedPath = focused?.dataset.path;
+    // The focused folder itself, or the one that holds the focused row or button; undefined at the root.
+    const focusedFolder = focused?.closest("li[data-folder]")?.dataset.folder;
+    const focusedMore = Boolean(focused?.closest(".browse-more"));
+    const back = backFor.noteHeading.row;
+    const backPath = back && browseList.contains(back) ? back.dataset.path : undefined;
+
+    if (!tree.children?.length) {
+      setPlaceholder(browseList, "No notes yet. Notes written to this vault are listed here.");
+      if (focused) $("browseRefresh").focus({ preventScroll: true });
+      return;
+    }
+    browseList.replaceChildren();
+    // Rows to draw even past the shown count or inside a folder that was closed again.
+    drawBrowseEntries(browseList, tree, [activePath, focusedPath, focusedFolder, backPath].filter(Boolean));
+    const rows = [...browseList.querySelectorAll("li[data-path]")];
+    const rowFor = (path) => rows.find((li) => li.dataset.path === path);
+    rowFor(activePath)?.classList.add("active");
+    browseList.scrollTop = scroll;
+    const folder = [...browseList.querySelectorAll("li[data-folder]")].find((li) => li.dataset.folder === focusedFolder);
+    if (focused) {
+      // "Show more" gets focus back on its successor; what is gone hands it to its folder, then to Refresh.
+      const list = focusedFolder === undefined ? browseList : folder?.querySelector("ul");
+      const more = focusedMore ? list?.querySelector(":scope > .browse-more button") : null;
+      (rowFor(focusedPath) || more || folder?.querySelector("summary") || $("browseRefresh")).focus({ preventScroll: true });
+    }
+    if (backPath !== undefined) backFor.noteHeading.row = rowFor(backPath) || back;
+  }
+
+  function isNote(node) {
+    return node.type === "file" && node.name.endsWith(".md");
+  }
+
+  function countNotes(node) {
+    if (node.type === "file") return isNote(node) ? 1 : 0;
+    return (node.children || []).reduce((sum, child) => sum + countNotes(child), 0);
+  }
+
+  // The vault's note count, and how many notes there are of each type.
+  function drawBrowseSummary(tree) {
+    const types = new Map();
+    let untyped = 0;
+    const visit = (node) => {
+      (node.children || []).forEach(visit);
+      if (!isNote(node)) return;
+      if (node.memoryType) types.set(node.memoryType, (types.get(node.memoryType) || 0) + 1);
+      else untyped++;
+    };
+    visit(tree);
+    const total = countNotes(tree);
+    $("browseCount").textContent = `${total} note${total === 1 ? "" : "s"}`;
+    const parts = [...types].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([type, n]) => `${type} ${n}`);
+    if (untyped) parts.push(`${untyped} without a type`);
+    // No type at all: an older engine or an untyped vault, where the line would say nothing.
+    $("browseTypes").textContent = types.size ? parts.join(" · ") : "";
+    $("browseTypes").hidden = !types.size;
+  }
+
+  function browseSpan(text, className) {
+    const span = document.createElement("span");
+    span.className = className;
+    span.textContent = text;
+    return span;
+  }
+
+  // Folders first, then files, by name; BROWSE_PAGE at a time.
+  function drawBrowseEntries(list, node, keep) {
+    const entries = [...(node.children || [])]
+      .sort((a, b) => (a.type === "dir" ? 0 : 1) - (b.type === "dir" ? 0 : 1) || a.name.localeCompare(b.name));
+    const kept = entries.reduce((last, e, i) =>
+      (keep.some((p) => p === e.path || p.startsWith(e.path + "/")) ? i + 1 : last), 0);
+    const fill = (from, to) => {
+      for (const e of entries.slice(from, to)) list.append(e.type === "dir" ? browseFolder(e, keep) : browseFile(e));
+      if (to >= entries.length) return;
+      const more = document.createElement("li");
+      more.className = "browse-more";
+      more.append(linkButton(`Show more (${entries.length - to} left)`, () => {
+        more.remove();
+        browseOpen.set(node.path, to + BROWSE_PAGE);
+        fill(to, to + BROWSE_PAGE);
+        const first = list.children[to];
+        const target = first.querySelector("summary") || first;
+        if (first === target && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+        target.focus();
+      }));
+      list.append(more);
+    };
+    fill(0, Math.max(browseOpen.get(node.path) || BROWSE_PAGE, kept));
+  }
+
+  // A folder starts closed, and its entries are drawn when it is first opened.
+  function browseFolder(node, keep) {
+    const li = document.createElement("li");
+    li.className = "browse-folder";
+    li.dataset.folder = node.path; // not data-path: rowFocus() would take it for a note row
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.append(browseSpan(node.name, "browse-name"), " ", browseSpan(String(countNotes(node)), "muted"));
+    const list = document.createElement("ul");
+    details.append(summary, list);
+    details.open = browseOpen.has(node.path);
+    if (details.open || keep.some((p) => p.startsWith(node.path + "/"))) drawBrowseEntries(list, node, keep);
+    details.addEventListener("toggle", () => {
+      if (!details.isConnected) return; // replaced by a redraw, or left with its vault
+      if (!details.open) {
+        browseOpen.delete(node.path);
+        return;
+      }
+      if (!list.childElementCount) drawBrowseEntries(list, node, []);
+      if (!browseOpen.has(node.path)) {
+        browseOpen.set(node.path, Math.max(BROWSE_PAGE, list.querySelectorAll(":scope > li:not(.browse-more)").length));
+      }
+    });
+    li.append(details);
+    return li;
+  }
+
+  // Only a Markdown note opens; any other file is listed as plain text.
+  function browseFile(node) {
+    const li = document.createElement("li");
+    li.append(browseSpan(node.name, "browse-name"));
+    if (!isNote(node)) {
+      li.className = "browse-other muted";
+      return li;
+    }
+    li.className = "browse-file";
+    li.dataset.path = node.path;
+    if (node.memoryType) li.append(" ", browseSpan(node.memoryType, "badge"));
+    activatable(li, () => {
+      document.querySelectorAll(".result.active, .rule-item.active, .browse-file.active").forEach((x) => x.classList.remove("active"));
+      li.classList.add("active");
+      openNote(node.path, li);
+      // Multi-column: the tree is below the first screen, so bring the note into view without moving focus.
+      if (!oneColumn.matches) $("noteHeading").scrollIntoView({ block: "center" });
+    });
+    return li;
+  }
+
   // ── vault health ──────────────────────────────────────────────────────
   // GET /api/v1/lint is engine-admin only and read-only. Paths and link targets are agent-supplied, so
   // rows are built with textContent only. Not reloaded on live events: a lint run is costly on a big vault.
@@ -2570,7 +3001,7 @@
     fix.textContent = "Fix: " + f.fix;
     li.append(head, message, fix);
     activatable(li, () => {
-      document.querySelectorAll(".result.active, .rule-item.active").forEach((x) => x.classList.remove("active"));
+      document.querySelectorAll(".result.active, .rule-item.active, .browse-file.active").forEach((x) => x.classList.remove("active"));
       li.classList.add("active");
       openNote(f.path, li);
       // Multi-column: the pane is below the first screen, so bring the note into view without moving focus.
@@ -2713,6 +3144,13 @@
       p.textContent = e.path && e.target ? `${e.path} → ${e.target}` : String(where);
       li.append(p);
     }
+    if (Array.isArray(e.paths) && e.paths.length) {
+      const p = document.createElement("div");
+      p.className = "path";
+      const rest = e.paths.length - 10;
+      p.textContent = e.paths.slice(0, 10).join(", ") + (rest > 0 ? ` and ${rest} more` : "");
+      li.append(p);
+    }
     if (e.detail) {
       const d = document.createElement("div");
       d.className = "muted detail";
@@ -2761,10 +3199,12 @@
         if (ev.type === "conflict" || (ev.type === "commit.created" && tool === "resolve")) scheduleConflicts();
         if (touchesTrash(ev)) scheduleTrash();
         scheduleRules();
+        scheduleBrowse();
         break;
       case "sync.finished":
         scheduleConflicts();
         scheduleRules();
+        scheduleBrowse();
         // A pull publishes no commit.created: a delete or restore made on another device lands here.
         scheduleTrash();
         break;
@@ -2773,6 +3213,7 @@
         scheduleReview();
         // The rule book is read from the search index, which trails the commit.
         scheduleRules();
+        scheduleBrowse(); // so are the tree's memory types
         break;
       case "engine.status":
         // no-op visual; connection pill already reflects it
@@ -2934,13 +3375,16 @@
       reviewEdits.clear();
       conflictDrafts.clear();
       openConflict = null;
+      browseOpen.clear();
     }
     reviewMsg.textContent = "";
     conflictMsg.textContent = "";
     trashMsg.textContent = "";
     rulesMsg.textContent = "";
+    browseMsg.textContent = "";
     auditMsg.textContent = "";
     hideRevert();
+    resetRetire();
     // Replies still in flight for the note, diff and search must not draw.
     noteSeq++;
     diffSeq++;
@@ -2956,6 +3400,7 @@
     $("noteLinks").hidden = true;
     $("noteCopy").hidden = true;
     $("noteCopyMsg").textContent = "";
+    resetRecalls();
     $("diff").innerHTML = diffPlaceholder;
     $("diff").setAttribute("aria-label", "Diff");
     $("diff").removeAttribute("aria-busy");
@@ -2979,7 +3424,8 @@
   function hasUnsavedWork() {
     return bulkRunning || conflictDrafts.size > 0 ||
       [...reviewEdits.values()].some((e) => e.text !== null) ||
-      [...reviewReasons.values()].some((t) => t.trim());
+      [...reviewReasons.values()].some((t) => t.trim()) ||
+      !!$("noteRetireReason").value.trim();
   }
 
   $("vaultPicker").addEventListener("change", () => {
@@ -3002,6 +3448,7 @@
     loadConflicts();
     loadTrash();
     loadRules();
+    loadBrowse();
     loadAudit(false);
     loadHealth();
     loadVaultCounts();
@@ -3035,7 +3482,7 @@
     return linkButton("Enter API key", () => keyEl.focus());
   }
 
-  // Drop the review, conflict, trash, rules and audit lists' rows and counts. A list reply still in flight (for the previous engine or key)
+  // Drop the review, conflict, trash, rules, browse and audit lists' rows and counts. A list reply still in flight (for the previous engine or key)
   // must not draw rows back over what replaces them.
   function resetLists() {
     reviewSeq++;
@@ -3047,6 +3494,12 @@
     rulesShown = null; // a reconnect draws again
     clearTimeout(rulesTimer);
     $("rulesCount").textContent = "";
+    browseSeq++;
+    browseShown = null;
+    clearTimeout(browseTimer);
+    $("browseCount").textContent = "";
+    $("browseTypes").textContent = "";
+    $("browseTypes").hidden = true;
     auditSeq++;
     healthSeq++;
     healthLoaded = false;
@@ -3094,11 +3547,13 @@
     vaultSettled = false;
     hideVaultPicker();
     resetLists();
-    for (const list of [reviewList, decidedList, conflictList, trashList, rulesList, auditList]) {
+    for (const list of [reviewList, decidedList, conflictList, trashList, rulesList, browseList, auditList]) {
       list.removeAttribute("aria-busy");
       const mark = rowFocus(list);
+      const held = !mark && list.contains(document.activeElement); // on a folder or a button that is in no row
       setPlaceholder(list, text + " ").append(keyButton());
       settleFocus(list, mark, keyEl); // lands on the key button just added
+      if (held) list.querySelector(".empty button").focus({ preventScroll: true });
     }
     if (feedEmpty && feedEmpty.isConnected) {
       feedEmpty.textContent = text + " ";
@@ -3108,7 +3563,7 @@
 
   function showLoading() {
     resetLists();
-    for (const list of [reviewList, decidedList, conflictList, trashList, rulesList, auditList]) {
+    for (const list of [reviewList, decidedList, conflictList, trashList, rulesList, browseList, auditList]) {
       setPlaceholder(list, "Loading...");
       list.setAttribute("aria-busy", "true");
     }
@@ -3150,6 +3605,7 @@
       if (!healthLoaded) loadHealth();
       loadTrash();
       loadRules();
+      loadBrowse();
       loadVaultCounts();
       // An empty status means a vault or engine switch cleared the search and nothing has repeated it
       // yet: the switch was made offline, or this engine lists no vaults.
@@ -3201,6 +3657,7 @@
   $("conflictRefresh").addEventListener("click", () => { conflictMsg.textContent = ""; loadConflicts(); });
   $("trashRefresh").addEventListener("click", () => { trashMsg.textContent = ""; loadTrash(); });
   $("rulesRefresh").addEventListener("click", () => { rulesMsg.textContent = ""; loadRules(); });
+  $("browseRefresh").addEventListener("click", () => { browseMsg.textContent = ""; loadBrowse(); });
   $("searchMode").addEventListener("change", () => {
     if ($("searchQuery").value.trim()) runSearch();
   });

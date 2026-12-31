@@ -105,9 +105,10 @@ For a side-by-side of Svod with mnemonic and memory-mcp, see
   each comparison page).
 - **You want memories extracted from conversations automatically.** Mem0 and Hindsight do this
   by default. Svod's extraction is opt-in, needs a local model, and waits for a person to approve.
-- **You want memory captured automatically by coding-agent hooks.** Svod has no hooks: agents
-  write through MCP tools. agentmemory is reported to capture memory through hooks with no explicit
-  write (see [Svod vs agentmemory](compare-agentmemory.md)).
+- **You want memory captured automatically by coding-agent hooks, with nothing to set up or approve.**
+  Svod's Claude Code hooks are opt-in, need a local model, and what they capture waits for a person to
+  approve. agentmemory is reported to capture memory through hooks with no explicit write (see
+  [Svod vs agentmemory](compare-agentmemory.md)).
 - **You want an agent framework, not a memory store.** Letta's agents manage their own memory as
   part of how they run; Svod leaves the agent loop to you.
 - **You only need vector similarity over documents.** If nobody will read or edit the memory, a

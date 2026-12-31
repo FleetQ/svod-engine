@@ -62,6 +62,8 @@ data class TreeNodeDto(
     val originalPath: String? = null,
     /** `GET /trash` file nodes only: when the note was deleted (ISO-8601), when history records it. */
     val deletedAt: String? = null,
+    /** `GET /tree` file nodes only: the note's frontmatter `type`, as the search index holds it. */
+    val memoryType: String? = null,
 )
 
 @Serializable
@@ -309,6 +311,22 @@ data class AuditEntryDto(
     val target: String? = null,
     val revision: String? = null,
     val detail: String? = null,
+    /** Note paths a `recalled` entry delivered. */
+    val paths: List<String>? = null,
+)
+
+/** One agent's deliveries of a note; times are ISO-8601 instants. */
+@Serializable
+data class RecallAgentDto(val agentId: String, val firstAt: String, val lastAt: String, val count: Int)
+
+/** `GET /api/v1/audit/recalls`: which agents `context_pack` delivered [path] to, newest last delivery first. */
+@Serializable
+data class RecallTrailDto(
+    val path: String,
+    val agents: List<RecallAgentDto>,
+    /** The earliest recorded delivery of any note; absent when nothing is recorded. */
+    val recordedSince: String? = null,
+    val skipped: Int,
 )
 
 /** A page of the audit trail, newest first. Pass [nextBefore] as `before` for the next (older) page. */

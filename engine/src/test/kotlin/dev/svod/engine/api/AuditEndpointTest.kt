@@ -227,6 +227,62 @@ class AuditEndpointTest {
         }
     }
 
+    @Test
+    fun `recalled entries carry paths and others omit the key`(): Unit = runBlocking {
+        Fx().use { fx ->
+            fx.produceTrail()
+            fx.mcp.audit.record("scribe", "context_pack", "recalled", paths = listOf("c.md", "d.md"))
+            val entries = obj(fx.get("?vault=main").body())["entries"]!!.jsonArray.map { it.jsonObject }
+            assertEquals(listOf("c.md", "d.md"), entries.first()["paths"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertTrue(entries.drop(1).none { "paths" in it.keys })
+        }
+    }
+
+    @Test
+    fun `recalls answers an admin with agents, first, last and count`(): Unit = runBlocking {
+        Fx().use { fx ->
+            var now = 1_000L
+            val log = AuditLog(fx.auditFile) { now }
+            log.record("scribe", "context_pack", "recalled", paths = listOf("gone/deleted.md"))
+            now = 2_000L
+            log.record("scribe", "context_pack", "recalled", paths = listOf("gone/deleted.md"))
+
+            // The note does not exist in the vault: its trail stays readable.
+            val res = fx.get("/recalls?vault=main&path=gone%2Fdeleted.md")
+            assertEquals(200, res.statusCode(), res.body())
+            val j = obj(res.body())
+            assertEquals("gone/deleted.md", j["path"]!!.jsonPrimitive.content)
+            assertEquals("1970-01-01T00:00:01Z", j["recordedSince"]!!.jsonPrimitive.content)
+            assertEquals(0, j["skipped"]!!.jsonPrimitive.int)
+            val a = j["agents"]!!.jsonArray.single().jsonObject
+            assertEquals("scribe", a["agentId"]!!.jsonPrimitive.content)
+            assertEquals("1970-01-01T00:00:01Z", a["firstAt"]!!.jsonPrimitive.content)
+            assertEquals("1970-01-01T00:00:02Z", a["lastAt"]!!.jsonPrimitive.content)
+            assertEquals(2, a["count"]!!.jsonPrimitive.int)
+
+            // The path is normalised like every other note path.
+            val normalised = obj(fx.get("/recalls?path=%2Fgone%5Cdeleted.md").body())
+            assertEquals("gone/deleted.md", normalised["path"]!!.jsonPrimitive.content)
+            assertEquals(1, normalised["agents"]!!.jsonArray.size)
+        }
+    }
+
+    @Test
+    fun `recalls is admin only and validates its parameters`(): Unit = runBlocking {
+        Fx().use { fx ->
+            val q = "/recalls?vault=main&path=c.md"
+            assertEquals(200, fx.get(q).statusCode())
+            assertEquals(403, fx.get(q, "k-editor").statusCode())
+            assertEquals(403, fx.get(q, "k-reader").statusCode())
+            assertEquals(401, fx.get(q, null).statusCode())
+            assertEquals(404, fx.get("/recalls?vault=ghost&path=c.md").statusCode())
+            for (bad in listOf("", "&path=", "&path=..%2Fx.md", "&path=.svod%2Faudit%2Faudit.log")) {
+                val r = fx.get("/recalls?vault=main$bad")
+                assertEquals(400, r.statusCode(), "$bad: ${r.body()}")
+            }
+        }
+    }
+
     private companion object {
         const val SECRET = "-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----"
     }

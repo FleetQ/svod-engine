@@ -429,7 +429,7 @@ class AppApiServer(
 
             get("/api/v1/tree") {
                 val vc = vault() ?: return@get call.notFound("vault")
-                call.respond(buildTree(vc.engine.list()))
+                call.respond(buildTree(vc.engine.list(), types = vc.index.noteTypes()))
             }
 
             // The soft-deleted files, as a tree rooted at the vault with the `.trash/` prefix kept on every path.
@@ -811,9 +811,25 @@ class AppApiServer(
                 call.respond(AuditPageDto(
                     page.entries.map {
                         AuditEntryDto(it.seq, java.time.Instant.ofEpochMilli(it.ts).toString(), it.ts, it.agentId, it.tool,
-                            it.outcome, it.path, it.target, it.revision, it.detail)
+                            it.outcome, it.path, it.target, it.revision, it.detail, it.paths)
                     },
                     page.total, page.skipped, page.nextBefore,
+                ))
+            }
+            // Engine-admin only (ADMIN_ROUTES); read-only. The note need not exist: a deleted note's trail stays readable.
+            get("/api/v1/audit/recalls") {
+                val vc = vault() ?: return@get call.notFound("vault")
+                val path = call.request.queryParameters["path"]?.let { dev.svod.engine.core.VaultPath.ofOrNull(it)?.value }
+                    ?: return@get call.badRequest("path must be a vault-relative note path")
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dev.svod.engine.mcp.AuditLog.recalls(dev.svod.engine.mcp.AuditLog.fileFor(vc.engine.root), path)
+                }
+                fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms).toString()
+                call.respond(RecallTrailDto(
+                    path,
+                    r.agents.map { RecallAgentDto(it.agentId, at(it.firstTs), at(it.lastTs), it.count) },
+                    r.recordedSince?.let(::at),
+                    r.skipped,
                 ))
             }
             // Engine-admin only (ADMIN_ROUTES); read-only: VaultLint writes nothing to the vault.
@@ -1170,11 +1186,22 @@ class AppApiServer(
                 val path = listed?.path ?: SessionNotes.pathFor(req.endedAt, req.project, req.sessionId)
                 val startedAt = existing?.startedAt?.takeIf { it > 0 }?.let { minOf(it, req.startedAt) } ?: req.startedAt
                 // A rewrite carries `distilled: false` again on purpose: the new tail has not been distilled.
-                val note = SessionNotes.buildNote(req.project ?: existing?.project, req.sessionId, startedAt, req.endedAt, req.transcript)
+                val project = req.project ?: existing?.project
+                val note = SessionNotes.buildNote(
+                    project, req.sessionId, startedAt, req.endedAt,
+                    vc.engine.redactSecrets(req.transcript), bytes = newBytes,
+                )
+                // With the scan on, recognised secrets in the transcript are redacted above. Anything the
+                // scanner still finds refuses the capture. `project` and `sessionId` are also scanned as
+                // received: the YAML escaping of quotes in the note hides an assignment from the scanner.
+                val remaining = vc.engine.scanSecrets(note)
+                    .ifEmpty { listOfNotNull(project, req.sessionId).flatMap { vc.engine.scanSecrets(it) } }
+                if (remaining.isNotEmpty()) {
+                    return@post call.respond(HttpStatusCode.UnprocessableEntity, ErrorDto("blocked", remaining.joinToString(", ")))
+                }
                 val expectedRevision = current?.revision
-                // writeBytes (not write) — raw transcripts routinely contain secrets; the capture store
-                // keeps them verbatim and quarantines them from recall, so the write-path secret scanner
-                // is deliberately bypassed here (it would otherwise Block a transcript carrying a token).
+                // writeBytes (not write): the note was redacted and scanned above; with the scan off it is
+                // stored verbatim. Either way it is quarantined from recall.
                 when (val o = vc.engine.writeBytes(path, note.toByteArray(Charsets.UTF_8), expectedRevision, principal().author)) {
                     is WriteOutcome.Success -> {
                         publishCommit(vc, o, "memory.capture", principal().author)
@@ -1666,7 +1693,11 @@ class AppApiServer(
         r.startsWith("file:") || r.startsWith("env:") || r.startsWith("keychain:")
     }
 
-    private fun buildTree(paths: List<String>, trash: Map<String, SvodEngine.TrashEntry> = emptyMap()): TreeNodeDto {
+    private fun buildTree(
+        paths: List<String>,
+        trash: Map<String, SvodEngine.TrashEntry> = emptyMap(),
+        types: Map<String, String> = emptyMap(),
+    ): TreeNodeDto {
         class M(val name: String, val path: String) {
             val children = LinkedHashMap<String, M>()
             var isFile = false
@@ -1683,7 +1714,7 @@ class AppApiServer(
             }
         }
         fun toDto(m: M): TreeNodeDto =
-            if (m.isFile && m.children.isEmpty()) TreeNodeDto(m.name, m.path, "file", originalPath = trash[m.path]?.originalPath, deletedAt = trash[m.path]?.deletedAt)
+            if (m.isFile && m.children.isEmpty()) TreeNodeDto(m.name, m.path, "file", originalPath = trash[m.path]?.originalPath, deletedAt = trash[m.path]?.deletedAt, memoryType = types[m.path])
             else TreeNodeDto(m.name, m.path, "dir", m.children.values.map { toDto(it) })
         return toDto(root)
     }

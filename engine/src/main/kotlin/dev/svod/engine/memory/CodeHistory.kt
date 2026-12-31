@@ -1,6 +1,6 @@
 package dev.svod.engine.memory
 
-import dev.svod.engine.core.GitRepo
+import dev.svod.engine.core.safeGit
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
@@ -51,13 +51,8 @@ class CodeHistory private constructor(private val root: Path) {
 
         /** Trimmed stdout, or null on a non-zero exit, a timeout or an exception. For short outputs only. */
         private fun git(dir: Path, vararg args: String): String? = runCatching {
-            val proc = ProcessBuilder(listOf(GitRepo.GIT_BIN) + args)
-                .directory(dir.toFile())
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .apply {
-                    REPO_ENV.forEach { environment().remove(it) }
-                    environment()["GIT_LITERAL_PATHSPECS"] = "1"
-                }
+            val proc = safeGit(dir.toFile(), args.toList())
+                .apply { REPO_ENV.forEach { environment().remove(it) } }
                 .start()
             // The output is one line, far below the pipe buffer, so waiting first cannot block git.
             if (!proc.waitFor(30, TimeUnit.SECONDS)) {

@@ -18,7 +18,7 @@ For the question-by-question version, see [security-questionnaire.md](security-q
 | How do users authenticate? | People: personal API keys (`svk_…`, 256 random bits). Agents: one MCP bearer token per agent. |
 | Role-based access? | Yes. Per-vault grants: `READER` / `EDITOR` for people, plus engine admin. Agents get per-vault roles. |
 | SSO / SAML / OIDC? | OIDC (App API, people only); no SAML. |
-| Audit logging? | Yes. Append-only JSON-lines logs for agent writes and refused agent calls and for keyed App API requests, plus git authorship on every commit. Successful agent reads and searches are not logged. |
+| Audit logging? | Yes. Append-only JSON-lines logs for agent writes and refused agent calls and for keyed App API requests, plus git authorship on every commit. Note paths delivered by `context_pack` are logged; `read`, `search`, `grep` and MCP resources are not. |
 | Deletion? | Soft delete to `.trash/`, restore, and admin purge. Purged content remains in git history. |
 | Telemetry? | No usage or analytics telemetry. Opt-in error reporting: ERROR log lines go to Sentry only when the operator sets the `SENTRY_DSN` environment variable. |
 | Third-party data processors? | None by default. Note text goes only to endpoints the operator configures: an embedder (Ollama or OpenAI-compatible), a remote reranker, a graph-summary or memory-extraction LLM (Ollama), and sync/backup git remotes. Error logs go to Sentry only if `SENTRY_DSN` is set. See [Outbound connections](#outbound-connections). |
@@ -204,14 +204,18 @@ not a running, unlocked host.
   - `huggingface-token`: Hugging Face tokens (`hf_`).
   - `jwt`: JSON Web Tokens.
   - `private-key-assignment`: `api_key = "…"`-style assignments of a long literal value.
+- **Session transcripts are redacted, not blocked.** In a session transcript sent to
+  `POST /api/v1/memory/capture`, every secret the rules above recognise, also in JSON-escaped form,
+  is redacted to `[redacted:‹rule-id›]` before the commit when the scan is on. If the finished note
+  still holds a match (for example in the project name), the capture is refused with 422 and
+  nothing is written. With the scan off, the transcript is stored verbatim. Transcripts captured
+  earlier or with the scan off remain in git history, so rotate those credentials. See
+  [`api/AppApiServer.kt`](../engine/src/main/kotlin/dev/svod/engine/api/AppApiServer.kt).
 - **Not scanned, even when the scan is on:**
-  - **Session transcripts.** `POST /api/v1/memory/capture` stores raw session transcripts
-    verbatim and commits them to git without scanning, by design: transcripts routinely contain
-    tokens, and the capture store keeps them out of recall instead of blocking them.
-    `/api/v1/memory/sessions/mark-distilled` rewrites those notes the same way. A token in a
-    captured transcript therefore **does** enter git history. See
-    [`api/AppApiServer.kt`](../engine/src/main/kotlin/dev/svod/engine/api/AppApiServer.kt) and
-    `writeBytes` in [`core/SvodEngine.kt`](../engine/src/main/kotlin/dev/svod/engine/core/SvodEngine.kt).
+  - **Marking sessions distilled.** `/api/v1/memory/sessions/mark-distilled` only flips a flag in
+    an already committed session note and rewrites it without scanning (`writeBytes` in
+    [`core/SvodEngine.kt`](../engine/src/main/kotlin/dev/svod/engine/core/SvodEngine.kt)), so a
+    secret already in that note stays there.
   - **Binary files.** Attachments and other non-Markdown files written through `writeBytes` or
     imported as binary entries are stored without scanning.
 - Imported text files that trip the scanner are skipped, and incoming synced files are
@@ -357,7 +361,12 @@ not a running, unlocked host.
   ([`mcp/AuditLog.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/AuditLog.kt),
   [`mcp/SvodTools.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/SvodTools.kt),
   wired in [`lifecycle/SvodNode.kt`](../engine/src/main/kotlin/dev/svod/engine/lifecycle/SvodNode.kt)).
-  Successful read-only calls (`read`, `search`, `context_pack` and the like) are not logged.
+  A successful `context_pack` call is logged as the paths of the notes it delivered (outcome
+  `recalled`, at most 100 per line; never the query or note text; `index` rows from `indexRest` are
+  titles only and are not logged). This is on by default; `memory.recallTrail` set to `false` stops it.
+  Other successful reads (`read`, `search`, `grep`, MCP resources and the like) are not logged.
+  `GET /api/v1/audit/recalls?path=...` (engine admins only) lists per note which agents received it,
+  first, last and how often, from the live log and the archived ones.
   A `READ_ONLY` agent's attempt to call a write tool never reaches a tool, so it is not logged.
   Engine admins can read the trail over the App API at `GET /api/v1/audit?vault=...`: read-only
   (the route never creates, writes or truncates the file), newest first, filterable by agent,
@@ -379,7 +388,7 @@ not a running, unlocked host.
   (agent `svod-audit-rotate`) carrying the archived file's last hash. It never deletes or rewrites
   anything, and it refuses when the chain is already broken. `audit-verify` checks every archived
   file and fails on a missing, edited or unlinked one. The App API audit route and `agent-report`
-  read only the live file.
+  read only the live file; the `audit/recalls` route also reads the archived ones.
 - **People.** Every keyed App API request, and every refusal, is one JSON line in
   `audit-api.log` in the config directory. The file is created 0600 and never contains request
   bodies, query strings (except the `vault` parameter) or `Authorization` values
@@ -387,7 +396,8 @@ not a running, unlocked host.
 - **Content history.** Every change is a git commit authored by the person or agent who made it.
   An agent acting for a person adds a `Svod-Agent:` trailer.
 - Not audited: keyless loopback requests on a single-user engine (the local UI), and successful
-  read-only MCP calls by agents.
+  read-only MCP calls by agents other than `context_pack` deliveries (`read`, `search`, `grep`, MCP
+  resources and the like).
 
 ## Deletion and retention
 
@@ -406,6 +416,40 @@ not a running, unlocked host.
   tool or App API route, so agents cannot call it), needs shell access and a stopped engine, previews by default,
   and with `--apply` adds one `svod-undo` commit. It rewrites no history and only soft-deletes (into `.trash/`).
   Restored bytes come from git history and are not secret-scanned again.
+
+## Programs named in git config
+
+A vault, and a folder given to `svod-engine lint --code-root`, is treated as data: what is stored in its repository
+does not start a program through Svod.
+
+- **Hooks** are not run, neither by the engine's JGit nor by the native `git` it calls. That includes hooks from a
+  `core.hooksPath` in your own user-level or system-level config: a `pre-push` check there does not see Svod's pushes.
+- `core.fsmonitor`, `log.showSignature` (which would start `gpg.program`) and a hooks path are switched off on every
+  native `git` call. No such call fetches from a remote or refreshes the index, which could trigger a hook.
+- A remote's own `uploadpack` or `receivepack` program is not run; a fetch from a remote with its own `uploadpack`
+  fails.
+- **Filters** (`clean`, `smudge`, `process`) defined in the repository's own config, or in a file it includes, are
+  never run. Sync does not fast-forward while one is defined, even if no `.gitattributes` line uses it. Where Svod
+  stages the whole vault (recovery when it opens, a full scan for outside changes, a sync merge), a file that needs
+  such a filter makes the commit fail. The recovery step runs on every open while a filter is defined there, so a
+  vault with such a file does not open, even with no uncommitted change, and an engine that serves it does not start.
+- **Submodules** have a git config of their own, so Svod does not look for uncommitted edits inside them.
+
+**Do not rely on a filter to encrypt a vault.** Notes written, moved, reverted or restored through Svod, and outside
+edits picked up by the file watcher, are committed as their exact bytes. No filter is applied to them, wherever it is
+defined. With git-crypt, for example, those notes are stored unencrypted in git history and reach your remotes that
+way; with git-lfs, the file itself is stored instead of a pointer. See [Encryption at rest](#encryption-at-rest).
+
+Filters in your user-level and system-level git config stay trusted: Svod does not block one where it stages the whole
+vault or sync checks files out, as long as the vault's own config defines no filter at all. While it defines one, even
+an unrelated or unused one, your own filters are refused there too, so a vault with a file that needs one of them does
+not open. The error names the setting to remove from the vault's config. A trusted filter is a program of its own and
+may read the vault's git config: git-lfs, for example, takes extension and transfer programs from there. Svod does not
+control what it starts.
+
+Svod does not fetch history that a partial clone lacks. With a treeless clone (`--filter=tree:0`) as `--code-root`, the
+changed-code check is incomplete. With a treeless clone as the vault, reading a note's history fails, and `lint` stops
+with an error (exit code 2). Use a full clone for both.
 
 ## Outbound connections
 
@@ -456,7 +500,11 @@ The engine makes no outbound connections except these:
 - **Stdio bridge.** `svod-engine stdio` (started by an MCP client such as Claude Desktop) does not run an
   engine: it forwards the client's MCP messages, with the agent token from `SVOD_TOKEN`, to the MCP endpoint
   in `--url` or `SVOD_MCP_URL` (default the local engine on `127.0.0.1`)
-  ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)).
+  ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)). The opt-in Claude
+  Code hooks (`svod-engine hook`) use the same bridge, with the token from `SVOD_TOKEN` or `SVOD_AGENT_TOKEN`:
+  `session-end` sends the session's user prompts and assistant text to that MCP endpoint, after a secret check
+  on your machine that does not depend on the engine's `secretScanning`
+  ([`mcp/ClaudeCodeHook.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/ClaudeCodeHook.kt)).
 - **Terminal review.** `svod-engine review` does not run an engine either: it sends the note path, the decision
   with its optional reason, and the personal key from `SVOD_API_KEY` (if set) to the App API in `--url` (default the
   address in the config). It refuses plain HTTP to a non-loopback address and follows no redirects
@@ -503,10 +551,11 @@ The engine makes no outbound connections except these:
 - **Purge does not rewrite git history** (see [Deletion and retention](#deletion-and-retention)).
 - **Limited expiry.** Person App API keys have no expiry and stay valid until revoked or rotated. Agent token
   expiry is opt-in per agent (`expiresAt`), with no automatic rotation.
-- **The secret scan has exceptions.** Session transcripts stored through
-  `POST /api/v1/memory/capture`, and binary files, are committed without scanning, so
-  credentials in them reach git history even with `secretScanning` on (see
-  [Pre-commit secret scan](#pre-commit-secret-scan)). Removing them means rewriting git history.
+- **The secret scan has exceptions.** Binary files are committed without scanning. In session
+  transcripts stored through `POST /api/v1/memory/capture`, only recognised patterns are redacted,
+  and only when `secretScanning` is on; transcripts captured earlier or with the scan off remain in
+  git history (see [Pre-commit secret scan](#pre-commit-secret-scan)). Rotate those credentials;
+  removing them means rewriting git history.
 
 ## Reporting a vulnerability
 
