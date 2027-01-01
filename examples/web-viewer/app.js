@@ -604,6 +604,7 @@
     revealPane("noteHeading", from);
     $("notePath").textContent = path;
     $("noteContent").setAttribute("aria-label", "Note " + path);
+    renderExclusions([]);
     $("noteMeta").textContent = "";
     $("noteContent").textContent = "loading…";
     $("noteContent").setAttribute("aria-busy", "true");
@@ -624,6 +625,7 @@
       if (seq !== noteSeq) return;
       if (f) {
         $("noteContent").textContent = f.content;
+        renderExclusions(f.recallExclusions);
         const by = f.lastModifiedBy;
         if (by) $("noteMeta").textContent = "last modified by " + (by.agent ? `${by.agent} (${by.name})` : by.name);
         armRetire(path, f);
@@ -657,6 +659,35 @@
     } finally {
       if (seq === noteSeq) $("noteContent").removeAttribute("aria-busy");
     }
+  }
+
+  // DOM calls and textContent only: the replacement's name is frontmatter, which is untrusted.
+  function renderExclusions(list) {
+    const labels = {
+      private: "private note",
+      session: "captured session",
+      messy: "draft under messy/",
+      revoked: "revoked",
+      provisional: "waiting for review (provisional)",
+    };
+    const entries = document.createElement("ul");
+    for (const x of list || []) {
+      const li = document.createElement("li");
+      if (x.reason === "superseded") {
+        li.append("superseded by ");
+        if (x.supersededByPath) li.append(linkButton(x.supersededByPath, () => openLinkedNote(x.supersededByPath)));
+        else li.append(`${x.supersededBy} (not found in this vault, or several notes share the name)`);
+      } else if (x.reason === "expired") {
+        li.textContent = x.expiredAt ? `expired on ${x.expiredAt.split("T")[0]}` : "expired";
+      } else {
+        li.textContent = labels[x.reason] || x.reason;
+      }
+      entries.append(li);
+    }
+    const box = $("noteExclusions");
+    box.textContent = "";
+    box.hidden = !entries.childElementCount;
+    if (!box.hidden) box.append("Left out of default recall:", entries);
   }
 
   async function loadNoteLinks(path, seq) {
@@ -835,6 +866,7 @@
     $("noteContent").setAttribute("aria-label", "Note " + path);
     $("noteContent").textContent = text;
     $("noteContent").removeAttribute("aria-busy");
+    renderExclusions([]);
     $("noteMeta").textContent = "";
     $("noteHistory").textContent = "";
     $("noteLinks").textContent = "";
@@ -3402,6 +3434,7 @@
     searchSeq++;
     $("note").classList.add("hidden");
     $("notePath").textContent = "";
+    renderExclusions([]);
     $("noteMeta").textContent = "";
     $("noteContent").textContent = "";
     $("noteContent").setAttribute("aria-label", "Note content");

@@ -84,6 +84,7 @@ class TroubleshootingDocsConsistencyTest {
         val SYMPTOMS = listOf(
             "MCP client does not connect", "Search returns nothing", "Note stuck in review",
             "Obsidian", "Write refused", "Port or token wrong", "Vault is not a git repo", "Engine does not start",
+            "Agent does not get a note",
         )
         val CHECKS = listOf("config", "agents", "secrets", "tls", "vault", "obsidian", "engine", "ports", "embedder", "grants")
 

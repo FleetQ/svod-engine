@@ -8,8 +8,11 @@ import dev.svod.engine.events.EventBus
 import dev.svod.engine.events.EventTypes
 import dev.svod.engine.events.SvodEvent
 import dev.svod.engine.graph.LinkGraph
+import dev.svod.engine.graph.LinkResolver
 import dev.svod.engine.graph.Relations
 import dev.svod.engine.index.IndexService
+import dev.svod.engine.index.MarkdownChunker
+import dev.svod.engine.index.RecallExclusions
 import dev.svod.engine.index.SearchFilters
 import dev.svod.engine.index.SearchMode
 import dev.svod.engine.index.SearchQuery
@@ -445,7 +448,7 @@ class AppApiServer(
                 val f = vc.engine.read(path) ?: return@get call.notFound(path)
                 val (created, modified) = vc.engine.attribution(path)
                 fun Attribution.dto() = AttributionDto(name, email, agent)
-                call.respond(FileContentDto(f.path, f.revision, f.text, created?.dto(), modified?.dto()))
+                call.respond(FileContentDto(f.path, f.revision, f.text, created?.dto(), modified?.dto(), recallExclusions(vc, f.path, f.text)))
             }
             put("/api/v1/file") {
                 val vc = vault() ?: return@put call.notFound("vault")
@@ -1586,6 +1589,35 @@ class AppApiServer(
 
     private fun encodeEvent(e: SvodEvent): String =
         jsonFormat.encodeToString(buildJsonObject { put("type", e.type); put("ts", e.ts); put("data", e.data) })
+
+    /** Nothing is claimed about a file the index never holds: not Markdown, or under a dot folder such as `.trash/`. */
+    private suspend fun recallExclusions(vc: VaultView, path: String, text: String): List<RecallExclusionDto> {
+        if (!path.endsWith(".md") || path.startsWith(".")) return emptyList()
+        val doc = MarkdownChunker.parse(text)
+        return RecallExclusions.of(path, doc, vc.index.includesMessyInRecall, System.currentTimeMillis() / 1000).map { reason ->
+            when (reason) {
+                SearchResult.WITHHELD_EXPIRED ->
+                    // A numeric expiry far outside the calendar has no date to show, and must not fail the read.
+                    RecallExclusionDto(reason, expiredAt = runCatching { java.time.Instant.ofEpochSecond(doc.expiresAt!!).toString() }.getOrNull())
+                SearchResult.WITHHELD_SUPERSEDED -> {
+                    val value = doc.frontmatter["superseded_by"] ?: doc.frontmatter["supersededBy"]
+                    val targets = Relations.targets(datesAsWritten(value)).ifEmpty { listOf(doc.supersededBy!!) }
+                    val resolver = LinkResolver(vc.engine.list().toSet())
+                    // The field may hold a list: a missing first entry must not hide a replacement that exists.
+                    val target = targets.firstOrNull { resolver.resolveRelation(it) != null } ?: targets.first()
+                    RecallExclusionDto(reason, supersededBy = target, supersededByPath = resolver.resolveRelation(target))
+                }
+                else -> RecallExclusionDto(reason)
+            }
+        }
+    }
+
+    /** YAML loads an unquoted daily-note name such as `2026-12-30` as a Date, whose own text names no note. */
+    private fun datesAsWritten(value: Any?): Any? = when (value) {
+        is java.util.Date -> value.toInstant().toString().removeSuffix("T00:00:00Z")
+        is Collection<*> -> value.map(::datesAsWritten)
+        else -> value
+    }
 
     private suspend fun RoutingContext.respondOutcome(vc: VaultView, outcome: WriteOutcome, tool: String) {
         when (outcome) {

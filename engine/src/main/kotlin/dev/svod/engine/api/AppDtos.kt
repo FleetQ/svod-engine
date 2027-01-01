@@ -1,6 +1,8 @@
 package dev.svod.engine.api
 
 import dev.svod.engine.memory.VaultLint
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /** Wire DTOs for the App API. Field names/shapes mirror `contract/openapi.yaml`. */
@@ -18,6 +20,17 @@ data class ErrorDto(val error: String, val message: String)
 data class FileContentDto(
     val path: String, val revision: String, val content: String,
     val author: AttributionDto? = null, val lastModifiedBy: AttributionDto? = null,
+    /** Why default recall leaves the note out (contract 0.50.0, `GET /file` only). Empty is left out of the JSON. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val recallExclusions: List<RecallExclusionDto> = emptyList(),
+)
+
+@Serializable
+data class RecallExclusionDto(
+    val reason: String,
+    val expiredAt: String? = null,
+    val supersededBy: String? = null,
+    val supersededByPath: String? = null,
 )
 
 @Serializable
