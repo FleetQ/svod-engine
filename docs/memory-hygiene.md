@@ -40,7 +40,7 @@ Lint has 14 checks. A `fail` finding makes the run exit 1; a `warn` finding does
 
 The `unrecalled` check runs only with `--unrecalled`, for example `svod-engine lint ~/svod/config.json --unrecalled 90`. It looks at notes of type `policy`, `preference`, `fact`, `episode` and `procedure`, and it retires nothing. Its limits:
 
-- It covers `context_pack` deliveries only. Use through `read`, `search`, `grep`, MCP resources, or rules delivered by `export-rules` or the session-start hook is not counted, so an undelivered memory is not necessarily useless.
+- It covers `context_pack` deliveries only. Use through `read`, `search`, `grep`, MCP resources or rules delivered by `export-rules` is not counted, so an undelivered memory is not necessarily useless. `svod-engine hook session-start` loads rules through `context_pack`, so each session start counts as a delivery of the rules it loads, even of one the hook then cuts or leaves out for length.
 - It is skipped, with the reason in the report, when `memory.recallTrail` is off, there is no audit log, the audit chain is broken (a missing archived segment included), the log cannot be read, no delivery is recorded, or the trail covers less than DAYS. A skip does not change the exit code.
 - A clone has no audit log, so run it on the engine host.
 - A memory with any commit inside DAYS is not reported.
