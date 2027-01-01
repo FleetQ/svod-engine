@@ -30,6 +30,21 @@ installing the Svod Claude Code plugin adds only the MCP server.
 | `SVOD_HOOK_TIMEOUT_MS` | Time limit per request (default 5000 at session start, 180000 at session end) |
 | `SVOD_HOOK_MAX_TRANSCRIPT_CHARS` | Set it to the engine's `memory.extractionMaxTranscriptChars` if that is not 20000 |
 | `SVOD_HOOK_LOG` | The session-end log (default `~/.svod/claude-code-hook.log`) |
+| `SVOD_HOOK_EXCLUDE_PATHS` | Absolute folders, separated by `:` on macOS and Linux and `;` on Windows; a session in one of them or inside one is not sent |
+
+## Keep folders out of capture
+
+Set this in the shell that starts Claude Code:
+
+```sh
+export SVOD_HOOK_EXCLUDE_PATHS="$HOME/work/client-a:$HOME/private"
+```
+
+`session-end` then sends nothing when the session's working folder, or the working folder of any record in the
+session file, is one of these folders or inside one. `~` is not expanded inside the value; write `$HOME` as
+above, or the full path. It also sends nothing when it cannot decide: an entry is not an absolute path (an empty
+one included), the session's folder is unknown or a folder cannot be resolved. The log says why. Session start
+is not affected.
 
 ## The log
 
@@ -47,7 +62,7 @@ svod-engine hook session-start
 For session end, give the script a sample hook input that points at a session file, then read the log:
 
 ```sh
-echo '{"transcript_path":"/path/to/session.jsonl"}' | sh session-end.sh
+echo '{"transcript_path":"/path/to/session.jsonl","cwd":"/path/to/project"}' | sh session-end.sh
 cat ~/.svod/claude-code-hook.log
 ```
 
@@ -61,6 +76,9 @@ Remove the two entries from your `settings.json`.
 ## Limits
 
 - Only the newest turns of a long session are sent; older ones are left out.
+- `SVOD_HOOK_EXCLUDE_PATHS` filters by the session's working folder, not by which files the session read. A
+  session started elsewhere that reads an excluded folder is still sent. Spell folders as they are on disk: names
+  are compared case-sensitively.
 - `session-end.sh` is for macOS and Linux.
 - Session end needs a configured extraction model (`memory.extractionProvider`); without one nothing is saved.
 - Session end needs a `WRITE` agent. Session start also works with a `READ_ONLY` one.

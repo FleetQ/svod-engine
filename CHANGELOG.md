@@ -23,6 +23,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `SVOD_HOOK_EXCLUDE_PATHS` keeps chosen folders out of Claude Code session capture: `svod-engine hook session-end`
+  sends nothing when the session's working folder is one of them or inside one, or when that cannot be decided. It
+  does not filter by which files the session read. The App API contract does not change.
 - The MCP tool `recent_changes` marks a path a person reviewed with `decision` (approved, declined or reopened), the
   reviewer's `reason` when there is one, and `yourProposal` when the calling agent proposed the memory; the `recall`
   prompt tells the agent to act on it. Private notes and captured sessions get no mark. The App API contract does not

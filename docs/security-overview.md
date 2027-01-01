@@ -516,6 +516,8 @@ The engine makes no outbound connections except these:
   `session-end` sends the session's user prompts and assistant text to that MCP endpoint, after a secret check
   on your machine that does not depend on the engine's `secretScanning`
   ([`mcp/ClaudeCodeHook.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/ClaudeCodeHook.kt)).
+  `SVOD_HOOK_EXCLUDE_PATHS` keeps sessions that worked in the listed folders from being sent; it checks the
+  session's working folder, not which files the session read.
 - **Connection check (opt-in).** `svod-engine doctor --connect` sends one agent's token to the MCP address
   from the config to test the login. It refuses plain HTTP to a non-loopback address, follows no redirects
   and sends no note text

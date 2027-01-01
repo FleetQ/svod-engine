@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.PrintStream
 import java.io.StringWriter
 import java.net.InetAddress
@@ -72,11 +73,14 @@ class ClaudeCodeHookTest {
         token: String = "write-token",
         input: String = "",
         timeout: Duration = Duration.ofSeconds(30),
+        excludePaths: String? = null,
         block: ClaudeCodeHook.() -> Unit,
     ): Output {
         val out = StringWriter()
         val err = ByteArrayOutputStream()
-        ClaudeCodeHook(url, token, input.byteInputStream(), out, PrintStream(err, true, "UTF-8"), timeout).block()
+        ClaudeCodeHook(
+            url, token, input.byteInputStream(), out, PrintStream(err, true, "UTF-8"), timeout, excludePaths = excludePaths,
+        ).block()
         return Output(out.toString(), err.toString("UTF-8"))
     }
 
@@ -90,7 +94,133 @@ class ClaudeCodeHookTest {
     private fun toolResult(output: String) =
         """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":${json(output)}}]},"toolUseResult":${json(output)}}"""
 
-    private fun hookInput(transcript: Path) = """{"session_id":"s","transcript_path":${json(transcript.toString())},"hook_event_name":"SessionEnd"}"""
+    private fun hookInput(transcript: Path, cwd: Path? = null): String {
+        val input = """{"session_id":"s","transcript_path":${json(transcript.toString())},"hook_event_name":"SessionEnd"}"""
+        return if (cwd == null) input else withCwd(input, cwd)
+    }
+
+    /** [record] with a top-level `cwd`; [raw] is the JSON of the value. */
+    private fun withRawCwd(record: String, raw: String) = """{"cwd":$raw,""" + record.removePrefix("{")
+
+    private fun withCwd(record: String, cwd: Path) = withRawCwd(record, json(cwd.toString()))
+
+    /** One session end with [excluded] set; [block] gets the extractor calls, the stored notes and the output. */
+    private fun sessionEnd(excluded: String?, cwd: Path?, vararg lines: String, block: (Int, List<String>, Output) -> Unit) {
+        Fixture().use { fx ->
+            val input = hookInput(transcriptFile(fx.root.resolve(".svod"), *lines), cwd)
+            val r = run(fx.url, input = input, excludePaths = excluded) { sessionEnd() }
+            block(fx.extractor.calls, fx.memoryNotes(), r)
+        }
+    }
+
+    private fun assertNothingSent(excluded: String, cwd: Path?, vararg lines: String) =
+        sessionEnd(excluded, cwd, *lines) { calls, notes, r ->
+            assertEquals(0, calls, r.err)
+            assertTrue(notes.isEmpty(), r.err)
+            assertEquals("", r.out)
+            assertEquals(1, r.err.trim().lines().size, r.err)
+            assertTrue("SVOD_HOOK_EXCLUDE_PATHS" in r.err && "nothing was sent" in r.err, r.err)
+            assertFalse("SESSION-TEXT" in r.err, r.err)
+            if (cwd != null) assertFalse(cwd.toString() in r.err, r.err)
+        }
+
+    private fun assertSent(excluded: String?, cwd: Path?, vararg lines: String) =
+        sessionEnd(excluded, cwd, *lines) { calls, _, r -> assertEquals(1, calls, r.err) }
+
+    private fun withFolders(block: (Path) -> Unit) {
+        val tmp = Files.createTempDirectory("svod-hook-cwd-").toRealPath()
+        try {
+            block(tmp)
+        } finally {
+            tmp.toFile().deleteRecursively()
+        }
+    }
+
+    private fun dir(path: Path): Path = Files.createDirectories(path)
+
+    @Test
+    fun `session-end sends nothing for a cwd that is an excluded folder or inside one`() = withFolders { tmp ->
+        val client = dir(tmp.resolve("client"))
+        val inside = dir(client.resolve("app/src"))
+        for (cwd in listOf(client, inside)) assertNothingSent(client.toString(), cwd, user("SESSION-TEXT"))
+        assertNothingSent(client.toString() + "/", client, user("SESSION-TEXT"))
+    }
+
+    @Test
+    fun `session-end sends nothing when any record has an excluded cwd`() = withFolders { tmp ->
+        val client = dir(tmp.resolve("client"))
+        val other = dir(tmp.resolve("other"))
+        val hidden = listOf(
+            user("SESSION-TEXT"),
+            toolResult("SESSION-TEXT"),
+            """{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":"SESSION-TEXT"}}""",
+            """{"type":"system","content":"SESSION-TEXT"}""",
+        )
+        for (record in hidden) {
+            assertNothingSent(client.toString(), other, withCwd(user("SESSION-TEXT"), other), withCwd(record, client))
+        }
+        val old = withCwd(user("SESSION-TEXT " + "y".repeat(30_000)), client)
+        assertNothingSent(client.toString(), other, old, withCwd(user("SESSION-TEXT"), other))
+    }
+
+    @Test
+    fun `excluded folders are compared by whole segments and every list entry counts`() = withFolders { tmp ->
+        val client = dir(tmp.resolve("client"))
+        val sibling = dir(tmp.resolve("client-b"))
+        val second = dir(tmp.resolve("second"))
+        assertSent(client.toString(), sibling, user("hello"))
+        val list = listOf(client, second).joinToString(File.pathSeparator)
+        assertNothingSent(list, second, user("SESSION-TEXT"))
+    }
+
+    @Test
+    fun `excluded folders are compared after resolving symlinks`() = withFolders { tmp ->
+        val real = dir(tmp.resolve("real"))
+        dir(real.resolve("sub"))
+        val link = Files.createSymbolicLink(tmp.resolve("link"), real)
+        for (cwd in listOf(real, real.resolve("sub"), real.resolve("gone/deeper"))) {
+            assertNothingSent(link.toString(), cwd, user("SESSION-TEXT"))
+        }
+        for (cwd in listOf(link, link.resolve("sub"), link.resolve("gone/deeper"))) {
+            assertNothingSent(real.toString(), cwd, user("SESSION-TEXT"))
+        }
+        // A link whose target is gone cannot be followed, so the folder is unknown.
+        val dangling = Files.createSymbolicLink(tmp.resolve("dangling"), real.resolve("removed"))
+        assertNothingSent(real.toString(), dangling, user("SESSION-TEXT"))
+    }
+
+    @Test
+    fun `with exclusions an unknown folder or an invalid entry sends nothing`() = withFolders { tmp ->
+        val client = dir(tmp.resolve("client"))
+        val other = dir(tmp.resolve("other"))
+        val excluded = client.toString()
+        assertNothingSent(excluded, null, user("SESSION-TEXT"))
+        assertNothingSent(excluded, null, withRawCwd(user("SESSION-TEXT"), "null"))
+        for (raw in listOf("\"relative/dir\"", "\"\"", "\"null\"", "7", "true", "{}", "[]")) {
+            assertNothingSent(excluded, other, withRawCwd(user("SESSION-TEXT"), raw))
+        }
+        assertNothingSent(excluded, Path.of("relative"), user("SESSION-TEXT"))
+        for (bad in listOf("relative/dir", "~/client", excluded + File.pathSeparator, File.pathSeparator + excluded, " $excluded")) {
+            assertNothingSent(bad, other, user("SESSION-TEXT"))
+        }
+        assertSent(excluded, null, withCwd(user("hello"), other))
+        assertSent(excluded, null, withCwd("""{"type":"system"}""", other), withRawCwd(user("hello"), "null"))
+    }
+
+    @Test
+    fun `without exclusions a session with no cwd is sent as before`() {
+        assertSent(null, null, user("hello"))
+        assertSent("  ", null, user("hello"))
+    }
+
+    @Test
+    fun `session-start ignores an invalid exclusion list`() {
+        Fixture().use { fx ->
+            fx.note("memory/policy/a.md", "policy", "Deploy on Tuesdays only.")
+            val r = run(fx.url, excludePaths = "relative/dir") { sessionStart() }
+            assertTrue("Deploy on Tuesdays only." in r.out, r.err)
+        }
+    }
 
     private fun transcriptFile(dir: Path, vararg lines: String): Path =
         Files.writeString(Files.createTempFile(dir, "session-", ".jsonl"), lines.joinToString("\n"))
