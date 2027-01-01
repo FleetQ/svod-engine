@@ -75,6 +75,12 @@ fun patchFrontmatter(raw: String, set: Map<String, String>, remove: Set<String>)
  */
 object MemoryReview {
 
+    /** The viewer link to the stored [path] under [base]; MCP results and `review-digest --links` share it. */
+    internal fun reviewLink(base: String, path: String): String {
+        val encoded = java.net.URLEncoder.encode(path, Charsets.UTF_8).replace("+", "%20").replace("%2F", "/")
+        return "$base#review=$encoded"
+    }
+
     data class ReviewItem(
         val path: String,
         val title: String,

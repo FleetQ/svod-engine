@@ -24,6 +24,7 @@ import dev.svod.engine.mcp.AuditLog
 import dev.svod.engine.mcp.AuditRotateResult
 import dev.svod.engine.memory.AgentReport
 import dev.svod.engine.memory.FolderDigest
+import dev.svod.engine.memory.MemoryReview
 import dev.svod.engine.memory.ReviewDigest
 import dev.svod.engine.memory.ReviewStats
 import dev.svod.engine.memory.RulesExport
@@ -133,7 +134,8 @@ import kotlin.system.exitProcess
  * token, reads only the config and audit logs and takes no vault lock, so it can run while the engine is up
  * (see [dev.svod.engine.lifecycle.AgentAccessReport]).
  *
- * Review digest: `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--vault <id>] [--json]` lists the notes waiting in
+ * Review digest: `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--vault <id>] [--json]
+ * [--links [--url <base>]] [--format chat] [--quiet-if-empty]` lists the notes waiting in
  * the Memory review queue of the default vault (or the one `--vault` names) with who last changed each, when, and how long it has waited. It reads the last committed
  * state and takes no vault lock, so it works with the engine running; nothing is written and no note text is printed
  * (see [ReviewDigest]).
@@ -493,8 +495,9 @@ internal fun usageText(): String = """
     |      --json prints one JSON object (summary, agents) instead of text; exits 0 for a report, 2 for usage or vault errors
     |  svod-engine agents <config.json> [--json]
     |      list each agent's role, vault grants, tools, writePaths, token expiry and last write from the audit logs; never prints tokens; read-only, works with the engine running
-    |  svod-engine review-digest <config.json> [--since <date|instant>] [--vault <id>] [--json]
+    |  svod-engine review-digest <config.json> [--since <date|instant>] [--vault <id>] [--json] [--links [--url <base>]] [--format chat] [--quiet-if-empty]
     |      list notes waiting in the Memory review queue with the agent that last changed each, its age and the oldest wait, for cron, mail or a chat webhook; --since lists only items changed since then; never writes; read-only, works with the engine running
+    |      --links adds a viewer link per note (default vault only; --url <base> sets the viewer address); --format chat prints one {"text": ...} JSON object for a Slack-style webhook; --quiet-if-empty prints nothing when the queue is empty
     |      --vault <id> lists that configured vault's queue; without it, the default vault's
     |  svod-engine review-stats <config.json> [--since <date|instant>] [--vault <id>] [--json]
     |      per proposing agent: memories approved, declined and waiting, and the declined paths; --since filters decisions, waiting is the whole queue; no note text or review reasons; never writes; read-only, works with the engine running
@@ -1396,6 +1399,9 @@ private fun runAgents(argv: List<String>) {
  * who made each note's latest commit, when, and how long it has waited. [since] (an ISO-8601 date or instant) lists
  * only items changed since then. Reads the last committed state through [VaultReader], so it takes no vault lock and
  * works with the engine running. Writes nothing and prints no note text.
+ *
+ * [links] adds a viewer link per item, under [url] or else the config's own address, for the default vault only.
+ * [chat] gives one `{"text": ...}` JSON object instead. [quietIfEmpty] gives no lines when the whole queue is empty.
  */
 internal fun reviewDigestReport(
     config: SvodConfig,
@@ -1403,13 +1409,27 @@ internal fun reviewDigestReport(
     json: Boolean = false,
     nowEpoch: Long = System.currentTimeMillis() / 1000,
     vaultId: String? = null,
+    links: Boolean = false,
+    url: String? = null,
+    chat: Boolean = false,
+    quietIfEmpty: Boolean = false,
 ): Pair<List<String>, Int> {
     val vault = vaultPathFor(config, vaultId)
     require(Files.isDirectory(vault)) { "vault not found: $vault" }
     require(Files.exists(vault.resolve(".git"))) { "not a vault (no .git): $vault" }
     val sinceEpoch = sinceEpochSecond(since)
+    val linkFor: ((String) -> String)? = if (!links) null else {
+        val base = reviewLinkBase(config, vaultId, url)
+        val link: (String) -> String = { MemoryReview.reviewLink(base, it) }
+        link
+    }
     val identify = commitAgent(config)
     val digest = VaultReader.open(vault).use { ReviewDigest.build(it, identify, sinceEpoch, nowEpoch) }
+    if (quietIfEmpty && digest.pending == 0) return emptyList<String>() to 0
+    if (chat) {
+        val text = ReviewDigest.chatText(digest, since, vaultId, linkFor)
+        return listOf(buildJsonObject { put("text", text) }.toString()) to 0
+    }
     if (json) {
         val obj = buildJsonObject {
             put("command", "review-digest")
@@ -1432,6 +1452,7 @@ internal fun reviewDigestReport(
                         put("author", i.author)
                         put("changedAt", java.time.Instant.ofEpochSecond(i.changedEpoch).toString())
                         put("waitDays", i.waitDays)
+                        if (linkFor != null) put("reviewUrl", linkFor(i.path))
                     }
                 }
             }
@@ -1444,10 +1465,32 @@ internal fun reviewDigestReport(
     } else {
         lines += "review-digest: ${digest.pending} pending, ${digest.items.size} shown since ${since ?: "start"}, " +
             "oldest waiting ${digest.oldestWaitDays} days (${digest.oldestPath})"
-        digest.items.forEach { lines += "  ${it.waitDays}d  ${it.agent ?: it.author}  ${it.path}" }
+        digest.items.forEach {
+            lines += "  ${it.waitDays}d  ${it.agent ?: it.author}  ${it.path}"
+            if (linkFor != null) lines += "      ${linkFor(it.path)}"
+        }
     }
     if (vaultId != null) lines.add(1, "  vault: $vaultId")
     return lines.map(::onOneLine) to 0
+}
+
+/** The viewer address for `review-digest --links`. A viewer link names no vault, so only the default vault has one. */
+private fun reviewLinkBase(config: SvodConfig, vaultId: String?, url: String?): String {
+    require(vaultId == null || vaultId == config.defaultVaultId()) {
+        "--links works only for the default vault: a viewer link names no vault"
+    }
+    if (url != null) {
+        val uri = runCatching { java.net.URI(url) }.getOrNull()
+        // A login in the address would be sent to everyone who gets the digest. The message does not quote the value,
+        // which may hold a password.
+        require(
+            uri != null && uri.scheme?.lowercase() in setOf("http", "https") && uri.rawAuthority != null &&
+                '@' !in uri.rawAuthority && uri.rawQuery == null && uri.rawFragment == null,
+        ) { "--url must be an http or https address without a login, query or fragment" }
+        return if (url.endsWith("/")) url else "$url/"
+    }
+    val own = if (config.appApiPort == 0) null else ConfigInit.reviewViewerUrl(config, config.appApiPort)
+    return requireNotNull(own) { "the config does not give the viewer's address; pass --url <base>" }
 }
 
 /** An ISO-8601 date (its start in UTC) or instant as epoch seconds; null without [since]. */
@@ -1590,21 +1633,63 @@ private fun onOneLine(s: String): String =
 
 private fun breaksLine(c: Char): Boolean = c.isISOControl() || c == '\u2028' || c == '\u2029'
 
-/** `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--vault <id>] [--json]`: read-only, works with the engine running. */
-private fun runReviewDigest(rawArgs: List<String>) {
-    val usage = "usage: svod-engine review-digest <config.json> [--since <date|instant>] [--vault <id>] [--json]"
-    val (vaultId, vaultArgv, vaultMissing) = splitVaultFlag(rawArgs)
-    if (vaultMissing) {
-        System.err.println("svod-engine review-digest: --vault needs a vault id")
-        System.err.println(usage)
-        exitProcess(2)
+/** The parsed arguments of `review-digest`. */
+internal data class ReviewDigestArgs(
+    val configPath: String,
+    val since: String? = null,
+    val vaultId: String? = null,
+    val json: Boolean = false,
+    val links: Boolean = false,
+    val url: String? = null,
+    val chat: Boolean = false,
+    val quietIfEmpty: Boolean = false,
+)
+
+/** Options may stand anywhere, each once; null on a usage error, which [complain] explains for a missing value. */
+internal fun parseReviewDigestArgs(argv: List<String>, complain: (String) -> Unit = {}): ReviewDigestArgs? {
+    val positionals = mutableListOf<String>()
+    val seen = mutableSetOf<String>()
+    var since: String? = null
+    var vaultId: String? = null
+    var url: String? = null
+    var format: String? = null
+    var i = 0
+    // The next argument as the current option's value; a blank or dash-prefixed one is not taken.
+    fun value(): String? = argv.getOrNull(i + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") }?.also { i++ }
+    while (i < argv.size) {
+        val arg = argv[i]
+        if (!arg.startsWith("-")) {
+            positionals += arg
+        } else {
+            if (!seen.add(arg)) return null
+            when (arg) {
+                "--json", "--links", "--quiet-if-empty" -> {}
+                "--since" -> since = value() ?: run { complain("--since needs an ISO date or instant"); return null }
+                "--vault" -> vaultId = value() ?: run { complain("--vault needs a vault id"); return null }
+                "--url" -> url = value() ?: return null
+                "--format" -> format = value()?.takeIf { it == "chat" } ?: return null
+                else -> return null
+            }
+        }
+        i++
     }
-    val (json, argv) = splitJsonFlag(vaultArgv)
-    val flag = argv.indexOf("--since")
-    val since = if (flag >= 0) argv.getOrNull(flag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") } else null
-    val args = if (flag >= 0) argv.filterIndexed { i, _ -> i != flag && i != flag + 1 } else argv
-    if ((flag >= 0 && since == null) || args.size != 1 || args.any { it.startsWith("-") }) {
-        if (flag >= 0 && since == null) System.err.println("svod-engine review-digest: --since needs an ISO date or instant")
+    val json = "--json" in seen
+    val links = "--links" in seen
+    if (positionals.size != 1 || (url != null && !links) || (format != null && json)) return null
+    return ReviewDigestArgs(
+        positionals[0], since, vaultId, json, links, url, format != null, "--quiet-if-empty" in seen,
+    )
+}
+
+/**
+ * `svod-engine review-digest <config.json> [--since <ISO date|instant>] [--vault <id>] [--json] [--links [--url <base>]]
+ * [--format chat] [--quiet-if-empty]`: read-only, works with the engine running.
+ */
+private fun runReviewDigest(rawArgs: List<String>) {
+    val usage = "usage: svod-engine review-digest <config.json> [--since <date|instant>] [--vault <id>] [--json] " +
+        "[--links [--url <base>]] [--format chat] [--quiet-if-empty]"
+    val args = parseReviewDigestArgs(rawArgs) { System.err.println("svod-engine review-digest: $it") }
+    if (args == null) {
         System.err.println(usage)
         exitProcess(2)
     }
@@ -1612,11 +1697,14 @@ private fun runReviewDigest(rawArgs: List<String>) {
     val out = System.out
     System.setOut(System.err)
     val (lines, code) = try {
-        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
-        reviewDigestReport(config, since, json, vaultId = vaultId)
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args.configPath))
+        reviewDigestReport(
+            config, args.since, args.json, vaultId = args.vaultId, links = args.links, url = args.url,
+            chat = args.chat, quietIfEmpty = args.quietIfEmpty,
+        )
     } catch (_: kotlinx.serialization.SerializationException) {
         // The parser's message quotes the config text, which may hold a token.
-        System.err.println("svod-engine review-digest: cannot parse ${args[0]}; run svod-engine doctor")
+        System.err.println("svod-engine review-digest: cannot parse ${args.configPath}; run svod-engine doctor")
         exitProcess(2)
     } catch (e: IllegalArgumentException) {
         System.err.println("svod-engine review-digest: ${e.message}")

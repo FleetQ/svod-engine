@@ -114,8 +114,7 @@ class SvodTools(
         // The queue lists the stored path; a caller's `into` may use backslashes.
         val stored = dev.svod.engine.core.VaultPath.ofOrNull(path)?.value ?: return
         if (!dev.svod.engine.memory.MemoryReview.awaitsReview(stored, doc, System.currentTimeMillis() / 1000)) return
-        val encoded = java.net.URLEncoder.encode(stored, Charsets.UTF_8).replace("+", "%20").replace("%2F", "/")
-        put("reviewUrl", "$base#review=$encoded")
+        put("reviewUrl", dev.svod.engine.memory.MemoryReview.reviewLink(base, stored))
     }
 
     // ---- read-only tools ----

@@ -24,6 +24,35 @@ object ReviewDigest {
 
     data class Digest(val pending: Int, val items: List<Item>, val oldestWaitDays: Long?, val oldestPath: String?)
 
+    private const val CHAT_ITEM_CAP = 20
+
+    /** The digest as a Slack-style message: at most [CHAT_ITEM_CAP] items, oldest first, with a link when [linkFor] is set. */
+    fun chatText(digest: Digest, since: String?, vaultId: String?, linkFor: ((String) -> String)?): String {
+        val vault = if (vaultId == null) "" else ", vault $vaultId"
+        if (digest.pending == 0) return "review-digest: nothing awaits review$vault"
+        val shown = if (since == null) "" else ", ${digest.items.size} shown since $since"
+        val lines = ArrayList<String>()
+        lines += "review-digest: ${digest.pending} pending$shown, oldest waiting ${digest.oldestWaitDays} days$vault"
+        digest.items.take(CHAT_ITEM_CAP).forEach { i ->
+            val link = if (linkFor == null) "" else " <${linkFor(i.path)}|Review>"
+            lines += "${i.waitDays}d ${chatEscape(i.agent ?: i.author)} ${chatEscape(i.path)}$link"
+        }
+        val more = digest.items.size - CHAT_ITEM_CAP
+        if (more > 0) lines += "...and $more more"
+        return lines.joinToString("\n")
+    }
+
+    /** A client's text as a code span that cannot mention anyone, form a link or start a new line. */
+    private fun chatEscape(s: String): String {
+        val oneLine = s.map { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it }.joinToString("")
+        val plain = oneLine.replace('`', '\'')
+            .replace("@", "@\u200B")
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        return "`$plain`"
+    }
+
     fun build(
         vault: VaultReader,
         identify: (CommitInfo) -> String?,
