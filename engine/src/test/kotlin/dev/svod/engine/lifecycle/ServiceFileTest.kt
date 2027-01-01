@@ -77,7 +77,7 @@ class ServiceFileTest {
             "ExecStart=\"/opt/a b/\$x/100%%/q\\\"q\\\\w/SvodEngine\" \"/home/u/\$\$y/50%%/q\\\"q\\\\w/config.json\"",
             lines.single { it.startsWith("ExecStart=") },
         )
-        listOf("[Unit]", "[Service]", "[Install]", "Restart=on-failure", "RestartSec=5", "SuccessExitStatus=143", "WantedBy=default.target")
+        listOf("[Unit]", "[Service]", "[Install]", "Restart=on-failure", "RestartSec=5", "SuccessExitStatus=143", "WantedBy=default.target", "Environment=LC_ALL=C.UTF-8")
             .forEach { assertTrue(it in lines, "$it missing in $lines") }
         assertTrue(lines.any { it.startsWith("Description=") })
     }
@@ -111,6 +111,7 @@ class ServiceFileTest {
             report("Linux", relative, install = true),
             report("Windows 11", install = true),
             report("FreeBSD", install = true),
+            report("Linux", install = true, launcher = home.resolve("o'brien").resolve("SvodEngine").toString()),
         )
         cases.forEach { r ->
             assertEquals(2, r.code, "${r.stderr}")
@@ -151,6 +152,27 @@ class ServiceFileTest {
             }
         }
         filesUnderHome().filter { Files.isRegularFile(it) }.forEach { assertFalse(token in Files.readString(it)) }
+    }
+
+    @Test
+    fun `other relative paths in the config are warned about and absolute ones are not`() {
+        val viewer = work.resolve("viewer").toAbsolutePath().toString()
+        val path = config(
+            initial.config.copy(
+                webViewerPath = viewer,
+                embedder = initial.config.embedder.copy(onnxLocalPath = "models/e5"),
+                mcpTls = SvodConfig.TlsSettings("tls/mcp.p12", "pw-literal", "svod", "pw-literal"),
+            ),
+        )
+        for (os in listOf("Mac OS X", "Linux")) {
+            val r = report(os, path)
+            assertEquals(0, r.code, "${r.stderr}")
+            val warning = r.stderr.single { it.startsWith("warning:") }
+            assertTrue("mcpTls.keystorePath 'tls/mcp.p12'" in warning, warning)
+            assertTrue("embedder.onnxLocalPath 'models/e5'" in warning, warning)
+            assertFalse("webViewerPath" in warning, warning)
+            assertFalse(r.stderr.any { "pw-literal" in it })
+        }
     }
 
     @Test

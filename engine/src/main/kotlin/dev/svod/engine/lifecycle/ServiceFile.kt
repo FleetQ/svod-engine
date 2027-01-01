@@ -47,6 +47,9 @@ object ServiceFile {
         !Paths.get(launcher).isAbsolute ->
             "cannot name the engine by an absolute path (plain JVM or installDist run): run this command from a release " +
                 "app image or native binary, or edit the service file by hand as the README shows"
+        // systemd rejects these in the program path even when they are escaped; in an argument they are fine.
+        osOf(osName) == Os.LINUX && launcher.any { it in "\"'\\" } ->
+            "systemd does not start a program whose path holds a quote or backslash: $launcher; rename the file or folder"
         else -> null
     }
 
@@ -86,9 +89,21 @@ object ServiceFile {
                 Os.MACOS -> "a LaunchAgent starts at login"
                 Os.LINUX -> "enable-linger starts it at boot without a login"
             },
-            warnings = warnings(configText),
+            warnings = warnings(configText) + listOfNotNull(relativePathWarning(config)),
         )
     }
+
+    /** The other relative paths of [config] (keystores, model and viewer folders), which the engine opens as they are. */
+    private fun relativePathWarning(config: SvodConfig): String? = listOf(
+        "mcpTls.keystorePath" to config.mcpTls?.keystorePath,
+        "appApiTls.keystorePath" to config.appApiTls?.keystorePath,
+        "embedder.onnxLocalPath" to config.embedder.onnxLocalPath,
+        "webViewerPath" to config.webViewerPath,
+    ).filter { (_, path) -> path != null && !Paths.get(path).isAbsolute }
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(prefix = "relative paths are read from the folder the service starts in, make them absolute: ") { (field, path) ->
+            "$field '${printable(path.orEmpty())}'"
+        }
 
     private fun logDir(home: Path): Path = home.resolve("Library").resolve("Logs").resolve("svod")
 
@@ -142,6 +157,8 @@ object ServiceFile {
             |
             |[Service]
             |ExecStart=${quoted(launcher)} ${quoted(configPath).replace("$", "$$")}
+            |# In a C locale the JVM cannot open a file whose name is not ASCII.
+            |Environment=LC_ALL=C.UTF-8
             |Restart=on-failure
             |RestartSec=5
             |# A JVM stopped by SIGTERM exits 143.

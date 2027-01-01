@@ -606,7 +606,8 @@ A source build (`installDist`, plain JVM) has to be set up by hand:
   launchctl kickstart -k gui/$(id -u)/dev.svod.engine     # start (or restart) now
   ```
 - **Linux.** Create `~/.config/systemd/user/svod.service` with
-  `ExecStart=/path/to/bin/svod-engine /path/to/config.json`, then
+  `ExecStart=/path/to/bin/svod-engine /path/to/config.json` and `Environment=JAVA_HOME=/path/to/jdk-20` (a service
+  does not get your shell's `JAVA_HOME` or `PATH`), then
   `systemctl --user enable --now svod` (add `loginctl enable-linger $USER` to keep it running after logout).
 - **Windows — Task Scheduler.** Create a task triggered **At log on** running
   `SvodEngine.exe C:\svod\config.json`, or wrap the `.exe` as a Windows service with a tool like NSSM.
