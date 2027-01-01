@@ -203,9 +203,35 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
          * segments, newest last delivery first. Read-only. Does not check the hash chain (see [verify]).
          */
         fun recalls(file: Path, path: String): AuditRecalls {
-            var skipped = 0
             var recordedSince: Long? = null
             val byAgent = LinkedHashMap<String, AgentRecall>()
+            val skipped = forEachRecall(file) { e ->
+                recordedSince = minOf(e.ts, recordedSince ?: e.ts)
+                if (e.paths?.contains(path) != true) return@forEachRecall
+                val a = byAgent[e.agentId]
+                byAgent[e.agentId] = if (a == null) AgentRecall(e.agentId, e.ts, e.ts, 1)
+                else AgentRecall(e.agentId, minOf(a.firstTs, e.ts), maxOf(a.lastTs, e.ts), a.count + 1)
+            }
+            return AuditRecalls(byAgent.values.sortedByDescending { it.lastTs }, recordedSince, skipped)
+        }
+
+        /**
+         * The paths `context_pack` delivered at or after [sinceMs], from the live log [file] and its archived
+         * segments. Read-only. Does not check the hash chain (see [verify]).
+         */
+        fun deliveries(file: Path, sinceMs: Long): AuditDeliveries {
+            var recordedSince: Long? = null
+            val paths = HashSet<String>()
+            val skipped = forEachRecall(file) { e ->
+                recordedSince = minOf(e.ts, recordedSince ?: e.ts)
+                if (e.ts >= sinceMs) paths += e.paths.orEmpty()
+            }
+            return AuditDeliveries(paths, recordedSince, skipped)
+        }
+
+        /** Calls [action] on every `context_pack` delivery, archived segments first; returns the undecodable lines. */
+        private fun forEachRecall(file: Path, action: (AuditEntry) -> Unit): Int {
+            var skipped = 0
             // plusElement: a Path is itself an Iterable<Path>, so `+ file` would add its name parts.
             for (f in segmentsIn(archiveDirFor(file)).plusElement(file)) {
                 if (!Files.isRegularFile(f)) continue
@@ -213,15 +239,10 @@ class AuditLog(private val file: Path, private val clock: () -> Long = System::c
                     if (line != null && line.isBlank()) continue
                     val e = line?.let { runCatching { lenient.decodeFromString(AuditEntry.serializer(), it) }.getOrNull() }
                     if (e == null) { skipped++; continue }
-                    if (e.tool != RECALL_TOOL || e.outcome != RECALLED) continue
-                    recordedSince = minOf(e.ts, recordedSince ?: e.ts)
-                    if (e.paths?.contains(path) != true) continue
-                    val a = byAgent[e.agentId]
-                    byAgent[e.agentId] = if (a == null) AgentRecall(e.agentId, e.ts, e.ts, 1)
-                    else AgentRecall(e.agentId, minOf(a.firstTs, e.ts), maxOf(a.lastTs, e.ts), a.count + 1)
+                    if (e.tool == RECALL_TOOL && e.outcome == RECALLED) action(e)
                 }
             }
-            return AuditRecalls(byAgent.values.sortedByDescending { it.lastTs }, recordedSince, skipped)
+            return skipped
         }
 
         /** Verifies one file of the chain; [visited] collects the archived segment names reached through anchors. */
@@ -403,6 +424,12 @@ data class AgentRecall(val agentId: String, val firstTs: Long, val lastTs: Long,
  * [skipped] counts undecodable lines.
  */
 data class AuditRecalls(val agents: List<AgentRecall>, val recordedSince: Long?, val skipped: Int)
+
+/**
+ * Result of [AuditLog.deliveries]. [recordedSince] is the earliest recorded delivery of any age (null when none),
+ * [skipped] counts undecodable lines.
+ */
+data class AuditDeliveries(val paths: Set<String>, val recordedSince: Long?, val skipped: Int)
 
 /**
  * One page of [AuditLog.query]. [total] counts all matches of the filters (before paging); [skipped]

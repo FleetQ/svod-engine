@@ -19,7 +19,7 @@ See the "Typed memory + two retrieval paths" item in the [README](../README.md) 
 
 ## Lint findings
 
-Lint has 13 checks. A `fail` finding makes the run exit 1; a `warn` finding does not. There is no archive command: to archive a note, set `status: revoked` or delete it.
+Lint has 14 checks. A `fail` finding makes the run exit 1; a `warn` finding does not. There is no archive command: to archive a note, set `status: revoked` or delete it.
 
 | Check | Level | Meaning | Fix |
 | --- | --- | --- | --- |
@@ -36,10 +36,19 @@ Lint has 13 checks. A `fail` finding makes the run exit 1; a `warn` finding does
 | `secret` | fail | a note holds something that looks like a credential | rotate the credential, then remove it from the note; it stays in git history |
 | `orphan` | warn | an active note has no incoming wikilink (needs `--orphans`) | link the note from a related note or a folder index, or archive it |
 | `unapproved` | fail | an active, non-private note under the folder whose current approval or text git history does not trace to a person (needs `--require-approved`) | approve it (again) in Memory review as a person, or revoke it |
+| `unrecalled` | warn | an active, non-private typed memory has had no commit and no recorded `context_pack` delivery for DAYS days (needs `--unrecalled`) | check that agents can find it (type, title, subject), or retire it if nobody needs it |
+
+The `unrecalled` check runs only with `--unrecalled`, for example `svod-engine lint ~/svod/config.json --unrecalled 90`. It looks at notes of type `policy`, `preference`, `fact`, `episode` and `procedure`, and it retires nothing. Its limits:
+
+- It covers `context_pack` deliveries only. Use through `read`, `search`, `grep`, MCP resources, or rules delivered by `export-rules` or the session-start hook is not counted, so an undelivered memory is not necessarily useless.
+- It is skipped, with the reason in the report, when `memory.recallTrail` is off, there is no audit log, the audit chain is broken (a missing archived segment included), the log cannot be read, no delivery is recorded, or the trail covers less than DAYS. A skip does not change the exit code.
+- A clone has no audit log, so run it on the engine host.
+- A memory with any commit inside DAYS is not reported.
+- A period with `memory.recallTrail` off, or a delivery that failed to be appended, is not visible in the log and can cause a false warning.
 
 ## Weekly routine
 
-1. Run lint. On a running engine, an admin calls `GET /api/v1/lint`, optionally with `staleDays` and `reviewDays`; that report never has `secret`, `missing-code-ref`, `changed-code-ref`, `orphan` or `unapproved` findings. For those, run it from the CLI with the engine stopped (or on a clone, as in [Vault CI](vault-ci.md)):
+1. Run lint. On a running engine, an admin calls `GET /api/v1/lint`, optionally with `staleDays` and `reviewDays`; that report never has `secret`, `missing-code-ref`, `changed-code-ref`, `orphan`, `unapproved` or `unrecalled` findings. For those, run it from the CLI with the engine stopped (or on a clone, as in [Vault CI](vault-ci.md); `unrecalled` needs the engine host):
 
    ```
    svod-engine lint ~/svod/config.json --orphans --json | jq -r '.findings[] | "\(.check) \(.path): \(.fix)"'
@@ -113,8 +122,8 @@ What the numbers do not tell:
 
 - It does not judge whether a note is true. It finds notes that are old, expired, duplicated or in conflict.
 - It never writes to the vault.
-- The `secret`, `missing-code-ref`, `changed-code-ref`, `orphan` and `unapproved` checks are CLI-only: they are not in `GET /api/v1/lint`.
-- `missing-code-ref` and `changed-code-ref` run only with `--code-root`, `orphan` only with `--orphans`, and `unapproved` only with `--require-approved`.
+- The `secret`, `missing-code-ref`, `changed-code-ref`, `orphan`, `unapproved` and `unrecalled` checks are CLI-only: they are not in `GET /api/v1/lint`.
+- `missing-code-ref` and `changed-code-ref` run only with `--code-root`, `orphan` only with `--orphans`, `unapproved` only with `--require-approved`, and `unrecalled` only with `--unrecalled`.
 - `changed-code-ref` compares commit dates; it does not judge how large the code change was.
 
 For how to judge a vault as a whole, see [evaluate Svod](evaluate-svod.md); for how notes are layered across vaults, see [layered memory](layered-memory.md).

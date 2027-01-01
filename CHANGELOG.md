@@ -23,6 +23,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine lint --unrecalled DAYS` (opt-in, CLI only) warns about active, non-private typed memories with no commit
+  for `DAYS` days that no recorded `context_pack` call delivered in that time. It never changes the exit code or a
+  note, and says why when the recall trail cannot answer. The App API contract does not change.
 - The web viewer says why default recall leaves the open note out (private, captured session, `messy/` draft,
   revoked, superseded, expired, provisional) and links to the replacement when `superseded_by` names a note in the
   vault. The reasons come from a new optional field `recallExclusions` on `GET /api/v1/file` (contract 0.50.0). No

@@ -82,6 +82,40 @@ class AuditLogRecallsTest {
     }
 
     @Test
+    fun `deliveries are the distinct paths at or after the cutoff, with the earliest delivery of any age`() {
+        deliver(100, "a", "old.md")
+        deliver(200, "a", "edge.md", "b.md")
+        deliver(300, "b", "b.md")
+        now = 400
+        log.record("a", "read", AuditLog.RECALLED, paths = listOf("read.md"))
+        log.record("a", "context_pack", "ok", paths = listOf("ok.md"))
+
+        val d = AuditLog.deliveries(file, 200)
+        assertEquals(setOf("edge.md", "b.md"), d.paths)
+        assertEquals(100L, d.recordedSince)
+        assertEquals(0, d.skipped)
+    }
+
+    @Test
+    fun `deliveries read archived segments, count unreadable lines and never create anything`() {
+        val absent = AuditLog.deliveries(file, 0)
+        assertTrue(absent.paths.isEmpty())
+        assertNull(absent.recordedSince)
+        assertTrue(!Files.exists(file.parent), "a read must not create the audit directory")
+
+        deliver(100, "a", "a.md")
+        now = 200
+        assertEquals(AuditRotateResult.Status.ROTATED, AuditLog.rotate(file) { now }.status)
+        deliver(300, "a", "b.md")
+        Files.writeString(file, "garbage\n", StandardOpenOption.APPEND)
+
+        val d = AuditLog.deliveries(file, 0)
+        assertEquals(setOf("a.md", "b.md"), d.paths)
+        assertEquals(100L, d.recordedSince)
+        assertEquals(1, d.skipped)
+    }
+
+    @Test
     fun `query passes the paths through`() {
         deliver(100, "a", "a.md", "b.md")
         now = 200

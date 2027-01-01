@@ -55,6 +55,45 @@ class VaultLintTest {
     /** A fake GitHub token, built at runtime so no key literal is committed. */
     private val fakeToken = "gh" + "p_" + ('a'..'z').joinToString("") + "0123456789"
 
+    private fun unrecalled(days: Int, vararg delivered: String) = runBlocking {
+        VaultLint.run(engine, 180, now + 40 * 86_400L, unrecalled = VaultLint.Unrecalled(days, delivered.toSet()))
+            .filter { it.kind == Kind.UNRECALLED }
+    }
+
+    @Test
+    fun `unrecalled reports an old undelivered memory and only when asked`() = runBlocking {
+        write("lost.md", note("type: fact\n", "one"))
+        write("used.md", note("type: procedure\n", "two"))
+        assertEquals(
+            listOf(Finding(Kind.UNRECALLED, "lost.md", "not delivered by context_pack in the last 30 days")),
+            unrecalled(30, "used.md"),
+        )
+        assertTrue(VaultLint.run(engine, 180, now + 40 * 86_400L).none { it.kind == Kind.UNRECALLED })
+        // A commit inside DAYS leaves the memory out.
+        assertEquals(emptyList(), unrecalled(60))
+        assertEquals("warn", VaultLint.level(Kind.UNRECALLED))
+        assertEquals("unrecalled", VaultLint.label(Kind.UNRECALLED))
+    }
+
+    @Test
+    fun `unrecalled covers only active non-private typed memories outside messy`() = runBlocking {
+        for (type in listOf("policy", "preference", "fact", "episode", "procedure")) {
+            write("t/$type.md", note("type: $type\n", "body $type"))
+        }
+        write("untyped.md", "plain\n")
+        write("other.md", note("type: meeting\n", "m"))
+        write("private.md", note("type: fact\nprivate: true\n", "p"))
+        write("provisional.md", note("type: fact\nstatus: provisional\n", "q"))
+        write("revoked.md", note("type: fact\nstatus: revoked\n", "r"))
+        write("superseded.md", note("type: fact\nsuperseded_by: t/fact.md\n", "s"))
+        write("expired.md", note("type: fact\nexpires_at: ${now - 100}\n", "e"))
+        write("messy/draft.md", note("type: fact\n", "d"))
+        assertEquals(
+            listOf("t/episode.md", "t/fact.md", "t/policy.md", "t/preference.md", "t/procedure.md"),
+            unrecalled(30).map { it.path },
+        )
+    }
+
     @Test
     fun `a leaked token is reported with its rule and line, never its value`() = runBlocking {
         write("keys.md", note("type: fact\n", "token: $fakeToken"))

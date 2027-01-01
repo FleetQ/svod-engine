@@ -1260,9 +1260,103 @@ class MainCliTest {
         )
         val u = usageText()
         assertTrue(
-            "svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]" in u,
+            "svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--unrecalled DAYS] [--json]" in u,
             u,
         )
+        assertTrue("--unrecalled DAYS also warns" in u && "context_pack only" in u, u)
+    }
+
+    private fun unrecalledConfig(vault: java.nio.file.Path, recallTrail: Boolean = true) = SvodConfig(
+        vaults = listOf(SvodConfig.VaultSettings(id = "main", path = vault.toString())),
+        memory = SvodConfig.MemorySettings(recallTrail = recallTrail),
+    )
+
+    private fun delivered(vault: java.nio.file.Path, atSeconds: Long, vararg paths: String) {
+        val log = dev.svod.engine.mcp.AuditLog(dev.svod.engine.mcp.AuditLog.fileFor(vault)) { atSeconds * 1000 }
+        log.record("bot", "context_pack", dev.svod.engine.mcp.AuditLog.RECALLED, paths = paths.toList())
+    }
+
+    @Test
+    fun `lintReport with unrecalled warns about an undelivered memory and exits 0`() {
+        val now = System.currentTimeMillis() / 1000 + 40 * 86_400L
+        val vault = botVault("lost.md" to "---\ntype: fact\n---\none\n", "used.md" to "---\ntype: fact\n---\ntwo\n")
+        // The first delivery is older than the window, so the trail covers it; only the second is inside.
+        delivered(vault, now - 31 * 86_400L, "lost.md")
+        delivered(vault, now - 86_400L, "used.md")
+        val config = unrecalledConfig(vault)
+
+        val (lines, code) = lintReport(config, 180, now, json = true, unrecalledDays = 30)
+        assertEquals(0, code, lines.joinToString("\n"))
+        val summary = summaryOf(lines)
+        assertEquals(1, summary["unrecalled"]!!.jsonPrimitive.int)
+        assertEquals(30, summary["unrecalledDays"]!!.jsonPrimitive.int)
+        assertEquals("true", summary["unrecalledChecked"]!!.jsonPrimitive.content)
+        assertEquals("context_pack", summary["unrecalledScope"]!!.jsonPrimitive.content)
+        assertFalse("unrecalledSkipped" in summary)
+        val f = Json.parseToJsonElement(lines.single()).jsonObject["findings"]!!.jsonArray.map { it.jsonObject }.single()
+        assertEquals("unrecalled", f["check"]!!.jsonPrimitive.content)
+        assertEquals("warn", f["level"]!!.jsonPrimitive.content)
+        assertEquals("lost.md", f["path"]!!.jsonPrimitive.content)
+
+        val (text, textCode) = lintReport(config, 180, now, unrecalledDays = 30)
+        assertEquals(0, textCode)
+        assertTrue(text.first().endsWith(", 0 secrets, 1 unrecalled)"), text.first())
+        assertTrue("  note: unrecalled covers context_pack deliveries only, not read or search" in text, text.joinToString("\n"))
+        assertTrue("  unrecalled  lost.md  not delivered by context_pack in the last 30 days" in text, text.joinToString("\n"))
+
+        val (plain, _) = lintReport(config, 180, now, json = true)
+        assertFalse("unrecalled" in plain.single(), plain.single())
+        val (plainText, _) = lintReport(config, 180, now)
+        assertFalse(plainText.any { "unrecalled" in it }, plainText.joinToString("\n"))
+    }
+
+    @Test
+    fun `lintReport says why unrecalled was not checked and keeps the exit code`() {
+        val now = System.currentTimeMillis() / 1000 + 40 * 86_400L
+        fun vault() = botVault("lost.md" to "---\ntype: fact\n---\none\n")
+        fun check(config: SvodConfig, reason: String) {
+            val (lines, code) = lintReport(config, 180, now, json = true, unrecalledDays = 30)
+            assertEquals(0, code, lines.joinToString("\n"))
+            val summary = summaryOf(lines)
+            assertEquals("false", summary["unrecalledChecked"]!!.jsonPrimitive.content)
+            assertEquals(0, summary["unrecalled"]!!.jsonPrimitive.int)
+            val skipped = summary["unrecalledSkipped"]!!.jsonPrimitive.content
+            assertTrue(reason in skipped, skipped)
+            val (text, textCode) = lintReport(config, 180, now, unrecalledDays = 30)
+            assertEquals(0, textCode)
+            assertTrue("  note: unrecalled not checked: $skipped" in text, text.joinToString("\n"))
+            assertFalse("unrecalled)" in text.first(), text.first())
+        }
+
+        check(unrecalledConfig(vault()), "no audit log")
+
+        val off = vault()
+        delivered(off, now - 31 * 86_400L, "x.md")
+        check(unrecalledConfig(off, recallTrail = false), "memory.recallTrail is off")
+
+        val broken = vault()
+        delivered(broken, now - 31 * 86_400L, "x.md")
+        Files.writeString(dev.svod.engine.mcp.AuditLog.fileFor(broken), "garbage\n", java.nio.file.StandardOpenOption.APPEND)
+        check(unrecalledConfig(broken), "the audit log chain is broken")
+
+        val empty = vault()
+        dev.svod.engine.mcp.AuditLog(dev.svod.engine.mcp.AuditLog.fileFor(empty)).record("bot", "write", "ok", "lost.md")
+        check(unrecalledConfig(empty), "no context_pack delivery is recorded")
+
+        val young = vault()
+        delivered(young, now - 29 * 86_400L, "x.md")
+        check(unrecalledConfig(young), "covers less than 30 days")
+    }
+
+    @Test
+    fun `lint --unrecalled without a positive whole number exits 2`() {
+        val dir = Files.createTempDirectory("svod-cli-lint-unrecalled-usage-")
+        for (args in listOf(listOf("--unrecalled"), listOf("--unrecalled", "0"), listOf("--unrecalled", "x"))) {
+            val (code, out, err) = runCli(dir, "lint", "c.json", *args.toTypedArray())
+            assertEquals(2, code, out + err)
+            assertTrue("svod-engine lint: --unrecalled needs a positive whole number" in err, err)
+            assertTrue("usage: svod-engine lint" in err, err)
+        }
     }
 
     @Test

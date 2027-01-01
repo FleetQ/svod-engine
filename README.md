@@ -625,7 +625,7 @@ svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md f
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)
 svod-engine audit-verify ~/svod/config.json # check the agent audit log's hash chain (exits 1 on tampering)
 svod-engine review ~/svod/config.json list # memories waiting for review; then show, approve or decline them (engine running)
-svod-engine lint ~/svod/config.json # list expired notes, rules expiring within 14 days (warn), open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to and, with --require-approved FOLDER, notes there that no person approved (engine stopped)
+svod-engine lint ~/svod/config.json # list expired notes, rules expiring within 14 days (warn), open contradictions, stale approved notes, memories stuck in review, broken wikilinks, duplicate notes, leaked secrets and, with --code-root, missing code paths (and warn about files changed after the note) and, with --orphans, notes nothing links to and, with --require-approved FOLDER, notes there that no person approved and, with --unrecalled DAYS, old memories context_pack has not delivered (warn) (engine stopped)
 svod-engine undo-agent ~/svod/config.json scribe --since 2026-01-01 # preview reverting one agent's changes; add --apply to make them (engine stopped)
 svod-engine agent-report ~/svod/config.json --since 2026-12-07 # who wrote, changed, or got held for review, per agent (engine stopped)
 svod-engine agents ~/svod/config.json  # who can reach which vault with which role, tools, writePaths, token expiry and last write; never prints tokens (works with the engine running)
@@ -733,6 +733,14 @@ with such a link is reported until it is approved again. Opt-in `memory.protectR
 agents from editing reviewed notes in the first place. A folder that is not in the vault, `messy/`, a dot-folder or a
 shallow vault clone exits 2, so a mistyped folder never passes as clean. With `--json` the summary adds `unapproved`
 and `requireApproved`.
+
+`lint --unrecalled DAYS` (opt-in) warns about active `policy`, `preference`, `fact`, `episode` and `procedure` notes
+that are not `private: true`, have had no commit for `DAYS` days and that no recorded `context_pack` call delivered in
+that time. It counts `context_pack` only, not `read`, `search` or other ways a note is used, and it retires nothing.
+It is skipped, with the reason in the report, when `memory.recallTrail` is off, the audit log is missing, unreadable or
+its chain is broken, no delivery is recorded, or the trail covers less than `DAYS`. The findings have level `warn` and
+never change the exit code. With `--json` the summary adds `unrecalled`, `unrecalledDays`, `unrecalledChecked`,
+`unrecalledScope` and, when skipped, `unrecalledSkipped`.
 
 From source, the same is `cd engine && ./gradlew run --args="init $HOME/svod"`.
 

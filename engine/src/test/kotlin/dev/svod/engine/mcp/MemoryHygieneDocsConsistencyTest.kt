@@ -137,9 +137,18 @@ class MemoryHygieneDocsConsistencyTest {
         assertTrue("engine stopped" in lower, "$PAGE must say CLI lint runs with the engine stopped")
         // GET /api/v1/lint runs VaultLint without scanSecrets, codeRoot or orphans.
         assertTrue(page.lines().any { line ->
-            listOf("`secret`", "`missing-code-ref`", "`changed-code-ref`", "`orphan`", "`unapproved`").all { it in line } &&
+            listOf("`secret`", "`missing-code-ref`", "`changed-code-ref`", "`orphan`", "`unapproved`", "`unrecalled`").all { it in line } &&
                 "CLI-only" in line && "GET /api/v1/lint" in line
-        }, "$PAGE must say the `secret`, `missing-code-ref`, `changed-code-ref`, `orphan` and `unapproved` checks are CLI-only and not in GET /api/v1/lint")
+        }, "$PAGE must say the `secret`, `missing-code-ref`, `changed-code-ref`, `orphan`, `unapproved` and `unrecalled` checks are CLI-only and not in GET /api/v1/lint")
+    }
+
+    @Test
+    fun `the page states what unrecalled covers and when it is skipped`() {
+        val text = section(page, "Lint findings", PAGE)
+        assertTrue("covers `context_pack` deliveries only" in text, "$PAGE must say unrecalled covers context_pack only")
+        for (condition in listOf("`memory.recallTrail` is off", "no audit log", "chain is broken", "no delivery is recorded", "less than DAYS")) {
+            assertTrue(condition in text, "$PAGE must name the skip condition '$condition'")
+        }
     }
 
     @Test

@@ -114,7 +114,7 @@ import kotlin.system.exitProcess
  * preferences and procedures into a managed section of an agent instructions file outside the vault, with the
  * engine stopped (see [RulesExport]).
  *
- * Vault lint: `svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]` reports
+ * Vault lint: `svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--unrecalled DAYS] [--json]` reports
  * expired notes, active rule notes expiring within 14 days (a warning), dangling or unresolved contradictions, approved notes unchanged for N days (default 180), notes
  * awaiting review for more than `--review-days` days (default 7), broken wikilinks and duplicate active notes in the
  * default vault (or the one `--vault` names), and with `--code-root` active notes naming a repo-relative file missing under DIR, or changed there
@@ -474,12 +474,13 @@ internal fun usageText(): String = """
     |      write a generated index.md and log.md into each folder (default: every top-level folder), then exit (engine stopped)
     |  svod-engine export-rules <config.json> <AGENTS.md|CLAUDE.md>
     |      write the vault's active policies, preferences and procedures into a managed section of an agent instructions file, then exit (engine stopped)
-    |  svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]
+    |  svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--unrecalled DAYS] [--json]
     |      report expired notes, open contradictions, approved notes unchanged for N days (default 180), notes awaiting review for more than --review-days days (default 7) and broken wikilinks without changing anything; exits 1 when anything is found (engine stopped)
     |      --vault <id> lints that configured vault; without it, the default vault
     |      --code-root DIR also reports active notes naming a backticked repo-relative file path that is missing under DIR, and warns when the file was committed more than a day after the note (needs a full git clone; warnings alone keep exit code 0)
     |      --orphans also reports active notes no other note links to, as warnings (they alone keep exit code 0)
     |      --require-approved FOLDER also fails on active, non-private notes under FOLDER whose approval and text git history does not trace to a person (needs a full git clone)
+    |      --unrecalled DAYS also warns about active typed memories with no commit and no delivery for DAYS days; warnings only, and it counts context_pack only
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine audit-verify <config.json> [--json]
     |      check each vault's agent audit-log hash chain without changing anything; exits 1 on the first edited, removed or reordered line
@@ -1036,6 +1037,7 @@ internal fun lintReport(
     orphans: Boolean = false,
     requireApproved: String? = null,
     vaultId: String? = null,
+    unrecalledDays: Int? = null,
 ): Pair<List<String>, Int> {
     val vault = vaultPathFor(config, vaultId)
     // SvodEngine.open would create and git-init a mistyped or unmounted vault path, or commit every file of an
@@ -1057,11 +1059,18 @@ internal fun lintReport(
     }
     val agentEmails = agentEmails(config)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    var unrecalledSkipped: String? = null
     val findings = SvodEngine.open(vault, scope, SecretScanner(config.secretScanning)).use { engine ->
+        // Read under the vault lock, so no engine appends to the trail meanwhile.
+        val unrecalled = unrecalledDays?.let { days ->
+            val (delivered, skipped) = deliveredSince(config, vault, days, nowEpoch)
+            unrecalledSkipped = skipped
+            delivered?.let { VaultLint.Unrecalled(days, it) }
+        }
         runBlocking {
             VaultLint.run(
                 engine, staleDays, nowEpoch, reviewDays, codeRoot, scanSecrets = true, orphans = orphans, codeHistory = codeHistory,
-                requireApproved = approvedFolder, agentEmails = agentEmails,
+                requireApproved = approvedFolder, agentEmails = agentEmails, unrecalled = unrecalled,
             )
         }
     }
@@ -1078,6 +1087,7 @@ internal fun lintReport(
     val orphanCount = count(VaultLint.Kind.ORPHAN)
     val unapproved = count(VaultLint.Kind.UNAPPROVED)
     val expiringSoon = count(VaultLint.Kind.EXPIRING_SOON)
+    val unrecalledCount = count(VaultLint.Kind.UNRECALLED)
     val code = if (findings.any { VaultLint.level(it.kind) == "fail" }) 1 else 0
     if (json) {
         val obj = buildJsonObject {
@@ -1105,6 +1115,13 @@ internal fun lintReport(
                     put("unapproved", unapproved)
                     put("requireApproved", approvedFolder)
                 }
+                if (unrecalledDays != null) {
+                    put("unrecalled", unrecalledCount)
+                    put("unrecalledDays", unrecalledDays)
+                    put("unrecalledChecked", unrecalledSkipped == null)
+                    put("unrecalledScope", "context_pack")
+                    unrecalledSkipped?.let { put("unrecalledSkipped", it) }
+                }
             }
             putJsonArray("findings") {
                 findings.forEach { f ->
@@ -1128,8 +1145,13 @@ internal fun lintReport(
         (if (codeRoot != null) ", $missingCodeRefs missing code refs" else "") +
         (if (codeHistory != null) ", $changedCodeRefs changed code refs" else "") +
         (if (orphans) ", $orphanCount orphans" else "") +
-        (if (approvedFolder != null) ", $unapproved unapproved" else "") + ")"
+        (if (approvedFolder != null) ", $unapproved unapproved" else "") +
+        (if (unrecalledDays != null && unrecalledSkipped == null) ", $unrecalledCount unrecalled" else "") + ")"
     if (vaultId != null) lines += "  vault: $vaultId"
+    if (unrecalledDays != null) {
+        lines += unrecalledSkipped?.let { "  note: unrecalled not checked: $it" }
+            ?: "  note: unrecalled covers context_pack deliveries only, not read or search"
+    }
     if (codeRoot != null && codeHistory == null) {
         lines += "  note: changed code refs not checked: the ${if (vaultShallow) "vault" else "code root"} has no full git history"
     } else if (codeHistory?.failed == true) {
@@ -1137,6 +1159,34 @@ internal fun lintReport(
     }
     findings.forEach { lines += "  ${VaultLint.label(it.kind)}  ${it.path}  ${it.detail}" }
     return lines to code
+}
+
+/**
+ * The paths `context_pack` delivered in the last [days] days and null, or null and why the recall trail cannot
+ * answer that. Audit timestamps are milliseconds, [nowEpoch] is seconds.
+ */
+private fun deliveredSince(config: SvodConfig, vault: Path, days: Int, nowEpoch: Long): Pair<Set<String>?, String?> {
+    if (!config.memory.recallTrail) return null to "memory.recallTrail is off"
+    val file = AuditLog.fileFor(vault)
+    val cutoffMs = (nowEpoch - days.toLong() * 86_400L) * 1000
+    return try {
+        val chain = AuditLog.verify(file)
+        when (chain.status) {
+            AuditChainReport.Status.ABSENT -> null to "no audit log"
+            AuditChainReport.Status.BROKEN -> null to "the audit log chain is broken: ${chain.reason}"
+            AuditChainReport.Status.OK -> {
+                val trail = AuditLog.deliveries(file, cutoffMs)
+                val since = trail.recordedSince
+                when {
+                    since == null -> null to "no context_pack delivery is recorded"
+                    since > cutoffMs -> null to "the recall trail covers less than $days days"
+                    else -> trail.paths to null
+                }
+            }
+        }
+    } catch (e: java.io.IOException) {
+        null to "cannot read the audit log: ${e.message}"
+    }
 }
 
 /** Whether [segments] name a real directory under [vault], spelled exactly so (no symlink, no other letter case). */
@@ -1150,14 +1200,14 @@ private fun hasFolder(vault: Path, segments: List<String>): Boolean {
 }
 
 /**
- * `svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]`: read-only
+ * `svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--unrecalled DAYS] [--json]`: read-only
  * health report of the default vault, or the one `--vault` names; engine stopped. `--code-root` also checks repo-relative file paths named in active notes
  * (missing files fail; files committed after the note only warn);
  * `--orphans` also reports notes nothing links to (warnings); `--require-approved` also fails on notes under a folder
  * that no person's approval covers.
  */
 private fun runLint(rawArgs: List<String>) {
-    val usage = "usage: svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--json]"
+    val usage = "usage: svod-engine lint <config.json> [--vault <id>] [--stale-days N] [--review-days N] [--code-root DIR] [--orphans] [--require-approved FOLDER] [--unrecalled DAYS] [--json]"
     val (vaultId, vaultArgv, vaultMissing) = splitVaultFlag(rawArgs)
     if (vaultMissing) {
         System.err.println("svod-engine lint: --vault needs a vault id")
@@ -1177,14 +1227,20 @@ private fun runLint(rawArgs: List<String>) {
     val approvedFlag = argv.indexOf("--require-approved")
     val approvedArg = if (approvedFlag < 0) null else argv.getOrNull(approvedFlag + 1)?.takeIf { it.isNotBlank() && !it.startsWith("-") }
     val approvedMissing = approvedFlag >= 0 && approvedArg == null
+    val unrecalledFlag = argv.indexOf("--unrecalled")
+    val unrecalledDays = if (unrecalledFlag < 0) null else argv.getOrNull(unrecalledFlag + 1)?.toIntOrNull()?.takeIf { it > 0 }
+    val unrecalledMissing = unrecalledFlag >= 0 && unrecalledDays == null
     // Drop each flag and its value before the positional check.
-    val dropped = listOf(flag, reviewFlag, codeFlag, approvedFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
+    val dropped = listOf(flag, reviewFlag, codeFlag, approvedFlag, unrecalledFlag).filter { it >= 0 }.flatMap { listOf(it, it + 1) }.toSet()
     val args = argv.filterIndexed { i, _ -> i !in dropped }
-    if (staleDays == null || reviewDays == null || codeRootMissing || approvedMissing || args.size != 1 || args.any { it.startsWith("-") }) {
+    if (staleDays == null || reviewDays == null || codeRootMissing || approvedMissing || unrecalledMissing ||
+        args.size != 1 || args.any { it.startsWith("-") }
+    ) {
         if (flag >= 0 && staleDays == null) System.err.println("svod-engine lint: --stale-days needs a positive whole number")
         if (reviewFlag >= 0 && reviewDays == null) System.err.println("svod-engine lint: --review-days needs a positive whole number")
         if (codeRootMissing) System.err.println("svod-engine lint: --code-root needs a directory")
         if (approvedMissing) System.err.println("svod-engine lint: --require-approved needs a folder")
+        if (unrecalledMissing) System.err.println("svod-engine lint: --unrecalled needs a positive whole number")
         System.err.println(usage)
         exitProcess(2)
     }
@@ -1192,7 +1248,7 @@ private fun runLint(rawArgs: List<String>) {
         val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
         lintReport(
             config, staleDays, json = json, reviewDays = reviewDays, codeRoot = codeRootArg?.let { Paths.get(it) }, orphans = orphans,
-            requireApproved = approvedArg, vaultId = vaultId,
+            requireApproved = approvedArg, vaultId = vaultId, unrecalledDays = unrecalledDays,
         )
     } catch (e: VaultLockedException) {
         System.err.println("svod-engine lint: ${e.message} — stop the engine first (lint runs with the engine stopped)")

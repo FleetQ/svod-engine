@@ -16,15 +16,18 @@ import java.time.Instant
  * warn), `contradicts` links whose target is missing or both active, stale approved notes, notes awaiting review
  * longer than `reviewDays`, broken `[[wikilinks]]`, duplicate active notes, `scanSecrets` (CLI only) leaked secrets,
  * `codeRoot` (`--code-root`) missing repo-relative files (`codeHistory`: or committed over a day after the note, warn)
- * and `orphans` notes (warn), and `requireApproved` (CLI only) notes under a folder that no person's approval covers.
- * Admins also get it from `GET /api/v1/lint`, without secrets. Writes nothing; findings
- * hold paths, link targets, dates, rule ids, never note text, so no `<private>` span leaks. Skips messy/, dot-folders.
+ * and `orphans` notes (warn), `requireApproved` (CLI only) notes under a folder that no person's approval covers, and
+ * `unrecalled` (CLI only, warn) old typed memories `context_pack` did not deliver. `GET /api/v1/lint` omits secrets.
+ * Writes nothing; findings hold paths, link targets, dates, rule ids, never note text. Skips messy/, dot-folders.
  */
 object VaultLint {
 
-    enum class Kind { EXPIRED, EXPIRING_SOON, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, CHANGED_CODE_REF, SECRET, ORPHAN, UNAPPROVED }
+    enum class Kind { EXPIRED, EXPIRING_SOON, DANGLING_CONTRADICTS, UNRESOLVED_CONTRADICTION, STALE, PENDING_REVIEW, BROKEN_LINK, DUPLICATE, MISSING_CODE_REF, CHANGED_CODE_REF, SECRET, ORPHAN, UNAPPROVED, UNRECALLED }
 
     data class Finding(val kind: Kind, val path: String, val detail: String)
+
+    /** Asks for [Kind.UNRECALLED]: [delivered] are the paths `context_pack` delivered in the last [days] days. */
+    class Unrecalled(val days: Int, val delivered: Set<String>)
 
     private const val DAY_SECONDS = 86_400L
 
@@ -37,6 +40,7 @@ object VaultLint {
         codeRoot: java.nio.file.Path? = null, scanSecrets: Boolean = false, orphans: Boolean = false,
         codeHistory: CodeHistory? = null,
         requireApproved: String? = null, agentEmails: Set<String> = emptySet(),
+        unrecalled: Unrecalled? = null,
     ): List<Finding> {
         val all = engine.readAllNotes()
         val notes = all.filterKeys { path -> !path.startsWith("messy/") && path.split('/').none { it.startsWith(".") } }
@@ -184,6 +188,18 @@ object VaultLint {
             for ((path, doc) in required) {
                 unapprovedReason(engine, path, doc, commits[path].orEmpty(), agentEmails, nowEpoch)
                     ?.let { out += Finding(Kind.UNAPPROVED, path, it) }
+            }
+        }
+
+        // Opt-in: active, non-private typed memories with no commit and no recorded delivery in the last days.
+        if (unrecalled != null) {
+            for ((path, doc) in docs) {
+                if (doc.type !in MemoryExtractor.TYPES || doc.private || !active(doc, nowEpoch)) continue
+                if (path in unrecalled.delivered) continue
+                val epoch = engine.history(path, 1).firstOrNull()?.epochSeconds ?: continue
+                if (nowEpoch - epoch > unrecalled.days.toLong() * DAY_SECONDS) {
+                    out += Finding(Kind.UNRECALLED, path, "not delivered by context_pack in the last ${unrecalled.days} days")
+                }
             }
         }
 
@@ -364,11 +380,16 @@ object VaultLint {
         Kind.SECRET -> "secret"
         Kind.ORPHAN -> "orphan"
         Kind.UNAPPROVED -> "unapproved"
+        Kind.UNRECALLED -> "unrecalled"
     }
 
     /** `warn` findings alone do not fail a lint run; every other kind is `fail`. */
     fun level(kind: Kind): String =
-        if (kind == Kind.ORPHAN || kind == Kind.CHANGED_CODE_REF || kind == Kind.EXPIRING_SOON) "warn" else "fail"
+        if (kind == Kind.ORPHAN || kind == Kind.CHANGED_CODE_REF || kind == Kind.EXPIRING_SOON || kind == Kind.UNRECALLED) {
+            "warn"
+        } else {
+            "fail"
+        }
 
     /** One-line fix per kind; exhaustive, so a new kind cannot be left without one. */
     fun fix(kind: Kind): String = when (kind) {
@@ -385,6 +406,7 @@ object VaultLint {
         Kind.SECRET -> "rotate the credential, then remove it from the note; it stays in git history"
         Kind.ORPHAN -> "link the note from a related note or a folder index, or archive it"
         Kind.UNAPPROVED -> "approve it (again) in Memory review as a person, or revoke it"
+        Kind.UNRECALLED -> "check that agents can find it (type, title, subject), or retire it if nobody needs it"
     }
 
     /** How many days ahead [Kind.EXPIRING_SOON] looks. */
