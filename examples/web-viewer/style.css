@@ -264,7 +264,7 @@ button {
 .note { display: flex; flex-direction: column; min-height: 0; max-height: 55%; border-bottom: 1px solid var(--line); }
 .note.hidden { display: none; }
 .note-meta { margin: 0 16px 6px; }
-.note-exclusions { flex: none; overflow: auto; max-height: 22vh; margin: 0 16px 6px; font-size: 12.5px; color: var(--ink-dim); overflow-wrap: anywhere; }
+.note-exclusions { flex: none; overflow: auto; max-height: 22vh; padding: 0 16px 6px; font-size: 12.5px; color: var(--ink-dim); overflow-wrap: anywhere; }
 .note-exclusions[hidden] { display: none; }
 .note-exclusions ul { margin: 2px 0 0; padding-left: 18px; }
 .note-exclusions button.ghost.linkish { text-align: left; }
