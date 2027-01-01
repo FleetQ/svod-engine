@@ -62,6 +62,21 @@ the commands in this guide as that user (`sudo -u svod …`). Then:
 4. Start it with the same `config.json` as before. Under systemd, point `ExecStart` at the new launcher, then
    `sudo systemctl daemon-reload` and `sudo systemctl start svod`.
 
+### If you used the install script
+
+For an install made by the [one-command install](../README.md#install-with-one-command-macos-and-linux), these steps
+replace steps 2 and 3:
+
+1. Stop the engine and [back up](#back-up).
+2. Remove only the command script `~/.local/bin/svod-engine`. Keep the version folders in
+   `~/.local/share/svod-engine`.
+3. Run the installer again. It puts the new release in its own version folder next to the old one.
+4. Run the [checks](#check-after-the-upgrade), then start the engine.
+
+A service that names a version folder (for example in `ExecStart`) must be pointed at the launcher in the new folder.
+After an in-place self-update, a folder's name may no longer match the version inside it; the installer then refuses
+to reuse that folder.
+
 ## Check after the upgrade
 
 With the engine still stopped, run the new release's launcher (not the old one that may still be on your `PATH`):
@@ -103,6 +118,17 @@ If the release reindexes, the engine serves a fast text-only pass first and fill
 4. Run the checks above with the old launcher, then start it.
 
 The vault needs no restore, because notes are plain git and the history is intact.
+
+With the [one-command install](../README.md#install-with-one-command-macos-and-linux), step 2 means: remove only the
+command script `~/.local/bin/svod-engine`, then run the installer with `SVOD_VERSION` set to the old version:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/FleetQ/svod-engine/main/dist/install.sh | SVOD_VERSION=‹old version› sh
+```
+
+It reuses the old version folder if that still reports the old version, without downloading anything. If you updated
+that folder in place with self-update, its name may no longer match its version and the installer refuses to reuse it.
+A service that names a version folder must be pointed back at the launcher in the old one.
 
 If the newer release wrote `recalled` lines to an agent audit log (the recall trail, see `memory.recallTrail`), an
 older engine's `audit-verify` and `audit-rotate` report that log as `BROKEN`, because it does not know their `paths`

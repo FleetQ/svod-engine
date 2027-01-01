@@ -23,6 +23,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `dist/install.sh`, a one-command install for macOS (Apple Silicon) and Linux (x64): it downloads a release, checks
+  it against `SHA256SUMS`, unpacks it under `~/.local/share/svod-engine/‹version›` and creates
+  `~/.local/bin/svod-engine`, without overwriting an existing install, command or config.
 - The web viewer says why default recall leaves the open note out (private, captured session, `messy/` draft,
   revoked, superseded, expired, provisional) and links to the replacement when `superseded_by` names a note in the
   vault. The reasons come from a new optional field `recallExclusions` on `GET /api/v1/file` (contract 0.50.0). No

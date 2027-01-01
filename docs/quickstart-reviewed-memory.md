@@ -8,8 +8,9 @@ procedure memories stored as `provisional`. They wait in the review queue until 
 
 ## Before you start
 
-You need the `svod-engine` binary. Either download a release (see [Download & install](../README.md#download--install))
-or build it from source (see [Quickstart](../README.md#quickstart)).
+You need the `svod-engine` binary. On macOS (Apple Silicon) and Linux (x64), the quickest way to get the command is the
+[one-command install](../README.md#install-with-one-command-macos-and-linux). Otherwise download a release (see
+[Download & install](../README.md#download--install)) or build it from source (see [Quickstart](../README.md#quickstart)).
 
 The web viewer is built into the engine, so you need nothing else.
 

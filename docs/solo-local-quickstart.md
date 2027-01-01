@@ -4,7 +4,7 @@ Everything stays on localhost. The vault is a plain git folder of Markdown. No s
 
 ## Before you start
 
-You need the `svod-engine` binary. See [Download & install](../README.md#download--install) and the [Quickstart](../README.md#quickstart).
+You need the `svod-engine` binary. On macOS (Apple Silicon) and Linux (x64), the quickest way to get the command is the [one-command install](../README.md#install-with-one-command-macos-and-linux). Otherwise see [Download & install](../README.md#download--install) and the [Quickstart](../README.md#quickstart).
 
 ## 1. Create a local vault
 

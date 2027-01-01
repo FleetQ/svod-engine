@@ -98,6 +98,14 @@ Tokens and keystore passwords are **secret references** resolved by `Secrets`:
 `env:NAME`, `file:/path`, `keychain:[service/]account` (macOS Keychain via the `security`
 CLI; service defaults to `svod`), or a literal. Prefer `env:`/`keychain:` over literals.
 
+## Install script
+
+`install.sh` is the one-command install for macOS (Apple Silicon) and Linux (x64), served from `main` (see the
+[README](../README.md#install-with-one-command-macos-and-linux)). It is POSIX `sh`, downloads
+`SvodEngine-<platform>.tar.gz` and `SHA256SUMS` from a release, and never overwrites an existing install.
+`SVOD_VERSION` pins a release; `SVOD_INSTALL_BASE_URL` points it at a mirror (`https://…`, or
+`http://127.0.0.1:<port>` for tests). `InstallScriptTest` runs it against a local fake release site.
+
 ## Self-update
 
 `self-update.sh` is a skeleton: it must call the engine's **API-compat preflight**
