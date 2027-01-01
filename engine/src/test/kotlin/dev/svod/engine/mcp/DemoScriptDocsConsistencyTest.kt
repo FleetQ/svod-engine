@@ -248,6 +248,17 @@ class DemoScriptDocsConsistencyTest {
     }
 
     @Test
+    fun `step 3 shows who wrote the memory before retiring it`() {
+        val step3 = section(page, "3. Search finds it", PAGE)
+        val who = step3.indexOf("**Who wrote this**")
+        val diff = step3.indexOf("**Show diff**")
+        val retire = step3.indexOf("**Retire**")
+        assertTrue(who >= 0, "$PAGE step 3 must mention **Who wrote this**")
+        assertTrue(diff > who, "$PAGE step 3 must mention **Show diff** after **Who wrote this**")
+        assertTrue(retire > diff, "$PAGE step 3 must show the attribution before **Retire**")
+    }
+
+    @Test
     fun `every relative link and anchor resolves`() {
         val targets = linkTargets(page).filter(::isRelative)
         assertTrue(targets.isNotEmpty(), "$PAGE has no relative links")

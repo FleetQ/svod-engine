@@ -95,7 +95,12 @@
           </div>
         </div>
         <p id="noteRetireMsg" class="muted" role="status"></p>
+        <div class="note-blame-tools">
+          <button type="button" id="blameToggle" class="ghost" aria-pressed="false">Who wrote this</button>
+          <span id="blameMsg" class="muted" role="status"></span>
+        </div>
         <pre id="noteContent" class="note-content" tabindex="0" role="region" aria-label="Note content"></pre>
+        <ol id="noteBlame" class="blame" aria-label="Who wrote each line" hidden></ol>
         <div id="noteLinks" class="note-links" role="region" aria-label="Linked notes" hidden></div>
         <div id="noteRecalls" class="note-recalls" role="region" aria-label="Who received this note">
           <button type="button" id="recallLoad" class="ghost">Who received this</button>

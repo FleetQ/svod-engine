@@ -151,6 +151,7 @@
         : from.closest("#browseList") ? "Back to browse"
         : from.closest("#healthList") ? "Back to vault health"
         : from.closest("#searchResults") ? "Back to results"
+        : from.closest("#noteBlame") ? "Back to who wrote this"
         : from.closest("#noteHistory") ? "Back to history" : "Back to activity";
       btn.hidden = false;
     }
@@ -313,7 +314,7 @@
 
   // One commit is selected at a time, whether it was picked in the feed or in a note's history.
   function selectItem(li, path, commit) {
-    document.querySelectorAll(".item.active, .history .commit.active").forEach((e) => e.classList.remove("active"));
+    document.querySelectorAll(".item.active, .history .commit.active, .blame-run.active").forEach((e) => e.classList.remove("active"));
     li.classList.add("active");
     showDiff(path, commit);
     revealPane("diffHeading", li);
@@ -614,6 +615,7 @@
     $("noteLinks").hidden = true;
     resetRetire();
     resetRecalls();
+    resetBlame();
     loadNoteLinks(path, seq); // not awaited: slow or failed links must not hold back the note
     try {
       const [fr, hr] = await Promise.all([
@@ -822,6 +824,92 @@
 
   $("recallLoad").addEventListener("click", () => loadRecalls($("notePath").textContent, noteSeq));
 
+  // "Who wrote this": the note's lines attributed through GET /api/v1/file/blame, in place of its text.
+  let blameSeq = 0;
+  function resetBlame() {
+    blameSeq++;
+    $("noteBlame").textContent = "";
+    $("noteBlame").hidden = true;
+    $("noteContent").hidden = false;
+    $("blameMsg").textContent = "";
+    $("blameToggle").setAttribute("aria-pressed", "false");
+    $("blameToggle").disabled = false;
+  }
+
+  async function loadBlame(path) {
+    const seq = ++blameSeq;
+    $("blameToggle").setAttribute("aria-pressed", "true");
+    $("blameMsg").textContent = "loading...";
+    try {
+      const r = await api(`${base}/api/v1/file/blame?path=${encodeURIComponent(path)}`, { cache: "no-store" });
+      if (seq !== blameSeq) return;
+      if (r.status === 401) { resetBlame(); showLocked(); return; }
+      if (r.status === 404) {
+        resetBlame();
+        $("blameMsg").textContent = "No line history is available for this note.";
+        return;
+      }
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      if (seq !== blameSeq) return;
+      renderBlame(path, j);
+      $("noteContent").hidden = true;
+      $("noteBlame").hidden = false;
+    } catch (err) {
+      if (seq !== blameSeq) return;
+      console.error("blame failed", err);
+      $("blameMsg").textContent = "Could not load who wrote this note. ";
+      $("blameMsg").append(retryButton(() => loadBlame(path)));
+    }
+  }
+
+  // createElement and textContent only: note text and author names are untrusted.
+  function renderBlame(path, j) {
+    const el = (tag, text, className = "") => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = className;
+      return node;
+    };
+    const runs = [];
+    for (const l of j.lines || []) {
+      const run = runs[runs.length - 1];
+      if (run && run.commit === l.commit) run.lines.push(l);
+      else runs.push({ commit: l.commit, lines: [l] });
+    }
+    const LIMIT = 500;
+    const box = $("noteBlame");
+    box.textContent = "";
+    for (const run of runs.slice(0, LIMIT)) {
+      const l = run.lines[0];
+      const last = run.lines[run.lines.length - 1].line;
+      const li = el("li", "", "blame-run");
+      li.tabIndex = -1;
+      const head = el("div", "", "blame-head");
+      head.append(el("span", l.agent || l.author, "agent " + colorFor(l.agent || l.author)));
+      if (l.agent) head.append(el("span", `(${l.author})`, "muted"));
+      const when = new Date(l.epochSeconds * 1000).toLocaleString([], {
+        year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+      });
+      head.append(
+        el("span", when, "when"),
+        el("span", run.commit.slice(0, 8), "mono muted"),
+        el("span", l.line === last ? `line ${l.line}` : `lines ${l.line}–${last}`, "muted"),
+        linkButton("Show diff", () => selectItem(li, path, run.commit)),
+      );
+      li.append(head, el("pre", run.lines.map((l) => l.text).join("\n")));
+      box.append(li);
+    }
+    const rest = runs.slice(LIMIT).reduce((n, run) => n + run.lines.length, 0);
+    if (rest) box.append(el("li", rest === 1 ? "1 more line is not shown." : `${rest} more lines are not shown.`, "muted"));
+    $("blameMsg").textContent = runs.length ? "" : "This note is empty.";
+  }
+
+  $("blameToggle").addEventListener("click", () => {
+    if ($("blameToggle").getAttribute("aria-pressed") === "true") resetBlame();
+    else loadBlame($("notePath").textContent);
+  });
+
   // No source row, so "Back to results" still returns to where the reader started. openNote removes
   // the clicked button, so focus moves to the note's heading.
   function openLinkedNote(path) {
@@ -876,6 +964,9 @@
     resetRetire();
     resetRecalls();
     $("recallLoad").disabled = true; // the next openNote enables it
+    resetBlame();
+    // The path may exist in the vault in use too: its lines must not appear under this message.
+    $("blameToggle").disabled = true; // the next openNote enables it
   }
 
   function followNoteLink() {
@@ -3445,6 +3536,7 @@
     $("noteCopy").hidden = true;
     $("noteCopyMsg").textContent = "";
     resetRecalls();
+    resetBlame();
     $("diff").innerHTML = diffPlaceholder;
     $("diff").setAttribute("aria-label", "Diff");
     $("diff").removeAttribute("aria-busy");
