@@ -124,6 +124,16 @@ class TroubleshootingDocsConsistencyTest {
     }
 
     @Test
+    fun `the reboot section and the README background service section name the service command`() {
+        val reboot = section(page, "Engine is not running after a reboot", PAGE)
+        assertTrue("svod-engine service " in reboot, "$PAGE 'Engine is not running after a reboot' must name `svod-engine service`")
+        assertTrue("enable-linger" in reboot, "$PAGE 'Engine is not running after a reboot' must name enable-linger")
+        val readme = Files.readString(repoRoot.resolve("README.md"))
+        val service = section(readme, "Run it as a background service", "README", "#### ")
+        assertTrue("service ~/svod/config.json --install" in service, "README background service section must name the command")
+    }
+
+    @Test
     fun `every svod-engine subcommand the page names exists and is in the CLI help`() {
         val words = codeOf(page).flatMap { code -> SUBCOMMAND.findAll(code).map { it.groupValues[1] } }.distinct()
         listOf("doctor", "lint").forEach { assertTrue(it in words, "$PAGE must name `svod-engine $it`") }

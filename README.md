@@ -573,17 +573,41 @@ memories waiting in each; search, history, review, conflicts, trash and audit fo
 
 #### Run it as a background service (always-on)
 
-So the engine survives logout/reboot and the UI's "Start Svod" can wake it:
+So the engine survives logout/reboot and the UI's "Start Svod" can wake it. On macOS and Linux, a release build
+writes the service file itself, with the absolute paths of its launcher and your config (keep both where they are):
 
-- **macOS — launchd.** Edit the sample `dev.svod.engine.plist` in [`dist/`](dist/) (set the binary +
+```sh
+./SvodEngine.app/Contents/MacOS/SvodEngine service ~/svod/config.json --install   # macOS
+./SvodEngine/bin/SvodEngine service ~/svod/config.json --install                  # Linux
+```
+
+Without `--install` it only prints the file. With it, it writes `~/Library/LaunchAgents/dev.svod.engine.plist` or
+`~/.config/systemd/user/svod.service`, never over an existing file, and prints the commands below. Stop an engine you
+started by hand first, then:
+
+- **macOS — launchd.** It starts at login.
+  ```sh
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.svod.engine.plist
+  ```
+- **Linux — `systemd --user`.**
+  ```sh
+  systemctl --user daemon-reload
+  systemctl --user enable --now svod
+  loginctl enable-linger        # start at boot, without a login
+  ```
+
+A source build (`installDist`, plain JVM) has to be set up by hand:
+
+- **macOS.** Edit the sample [`dist/launchd/dev.svod.engine.plist`](dist/launchd/dev.svod.engine.plist) (set the binary +
   config paths), then:
   ```sh
-  cp dist/dev.svod.engine.plist ~/Library/LaunchAgents/
+  cp dist/launchd/dev.svod.engine.plist ~/Library/LaunchAgents/
   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.svod.engine.plist
   launchctl kickstart -k gui/$(id -u)/dev.svod.engine     # start (or restart) now
   ```
-- **Linux — `systemd --user`.** Create `~/.config/systemd/user/svod.service` with
-  `ExecStart=/path/to/SvodEngine/bin/SvodEngine /path/to/config.json`, then
+- **Linux.** Create `~/.config/systemd/user/svod.service` with
+  `ExecStart=/path/to/bin/svod-engine /path/to/config.json` and `Environment=JAVA_HOME=/path/to/jdk-20` (a service
+  does not get your shell's `JAVA_HOME` or `PATH`), then
   `systemctl --user enable --now svod` (add `loginctl enable-linger $USER` to keep it running after logout).
 - **Windows — Task Scheduler.** Create a task triggered **At log on** running
   `SvodEngine.exe C:\svod\config.json`, or wrap the `.exe` as a Windows service with a tool like NSSM.
@@ -625,6 +649,7 @@ svod-engine add-agent ~/svod/config.json scribe # add another agent with its own
 svod-engine rotate-token ~/svod/config.json scribe # give that agent a new token and print its client setup (engine stopped)
 svod-engine ~/svod/config.json             # start the engine with it
 svod-engine doctor ~/svod/config.json      # check the setup without changing anything (exits 1 on a failure)
+svod-engine service ~/svod/config.json     # print a launchd/systemd service file; --install writes it (release builds)
 svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your own notes (engine stopped)
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)

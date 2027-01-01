@@ -23,6 +23,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine service <config.json> [--install]` prints a launchd user agent (macOS) or systemd user unit (Linux) with
+  the absolute launcher and config paths. `--install` writes it to the user-level location, never over an existing file,
+  and prints the commands that enable it. It needs a release app image or native binary. The App API contract does not
+  change.
 - The MCP tool `recent_changes` marks a path a person reviewed with `decision` (approved, declined or reopened), the
   reviewer's `reason` when there is one, and `yourProposal` when the calling agent proposed the memory; the `recall`
   prompt tells the agent to act on it. Private notes and captured sessions get no mark. The App API contract does not
