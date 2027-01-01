@@ -50,6 +50,14 @@ class FileRecallExclusionsApiTest {
                     "wikilink.md" to fm("supersededBy: \"[[notes/new-note|the new one]]\""),
                     "unquoted.md" to fm("superseded_by: [[new-note]]"),
                     "missing.md" to fm("superseded_by: notes/gone.md"),
+                    "list.md" to fm("superseded_by: [notes/gone.md, new-note]"),
+                    "list-missing.md" to fm("superseded_by: [notes/gone.md, notes/lost.md]"),
+                    "a/twin.md" to "# A",
+                    "b/twin.md" to "# B",
+                    "ambiguous.md" to fm("superseded_by: twin"),
+                    "daily/2026-12-30.md" to "# Daily",
+                    "date.md" to fm("superseded_by: 2026-12-30"),
+                    "date-link.md" to fm("superseded_by: [[2026-12-30]]"),
                 ),
             )
             fun only(reason: String) = listOf(mapOf("reason" to reason))
@@ -72,6 +80,11 @@ class FileRecallExclusionsApiTest {
             assertEquals(superseded("notes/new-note", "notes/new-note.md"), fx.exclusions("wikilink.md"))
             assertEquals(superseded("new-note", "notes/new-note.md"), fx.exclusions("unquoted.md"))
             assertEquals(superseded("notes/gone.md", null), fx.exclusions("missing.md"))
+            assertEquals(superseded("new-note", "notes/new-note.md"), fx.exclusions("list.md"))
+            assertEquals(superseded("notes/gone.md", null), fx.exclusions("list-missing.md"))
+            assertEquals(superseded("twin", null), fx.exclusions("ambiguous.md"))
+            assertEquals(superseded("2026-12-30", "daily/2026-12-30.md"), fx.exclusions("date.md"))
+            assertEquals(superseded("2026-12-30", "daily/2026-12-30.md"), fx.exclusions("date-link.md"))
         }
     }
 

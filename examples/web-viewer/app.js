@@ -676,7 +676,7 @@
       if (x.reason === "superseded") {
         li.append("superseded by ");
         if (x.supersededByPath) li.append(linkButton(x.supersededByPath, () => openLinkedNote(x.supersededByPath)));
-        else li.append(`${x.supersededBy} (not found in this vault)`);
+        else li.append(`${x.supersededBy} (not found in this vault, or several notes share the name)`);
       } else if (x.reason === "expired") {
         li.textContent = x.expiredAt ? `expired on ${x.expiredAt.split("T")[0]}` : "expired";
       } else {

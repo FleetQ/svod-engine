@@ -71,7 +71,7 @@ class WebViewerRecallExclusionsTest {
             "x.expiredAt.split(\"T\")[0]",
             "if (x.supersededByPath)",
             "linkButton(x.supersededByPath, () => openLinkedNote(x.supersededByPath))",
-            "not found in this vault",
+            "not found in this vault, or several notes share the name",
             "box.hidden = !",
         )
         assertTrue(render.split("linkButton(").size == 2, "one button only")
@@ -83,6 +83,7 @@ class WebViewerRecallExclusionsTest {
         val css = asset("/style.css")
         assertContains(css, ".note-exclusions[hidden] { display: none; }")
         assertTrue(Regex("""\n\.note-exclusions \{[^}]*flex: none[^}]*overflow-wrap: anywhere""").containsMatchIn(css))
+        assertTrue(Regex("""\n\.note-exclusions \{[^}]*overflow: auto; max-height: 22vh""").containsMatchIn(css), "a long name scrolls")
         val touch = css.substring(css.indexOf("44px tap targets"))
         assertTrue(
             Regex("""\.note-exclusions button\.ghost\.linkish \{[^}]*min-height: 44px""").containsMatchIn(touch),

@@ -1601,12 +1601,22 @@ class AppApiServer(
                     RecallExclusionDto(reason, expiredAt = runCatching { java.time.Instant.ofEpochSecond(doc.expiresAt!!).toString() }.getOrNull())
                 SearchResult.WITHHELD_SUPERSEDED -> {
                     val value = doc.frontmatter["superseded_by"] ?: doc.frontmatter["supersededBy"]
-                    val target = Relations.targets(value).firstOrNull() ?: doc.supersededBy!!
-                    RecallExclusionDto(reason, supersededBy = target, supersededByPath = LinkResolver(vc.engine.list().toSet()).resolveRelation(target))
+                    val targets = Relations.targets(datesAsWritten(value)).ifEmpty { listOf(doc.supersededBy!!) }
+                    val resolver = LinkResolver(vc.engine.list().toSet())
+                    // The field may hold a list: a missing first entry must not hide a replacement that exists.
+                    val target = targets.firstOrNull { resolver.resolveRelation(it) != null } ?: targets.first()
+                    RecallExclusionDto(reason, supersededBy = target, supersededByPath = resolver.resolveRelation(target))
                 }
                 else -> RecallExclusionDto(reason)
             }
         }
+    }
+
+    /** YAML loads an unquoted daily-note name such as `2026-12-30` as a Date, whose own text names no note. */
+    private fun datesAsWritten(value: Any?): Any? = when (value) {
+        is java.util.Date -> value.toInstant().toString().removeSuffix("T00:00:00Z")
+        is Collection<*> -> value.map(::datesAsWritten)
+        else -> value
     }
 
     private suspend fun RoutingContext.respondOutcome(vc: VaultView, outcome: WriteOutcome, tool: String) {

@@ -2025,10 +2025,10 @@ components:
           description: "`expired` only: when the note expired."
         supersededBy:
           type: string
-          description: "`superseded` only: the replacement as the note's frontmatter names it, without `[[ ]]`."
+          description: "`superseded` only: the replacement as the note's frontmatter names it, without `[[ ]]`. Of a list, the first that resolves, else the first."
         supersededByPath:
           type: string
-          description: "`superseded` only: the note in this vault that `supersededBy` resolves to; omitted when none does."
+          description: "`superseded` only: the note in this vault that `supersededBy` resolves to; omitted when none does or several notes share the name."
 
     Attribution:
       type: object
