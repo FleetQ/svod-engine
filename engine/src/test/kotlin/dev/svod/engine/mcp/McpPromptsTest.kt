@@ -141,6 +141,15 @@ class McpPromptsTest {
     }
 
     @Test
+    fun `recall text tells the agent to act on review decisions`() = withServer { port, http ->
+        for (args in listOf("{}", """{"since":"abc1234"}""")) {
+            val text = http.promptText(port, WRITE_AGENT.token, "recall", args)
+            assertTrue("decision" in text && "reason" in text && "yourProposal" in text, text)
+            assertTrue("do not propose the same thing again unchanged" in text, text)
+        }
+    }
+
+    @Test
     fun `argument values are cleaned and capped`() = withServer { port, http ->
         val long = "x".repeat(500)
         val text = http.promptText(port, WRITE_AGENT.token, "recall", """{"since":"  abc\nde  ","topic":"$long"}""")

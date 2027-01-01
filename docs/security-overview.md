@@ -312,7 +312,8 @@ not a running, unlocked host.
   still name an approved one in `supersedes`; a person's approval replaces it.
 - The App API, sync, import and a person's review are not limited.
 - A reviewer's optional reason is stored as `review_reason`, plain note text that every agent able to read the note
-  can see (the `denied` message repeats it), so it must not hold anything private. On an unprotected note an agent
+  can see (the `denied` message repeats it, and `recent_changes` returns it with the decision on the note's path),
+  so it must not hold anything private. On an unprotected note an agent
   with write access can edit it.
 - Limits: when an agent moves a note, a `[[wikilink]]` to it inside a reviewed note is still
   rewritten (a new path with a control character or line break is refused as `bad_request`). On a note

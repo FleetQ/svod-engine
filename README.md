@@ -151,8 +151,8 @@ enforced *before* the engine is touched.
 - `restore` undoes a soft delete: it takes the `.trash/` path that `delete` returned and moves the note back
   (or to `to` when its old path is taken) in one commit credited to the agent.
 - The MCP prompts are ready-made session texts; clients show them as e.g. `/mcp__svod__recall`.
-  `recall` starts a session: `recent_changes` from `since`, then the rule book (`context_pack`
-  enumerate=true for type=policy and type=preference), then `topic` if given. `save` wraps one up by
+  `recall` starts a session: `recent_changes` from `since` (acting on the review decisions in it), then the
+  rule book (`context_pack` enumerate=true for type=policy and type=preference), then `topic` if given. `save` wraps one up by
   turning what was learned into `remember` calls; its wording follows the agent's `requireReview`.
   Both take optional `since` and `topic`. A prompt is offered only when the agent may call every tool
   it names, so a READ_ONLY agent gets `recall` only, and a `tools` allowlist hides prompts the same way.
@@ -170,7 +170,11 @@ enforced *before* the engine is touched.
 - `recent_changes` is the vault-wide change feed for catching up at session start: commits newest
   first back to `since` (a commit id such as the `head` of your last call, or an ISO date), each with
   author, agent and changed paths marked add/modify/delete/rename/restore. Page with
-  `before` = `nextCursor`. It lists paths only; `diff`/`get_revision` give the content.
+  `before` = `nextCursor`. It does not include note content; `diff`/`get_revision` give it. A path a person reviewed
+  in that commit also has `decision` (approved, declined or reopened), the reviewer's `reason` when there is one, and
+  `yourProposal` when the calling agent proposed the memory. Only decisions by a person are marked, the note must still
+  be at the same path, and private notes and captured sessions get no mark. Nor does a decision in a commit of more
+  than two paths or one written by sync.
 - `blame` attributes each line of a note at HEAD to the commit that last changed it, with author,
   date and the `Svod-Agent` when present. Committed history only; renames are not followed.
 

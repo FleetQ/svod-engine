@@ -538,8 +538,9 @@ class SvodMcpServer(
             "Vault-wide change feed, newest first: each commit with author, agent, message and changed paths " +
                 "(kind add/modify/delete/rename/restore). Use it at session start to catch up on what other agents or " +
                 "people changed. 'since' = a commit id (e.g. the 'head' from your last call) or an ISO date/instant; " +
-                "page older with 'before' = the previous 'nextCursor'. 'max' defaults to 50 (max 200). Lists paths " +
-                "only; use diff or get_revision for content.",
+                "page older with 'before' = the previous 'nextCursor'. 'max' defaults to 50 (max 200). A path a person " +
+                "reviewed in that commit has 'decision' (approved/declined/reopened), the reviewer's 'reason' when given, " +
+                "and 'yourProposal' when you proposed it. Note content is not included; use diff or get_revision for it.",
             mapOf("since" to "string", "before" to "string", "max" to "integer"),
             emptyList(),
         ) { req ->

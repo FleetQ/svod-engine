@@ -23,6 +23,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The MCP tool `recent_changes` marks a path a person reviewed with `decision` (approved, declined or reopened), the
+  reviewer's `reason` when there is one, and `yourProposal` when the calling agent proposed the memory; the `recall`
+  prompt tells the agent to act on it. Private notes and captured sessions get no mark. The App API contract does not
+  change.
 - The web viewer says why default recall leaves the open note out (private, captured session, `messy/` draft,
   revoked, superseded, expired, provisional) and links to the replacement when `superseded_by` names a note in the
   vault. The reasons come from a new optional field `recallExclusions` on `GET /api/v1/file` (contract 0.50.0). No
