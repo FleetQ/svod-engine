@@ -88,6 +88,7 @@ Limits of the reminder:
 - Links work only for the default vault, because a viewer link names no vault. Do not use links for another vault through a minimal config: the link would open the default vault.
 - The reviewer still needs access to the viewer.
 - Memories set aside with Later still count as waiting.
+- A waiting note with no text outside `<private>` still counts, but the viewer's queue does not list it, so its link does not open it.
 - The chat message lists the 20 oldest items and counts the rest.
 - The viewer shows at most 100 waiting memories, flagged ones and then the newest first, so in a longer queue links to the oldest ones may not open. List those with `svod-engine review ‹config› list` (up to 500), or decide newer ones first.
 

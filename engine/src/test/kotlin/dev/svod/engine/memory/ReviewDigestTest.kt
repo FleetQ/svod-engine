@@ -114,10 +114,12 @@ class ReviewDigestTest {
     }
 
     @Test
-    fun `a note the review queue cannot list is left out`() = runBlocking {
+    fun `a waiting note without indexable text still counts`() = runBlocking {
         write("hidden.md", "---\nstatus: provisional\n---\n<private>all of it</private>\n", helper)
         write("blank.md", "---\nneeds-review: true\n---\n", helper)
-        assertEquals(0, build(null, System.currentTimeMillis() / 1000).pending)
+        val d = build(null, System.currentTimeMillis() / 1000)
+        assertEquals(2, d.pending)
+        assertEquals(setOf("hidden.md", "blank.md"), d.items.map { it.path }.toSet())
     }
 
     @Test
