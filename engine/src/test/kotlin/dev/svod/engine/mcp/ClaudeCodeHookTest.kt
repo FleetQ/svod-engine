@@ -187,6 +187,9 @@ class ClaudeCodeHookTest {
         // A link whose target is gone cannot be followed, so the folder is unknown.
         val dangling = Files.createSymbolicLink(tmp.resolve("dangling"), real.resolve("removed"))
         assertNothingSent(real.toString(), dangling, user("SESSION-TEXT"))
+        // Nor can ".." after a missing folder, here in front of a link.
+        assertNothingSent("$tmp/gone/../link", real, user("SESSION-TEXT"))
+        assertNothingSent(real.toString(), tmp.resolve("gone/../link"), user("SESSION-TEXT"))
     }
 
     @Test
@@ -205,6 +208,22 @@ class ClaudeCodeHookTest {
         }
         assertSent(excluded, null, withCwd(user("hello"), other))
         assertSent(excluded, null, withCwd("""{"type":"system"}""", other), withRawCwd(user("hello"), "null"))
+    }
+
+    @Test
+    fun `an excluded entry that names no existing folder is reported without quoting it`() = withFolders { tmp ->
+        val client = dir(tmp.resolve("client"))
+        val other = dir(tmp.resolve("other"))
+        for (typo in listOf("$client,$other", "$client ")) {
+            sessionEnd(typo, other, user("hello")) { calls, _, r ->
+                assertEquals(1, calls, r.err)
+                assertTrue("1 SVOD_HOOK_EXCLUDE_PATHS entry(ies) name no existing folder" in r.err, r.err)
+                assertFalse(tmp.toString() in r.err, r.err)
+            }
+        }
+        sessionEnd(client.toString(), other, user("hello")) { _, _, r ->
+            assertFalse("no existing folder" in r.err, r.err)
+        }
     }
 
     @Test

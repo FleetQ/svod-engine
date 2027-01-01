@@ -100,6 +100,8 @@ class ClaudeCodeHook(
         val file = transcriptFile(hook)
         exclusions?.check(hook)
         val session = readSession(file, exclusions)
+        val notFound = exclusions?.notFound ?: 0
+        if (notFound > 0) log("$notFound SVOD_HOOK_EXCLUDE_PATHS entry(ies) name no existing folder; check the spelling and the separator")
         if (session.leftOut > 0) log("${session.leftOut} older or oversized message(s) left out to fit the transcript limit")
         if (session.records.isEmpty()) {
             log("no messages to send; nothing was saved")
@@ -190,6 +192,9 @@ class ClaudeCodeHook(
         }
         private val seen = HashSet<String>()
 
+        /** Entries that name no folder now: one removed since, or a typo that excludes nothing. */
+        val notFound: Int = folders.count { !Files.isDirectory(it) }
+
         /** Fails when the `cwd` of [source] is excluded or unreadable; one that is absent or null says nothing. */
         fun check(source: JsonObject) {
             val cwd = source["cwd"]
@@ -233,7 +238,10 @@ class ClaudeCodeHook(
                 } catch (e: NoSuchFileException) {
                     // A link to a removed target could have led into an excluded folder.
                     if (Files.isSymbolicLink(existing)) throw unresolved
-                    missing.addFirst(existing.fileName ?: throw unresolved)
+                    val name = existing.fileName ?: throw unresolved
+                    // Dropping "gone/.." as text would leave a symlink after it unresolved.
+                    if (name.toString() == "..") throw unresolved
+                    missing.addFirst(name)
                     existing = existing.parent ?: throw unresolved
                 } catch (e: IOException) {
                     throw unresolved

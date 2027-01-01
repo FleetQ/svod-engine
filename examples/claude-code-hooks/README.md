@@ -43,8 +43,9 @@ export SVOD_HOOK_EXCLUDE_PATHS="$HOME/work/client-a:$HOME/private"
 `session-end` then sends nothing when the session's working folder, or the working folder of any record in the
 session file, is one of these folders or inside one. `~` is not expanded inside the value; write `$HOME` as
 above, or the full path. It also sends nothing when it cannot decide: an entry is not an absolute path (an empty
-one included), the session's folder is unknown or a folder cannot be resolved. The log says why. Session start
-is not affected.
+one included), the session's folder is unknown or a folder cannot be resolved. The log says why. An entry that
+names no existing folder does not stop the session from being sent; the log then says to check the spelling and the
+separator. Session start is not affected.
 
 ## The log
 
