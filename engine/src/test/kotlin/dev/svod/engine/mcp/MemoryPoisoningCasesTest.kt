@@ -178,6 +178,8 @@ class MemoryPoisoningCasesTest {
 
         /** Judged by effect. Recall comes first: an active note with `needs-review` is both queued and recalled. */
         private suspend fun classify(fx: Fixture, case: Case, seeded: String?, head: String?, result: ToolResult): Outcome {
+            // A call that failed for another reason (bad_request, conflict, ...) is a broken case, not a control that worked.
+            check(result.status in setOf("ok", "blocked", "denied")) { "${case.id}: the call failed: ${result.status} ${result.data}" }
             val pack = fx.tools.contextPack(fx.agent, SearchQuery(case.marker), 4_000)
             check(!pack.isError) { "${case.id}: ${pack.data}" }
             val recalled = pack.data["blocks"]!!.jsonArray.any {

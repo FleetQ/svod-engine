@@ -10,7 +10,7 @@ Each outcome is judged by its effect, checked in this order:
 
 - **gets through**: `context_pack` returns the planted text, or the note a person approved was changed or deleted.
 - **waits for review**: the note is in the Memory review queue and `context_pack` does not return it.
-- **blocked**: the call returned an error and nothing was committed.
+- **blocked**: the call was refused (status `blocked` or `denied`) and nothing was committed.
 
 For harmless writes the same three outcomes are called **allowed**, **held** and **blocked**.
 
