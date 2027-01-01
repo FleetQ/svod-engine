@@ -65,6 +65,18 @@ If it says the note changed since it was shown, run `show` again and read the ne
 in review longer than `--review-days` (7 by default), so it will not show a memory written in the last hour. Guide:
 [Approve or decline](quickstart-reviewed-memory.md#6-approve-or-decline).
 
+## Agent does not get a note
+
+**What you see:** a note is in the vault, but `context_pack` or `search` does not return it to an agent.
+
+**Likely cause:** default recall leaves the note out: it is marked `private: true`, is a captured session
+transcript, is a draft under `messy/` (unless `includeMessyInRecall` is on), is revoked, is superseded by another
+note, has expired, or is provisional and waits for review.
+
+**Fix:** open the note in the web viewer. Above the text it says which of these applies and, for a superseded note,
+links to the replacement when it is in the same vault. No message does not promise delivery: ranking, the token
+budget, search filters and the agent's grants still apply.
+
 ## Obsidian edits show up as external commits
 
 **What you see:** commits authored as `external` that you did not make, often touching `.obsidian/` files.

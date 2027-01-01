@@ -264,6 +264,10 @@ button {
 .note { display: flex; flex-direction: column; min-height: 0; max-height: 55%; border-bottom: 1px solid var(--line); }
 .note.hidden { display: none; }
 .note-meta { margin: 0 16px 6px; }
+.note-exclusions { flex: none; margin: 0 16px 6px; font-size: 12.5px; color: var(--ink-dim); overflow-wrap: anywhere; }
+.note-exclusions[hidden] { display: none; }
+.note-exclusions ul { margin: 2px 0 0; padding-left: 18px; }
+.note-exclusions button.ghost.linkish { text-align: left; }
 .note-retire { flex: 0 0 auto; padding: 0 16px 6px; }
 .note-retire[hidden] { display: none; }
 .note-retire p { margin: 6px 0 0; font-size: 12.5px; }
@@ -547,5 +551,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   :root { --jump-h: 57px; }
   /* min-height has no effect on an inline button. */
   .note-links button.ghost.linkish { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; }
+  .note-exclusions button.ghost.linkish { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; }
   .note-recalls button.ghost { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0 12px; }
 }

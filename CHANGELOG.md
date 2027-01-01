@@ -3,7 +3,7 @@
 All notable changes to the Svod engine. The App API contract (`contract/openapi.yaml`) is versioned
 independently of the engine; each entry notes the contract version it ships.
 
-## Unreleased (App API contract 0.49.0, additive)
+## Unreleased (App API contract 0.50.0, additive)
 
 ### Changed
 
@@ -23,6 +23,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer says why default recall leaves the open note out (private, captured session, `messy/` draft,
+  revoked, superseded, expired, provisional) and links to the replacement when `superseded_by` names a note in the
+  vault. The reasons come from a new optional field `recallExclusions` on `GET /api/v1/file` (contract 0.50.0). No
+  message does not mean a search will return the note.
 - `svod-engine review-digest` can send a short reminder from one cron line: `--links` (with `--url ‹base›` to set the
   viewer address) adds a viewer link per waiting memory, `--format chat` prints one `{"text": ...}` JSON object for a
   Slack-style webhook, and `--quiet-if-empty` prints nothing when the queue is empty. The default output and
