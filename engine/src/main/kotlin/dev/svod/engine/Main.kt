@@ -15,6 +15,7 @@ import dev.svod.engine.lifecycle.ApiCompatibility
 import dev.svod.engine.lifecycle.ConfigInit
 import dev.svod.engine.lifecycle.DemoVault
 import dev.svod.engine.lifecycle.Doctor
+import dev.svod.engine.lifecycle.DoctorConnect
 import dev.svod.engine.lifecycle.EngineDiscovery
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
@@ -92,9 +93,10 @@ import kotlin.system.exitProcess
  * its existing `file:` ref, with the engine stopped, and prints the same client setup. `env:` and `keychain:` tokens
  * are changed at their source (see [ConfigInit.rotateToken]).
  *
- * Setup check: `svod-engine doctor [config.json] [--json]` checks the config, secret refs, vault folders,
- * ports and the embedder model without changing anything, prints one line per check and exits 1
- * when any check fails.
+ * Setup check: `svod-engine doctor [config.json] [--json] [--connect [--agent ID]]` checks the config, secret refs,
+ * vault folders, ports and the embedder model without changing anything, prints one line per check and exits 1
+ * when any check fails. `--connect` needs the engine running: instead of the port checks it logs in to the MCP
+ * endpoint with one agent's token and reports what that agent gets (see [DoctorConnect]).
  *
  * `--json` on doctor, lint and audit-verify prints one JSON object
  * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}` instead of the text; exit codes stay
@@ -460,8 +462,9 @@ internal fun usageText(): String = """
     |      add an agent with a new random token to an existing config and print how to connect it (engine stopped)
     |  svod-engine rotate-token <config.json> <agentId>
     |      replace one agent's token with a new random one and print how to connect it (engine stopped)
-    |  svod-engine doctor [config.json] [--json]
+    |  svod-engine doctor [config.json] [--json] [--connect [--agent ID]]
     |      check the setup (config, secrets, vault, ports, model) without changing anything; exits 1 on any failure
+    |      --connect logs in to the running engine (it must be running) with one agent's token and reports its tools, vaults and review setting
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
     |  svod-engine eval <config.json> <golden.jsonl>
     |      score search quality (recall@k, nDCG@10, MRR) on your vault against a golden set, then exit (engine stopped; never writes notes)
@@ -874,20 +877,51 @@ internal fun vaultPathFor(config: SvodConfig, vaultId: String?): Path {
     return Paths.get(vault.path)
 }
 
-/** `svod-engine doctor [config.json] [--json]`: read-only setup check; exits 1 when any check fails. */
+/** The parsed arguments of `doctor`. */
+internal data class DoctorArgs(val json: Boolean, val connect: Boolean, val agent: String?, val configPath: String?)
+
+/** Options may stand anywhere; null on a usage error, and `--agent` needs `--connect`. */
+internal fun parseDoctorArgs(argv: List<String>): DoctorArgs? {
+    var json = false
+    var connect = false
+    var agent: String? = null
+    var configPath: String? = null
+    val rest = argv.iterator()
+    while (rest.hasNext()) {
+        val arg = rest.next()
+        when {
+            arg == "--json" -> json = true
+            arg == "--connect" -> connect = true
+            arg == "--agent" && agent == null ->
+                agent = (if (rest.hasNext()) rest.next() else null)?.takeIf { it.isNotBlank() && !it.startsWith("-") } ?: return null
+            arg.startsWith("-") || configPath != null -> return null
+            else -> configPath = arg
+        }
+    }
+    if (agent != null && !connect) return null
+    return DoctorArgs(json, connect, agent, configPath)
+}
+
+/**
+ * `svod-engine doctor [config.json] [--json] [--connect [--agent ID]]`: read-only setup check; exits 1 when any check
+ * fails. `--connect` also logs in to the running engine (see [DoctorConnect]).
+ */
 private fun runDoctor(argv: List<String>) {
-    val (json, args) = splitJsonFlag(argv)
-    if (args.size > 1 || args.any { it.startsWith("-") }) {
-        System.err.println("usage: svod-engine doctor [config.json] [--json]")
+    val args = parseDoctorArgs(argv)
+    if (args == null) {
+        System.err.println("usage: svod-engine doctor [config.json] [--json] [--connect [--agent ID]]")
         exitProcess(2)
     }
-    val checks = if (args.isEmpty()) {
-        Doctor.run(SvodConfig.default(Paths.get(System.getProperty("user.home"), "svod-vault")))
+    fun check(config: SvodConfig) =
+        Doctor.run(config, expectRunning = args.connect) +
+            (if (args.connect) DoctorConnect.run(config, args.agent) else emptyList())
+    val checks = if (args.configPath == null) {
+        check(SvodConfig.default(Paths.get(System.getProperty("user.home"), "svod-vault")))
     } else {
-        val (config, fileChecks) = Doctor.checkConfigFile(Paths.get(args[0]))
-        if (config == null) fileChecks else fileChecks + Doctor.run(config)
+        val (config, fileChecks) = Doctor.checkConfigFile(Paths.get(args.configPath))
+        if (config == null) fileChecks else fileChecks + check(config)
     }
-    if (json) println(Doctor.formatJson(checks)) else Doctor.format(checks).forEach(::println)
+    if (args.json) println(Doctor.formatJson(checks)) else Doctor.format(checks).forEach(::println)
     exitProcess(Doctor.exitCode(checks))
 }
 

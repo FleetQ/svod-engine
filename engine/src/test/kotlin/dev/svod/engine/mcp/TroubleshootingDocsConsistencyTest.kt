@@ -111,6 +111,12 @@ class TroubleshootingDocsConsistencyTest {
     }
 
     @Test
+    fun `the client does not connect section names doctor --connect`() {
+        val text = section(page, "MCP client does not connect", PAGE)
+        assertTrue("svod-engine doctor <config.json> --connect --agent" in text, "$PAGE 'MCP client does not connect' must name doctor --connect")
+    }
+
+    @Test
     fun `the stuck in review section names the review command`() {
         val stuck = section(page, "Note stuck in review", PAGE)
         assertTrue("svod-engine review " in stuck, "$PAGE 'Note stuck in review' must name `svod-engine review`")

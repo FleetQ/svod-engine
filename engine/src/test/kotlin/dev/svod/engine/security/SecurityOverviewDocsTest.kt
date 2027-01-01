@@ -462,6 +462,11 @@ class SecurityOverviewDocsTest {
     }
 
     @Test
+    fun outboundConnectionsNameDoctorConnect() {
+        assertTrue("doctor --connect" in section("Outbound connections"), "$PAGE '## Outbound connections' does not name doctor --connect")
+    }
+
+    @Test
     fun programsNamedInGitConfigAreDocumented() {
         val s = section("Programs named in git config")
         val lower = s.lowercase()

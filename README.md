@@ -814,6 +814,9 @@ the model cache, and it never prints a secret, only the ref and who owns it. Eac
   [docs/obsidian.md](docs/obsidian.md)).
 - **engine / ports**: `appApiPort` and `mcpPort` are free, and whether an engine is already running.
 - **embedder**: with `onnx-local`, whether the model is already downloaded (it is fetched on first start).
+- **connect**: only with `--connect [--agent ID]`, with the engine running: logs in with that agent's token and
+  reports its tools, vaults and whether remembered memories wait for review. The port checks are left out then.
+  Only `--connect` opens a connection.
 
 For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-verify`. Instead of the text
 report they print one JSON object on one line (`agent-report` also accepts `--json`, but prints its own report shape, not a findings list):

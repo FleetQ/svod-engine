@@ -23,6 +23,11 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine doctor <config.json> --connect [--agent ID]` logs in to the running engine's MCP endpoint with that
+  agent's token and reports whether the login works (or why not), the tools offered, each vault reached and whether it
+  can be written, and whether remembered memories wait for review. It changes no notes or config and never prints the
+  token. It adds nothing to the audit log unless the agent is over its rate limit: the engine then records what it
+  refused during the login or a vault check as `rate_limited`, as it does for any client.
 - Reference web viewer: a link ending in `#note=‹path›&vault=‹id›` opens that note in that vault and says when the
   note or vault is not available. **Copy link** in the open note's header copies such a link; it holds no key or token.
 - Four new secret scan rules: `sendgrid-api-key`, `slack-webhook`, `discord-webhook` and `curl-user-password` (a literal
@@ -43,7 +48,6 @@ independently of the engine; each entry notes the contract version it ships.
   `GET /api/v1/audit/recalls` or the web viewer's "Who received this" button; audit entries gain an optional `paths`.
   `read`, `search`, `grep` and MCP resources are not recorded. An older engine's `audit-verify` and `audit-rotate`
   report a log with these lines as broken: see the [upgrade guide](docs/upgrade.md#roll-back).
-
 - `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
   the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
   `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.
