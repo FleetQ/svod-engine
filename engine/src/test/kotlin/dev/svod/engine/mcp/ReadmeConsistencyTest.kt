@@ -158,6 +158,16 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `the agent interface section describes asOf and its keyword-only limit`() {
+        val text = section("The agent interface")
+        listOf("`asOf`", "`enumerate=true`").forEach {
+            assertTrue(it in text, "README agent interface section does not mention $it")
+        }
+        val bullet = text.substringAfter("**What was in force on a date.**", "").substringBefore("\n- ")
+        assertTrue("keyword-only" in bullet, "README agent interface section does not say asOf is keyword-only: '$bullet'")
+    }
+
+    @Test
     fun `the agent interface section lists exactly the advertised prompt names`() {
         val listed = interfaceNamesOn("**Prompts:**")
         val advertised = ADVERTISED_PROMPTS.toSet()

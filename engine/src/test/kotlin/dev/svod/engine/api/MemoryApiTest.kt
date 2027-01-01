@@ -205,6 +205,24 @@ class MemoryApiTest {
     }
 
     @Test
+    fun `with the scan on a JSONL transcript with curl credentials is captured, not refused`() = runBlocking {
+        val password = "s3cr" + "etPa55w"
+        fun line(cred: String) =
+            buildJsonObject { put("command", "curl https://x.example -u $cred\npython3 a.py") }.toString() + "\n"
+        ApiFixture(scanSecrets = true).use { fx ->
+            val placeholder = captureRaw(fx, "curlfake-0001", "proj", line("elastic:changeme"))
+            assertEquals(200, placeholder.statusCode(), placeholder.body())
+            assertTrue("elastic:changeme" in fx.engine.read(str(obj(placeholder.body()), "path"))!!.text)
+
+            val real = captureRaw(fx, "curlreal-0002", "proj", line("admin:$password"))
+            assertEquals(200, real.statusCode(), real.body())
+            val text = fx.engine.read(str(obj(real.body()), "path"))!!.text
+            assertTrue("admin:[redacted:curl-user-password]" in text, text)
+            assertTrue(password !in text, text)
+        }
+    }
+
+    @Test
     fun `with the scan on dedup and bytes follow the transcript as received`() = runBlocking {
         ApiFixture(scanSecrets = true).use { fx ->
             val raw = "export T=$token\n"

@@ -204,6 +204,16 @@ not a running, unlocked host.
   - `huggingface-token`: Hugging Face tokens (`hf_`).
   - `jwt`: JSON Web Tokens.
   - `private-key-assignment`: `api_key = "…"`-style assignments of a long literal value.
+  - `sendgrid-api-key`: SendGrid API keys (`SG.`).
+  - `slack-webhook`: Slack incoming-webhook URLs (`hooks.slack.com/services/…`).
+  - `discord-webhook`: Discord webhook URLs, on `discord.com` and `discordapp.com`.
+  - `curl-user-password`: a literal `user:password` given to `curl -u` or `--user`. Not matched:
+    variables, placeholders, passwords shorter than 8 characters or without both a letter and a
+    digit, passwords with `$`, `<`, `>`, `{`, `}`, `*` or `%` in them, user names with `$`, `<`, `>`,
+    `{` or `}` in them (so also a variable user name with a literal password), an option that comes
+    after a `|` or more than 500 characters after `curl`, and a command split over several lines
+    with a backslash. A backslash, quote or backtick ends the password, so only the part before it
+    is checked. In a transcript, only that part is redacted and the rest of the command is kept.
 - **Session transcripts are redacted, not blocked.** In a session transcript sent to
   `POST /api/v1/memory/capture`, every secret the rules above recognise, also in JSON-escaped form,
   is redacted to `[redacted:‹rule-id›]` before the commit when the scan is on. If the finished note
@@ -505,6 +515,10 @@ The engine makes no outbound connections except these:
   `session-end` sends the session's user prompts and assistant text to that MCP endpoint, after a secret check
   on your machine that does not depend on the engine's `secretScanning`
   ([`mcp/ClaudeCodeHook.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/ClaudeCodeHook.kt)).
+- **Connection check (opt-in).** `svod-engine doctor --connect` sends one agent's token to the MCP address
+  from the config to test the login. It refuses plain HTTP to a non-loopback address, follows no redirects
+  and sends no note text
+  ([`lifecycle/DoctorConnect.kt`](../engine/src/main/kotlin/dev/svod/engine/lifecycle/DoctorConnect.kt)).
 - **Terminal review.** `svod-engine review` does not run an engine either: it sends the note path, the decision
   with its optional reason, and the personal key from `SVOD_API_KEY` (if set) to the App API in `--url` (default the
   address in the config). It refuses plain HTTP to a non-loopback address and follows no redirects

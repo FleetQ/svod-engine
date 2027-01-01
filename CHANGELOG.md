@@ -26,6 +26,19 @@ independently of the engine; each entry notes the contract version it ships.
 - A test runs Svod's own memory-poisoning cases against the MCP tools under three configurations, and
   `docs/memory-poisoning-results.md` reports what is blocked, what waits for review and what gets through. The engine
   and the App API contract are unchanged.
+- `svod-engine doctor <config.json> --connect [--agent ID]` logs in to the running engine's MCP endpoint with that
+  agent's token and reports whether the login works (or why not), the tools offered, each vault reached and whether it
+  can be written, and whether remembered memories wait for review. It changes no notes or config and never prints the
+  token. It adds nothing to the audit log unless the agent is over its rate limit: the engine then records what it
+  refused during the login or a vault check as `rate_limited`, as it does for any client.
+- Reference web viewer: a link ending in `#note=‹path›&vault=‹id›` opens that note in that vault and says when the
+  note or vault is not available. **Copy link** in the open note's header copies such a link; it holds no key or token.
+- Four new secret scan rules: `sendgrid-api-key`, `slack-webhook`, `discord-webhook` and `curl-user-password` (a literal
+  password given to `curl -u` or `--user`). They apply to the write check, sync quarantine, import, session transcript
+  redaction and `svod-engine lint`. Notes that already hold such a value now give a `secret` lint error and, with
+  `secretScanning` on, cannot be saved again until it is removed. The App API contract does not change.
+- The README, the Zep comparison and the compliance use-case page now document the existing `asOf` parameter of
+  `search` and `context_pack`, with its limits. The engine and the App API contract are unchanged.
 - The web viewer can retire an active memory from its open note or its Rules row, with an optional reason (the
   existing decline action, so it can be reopened under Recently decided). The App API contract does not change.
 - Opt-in Claude Code hooks: `svod-engine hook session-start` prints the vault's active policies, preferences and
@@ -38,7 +51,6 @@ independently of the engine; each entry notes the contract version it ships.
   `GET /api/v1/audit/recalls` or the web viewer's "Who received this" button; audit entries gain an optional `paths`.
   `read`, `search`, `grep` and MCP resources are not recorded. An older engine's `audit-verify` and `audit-rotate`
   report a log with these lines as broken: see the [upgrade guide](docs/upgrade.md#roll-back).
-
 - `svod-engine rotate-token <config.json> <agentId>`: with the engine stopped, replaces one agent's token (a literal in
   the config, or the contents of its existing `file:` ref), keeps every other setting and prints the client setup.
   `env:` and `keychain:` tokens are refused, to be changed at their source. The App API contract does not change.

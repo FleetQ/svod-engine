@@ -132,6 +132,7 @@ class SecurityOverviewDocsTest {
         listOf(
             "openai-api-key", "anthropic-api-key", "stripe-live-key", "github-fine-grained-token",
             "gitlab-token", "npm-token", "huggingface-token",
+            "sendgrid-api-key", "slack-webhook", "discord-webhook", "curl-user-password",
         ).forEach { assertTrue(it in SecretScanner.RULE_NAMES, "SecretScanner no longer has the $it rule: ${SecretScanner.RULE_NAMES}") }
     }
 
@@ -458,6 +459,11 @@ class SecurityOverviewDocsTest {
         val runbook = Files.readString(repoRoot.resolve("docs/runbook-central-instance.md"))
         assertTrue("(adr/0021-encryption-at-rest.md)" in runbook, "the central-instance runbook must link ADR-0021")
         assertTrue("RequiresMountsFor=" in runbook, "the central-instance runbook must order the engine after the encrypted mount")
+    }
+
+    @Test
+    fun outboundConnectionsNameDoctorConnect() {
+        assertTrue("doctor --connect" in section("Outbound connections"), "$PAGE '## Outbound connections' does not name doctor --connect")
     }
 
     @Test

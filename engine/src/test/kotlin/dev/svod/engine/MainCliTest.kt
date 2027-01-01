@@ -974,6 +974,23 @@ class MainCliTest {
         assertEquals(Command.Doctor(listOf("/x/cfg.json")), parseCommand(arrayOf("doctor", "/x/cfg.json")))
         val u = usageText()
         assertTrue("svod-engine doctor [config.json] [--json]" in u, u)
+        assertTrue("--connect [--agent ID]" in u, u)
+    }
+
+    @Test
+    fun `doctor arguments take --connect, --agent and --json in any order`() {
+        assertEquals(DoctorArgs(false, false, null, null), parseDoctorArgs(emptyList()))
+        assertEquals(DoctorArgs(true, true, "bot", "c.json"), parseDoctorArgs(listOf("c.json", "--connect", "--agent", "bot", "--json")))
+        assertEquals(DoctorArgs(true, true, "bot", "c.json"), parseDoctorArgs(listOf("--agent", "bot", "--json", "--connect", "c.json")))
+        assertEquals(DoctorArgs(false, true, null, "c.json"), parseDoctorArgs(listOf("--connect", "c.json")))
+        listOf(
+            listOf("c.json", "--agent", "bot"),
+            listOf("c.json", "--connect", "--agent"),
+            listOf("c.json", "--connect", "--agent", "--json"),
+            listOf("c.json", "--connect", "--agent", "a", "--agent", "b"),
+            listOf("c.json", "--verbose"),
+            listOf("a.json", "b.json"),
+        ).forEach { assertNull(parseDoctorArgs(it), "$it") }
     }
 
     @Test

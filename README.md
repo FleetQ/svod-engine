@@ -185,6 +185,11 @@ enforced *before* the engine is touched.
   `includeAll=true`). `context_pack`
   with `enumerate=true` returns *every* note matching a `type`/`tags` filter **in full, unranked** —
   the "rule book" (all active policies/preferences) loaded verbatim, vs. the ranked semantic recall.
+- **What was in force on a date.** `search` and `context_pack` take `asOf` (an ISO-8601 instant, or a date meaning
+  the end of that UTC day). The answer uses the notes, provenance and lifecycle of the last commit at or before that
+  time, and names the commit it used: `context_pack` `enumerate=true` `type=policy` `asOf=2026-03-01`. A change that
+  came in through a sync merge counts from the merge, not from its own commit time. An `asOf` query is keyword-only
+  and cannot be combined with `graphExpand`.
 - **Procedures.** `type: procedure` holds ordered how-to steps (one per line) for a `subject`. A new
   `active` version for a subject is an attributed git commit that revokes and links the previous one
   when the similarity search for the new text finds it (no model judges it; a full rewrite may not
@@ -810,6 +815,9 @@ the model cache, and it never prints a secret, only the ref and who owns it. Eac
   [docs/obsidian.md](docs/obsidian.md)).
 - **engine / ports**: `appApiPort` and `mcpPort` are free, and whether an engine is already running.
 - **embedder**: with `onnx-local`, whether the model is already downloaded (it is fetched on first start).
+- **connect**: only with `--connect [--agent ID]`, with the engine running: logs in with that agent's token and
+  reports its tools, vaults and whether remembered memories wait for review. The port checks are left out then.
+  Only `--connect` opens a connection.
 
 For scripts and scheduled checks, add `--json` to `doctor`, `lint` or `audit-verify`. Instead of the text
 report they print one JSON object on one line (`agent-report` also accepts `--json`, but prints its own report shape, not a findings list):

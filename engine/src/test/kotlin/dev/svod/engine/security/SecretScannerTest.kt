@@ -161,6 +161,152 @@ class SecretScannerTest {
         }
     }
 
+    // ---- webhooks, SendGrid and curl credentials ----
+
+    private val password = "s3cr" + "etPa55w"
+    private val sendGridKey = "S" + "G." + alnum(22) + "." + alnum(43)
+    private val slackWebhook = "https://hooks." + "slack.com/services/T" + alnum(8) + "/B" + alnum(8) + "/" + alnum(24)
+    private fun discordWebhook(host: String = "discord.com", api: String = "api") =
+        "https://$host/$api/web" + "hooks/" + "123456789012345678/" + alnum(68)
+
+    @Test
+    fun `detects SendGrid keys and Slack and Discord webhook URLs`() {
+        val cases = listOf(
+            "sendgrid-api-key" to sendGridKey,
+            "slack-webhook" to slackWebhook,
+            "discord-webhook" to discordWebhook(),
+            "discord-webhook" to discordWebhook("discordapp.com"),
+            "discord-webhook" to discordWebhook("canary.discord.com"),
+            "discord-webhook" to discordWebhook("ptb.discord.com"),
+            "discord-webhook" to discordWebhook(api = "api/v10"),
+        )
+        cases.forEach { (rule, value) ->
+            assertEquals(listOf(SecretScanner.Finding(rule, 2)), scanner.scan("# Setup\nURL=$value\n"), value)
+        }
+    }
+
+    @Test
+    fun `detects a literal password given to curl`() {
+        val cred = "admin:$password"
+        val url = "https://api.example.com/v1"
+        listOf(
+            "curl -u $cred $url",
+            "curl -su $cred $url",
+            "curl -u$cred $url",
+            "curl --user $cred $url",
+            "curl --user=$cred $url",
+            "curl -u '$cred' $url",
+            "curl -u \"$cred\" $url",
+            "curl -s -X POST -H 'Accept: application/json' -u $cred $url",
+            "curl $url -u $cred",
+            "Run `curl -u $cred` first.",
+            "curl -su'$cred' $url",
+        ).forEach { command ->
+            assertEquals(listOf(SecretScanner.Finding("curl-user-password", 2)), scanner.scan("# Api\n$command\n"), command)
+        }
+    }
+
+    @Test
+    fun `placeholders, variables and look-alikes are not reported`() {
+        val url = "https://api.example.com"
+        listOf(
+            "curl -u \"\$USER:\$PASSWORD\" $url",
+            "curl -u \$API_USER:\$API_TOKEN2 $url",
+            "curl -u admin:\${TOKEN_V2} $url",
+            "curl -u <user>:<token> $url",
+            "curl -u {user}:{token} $url",
+            "curl -u user:password $url",
+            "curl -u elastic:changeme $url",
+            "curl -u admin:YOUR_API_TOKEN $url",
+            "curl -u admin:******** $url",
+            "curl -u admin:s3cr3t**** $url",
+            "curl -u admin:%API_TOKEN2% $url",
+            "curl -u \"\${ES_AUTH:-elastic1234}\" $url",
+            "curl -u \$env:API_CRED2 $url",
+            "curl -u \"\$env:JIRA_AUTH_V2\" $url",
+            "curl --user=\$env:API_CRED2 $url",
+            "curl.exe -u \$env:API_CRED2 $url",
+            jsonLine("curl -u \"\$env:JIRA_AUTH_V2\" $url"),
+            "curl -u admin $url",
+            "curl -u admin:a1b2c3 $url",
+            "curl $url | sort -u key:$password",
+            "curl -A agent $url and docker run -u 1000:1000 image",
+            "https://hooks." + "slack.com/services/T00000000/B00000000/" + "X".repeat(24),
+            "https://hooks." + "slack.com/services/T00000000/B00000000/" + "x".repeat(24),
+            "Webhooks live under https://discord.com/api/webhooks/ and https://hooks.slack.com/services/ paths.",
+            "SendGrid keys start with SG. and have two dots.",
+        ).forEach { text -> assertEquals(emptyList(), scanner.scan(text), "false positive in: $text") }
+    }
+
+    @Test
+    fun `engine refuses to commit a curl password and does not echo it`() = runBlocking {
+        val root = Files.createTempDirectory("svod-secret-curl-")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        SvodEngine.open(root, scope, SecretScanner(enabled = true)).use { e ->
+            val note = "# Api\ncurl -u admin:$password https://api.example.com\n"
+            val out = e.write("notes/curl.md", note, expectedRevision = null, author = Author("a", "a@x"))
+            assertTrue(out is WriteOutcome.Blocked, "got $out")
+            val findings = (out as WriteOutcome.Blocked).findings
+            assertTrue(findings.any { it.contains("curl-user-password") }, "$findings")
+            assertTrue(findings.none { password in it }, "$findings")
+            assertNull(e.read("notes/curl.md"))
+            assertEquals(emptyList(), e.history("notes/curl.md"))
+        }
+    }
+
+    @Test
+    fun `redacting a curl command keeps everything but the password`() {
+        val marker = mark("curl-user-password")
+        assertRedacted("curl -u admin:$password https://api.example.com", "curl -u admin:$marker https://api.example.com")
+        assertRedacted("curl --user='admin:$password' x", "curl --user='admin:$marker' x")
+        // Redaction reads the whole text, so a match may start at a `curl` on an earlier line: nothing between is lost.
+        assertRedacted("curl example.com\nthen run -u app:$password", "curl example.com\nthen run -u app:$marker")
+        val out = scanner.redact(jsonLine("first\ncurl -u admin:$password\r\nend"))
+        assertEquals(jsonLine("first\ncurl -u admin:$marker\r\nend"), out)
+    }
+
+    @Test
+    fun `scan finds nothing in a redacted curl transcript`() {
+        val marker = mark("curl-user-password")
+        // The text after an escaped newline is not part of the password.
+        val placeholder = jsonLine("curl https://x.example -u elastic:changeme\npython3 a.py")
+        assertEquals(emptyList(), scanner.scan(placeholder))
+        assertRedacted(placeholder, placeholder)
+
+        listOf<(String) -> String>(
+            { "curl https://x.example -u admin:$it\npython3 a.py" },
+            { "curl -u \"admin:$it\" https://x.example/v1" },
+            { "curl -u 'admin:$it'\npython3 a.py" },
+            { "curl -u CORP\\admin:$it https://x.example/v1" },
+            { "curl -u a:$it https://x.example --next -u b:$it https://y.example" },
+            { "curl -u a:$it x\ncurl -u b:$it y\npython3 a.py" },
+        ).forEach { command ->
+            val dirty = command(password)
+            val clean = command(marker)
+            assertRedacted(dirty, clean)
+            assertRedacted(jsonLine(dirty), jsonLine(clean))
+            assertRedacted(jsonLine(jsonLine(dirty)), jsonLine(jsonLine(clean)))
+        }
+    }
+
+    @Test
+    fun `a marker longer than the password does not push the next password out of reach`() {
+        val marker = mark("curl-user-password")
+        fun command(cred: String) = "curl -u a:$cred https://x.example/${"p".repeat(450)} --next -u b:$cred https://y.example"
+        // With a placeholder of the same length first, the scan reaches the second password.
+        val second = command(password).replaceFirst(password, "changemeplz")
+        assertEquals(listOf(SecretScanner.Finding("curl-user-password", 1)), scanner.scan(second))
+        assertRedacted(command(password), command(marker))
+    }
+
+    @Test
+    fun `a webhook URL with JSON-escaped slashes is redacted`() {
+        listOf("slack-webhook" to slackWebhook, "discord-webhook" to discordWebhook()).forEach { (rule, url) ->
+            assertRedacted(jsonLine("x $url y").replace("/", "\\/"), jsonLine("x ${mark(rule)} y"))
+            assertRedacted(jsonLine(jsonLine("x $url y").replace("/", "\\/")), jsonLine(jsonLine("x ${mark(rule)} y")))
+        }
+    }
+
     // ---- redact: used for captured session transcripts ----
 
     private fun mark(rule: String) = "[redacted:$rule]"
@@ -179,6 +325,9 @@ class SecretScannerTest {
         "gitlab-token" to "gl" + "pat-" + alnum(20),
         "npm-token" to "npm" + "_" + alnum(36),
         "huggingface-token" to "hf" + "_" + alnum(34),
+        "sendgrid-api-key" to sendGridKey,
+        "slack-webhook" to slackWebhook,
+        "discord-webhook" to discordWebhook(),
     )
 
     private fun assertRedacted(input: String, expected: String) {
@@ -194,6 +343,8 @@ class SecretScannerTest {
             "private-key" to ("before\n" + pem("PRIVATE KEY", realKeyDer()) + "\nafter" to "before\n${mark("private-key")}\nafter"),
             "private-key-assignment" to
                 ("x api_key = \"$value\" y" to "x api_key = \"${mark("private-key-assignment")}\" y"),
+            "curl-user-password" to
+                ("x curl -u admin:$password y" to "x curl -u admin:${mark("curl-user-password")} y"),
         )
         assertEquals(SecretScanner.RULE_NAMES.toSet(), cases.keys)
         cases.values.forEach { (input, expected) -> assertRedacted(input, expected) }

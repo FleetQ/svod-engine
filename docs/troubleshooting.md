@@ -18,6 +18,22 @@ the doctor check `secrets` (every `env:` or `file:` token ref must resolve) and 
 file must exist). Then compare the client's URL and token with the config. Guide:
 [Connect MCP clients](connect-clients.md#check-it-works).
 
+**Test the login:** with the engine running, run `svod-engine doctor <config.json> --connect --agent <agentId>`
+(`--agent` may be left out when the config has one agent). It logs in with that agent's token at the address the
+config gives to clients, and adds lines named `connect`. It tests the engine and the token, not the client's own
+config file.
+
+- `logged in`, the tools offered, then one line per vault (`read and write`, `read-only`, or granted but not checked
+  when the agent has no `graph_status` tool) and whether remembered memories wait for review. Write access and
+  `writePaths` are read from the config file. A warning says when the running engine's tools do not match the agent's
+  role or `tools` in that file: restart the engine.
+- `cannot connect`: no engine answers at that address. Start it. When the line says the host does not resolve, fix
+  `publicMcpUrl` or `host` instead.
+- `TLS failure`: Java does not trust the certificate, or it is for another name.
+- `401`: the token expired (the line names the instant) or the running engine does not accept it, for example
+  because it was started with another token or config.
+- `not the engine's MCP endpoint`: `publicMcpUrl`, or `host` and `mcpPort`, point somewhere else.
+
 ## Search returns nothing
 
 **What you see:** `context_pack` or search comes back empty, or misses notes that match by meaning but not by
@@ -87,6 +103,7 @@ token the caller sends is not the one the config resolves to.
 **Fix:** run `svod-engine doctor <config.json>` and read the doctor check `ports` (stop the process using the port
 or change the port in the config), the doctor check `engine` (whether an engine is already running) and the doctor
 check `secrets` (the token ref resolves). Guide: [Connect MCP clients](connect-clients.md#check-it-works).
+To test a token against the running engine, see [MCP client does not connect](#mcp-client-does-not-connect).
 
 ## Engine does not start
 
