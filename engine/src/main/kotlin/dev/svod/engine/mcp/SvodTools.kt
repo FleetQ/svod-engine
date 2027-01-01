@@ -1,7 +1,11 @@
 package dev.svod.engine.mcp
 
+import dev.svod.engine.core.ChangeEntry
+import dev.svod.engine.core.ChangeKind
+import dev.svod.engine.core.CommitInfo
 import dev.svod.engine.core.GuardedWrite
 import dev.svod.engine.core.SvodEngine
+import dev.svod.engine.core.VaultReader
 import dev.svod.engine.core.WriteOutcome
 import dev.svod.engine.core.sliceWhole
 import dev.svod.engine.core.takeWhole
@@ -9,17 +13,22 @@ import dev.svod.engine.events.EventBus
 import dev.svod.engine.events.EventTypes
 import dev.svod.engine.graph.LinkGraph
 import dev.svod.engine.index.IndexService
+import dev.svod.engine.index.MarkdownChunker
 import dev.svod.engine.index.SearchQuery
 import dev.svod.engine.memory.Classification
 import dev.svod.engine.memory.ClassificationPlan
 import dev.svod.engine.memory.FactClassifier
 import dev.svod.engine.memory.MemoryAdjudicator
 import dev.svod.engine.memory.MemoryCandidate
+import dev.svod.engine.memory.MemoryReview
 import dev.svod.engine.memory.ReviewCauses
+import dev.svod.engine.memory.ReviewLog
 import dev.svod.engine.memory.TraceTranscripts
 import dev.svod.engine.memory.VaultLint
 import dev.svod.engine.memory.frontmatterFences
 import dev.svod.engine.security.ContentRuleScanner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.add
@@ -27,6 +36,7 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import java.nio.file.Files
 
 /**
  * The MCP tool surface, transport-agnostic. Every call:
@@ -387,7 +397,8 @@ class SvodTools(
 
     /**
      * The vault-wide change feed: commits newest first back to [since] (a commit id or an ISO date/instant),
-     * paged with [before] = the previous `nextCursor`. Paths and metadata only, never content.
+     * paged with [before] = the previous `nextCursor`. Paths and metadata, never content; a path a person decided on
+     * in that commit also carries the decision and the reviewer's reason ([reviewMarks]).
      */
     suspend fun recentChanges(agent: AgentIdentity, since: String?, before: String?, max: Int): ToolResult =
         guarded(agent, "recent_changes", write = false) {
@@ -395,6 +406,15 @@ class SvodTools(
                 engine.changes(since, before, max)
             } catch (e: IllegalArgumentException) {
                 return@guarded ToolResult.badRequest(e.message ?: "invalid since/before")
+            }
+            val marks = try {
+                reviewMarks(agent, page.changes)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The class only: a message can quote note content.
+                log.warn("recent_changes: review decisions not read ({})", e.javaClass.name)
+                emptyMap()
             }
             ToolResult.ok {
                 put("head", page.head)
@@ -411,6 +431,11 @@ class SvodTools(
                                     addJsonObject {
                                         put("path", p.path); put("kind", p.kind.name.lowercase())
                                         p.oldPath?.let { put("oldPath", it) }
+                                        marks[c.commit to p.path]?.let { m ->
+                                            put("decision", m.decision)
+                                            m.reason?.let { put("reason", it) }
+                                            if (m.yourProposal) put("yourProposal", true)
+                                        }
                                     }
                                 }
                             }
@@ -420,6 +445,75 @@ class SvodTools(
                 put("nextCursor", page.nextCursor)
             }
         }
+
+    private data class ReviewMark(val decision: String, val reason: String?, val yourProposal: Boolean)
+
+    /**
+     * The review decisions among [changes], by commit and path. Only a commit that looks like [MemoryReview.apply]'s
+     * (a person's, one or two paths) is read, so a decision inside a larger or a sync commit is not marked.
+     */
+    private suspend fun reviewMarks(agent: AgentIdentity, changes: List<ChangeEntry>): Map<Pair<String, String>, ReviewMark> {
+        val candidates = changes
+            .filter { it.pathCount <= 2 && VaultLint.byPerson(it.agent, it.authorEmail, agentEmails) }
+            .flatMap { c ->
+                c.paths.filter {
+                    it.kind == ChangeKind.MODIFY && it.path.endsWith(".md") &&
+                        !it.path.startsWith(dev.svod.engine.memory.SESSIONS_PREFIX)
+                }.map { c.commit to it.path }
+            }
+        if (candidates.isEmpty()) return emptyMap()
+        val identify: (CommitInfo) -> String? = { c ->
+            val email = c.authorEmail.trim()
+            c.agent ?: when {
+                agent.userId == null && email.equals(agent.author.email.trim(), ignoreCase = true) -> agent.agentId
+                // What the agent wrote before it was bound to a person has its default address and no trailer.
+                email.equals("${agent.agentId}@agents.svod.local", ignoreCase = true) -> agent.agentId
+                agentEmails.any { it.trim().equals(email, ignoreCase = true) } ||
+                    email.endsWith("@agents.svod.local", ignoreCase = true) -> email
+                else -> null
+            }
+        }
+        // Its own reader, so the history walk does not hold up the write actor.
+        return withContext(Dispatchers.IO) {
+            VaultReader.open(engine.root).use { vault ->
+                val shallow = Files.exists(engine.root.resolve(".git").resolve("shallow"))
+                fun reviewedAt(text: String?) = text?.let { MarkdownChunker.frontmatterOf(it)["reviewed_at"] }
+                val marks = HashMap<Pair<String, String>, ReviewMark>()
+                for ((path, touching) in candidates.groupBy { it.second }) {
+                    try {
+                        val entries = touching.filter { (commit, _) ->
+                            val now = reviewedAt(vault.textAt(path, commit))
+                            now != null && now != reviewedAt(vault.textAt(path, "$commit^"))
+                        }
+                        if (entries.isEmpty()) continue
+                        val current = engine.read(path) ?: continue
+                        val decisions = ReviewLog.forNote(vault, path, current.text, identify, shallow).associateBy { it.commit }
+                        for (key in entries) {
+                            val d = decisions[key.first] ?: continue
+                            // The note as decided, so a later edit cannot change the reason, only hide it.
+                            val then = vault.textAt(path, d.commit) ?: continue
+                            val reason = MemoryReview.reviewNote(MarkdownChunker.stripPrivateSpans(then))?.reason
+                                ?.takeIf { it.isNotBlank() && !nowPrivate(it, current.text) }
+                                ?.takeWhole(MemoryReview.REASON_MAX_CHARS)
+                            marks[key] = ReviewMark(d.decision, reason, d.proposedBy == agent.agentId)
+                        }
+                    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // One unreadable note must not cost the others their marks. The class only, as in [recentChanges].
+                        log.warn("recent_changes: review decisions of one note not read ({})", e.javaClass.name)
+                    }
+                }
+                marks
+            }
+        }
+    }
+
+    /** Whether the note's [current] text still has [reason] as its `review_reason`, by now inside a `<private>` span. */
+    private fun nowPrivate(reason: String, current: String): Boolean {
+        fun stored(text: String) = MarkdownChunker.frontmatterOf(text)["review_reason"]?.toString().orEmpty()
+        return reason in stored(current).replace(PRIVATE_TAG, "") && reason !in stored(MarkdownChunker.stripPrivateSpans(current))
+    }
 
     suspend fun diff(agent: AgentIdentity, path: String, from: String, to: String): ToolResult =
         guarded(agent, "diff", write = false) {
@@ -1878,6 +1972,7 @@ class SvodTools(
         const val INDEX_ROW_OVERHEAD = 6
         const val TITLE_MAX_CHARS = 120
         val WHITESPACE = Regex("\\s+")
+        val PRIVATE_TAG = Regex("</?private>", RegexOption.IGNORE_CASE)
 
         /**
          * How many of the top ranked blocks get their neighbourhood expanded (Ниво 1). Expanding

@@ -37,53 +37,71 @@ object ReviewLog {
     fun build(vault: VaultReader, identify: (CommitInfo) -> String?, sinceEpoch: Long?, shallow: Boolean): Log {
         val decisions = ArrayList<Decision>()
         val untraced = ArrayList<String>()
-        vault.forEachNote note@{ path, text ->
-            if (path.startsWith(SESSIONS_PREFIX)) return@note
-            val doc = MarkdownChunker.parse(text)
-            if (doc.private) return@note
-            // Frontmatter that is not valid YAML parses as empty; its earlier decisions still count.
-            val unreadable = doc.frontmatter.isEmpty() && MemoryReview.isReviewed(text)
-            if (!unreadable && listOf("status", "type", "reviewed_at").none { it in doc.frontmatter }) return@note
-            val found = HashSet<Any>()
-            val versions = vault.versions(path)
-            // Oldest first. A review always stamps a new `reviewed_at`, so a value the note had before (in a parent, or
-            // further back) was put back by an undo, a restore or an old copy: nobody decided anything in that commit.
-            val seen = HashSet<Any>()
-            for ((i, version) in versions.withIndex().reversed()) {
-                val then = vault.textAt(version.path, version.commit.commit)?.let(MarkdownChunker::parse) ?: continue
-                val reviewed = reviewedKey(then) ?: continue
-                val before = version.parents.mapNotNull { p ->
-                    p.path?.let { vault.textAt(it, p.commit) }?.let(MarkdownChunker::parse)
-                }
-                before.mapNotNullTo(seen, ::reviewedKey)
-                val putBack = seen.any { sameReview(it, reviewed) }
-                seen += reviewed
-                if (putBack || before.isEmpty() || then.private) continue
-                // The value an undo puts back can be older than the history of a shallow clone.
-                if (version.commit.authorEmail == Author.UNDO.email) continue
-                val decision = decisionOf(then) ?: continue
-                found += reviewed
-                // In a shallow clone a commit without parents seems to have written every older note.
-                val earlier = versions.drop(i + 1).filterNot { shallow && it.parents.isEmpty() }.map { it.commit }
-                decisions += Decision(
-                    path = path,
-                    decision = decision,
-                    reviewer = version.commit.authorName,
-                    decidedByAgent = identify(version.commit),
-                    decidedAt = version.commit.epochSeconds,
-                    reviewedAt = ReviewStats.reviewedInstant(then)?.toString(),
-                    commit = version.commit.commit,
-                    proposedBy = ReviewStats.newestAgent(earlier, identify),
-                )
-            }
-            val present = reviewedKey(doc)
-            if (unreadable || (present != null && found.none { sameReview(it, present) })) untraced += path
+        vault.forEachNote { path, text ->
+            val note = trace(vault, path, text, identify, shallow)
+            decisions += note.decisions
+            if (note.untraced) untraced += path
         }
         return Log(
             decisions.filter { sinceEpoch == null || it.decidedAt >= sinceEpoch }
                 .sortedWith(compareBy<Decision> { it.decidedAt }.thenBy { it.path }.thenBy { it.commit }),
             untraced.sorted(),
         )
+    }
+
+    /** The decisions [build] lists for the note at [path], whose current text is [text]. */
+    fun forNote(
+        vault: VaultReader, path: String, text: String, identify: (CommitInfo) -> String?, shallow: Boolean,
+    ): List<Decision> = trace(vault, path, text, identify, shallow).decisions
+
+    private data class Trace(val decisions: List<Decision>, val untraced: Boolean)
+
+    private val NOTHING = Trace(emptyList(), untraced = false)
+
+    private fun trace(
+        vault: VaultReader, path: String, text: String, identify: (CommitInfo) -> String?, shallow: Boolean,
+    ): Trace {
+        if (path.startsWith(SESSIONS_PREFIX)) return NOTHING
+        val doc = MarkdownChunker.parse(text)
+        if (doc.private) return NOTHING
+        // Frontmatter that is not valid YAML parses as empty; its earlier decisions still count.
+        val unreadable = doc.frontmatter.isEmpty() && MemoryReview.isReviewed(text)
+        if (!unreadable && listOf("status", "type", "reviewed_at").none { it in doc.frontmatter }) return NOTHING
+        val decisions = ArrayList<Decision>()
+        val found = HashSet<Any>()
+        val versions = vault.versions(path)
+        // Oldest first. A review always stamps a new `reviewed_at`, so a value the note had before (in a parent, or
+        // further back) was put back by an undo, a restore or an old copy: nobody decided anything in that commit.
+        val seen = HashSet<Any>()
+        for ((i, version) in versions.withIndex().reversed()) {
+            val then = vault.textAt(version.path, version.commit.commit)?.let(MarkdownChunker::parse) ?: continue
+            val reviewed = reviewedKey(then) ?: continue
+            val before = version.parents.mapNotNull { p ->
+                p.path?.let { vault.textAt(it, p.commit) }?.let(MarkdownChunker::parse)
+            }
+            before.mapNotNullTo(seen, ::reviewedKey)
+            val putBack = seen.any { sameReview(it, reviewed) }
+            seen += reviewed
+            if (putBack || before.isEmpty() || then.private) continue
+            // The value an undo puts back can be older than the history of a shallow clone.
+            if (version.commit.authorEmail == Author.UNDO.email) continue
+            val decision = decisionOf(then) ?: continue
+            found += reviewed
+            // In a shallow clone a commit without parents seems to have written every older note.
+            val earlier = versions.drop(i + 1).filterNot { shallow && it.parents.isEmpty() }.map { it.commit }
+            decisions += Decision(
+                path = path,
+                decision = decision,
+                reviewer = version.commit.authorName,
+                decidedByAgent = identify(version.commit),
+                decidedAt = version.commit.epochSeconds,
+                reviewedAt = ReviewStats.reviewedInstant(then)?.toString(),
+                commit = version.commit.commit,
+                proposedBy = ReviewStats.newestAgent(earlier, identify),
+            )
+        }
+        val present = reviewedKey(doc)
+        return Trace(decisions, unreadable || (present != null && found.none { sameReview(it, present) }))
     }
 
     /** `reviewed_at` for comparison: the instant when it parses, else the value as loaded. */

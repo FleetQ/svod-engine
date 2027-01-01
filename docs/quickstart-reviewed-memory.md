@@ -112,7 +112,7 @@ curl -X POST http://127.0.0.1:7517/api/v1/memory/review \
 ```
 
 The reason is stored in the note as `review_reason`. An agent gets it back when it reads the note or remembers
-exactly the same text again.
+exactly the same text again, and from `recent_changes`, next to the decision on the note's path.
 
 You can also do it in a terminal, while the engine runs. List the queue and read one memory:
 
