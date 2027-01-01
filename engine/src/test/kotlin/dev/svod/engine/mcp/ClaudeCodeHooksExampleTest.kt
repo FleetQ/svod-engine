@@ -51,6 +51,14 @@ class ClaudeCodeHooksExampleTest {
         assertTrue("(../examples/claude-code-hooks/README.md)" in read("docs/connect-clients.md"))
     }
 
+    @Test
+    fun `the readme documents the folder exclusion and its limit`() {
+        val text = Files.readString(dir.resolve("README.md"))
+        assertTrue("| `SVOD_HOOK_EXCLUDE_PATHS` |" in text, text)
+        val flat = text.replace(Regex("\\s+"), " ")
+        assertTrue("the session's working folder, not by which files the session read" in flat, text)
+    }
+
     /** Runs the wrapper with [path] as PATH; returns the exit code once its stdout and stderr are closed. */
     private fun runScript(home: Path, path: String, input: String, env: Map<String, String> = emptyMap()): Int {
         val builder = ProcessBuilder("/bin/sh", dir.resolve("session-end.sh").toString()).redirectErrorStream(true)

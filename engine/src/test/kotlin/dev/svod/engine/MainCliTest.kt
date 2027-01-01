@@ -2264,6 +2264,21 @@ class MainCliTest {
         )
         val u = usageText()
         assertTrue("svod-engine hook session-start|session-end [--url <mcp-url>]" in u, u)
+        assertTrue("SVOD_HOOK_EXCLUDE_PATHS" in u, u)
+    }
+
+    @Test
+    fun `hook session-end reads SVOD_HOOK_EXCLUDE_PATHS from the environment`() {
+        val dir = Files.createTempDirectory("svod-hook-cli-")
+        val env = mapOf(
+            "SVOD_TOKEN" to "dummy",
+            "SVOD_MCP_URL" to "http://127.0.0.1:9/mcp",
+            "SVOD_HOOK_EXCLUDE_PATHS" to "relative/dir",
+        )
+        val (code, out, err) = runCli(dir, "hook", "session-end", env = env)
+        assertEquals(0, code, err)
+        assertEquals("", out)
+        assertTrue("SVOD_HOOK_EXCLUDE_PATHS" in err && "nothing was sent" in err, err)
     }
 
     @Test

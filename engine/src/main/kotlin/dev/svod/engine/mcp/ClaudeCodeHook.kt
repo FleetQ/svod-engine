@@ -6,6 +6,7 @@ import dev.svod.engine.memory.TraceTranscripts
 import dev.svod.engine.security.SecretScanner
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -14,12 +15,16 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.PrintStream
 import java.io.StringWriter
 import java.io.Writer
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.Duration
@@ -42,6 +47,8 @@ class ClaudeCodeHook(
     private val timeout: Duration? = null,
     /** The engine's `memory.extractionMaxTranscriptChars`. */
     private val maxTranscriptChars: Int = DEFAULT_MAX_TRANSCRIPT_CHARS,
+    /** The raw `SVOD_HOOK_EXCLUDE_PATHS` value; null or blank means no exclusions. */
+    private val excludePaths: String? = null,
 ) {
     private class Failure(message: String) : Exception(message)
 
@@ -87,7 +94,12 @@ class ClaudeCodeHook(
     }
 
     fun sessionEnd() = guarded {
-        val session = readSession(transcriptFile())
+        // Before stdin is read: a bad entry must stop the hook whatever the input holds.
+        val exclusions = excludePaths?.takeIf { it.isNotBlank() }?.let(::Exclusions)
+        val hook = hookInput()
+        val file = transcriptFile(hook)
+        exclusions?.check(hook)
+        val session = readSession(file, exclusions)
         if (session.leftOut > 0) log("${session.leftOut} older or oversized message(s) left out to fit the transcript limit")
         if (session.records.isEmpty()) {
             log("no messages to send; nothing was saved")
@@ -167,13 +179,79 @@ class ClaudeCodeHook(
         }
     }
 
+    // ---- excluded folders ----
+
+    /** The folders of `SVOD_HOOK_EXCLUDE_PATHS`. No message quotes a folder or anything of the session. */
+    private inner class Exclusions(value: String) {
+        private val folders = value.split(File.pathSeparator).map {
+            resolve(absolute(it) ?: throw Failure(
+                "SVOD_HOOK_EXCLUDE_PATHS has an entry that is not an absolute path; nothing was sent or saved",
+            ))
+        }
+        private val seen = HashSet<String>()
+
+        /** Fails when the `cwd` of [source] is excluded or unreadable; one that is absent or null says nothing. */
+        fun check(source: JsonObject) {
+            val cwd = source["cwd"]
+            if (cwd == null || cwd is JsonNull) return
+            val raw = (cwd as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (raw != null && raw in seen) return
+            val path = raw?.let(::absolute) ?: throw Failure(
+                "SVOD_HOOK_EXCLUDE_PATHS is set and a working folder of the session is not an absolute path; " +
+                    "nothing was sent or saved",
+            )
+            val real = resolve(path)
+            if (folders.any { real.startsWith(it) }) {
+                throw Failure("the session's folder is excluded by SVOD_HOOK_EXCLUDE_PATHS; nothing was sent or saved")
+            }
+            seen += raw
+        }
+
+        fun requireFolder() {
+            if (seen.isEmpty()) {
+                throw Failure("SVOD_HOOK_EXCLUDE_PATHS is set and the session's folder is unknown; nothing was sent or saved")
+            }
+        }
+
+        private fun absolute(raw: String): Path? =
+            try {
+                Paths.get(raw).takeIf { it.isAbsolute }
+            } catch (e: InvalidPathException) {
+                null
+            }
+
+        /** [path] with its symlinks resolved; segments that no longer exist are kept as written. */
+        private fun resolve(path: Path): Path {
+            val unresolved = Failure(
+                "a folder could not be resolved to check SVOD_HOOK_EXCLUDE_PATHS; nothing was sent or saved",
+            )
+            var existing = path
+            val missing = ArrayDeque<Path>()
+            while (true) {
+                try {
+                    return missing.fold(existing.toRealPath()) { real, name -> real.resolve(name) }.normalize()
+                } catch (e: NoSuchFileException) {
+                    // A link to a removed target could have led into an excluded folder.
+                    if (Files.isSymbolicLink(existing)) throw unresolved
+                    missing.addFirst(existing.fileName ?: throw unresolved)
+                    existing = existing.parent ?: throw unresolved
+                } catch (e: IOException) {
+                    throw unresolved
+                }
+            }
+        }
+    }
+
     // ---- the session file ----
 
-    private fun transcriptFile(): Path {
+    private fun hookInput(): JsonObject {
         val bytes = input.readNBytes(MAX_HOOK_INPUT_BYTES + 1)
         if (bytes.size > MAX_HOOK_INPUT_BYTES) throw Failure("the hook input is larger than 1 MiB")
-        val hook = runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull()
+        return runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull()
             ?: throw Failure("the hook input is not a JSON object")
+    }
+
+    private fun transcriptFile(hook: JsonObject): Path {
         val raw = str(hook, "transcript_path")?.takeIf { it.isNotBlank() }
             ?: throw Failure("the hook input has no transcript_path")
         val path = Paths.get(raw)
@@ -193,9 +271,9 @@ class ClaudeCodeHook(
     /**
      * The newest whole messages of the session file that fit both of `extract_memories`' limits: the converted
      * text, and ten times that for the JSONL itself. A message too large on its own is skipped. Read line by
-     * line, keeping only what can still be sent.
+     * line, keeping only what can still be sent. [exclusions] sees every record, also those never sent.
      */
-    private fun readSession(file: Path): Session {
+    private fun readSession(file: Path, exclusions: Exclusions?): Session {
         val maxRaw = maxTranscriptChars.toLong() * 10
         val kept = ArrayDeque<Message>()
         var chars = 0L
@@ -225,7 +303,9 @@ class ClaudeCodeHook(
         // The stream reader replaces bad bytes instead of failing on them.
         Files.newInputStream(file).bufferedReader().useLines { lines ->
             for (line in lines) {
-                val (record, id) = minimalRecord(line) ?: continue
+                val source = runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull() ?: continue
+                exclusions?.check(source)
+                val (record, id) = minimalRecord(source) ?: continue
                 // What the engine would drop (flags, local command output) is not sent at all.
                 val text = TraceTranscripts.toTranscript(FORMAT, record).getOrNull() ?: continue
                 if (current == null || id == null || current?.id != id) {
@@ -240,12 +320,12 @@ class ClaudeCodeHook(
             }
         }
         flush()
+        exclusions?.requireFolder()
         return Session(kept.flatMap { it.records }, leftOut)
     }
 
-    /** [line] with only its type, flags, role, message id and text parts, and the id of an assistant message. */
-    private fun minimalRecord(line: String): Pair<String, String?>? {
-        val source = runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull() ?: return null
+    /** [source] with only its type, flags, role, message id and text parts, and the id of an assistant message. */
+    private fun minimalRecord(source: JsonObject): Pair<String, String?>? {
         val type = str(source, "type")?.takeIf { it == "user" || it == "assistant" } ?: return null
         val message = source["message"] as? JsonObject ?: return null
         val role = str(message, "role") ?: type

@@ -175,7 +175,8 @@ import kotlin.system.exitProcess
  *
  * Claude Code hooks: `svod-engine hook session-start|session-end [--url <mcp-url>]` calls a running engine's MCP
  * endpoint (URL as for stdio) with the token from `$SVOD_TOKEN`, else `$SVOD_AGENT_TOKEN`: session-start prints the
- * vault's active rules, session-end sends the finished session to `extract_memories`. A runtime failure is one line
+ * vault's active rules, session-end sends the finished session to `extract_memories`, unless its working folder is
+ * excluded by `$SVOD_HOOK_EXCLUDE_PATHS`. A runtime failure is one line
  * on stderr and exit 0; wrong arguments exit 1 (see [dev.svod.engine.mcp.ClaudeCodeHook]).
  *
  * `svod-engine --help` (`-h`) prints usage and `svod-engine --version` (`-V`) prints the engine
@@ -513,6 +514,7 @@ internal fun usageText(): String = """
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
     |  svod-engine hook session-start|session-end [--url <mcp-url>]
     |      Claude Code hooks (opt-in): print the vault's active rules, or send the finished session to extract_memories for review; token from SVOD_TOKEN or SVOD_AGENT_TOKEN
+    |      session-end sends nothing for a session in a folder listed in SVOD_HOOK_EXCLUDE_PATHS
     |  svod-engine import <config.json> <obsidian-dir> [into] [--dry-run]
     |      import an Obsidian vault into the configured vault, then exit (engine stopped)
     |      every import command takes --dry-run: it prints what would be imported and writes nothing, and works with the engine running
@@ -853,6 +855,7 @@ private fun runHook(argv: List<String>) {
         timeout = positive("SVOD_HOOK_TIMEOUT_MS")?.let { java.time.Duration.ofMillis(it) },
         maxTranscriptChars = positive("SVOD_HOOK_MAX_TRANSCRIPT_CHARS")?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
             ?: dev.svod.engine.mcp.ClaudeCodeHook.DEFAULT_MAX_TRANSCRIPT_CHARS,
+        excludePaths = System.getenv("SVOD_HOOK_EXCLUDE_PATHS"),
     )
     if (event == "session-start") hook.sessionStart() else hook.sessionEnd()
 }
