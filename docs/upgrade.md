@@ -74,6 +74,8 @@ replace steps 2 and 3:
 4. Run the [checks](#check-after-the-upgrade), then start the engine.
 
 A service that names a version folder (for example in `ExecStart`) must be pointed at the launcher in the new folder.
+So must the Claude Desktop entry and the start command that `svod-engine init` printed: they name the version folder
+that was installed then. Put the full path of `~/.local/bin/svod-engine` there instead, and they follow every upgrade.
 After an in-place self-update, a folder's name may no longer match the version inside it; the installer then refuses
 to reuse that folder.
 
@@ -119,8 +121,9 @@ If the release reindexes, the engine serves a fast text-only pass first and fill
 
 The vault needs no restore, because notes are plain git and the history is intact.
 
-With the [one-command install](../README.md#install-with-one-command-macos-and-linux), step 2 means: remove only the
-command script `~/.local/bin/svod-engine`, then run the installer with `SVOD_VERSION` set to the old version:
+With the [one-command install](../README.md#install-with-one-command-macos-and-linux), still restore the `config.json`
+and `secrets` copies in step 2. To point back at the old version, remove only the command script
+`~/.local/bin/svod-engine`, then run the installer with `SVOD_VERSION` set to the old version:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/FleetQ/svod-engine/main/dist/install.sh | SVOD_VERSION=‹old version› sh
@@ -128,7 +131,9 @@ curl -fsSL https://raw.githubusercontent.com/FleetQ/svod-engine/main/dist/instal
 
 It reuses the old version folder if that still reports the old version, without downloading anything. If you updated
 that folder in place with self-update, its name may no longer match its version and the installer refuses to reuse it.
-A service that names a version folder must be pointed back at the launcher in the old one.
+In that case rename the folder (for example, add `-updated` to its name) and run the same command again: it downloads
+the old release into a new folder.
+A service or a Claude Desktop entry that names a version folder must be pointed back at the launcher in the old one.
 
 If the newer release wrote `recalled` lines to an agent audit log (the recall trail, see `memory.recallTrail`), an
 older engine's `audit-verify` and `audit-rotate` report that log as `BROKEN`, because it does not know their `paths`
