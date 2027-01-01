@@ -82,7 +82,8 @@ sources, git remotes), so those are named here by the setting that holds them.
   `audit-api.log` and `user-activity.json`. A start without a config file uses `~/.svod` as that
   directory instead: secrets in `~/.svod/secrets`, plus `~/.svod/audit-api.log` and
   `~/.svod/user-activity.json`.
-- **Logs**: `$SVOD_LOG_DIR`, default `~/.svod/logs`.
+- **Logs**: `$SVOD_LOG_DIR`, default `~/.svod/logs`. The macOS service that `svod-engine service` writes also keeps
+  the engine's console output in `~/Library/Logs/svod`.
 - **Files under the service user's home**, mostly in `~/.config/svod`: the discovery file
   `~/.config/svod/engine.json` (or wherever `$SVOD_DISCOVERY_FILE` points), the
   host id `~/.config/svod/host-id`, the self-update log `~/.config/svod/self-update.log`, and the
