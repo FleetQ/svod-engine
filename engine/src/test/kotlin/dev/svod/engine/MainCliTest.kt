@@ -644,6 +644,180 @@ class MainCliTest {
     }
 
     @Test
+    fun `review-digest usage lists the chat reminder flags`() {
+        val line = "svod-engine review-digest <config.json> [--since <date|instant>] [--vault <id>] [--json] " +
+            "[--links [--url <base>]] [--format chat] [--quiet-if-empty]"
+        assertTrue(line in usageText(), usageText())
+    }
+
+    @Test
+    fun `parseReviewDigestArgs accepts flags anywhere and rejects bad usage`() {
+        val all = ReviewDigestArgs(
+            "c.json", since = "2026-01-01", vaultId = "v", links = true, url = "https://m.example.com",
+            chat = true, quietIfEmpty = true,
+        )
+        assertEquals(
+            all,
+            parseReviewDigestArgs(
+                listOf(
+                    "--links", "--url", "https://m.example.com", "--format", "chat", "c.json",
+                    "--quiet-if-empty", "--since", "2026-01-01", "--vault", "v",
+                ),
+            ),
+        )
+        assertEquals(ReviewDigestArgs("c.json"), parseReviewDigestArgs(listOf("c.json")))
+        assertEquals(ReviewDigestArgs("c.json", json = true), parseReviewDigestArgs(listOf("--json", "c.json")))
+        val bad = listOf(
+            emptyList(),
+            listOf("c.json", "d.json"),
+            listOf("c.json", "--url", "https://m.example.com"),
+            listOf("c.json", "--links", "--url"),
+            listOf("c.json", "--links", "--url", "--json"),
+            listOf("c.json", "--format"),
+            listOf("c.json", "--format", "slack"),
+            listOf("c.json", "--format", "chat", "--json"),
+            listOf("c.json", "--json", "--json"),
+            listOf("c.json", "--links", "--links"),
+            listOf("c.json", "--links", "--url", "http://a", "--url", "http://b"),
+            listOf("c.json", "--format", "chat", "--format", "chat"),
+            listOf("c.json", "--quiet-if-empty", "--quiet-if-empty"),
+            listOf("c.json", "--since", "2026-01-01", "--since", "2026-01-02"),
+            listOf("c.json", "--vault", "a", "--vault", "b"),
+            listOf("c.json", "--nope"),
+        )
+        for (argv in bad) assertNull(parseReviewDigestArgs(argv), argv.toString())
+
+        for ((argv, message) in listOf(
+            listOf("c.json", "--vault") to "--vault needs a vault id",
+            listOf("c.json", "--since", "--json") to "--since needs an ISO date or instant",
+        )) {
+            val said = mutableListOf<String>()
+            assertNull(parseReviewDigestArgs(argv) { said += it })
+            assertEquals(listOf(message), said)
+        }
+    }
+
+    private fun queuedVault(vararg paths: String): java.nio.file.Path =
+        botVault(*paths.map { it to "---\nstatus: provisional\ntype: fact\n---\nsecret body words\n" }.toTypedArray())
+
+    private fun itemsOf(lines: List<String>) =
+        Json.parseToJsonElement(lines.single()).jsonObject["items"]!!.jsonArray.map { it.jsonObject }
+
+    @Test
+    fun `reviewDigestReport adds an encoded viewer link per item only with links`() {
+        val config = digestConfig(queuedVault("notes/a b+c бележка.md"))
+        val link = "http://127.0.0.1:7517/#review=notes/a%20b%2Bc%20%D0%B1%D0%B5%D0%BB%D0%B5%D0%B6%D0%BA%D0%B0.md"
+
+        val (text, _) = reviewDigestReport(config, null, links = true)
+        assertEquals(3, text.size, text.joinToString("\n"))
+        assertTrue(text[1].endsWith("notes/a b+c бележка.md"), text[1])
+        assertEquals("      $link", text[2])
+        val (json, _) = reviewDigestReport(config, null, json = true, links = true)
+        assertEquals(link, itemsOf(json).single()["reviewUrl"]!!.jsonPrimitive.content)
+
+        val (plain, _) = reviewDigestReport(config, null)
+        assertEquals(2, plain.size, plain.joinToString("\n"))
+        assertFalse(plain.any { "http" in it }, plain.joinToString("\n"))
+        val (plainJson, _) = reviewDigestReport(config, null, json = true)
+        assertNull(itemsOf(plainJson).single()["reviewUrl"])
+        val (chat, _) = reviewDigestReport(config, null, chat = true)
+        assertFalse("http" in chat.single(), chat.single())
+    }
+
+    @Test
+    fun `reviewDigestReport links use the config address or the url option`() {
+        val base = digestConfig(queuedVault("one.md"))
+        fun linkOf(config: SvodConfig, url: String? = null) =
+            itemsOf(reviewDigestReport(config, null, json = true, links = true, url = url).first)
+                .single()["reviewUrl"]!!.jsonPrimitive.content
+
+        val tls = SvodConfig.TlsSettings("ks.p12", "env:KS_PASS", "svod", "env:KEY_PASS")
+        assertEquals(
+            "https://memory.example.com:4321/#review=one.md",
+            linkOf(base.copy(host = "memory.example.com", appApiTls = tls, appApiPort = 4321)),
+        )
+        for (config in listOf(
+            base.copy(host = "0.0.0.0"),
+            base.copy(publicMcpUrl = "https://memory.example.com/mcp"),
+            base.copy(webViewer = false),
+            base.copy(appApiPort = 0),
+        )) {
+            val e = assertFailsWith<IllegalArgumentException> { linkOf(config) }
+            assertTrue("--url" in e.message!!, e.message)
+            assertEquals("https://v.example.com/#review=one.md", linkOf(config, "https://v.example.com"))
+        }
+        assertEquals("https://v.example.com/svod/#review=one.md", linkOf(base, "https://v.example.com/svod/"))
+        for (url in listOf("v.example.com", "ftp://v.example.com", "file:///tmp/x", "https://", "http://a b", "https://v.example.com/?a=1", "https://v.example.com/#x")) {
+            val e = assertFailsWith<IllegalArgumentException>(url) { linkOf(base, url) }
+            assertTrue("--url" in e.message!!, e.message)
+        }
+    }
+
+    @Test
+    fun `reviewDigestReport refuses links for a vault that is not the default`() {
+        val config = twoVaults(queuedVault("mine.md"), queuedVault("theirs.md"))
+        for (url in listOf(null, "https://v.example.com")) {
+            assertFailsWith<IllegalArgumentException> {
+                reviewDigestReport(config, null, vaultId = "other", links = true, url = url)
+            }
+        }
+        val (lines, _) = reviewDigestReport(config, null, vaultId = "main", links = true)
+        assertTrue(lines.any { it.endsWith("#review=mine.md") }, lines.joinToString("\n"))
+    }
+
+    @Test
+    fun `reviewDigestReport is quiet only when the whole queue is empty`() {
+        val empty = digestConfig(botVault("plain.md" to "fine\n"))
+        assertEquals(emptyList<String>() to 0, reviewDigestReport(empty, null, quietIfEmpty = true))
+        assertEquals(emptyList<String>() to 0, reviewDigestReport(empty, null, json = true, quietIfEmpty = true))
+        assertEquals(emptyList<String>() to 0, reviewDigestReport(empty, null, chat = true, quietIfEmpty = true))
+        assertEquals(listOf("review-digest: nothing awaits review"), reviewDigestReport(empty, null).first)
+        assertTrue("nothing awaits review" in reviewDigestReport(empty, null, chat = true).first.single())
+
+        val waiting = digestConfig(queuedVault("one.md"))
+        for ((json, chat) in listOf(false to false, true to false, false to true)) {
+            val (lines, _) = reviewDigestReport(waiting, "2999-01-01", json = json, chat = chat, quietIfEmpty = true)
+            assertTrue(lines.isNotEmpty(), "json=$json chat=$chat")
+        }
+    }
+
+    @Test
+    fun `review-digest chat output is one JSON object and quiet prints nothing`() {
+        val dir = Files.createTempDirectory("svod-cli-rd-chat-")
+        val vault = queuedVault("one.md")
+        // A grant to a vault that is gone is only a logged warning on a loopback engine.
+        val config = dir.resolve("config.json")
+        Files.writeString(
+            config,
+            """{"vaults":[{"id":"main","path":"$vault"}],"agents":[{"token":"t","agentId":"bot","role":"WRITE","vaults":["main","gone"]}]}""",
+        )
+        val (code, out, err) = runCli(
+            dir, "review-digest", config.toString(), "--format", "chat", "--links", env = mapOf("LC_ALL" to "C.UTF-8"),
+        )
+        assertEquals(0, code, err)
+        assertTrue("no longer exist" in err, err)
+        val obj = Json.parseToJsonElement(out.trim()).jsonObject
+        assertEquals(setOf("text"), obj.keys)
+        val text = obj["text"]!!.jsonPrimitive.content
+        assertTrue("#review=one.md|Review>" in text, text)
+        assertFalse("secret body" in out, out)
+
+        val emptyVault = botVault("plain.md" to "fine\n")
+        val emptyConfig = dir.resolve("empty.json")
+        Files.writeString(emptyConfig, """{"vaultPath":"$emptyVault","embedder":{"provider":"none"}}""")
+        val (quietCode, quietOut, quietErr) = runCli(dir, "review-digest", emptyConfig.toString(), "--format", "chat", "--quiet-if-empty")
+        assertEquals(0, quietCode, quietErr)
+        assertEquals("", quietOut)
+
+        val broken = dir.resolve("broken.json")
+        Files.writeString(broken, """{"agents":[{"token":"sva_do-not-print" "agentId":"bot"}]}""")
+        val (brokenCode, brokenOut, brokenErr) = runCli(dir, "review-digest", broken.toString(), "--format", "chat", "--quiet-if-empty")
+        assertEquals(2, brokenCode, brokenErr)
+        assertEquals("", brokenOut)
+        assertFalse("sva_do-not-print" in brokenErr, brokenErr)
+    }
+
+    @Test
     fun `agentReportReport refuses a missing vault without creating it`() {
         val missing = Files.createTempDirectory("svod-cli-ar-").resolve("nope")
         val cfg = SvodConfig(vaults = listOf(SvodConfig.VaultSettings(id = "main", path = missing.toString())))

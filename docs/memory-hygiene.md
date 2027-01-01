@@ -67,13 +67,30 @@ To get the review queue pushed to you instead of opening the viewer, run `svod-e
 
 It covers only the config's default vault. For each other vault of the same engine, add a run with the minimal config from [Vault CI](vault-ci.md) whose `vaultPath` is that vault's folder.
 
-A cron line that mails the text output, using the engine's own config (here `/srv/svod/config.json`); cron often runs without a UTF-8 locale, and note names that are not ASCII need one:
+Three options turn the digest into a short reminder:
+
+- `svod-engine review-digest ‹config› --links` adds a viewer link under each waiting memory (in JSON, a `reviewUrl` field per item). The address comes from the config; `svod-engine review-digest ‹config› --links --url ‹base›` sets it instead.
+- `svod-engine review-digest ‹config› --format chat` prints one JSON object with a single `text` field, for a Slack-style incoming webhook. It cannot be combined with the JSON output.
+- `svod-engine review-digest ‹config› --quiet-if-empty` prints nothing and exits 0 when nothing waits.
+
+The engine itself sends nothing: your cron line does. Cron lines for a chat webhook and for mail, using the engine's own config (here `/srv/svod/config.json`); cron often runs without a UTF-8 locale, and note names that are not ASCII need one:
 
 ```
-0 8 * * 1-5  LC_ALL=C.UTF-8 svod-engine review-digest /srv/svod/config.json | mail -s 'svod review queue' team@example.com
+0 8 * * 1-5  msg=$(LC_ALL=C.UTF-8 svod-engine review-digest /srv/svod/config.json --links --format chat --quiet-if-empty); [ -n "$msg" ] && curl -sS -H 'Content-Type: application/json' --data-raw "$msg" https://chat.example.com/hooks/XXXX
+0 8 * * 1-5  msg=$(LC_ALL=C.UTF-8 svod-engine review-digest /srv/svod/config.json --quiet-if-empty); [ -n "$msg" ] && echo "$msg" | mail -s 'svod review queue' team@example.com
 ```
 
-The JSON output can be posted to a chat webhook by the same cron line. To run it on a different host, use a `git clone` of the vault remote with the minimal config from [Vault CI](vault-ci.md), and pull that clone before each run or the digest keeps reporting the queue as it was when you cloned. To query a running engine over HTTP instead, use `GET /api/v1/memory/review`.
+Both lines capture the output first, because a plain pipe still runs `curl` or `mail` when there is no output and can send an empty message.
+
+Limits of the reminder:
+
+- A link from a loopback address opens only on the engine's own machine. For a team, pass the address reviewers use: `svod-engine review-digest ‹config› --links --url ‹base›`. A run on a clone or with a minimal config needs it too.
+- Links work only for the default vault, because a viewer link names no vault. Do not use links for another vault through a minimal config: the link would open the default vault.
+- The reviewer still needs access to the viewer.
+- Memories set aside with Later still count as waiting.
+- The chat message lists the 20 oldest items and counts the rest.
+
+To run it on a different host, use a `git clone` of the vault remote with the minimal config from [Vault CI](vault-ci.md), and pull that clone before each run or the digest keeps reporting the queue as it was when you cloned. To query a running engine over HTTP instead, use `GET /api/v1/memory/review`.
 
 ## Review stats
 

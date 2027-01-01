@@ -23,6 +23,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine review-digest` can send a short reminder from one cron line: `--links` (with `--url ‹base›` to set the
+  viewer address) adds a viewer link per waiting memory, `--format chat` prints one `{"text": ...}` JSON object for a
+  Slack-style webhook, and `--quiet-if-empty` prints nothing when the queue is empty. The default output and the App
+  API contract do not change, and the engine makes no outbound connection.
 - A test runs Svod's own memory-poisoning cases against the MCP tools under three configurations, and
   `docs/memory-poisoning-results.md` reports what is blocked, what waits for review and what gets through. The engine
   and the App API contract are unchanged.

@@ -175,6 +175,22 @@ class MemoryHygieneDocsConsistencyTest {
     }
 
     @Test
+    fun `the review digest reminder flags and cron lines are documented`() {
+        val digest = section(page, "Review digest", PAGE)
+        val commands = Regex("""svod-engine review-digest [^`\n]*""").findAll(digest).map { it.value }.toList()
+        for (flag in listOf("--links", "--url", "--format chat", "--quiet-if-empty")) {
+            assertTrue(commands.any { flag in it }, "the review digest section must name $flag in a full review-digest command")
+        }
+        val cron = digest.lines().filter { it.startsWith("0 ") && "svod-engine review-digest " in it }
+        assertTrue(cron.any { "--format chat" in it && "curl " in it }, "a chat cron line is needed: $cron")
+        assertTrue(cron.any { "| mail " in it }, "a mail cron line is needed: $cron")
+        for (line in cron) {
+            assertTrue("--quiet-if-empty" in line && "[ -n \"\$msg\" ] && " in line, "must send only non-empty output: $line")
+            assertTrue("%" !in line, "an unescaped % is special in crontab: $line")
+        }
+    }
+
+    @Test
     fun `review stats are documented with their flags and limits`() {
         val stats = section(page, "Review stats", PAGE)
         assertTrue("svod-engine review-stats" in stats, "$PAGE must quote svod-engine review-stats")

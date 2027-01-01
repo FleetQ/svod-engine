@@ -10,6 +10,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -76,6 +77,40 @@ class ReviewDigestTest {
         assertEquals(1, d.pending)
         assertTrue(d.items.isEmpty())
         assertEquals("a.md", d.oldestPath)
+    }
+
+    private fun item(path: String, agent: String? = "helper", author: String = "Pat", waitDays: Long = 1) =
+        ReviewDigest.Item(path, "fact", false, agent, author, 0, waitDays)
+
+    @Test
+    fun `chatText keeps client text plain`() {
+        val items = listOf(
+            item("<!channel>.md", agent = "<https://evil.example|x>"),
+            item("a&b @channel `x`\nnext\u2028line.md", agent = null, author = "<!here>"),
+        )
+        val text = ReviewDigest.chatText(ReviewDigest.Digest(2, items, 1, "x"), null, null) { "https://v.example.com/#review=p" }
+        assertFalse("<!" in text, text)
+        assertFalse("<https://evil.example" in text, text)
+        assertTrue("`&lt;!channel&gt;.md`" in text, text)
+        assertTrue("`&lt;https://evil.example|x&gt;`" in text, text)
+        assertTrue("`&lt;!here&gt;`" in text, text)
+        assertTrue("`a&amp;b @\u200Bchannel 'x' next line.md`" in text, text)
+        assertEquals(3, text.lines().size, text)
+        assertEquals(2, Regex("<https://v\\.example\\.com/#review=p\\|Review>").findAll(text).count(), text)
+        assertEquals(2, text.count { it == '<' }, text)
+    }
+
+    @Test
+    fun `chatText lists the 20 oldest items and counts the rest`() {
+        val items = (1..23).map { item("n%02d.md".format(it), waitDays = 30L - it) }
+        val text = ReviewDigest.chatText(ReviewDigest.Digest(23, items, 29, "n01.md"), "2026-01-01", "main", null)
+        val lines = text.lines()
+        assertEquals(22, lines.size, text)
+        assertTrue("23 pending" in lines[0] && "23 shown since 2026-01-01" in lines[0], lines[0])
+        assertTrue("29 days" in lines[0] && "main" in lines[0], lines[0])
+        assertTrue("n01.md" in lines[1] && "n20.md" in lines[20], text)
+        assertEquals("...and 3 more", lines.last())
+        assertFalse("n21.md" in text || "<" in text, text)
     }
 
     @Test
