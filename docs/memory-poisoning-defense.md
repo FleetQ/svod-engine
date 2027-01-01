@@ -14,6 +14,8 @@ This page is for security reviewers and operators who give agents write access t
 | A stolen or long-lived agent token is used. | `agents[].expiresAt` makes MCP refuse the token from that instant, and a single agent can be revoked at runtime. | `svod-engine doctor ‹config.json›` has an expiry check that warns before and after. | [Authentication and access control](security-overview.md#authentication-and-access-control) |
 | Someone hides or denies what was written. | Every change is a git commit with its author, and the hash-chained agent audit log records writes, refusals and blocked calls. | `svod-engine audit-verify ‹config.json› --json` | [Audit trail](security-overview.md#audit-trail), [Deletion and retention](security-overview.md#deletion-and-retention) |
 
+To see what these controls stop in practice, read the [measured results](memory-poisoning-results.md) for Svod's own set of poisoning cases, including the ones that get through.
+
 ## Run the checks
 
 ```bash

@@ -47,8 +47,9 @@ Pick your role to find the pages to read first, check a term in the glossary, or
 2. [Security questionnaire](security-questionnaire.md): answers to common reviewer questions.
 3. [Compliance controls](compliance-controls.md): reviewer question to command map.
 4. [Memory poisoning defense](memory-poisoning-defense.md): prompt-injection and poisoning threats.
-5. [Erasure guide](erasure-guide.md): erasing a person's data.
-6. [Leaving Svod](exit-guide.md): copying the vault and audit logs out.
+5. [Memory poisoning results](memory-poisoning-results.md): what Svod's own cases are blocked, held or let through.
+6. [Erasure guide](erasure-guide.md): erasing a person's data.
+7. [Leaving Svod](exit-guide.md): copying the vault and audit logs out.
 
 ## Glossary
 
@@ -73,7 +74,7 @@ Pages by topic. Internal working notes (requirements, architecture, design and t
 - **Compare**: [Choosing a memory tool](choose-memory-tool.md), [reviewed memory](compare-reviewed-memory.md), [agentmemory](compare-agentmemory.md), [Basic Memory](compare-basic-memory.md), [Engram](compare-engram.md), [git-first servers](compare-git-first-servers.md), [Hindsight](compare-hindsight.md), [Hypermnesic](compare-hypermnesic.md), [Letta](compare-letta.md), [Medha](compare-medha.md), [Mem0](compare-mem0.md), [Palinode](compare-palinode.md), [small git memory](compare-small-git-memory.md), [Statewave](compare-statewave.md), [Supermemory](compare-supermemory.md), [Tolaria](compare-tolaria.md), [Zep](compare-zep.md)
 - **Migrate**: [Basic Memory](migrate-from-basic-memory.md), [ChatGPT and Claude memory](migrate-from-chatgpt-claude-memory.md), [Claude Code memory](migrate-from-claude-code-memory.md), [JSONL](migrate-from-jsonl.md), [Letta](migrate-from-letta.md), [Markdown memory](migrate-from-markdown-memory.md), [Mem0](migrate-from-mem0.md), [Supermemory](migrate-from-supermemory.md), [Zep](migrate-from-zep.md)
 - **Operate**: [Solo local quickstart](solo-local-quickstart.md), [Runbook](runbook-central-instance.md), [Shared engine in a container](../examples/docker-compose/README.md), [Deploy on Debian](deploy-central-engine-debian.md) (older, in Bulgarian, superseded by the runbook), [Upgrade](upgrade.md), [Restore](restore-from-backup.md), [Troubleshooting](troubleshooting.md), [Memory hygiene](memory-hygiene.md), [Offboarding](offboarding-agents.md), [Leaving Svod](exit-guide.md), [Vault CI](vault-ci.md), [Obsidian](obsidian.md)
-- **Security**: [Overview](security-overview.md), [Questionnaire](security-questionnaire.md), [Compliance controls](compliance-controls.md), [Memory poisoning defense](memory-poisoning-defense.md), [Erasure guide](erasure-guide.md), [Shared vault security](security-shared-vault.md)
+- **Security**: [Overview](security-overview.md), [Questionnaire](security-questionnaire.md), [Compliance controls](compliance-controls.md), [Memory poisoning defense](memory-poisoning-defense.md), [Memory poisoning results](memory-poisoning-results.md), [Erasure guide](erasure-guide.md), [Shared vault security](security-shared-vault.md)
 - **Use cases**: [Coding agent team](use-case-coding-agent-team.md), [Compliance audit](use-case-compliance-audit.md)
 - **Architecture & design notes**: [Architecture](architecture.md), [Build order](build-order.md), [Retrieval quality](retrieval-quality.md), [Performance report](perf-report.md), [Team sharing plan](plan-team-sharing.md), [Architecture decision records](adr/), [Audit fence 2026-12-06](audit-fence-2026-12-06.md)
   - Requirements: [hosted team vault](requirements-hosted-team-vault.md), [multi-vault import](requirements-multivault-import.md), [shared vault](requirements-shared-vault.md)

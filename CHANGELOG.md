@@ -23,6 +23,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- A test runs Svod's own memory-poisoning cases against the MCP tools under three configurations, and
+  `docs/memory-poisoning-results.md` reports what is blocked, what waits for review and what gets through. The engine
+  and the App API contract are unchanged.
 - `svod-engine doctor <config.json> --connect [--agent ID]` logs in to the running engine's MCP endpoint with that
   agent's token and reports whether the login works (or why not), the tools offered, each vault reached and whether it
   can be written, and whether remembered memories wait for review. It changes no notes or config and never prints the
