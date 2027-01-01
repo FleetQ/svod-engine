@@ -114,6 +114,13 @@ class ReviewDigestTest {
     }
 
     @Test
+    fun `a note the review queue cannot list is left out`() = runBlocking {
+        write("hidden.md", "---\nstatus: provisional\n---\n<private>all of it</private>\n", helper)
+        write("blank.md", "---\nneeds-review: true\n---\n", helper)
+        assertEquals(0, build(null, System.currentTimeMillis() / 1000).pending)
+    }
+
+    @Test
     fun `an empty queue gives an empty digest`() = runBlocking {
         write("a.md", "plain\n", person)
         val d = build(null, System.currentTimeMillis() / 1000)

@@ -747,9 +747,13 @@ class MainCliTest {
             assertEquals("https://v.example.com/#review=one.md", linkOf(config, "https://v.example.com"))
         }
         assertEquals("https://v.example.com/svod/#review=one.md", linkOf(base, "https://v.example.com/svod/"))
-        for (url in listOf("v.example.com", "ftp://v.example.com", "file:///tmp/x", "https://", "http://a b", "https://v.example.com/?a=1", "https://v.example.com/#x")) {
+        for (url in listOf(
+            "v.example.com", "ftp://v.example.com", "file:///tmp/x", "https://", "http://a b", "https://v.example.com/?a=1",
+            "https://v.example.com/#x", "https://pat:hunter2@v.example.com", "https://pat:hunter2@my_host",
+        )) {
             val e = assertFailsWith<IllegalArgumentException>(url) { linkOf(base, url) }
             assertTrue("--url" in e.message!!, e.message)
+            assertFalse("hunter2" in e.message!!, e.message)
         }
     }
 

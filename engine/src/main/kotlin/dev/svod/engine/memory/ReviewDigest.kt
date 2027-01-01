@@ -65,6 +65,8 @@ object ReviewDigest {
             if (path.startsWith(SESSIONS_PREFIX)) return@note
             val doc = MarkdownChunker.parse(text)
             if (!VaultLint.awaitsReview(doc, nowEpoch)) return@note
+            // No text, or all of it `<private>`: never indexed, so the queue cannot list it and a link would not open it.
+            if (doc.chunks.isEmpty()) return@note
             val c = vault.lastCommit(path) ?: return@note
             all += Item(
                 path = path,

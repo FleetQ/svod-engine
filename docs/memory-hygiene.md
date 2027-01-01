@@ -77,10 +77,10 @@ The engine itself sends nothing: your cron line does. Cron lines for a chat webh
 
 ```
 0 8 * * 1-5  msg=$(LC_ALL=C.UTF-8 svod-engine review-digest /srv/svod/config.json --links --format chat --quiet-if-empty); [ -n "$msg" ] && curl -sS -H 'Content-Type: application/json' --data-raw "$msg" https://chat.example.com/hooks/XXXX
-0 8 * * 1-5  msg=$(LC_ALL=C.UTF-8 svod-engine review-digest /srv/svod/config.json --quiet-if-empty); [ -n "$msg" ] && echo "$msg" | mail -s 'svod review queue' team@example.com
+0 8 * * 1-5  msg=$(LC_ALL=C.UTF-8 svod-engine review-digest /srv/svod/config.json --quiet-if-empty); [ -n "$msg" ] && /bin/echo "$msg" | mail -s 'svod review queue' team@example.com
 ```
 
-Both lines capture the output first, because a plain pipe still runs `curl` or `mail` when there is no output and can send an empty message.
+Both lines capture the output first, because a plain pipe still runs `curl` or `mail` when there is no output and can send an empty message. The mail line uses `/bin/echo` because the `echo` built into some `sh` shells changes backslashes: an author name such as `CORP\carol` would cut the mail short.
 
 Limits of the reminder:
 
@@ -89,6 +89,7 @@ Limits of the reminder:
 - The reviewer still needs access to the viewer.
 - Memories set aside with Later still count as waiting.
 - The chat message lists the 20 oldest items and counts the rest.
+- The viewer shows at most 100 waiting memories, flagged ones and then the newest first, so in a longer queue links to the oldest ones may not open. List those with `svod-engine review ‹config› list` (up to 500), or decide newer ones first.
 
 To run it on a different host, use a `git clone` of the vault remote with the minimal config from [Vault CI](vault-ci.md), and pull that clone before each run or the digest keeps reporting the queue as it was when you cloned. To query a running engine over HTTP instead, use `GET /api/v1/memory/review`.
 

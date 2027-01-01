@@ -187,6 +187,7 @@ class MemoryHygieneDocsConsistencyTest {
         for (line in cron) {
             assertTrue("--quiet-if-empty" in line && "[ -n \"\$msg\" ] && " in line, "must send only non-empty output: $line")
             assertTrue("%" !in line, "an unescaped % is special in crontab: $line")
+            assertTrue("&& echo " !in line, "the echo built into sh may interpret backslashes: $line")
         }
     }
 

@@ -1481,11 +1481,12 @@ private fun reviewLinkBase(config: SvodConfig, vaultId: String?, url: String?): 
     }
     if (url != null) {
         val uri = runCatching { java.net.URI(url) }.getOrNull()
-        // The message does not quote the value, which may hold a password.
+        // A login in the address would be sent to everyone who gets the digest. The message does not quote the value,
+        // which may hold a password.
         require(
             uri != null && uri.scheme?.lowercase() in setOf("http", "https") && uri.rawAuthority != null &&
-                uri.rawQuery == null && uri.rawFragment == null,
-        ) { "--url must be an http or https address without a query or fragment" }
+                '@' !in uri.rawAuthority && uri.rawQuery == null && uri.rawFragment == null,
+        ) { "--url must be an http or https address without a login, query or fragment" }
         return if (url.endsWith("/")) url else "$url/"
     }
     val own = if (config.appApiPort == 0) null else ConfigInit.reviewViewerUrl(config, config.appApiPort)
