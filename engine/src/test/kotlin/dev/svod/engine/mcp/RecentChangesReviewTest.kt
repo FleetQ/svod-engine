@@ -72,6 +72,19 @@ class RecentChangesReviewTest {
     }
 
     @Test
+    fun `an agent bound to a person still gets yourProposal for what it proposed before`() = runBlocking {
+        McpFixture().use { fx ->
+            val proposal = "---\nstatus: provisional\ntype: fact\n---\nThe office is in Sofia.\n"
+            fx.put("office.md", proposal, Author("Scribe", "scribe@agents.svod.local"))
+            val commit = fx.review("office.md", MemoryReview.Action.APPROVE)
+
+            val bound = fx.write.copy(userId = "person", author = person.copy(agent = "scribe"))
+            assertTrue(fx.entry(commit, "office.md", bound)["yourProposal"]!!.jsonPrimitive.boolean)
+            assertFalse("yourProposal" in fx.entry(commit, "office.md", fx.read))
+        }
+    }
+
+    @Test
     fun `each decision keeps its own kind and reason on its own commit`() = runBlocking {
         McpFixture().use { fx ->
             val path = fx.remember("Deploys run on Fridays.", "deploys")
@@ -139,6 +152,37 @@ class RecentChangesReviewTest {
             val masked = fx.entry(span, "span.md")
             assertEquals("declined", masked.str("decision"))
             assertFalse("reason" in masked, masked.toString())
+        }
+    }
+
+    @Test
+    fun `a reason a person made private after the review is not returned`() = runBlocking {
+        McpFixture().use { fx ->
+            val path = fx.remember("The office moved.", "office")
+            val commit = fx.review(path, MemoryReview.Action.DECLINE, "Ask Jane first")
+            assertEquals("Ask Jane first", fx.entry(commit, path).str("reason"))
+
+            fx.put(path, fx.engine.read(path)!!.text.replace("Ask Jane first", "Ask <private>Jane</private> first"))
+            val entry = fx.entry(commit, path)
+            assertEquals("declined", entry.str("decision"))
+            assertFalse("reason" in entry, entry.toString())
+        }
+    }
+
+    @Test
+    fun `a note whose history cannot be read does not cost the other notes their marks`() = runBlocking {
+        McpFixture().use { fx ->
+            val good = fx.remember("The cache is Redis.", "cache")
+            val bad = fx.remember("The queue is Kafka.", "queue")
+            val blob = fx.engine.read(bad)!!.revision
+            val goodCommit = fx.review(good, MemoryReview.Action.APPROVE)
+            val badCommit = fx.review(bad, MemoryReview.Action.APPROVE)
+            fx.index.waitIdle()
+            val stored = fx.root.resolve(".git").resolve("objects").resolve(blob.take(2)).resolve(blob.drop(2))
+            assertTrue(java.nio.file.Files.deleteIfExists(stored), "$stored")
+
+            assertEquals("approved", fx.entry(goodCommit, good).str("decision"))
+            assertUnmarked(fx.entry(badCommit, bad))
         }
     }
 

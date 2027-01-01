@@ -174,7 +174,8 @@ enforced *before* the engine is touched.
   in that commit also has `decision` (approved, declined or reopened), the reviewer's `reason` when there is one, and
   `yourProposal` when the calling agent proposed the memory. Only decisions by a person are marked, the note must still
   be at the same path, and private notes and captured sessions get no mark. Nor does a decision in a commit of more
-  than two paths or one written by sync.
+  than two paths or one written by sync. The last agent that changed the note before the decision counts as its
+  proposer, also when it only moved the note or one it links to.
 - `blame` attributes each line of a note at HEAD to the commit that last changed it, with author,
   date and the `Svod-Agent` when present. Committed history only; renames are not followed.
 

@@ -466,6 +466,8 @@ class SvodTools(
             val email = c.authorEmail.trim()
             c.agent ?: when {
                 agent.userId == null && email.equals(agent.author.email.trim(), ignoreCase = true) -> agent.agentId
+                // What the agent wrote before it was bound to a person has its default address and no trailer.
+                email.equals("${agent.agentId}@agents.svod.local", ignoreCase = true) -> agent.agentId
                 agentEmails.any { it.trim().equals(email, ignoreCase = true) } ||
                     email.endsWith("@agents.svod.local", ignoreCase = true) -> email
                 else -> null
@@ -477,25 +479,40 @@ class SvodTools(
                 val shallow = Files.exists(engine.root.resolve(".git").resolve("shallow"))
                 fun reviewedAt(text: String?) = text?.let { MarkdownChunker.frontmatterOf(it)["reviewed_at"] }
                 val marks = HashMap<Pair<String, String>, ReviewMark>()
-                val decided = candidates.filter { (commit, path) ->
-                    val now = reviewedAt(vault.textAt(path, commit))
-                    now != null && now != reviewedAt(vault.textAt(path, "$commit^"))
-                }
-                for ((path, entries) in decided.groupBy { it.second }) {
-                    val current = engine.read(path) ?: continue
-                    val decisions = ReviewLog.forNote(vault, path, current.text, identify, shallow).associateBy { it.commit }
-                    for (key in entries) {
-                        val d = decisions[key.first] ?: continue
-                        // The note as decided, so a later edit cannot change the reason.
-                        val then = vault.textAt(path, d.commit) ?: continue
-                        val reason = MemoryReview.reviewNote(MarkdownChunker.stripPrivateSpans(then))?.reason
-                            ?.takeWhole(MemoryReview.REASON_MAX_CHARS)?.takeIf { it.isNotBlank() }
-                        marks[key] = ReviewMark(d.decision, reason, d.proposedBy == agent.agentId)
+                for ((path, touching) in candidates.groupBy { it.second }) {
+                    try {
+                        val entries = touching.filter { (commit, _) ->
+                            val now = reviewedAt(vault.textAt(path, commit))
+                            now != null && now != reviewedAt(vault.textAt(path, "$commit^"))
+                        }
+                        if (entries.isEmpty()) continue
+                        val current = engine.read(path) ?: continue
+                        val decisions = ReviewLog.forNote(vault, path, current.text, identify, shallow).associateBy { it.commit }
+                        for (key in entries) {
+                            val d = decisions[key.first] ?: continue
+                            // The note as decided, so a later edit cannot change the reason, only hide it.
+                            val then = vault.textAt(path, d.commit) ?: continue
+                            val reason = MemoryReview.reviewNote(MarkdownChunker.stripPrivateSpans(then))?.reason
+                                ?.takeIf { it.isNotBlank() && !nowPrivate(it, current.text) }
+                                ?.takeWhole(MemoryReview.REASON_MAX_CHARS)
+                            marks[key] = ReviewMark(d.decision, reason, d.proposedBy == agent.agentId)
+                        }
+                    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // One unreadable note must not cost the others their marks. The class only, as in [recentChanges].
+                        log.warn("recent_changes: review decisions of one note not read ({})", e.javaClass.name)
                     }
                 }
                 marks
             }
         }
+    }
+
+    /** Whether the note's [current] text still has [reason] as its `review_reason`, by now inside a `<private>` span. */
+    private fun nowPrivate(reason: String, current: String): Boolean {
+        fun stored(text: String) = MarkdownChunker.frontmatterOf(text)["review_reason"]?.toString().orEmpty()
+        return reason in stored(current).replace(PRIVATE_TAG, "") && reason !in stored(MarkdownChunker.stripPrivateSpans(current))
     }
 
     suspend fun diff(agent: AgentIdentity, path: String, from: String, to: String): ToolResult =
@@ -1955,6 +1972,7 @@ class SvodTools(
         const val INDEX_ROW_OVERHEAD = 6
         const val TITLE_MAX_CHARS = 120
         val WHITESPACE = Regex("\\s+")
+        val PRIVATE_TAG = Regex("</?private>", RegexOption.IGNORE_CASE)
 
         /**
          * How many of the top ranked blocks get their neighbourhood expanded (Ниво 1). Expanding

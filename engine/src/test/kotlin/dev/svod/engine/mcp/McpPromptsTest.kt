@@ -146,6 +146,7 @@ class McpPromptsTest {
             val text = http.promptText(port, WRITE_AGENT.token, "recall", args)
             assertTrue("decision" in text && "reason" in text && "yourProposal" in text, text)
             assertTrue("do not propose the same thing again unchanged" in text, text)
+            assertTrue("only the newest counts" in text && "unless a later change retired it" in text, text)
         }
     }
 
