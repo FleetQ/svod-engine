@@ -47,6 +47,10 @@ by a person.
 sends the decline action with the revision on screen, so the memory is listed under **Recently decided**, where it can
 be reopened. Private, expired and session notes are not offered. Someone who may not decide the memory (a reader, or
 not one of the folder's approvers) gets the engine's 403 shown as a message.
+**Who wrote this**, on an open note, shows its lines in place of the text, each run of lines from one commit with the
+author (the agent, and the person when the commit names both), date, short commit, line numbers and **Show diff**
+(`GET /api/v1/file/blame`). It covers committed history only and does not follow renames: after a move, lines are
+credited to the commit that created the note at its present path.
 A read-only **Browse** pane shows the vault's folders and files as a tree (`GET /api/v1/tree`) with a note count
 per folder, each note's memory type and a summary of types; a note opens on click. Folders start closed and show
 200 entries at a time. It follows the vault picker and reloads on commits. Private notes show no type, because

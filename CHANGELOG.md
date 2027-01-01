@@ -23,6 +23,8 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- The web viewer's **Who wrote this** shows an open note's lines with who last changed them, when and in which commit,
+  with **Show diff** for each block. The engine and the App API contract are unchanged.
 - The MCP tool `recent_changes` marks a path a person reviewed with `decision` (approved, declined or reopened), the
   reviewer's `reason` when there is one, and `yourProposal` when the calling agent proposed the memory; the `recall`
   prompt tells the agent to act on it. Private notes and captured sessions get no mark. The App API contract does not
