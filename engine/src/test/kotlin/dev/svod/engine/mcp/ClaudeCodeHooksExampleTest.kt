@@ -45,6 +45,16 @@ class ClaudeCodeHooksExampleTest {
     }
 
     @Test
+    fun `the setup offers the printed settings before the manual script`() {
+        val setup = Files.readString(dir.resolve("README.md")).substringAfter("## Setup").substringBefore("\n## ")
+        val script = setup.indexOf("session-end.sh")
+        assertTrue(script >= 0, setup)
+        for (expected in listOf("hook settings", "--background")) {
+            assertTrue(setup.indexOf(expected) in 0 until script, "'$expected' should come before the script: $setup")
+        }
+    }
+
+    @Test
     fun `the example is linked`() {
         assertTrue("(claude-code-hooks/README.md)" in read("examples/README.md"))
         assertTrue("(examples/claude-code-hooks/README.md)" in read("README.md"))

@@ -287,7 +287,7 @@ class ClaudeCodeHook(
         private const val MAX_RULE_BOOK_CHARS = 6000
         private const val NOTICE_RESERVE = 250
         private const val HEADING = "# Svod rules\nActive policies, preferences and procedures from the Svod memory vault.\n"
-        private const val MAX_HOOK_INPUT_BYTES = 1024 * 1024
+        internal const val MAX_HOOK_INPUT_BYTES = 1024 * 1024
         private const val FORMAT = "claude-code"
         private val SKIP_FLAGS = listOf("isSidechain", "isMeta", "isCompactSummary", "isVisibleInTranscriptOnly")
         private val TEXT_PART_TYPES = setOf("text", "input_text", "output_text")
