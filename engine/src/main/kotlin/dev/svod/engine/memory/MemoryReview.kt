@@ -422,12 +422,7 @@ object MemoryReview {
                 items += RulebookItem(path, title, type, subjectOf(doc), summary)
                 if (name != null) {
                     created[path] = doc.created ?: 0L
-                    val about = listOfNotNull(subjectOf(doc), title) + doc.tags
-                    relevance[path] = when {
-                        about.any { name in words(it) } -> 2
-                        lines.any { name in words(it) } -> 1
-                        else -> 0
-                    }
+                    relevance[path] = projectRelevance(path, doc, name)
                 }
             }
         }
@@ -436,6 +431,22 @@ object MemoryReview {
             else compareByDescending<RulebookItem> { relevance[it.path] }.thenByDescending { created[it.path] }.thenBy { it.path },
         )
         return Rulebook(items.take(limit.coerceIn(0, RULEBOOK_MAX_LIMIT)), items.size, queue(cache, index).size)
+    }
+
+    /**
+     * How much the note is about [project]: 2 when its subject, title or a tag names it as whole words, 1 when
+     * a prose line mentions it, else 0. A blank project matches nothing.
+     */
+    internal fun projectRelevance(path: String, doc: ParsedDoc, project: String): Int {
+        val name = words(project)
+        if (name.isEmpty()) return 0
+        val lines = proseLines(MarkdownChunker.stripPrivateSpans(doc.body))
+        val about = listOfNotNull(subjectOf(doc), titleOf(path, doc, lines)) + doc.tags
+        return when {
+            about.any { name in words(it) } -> 2
+            lines.any { name in words(it) } -> 1
+            else -> 0
+        }
     }
 
     /** Lower-case words of [s] with single spaces and one at each end, so a name matches whole words only. */

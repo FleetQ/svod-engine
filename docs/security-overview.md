@@ -515,7 +515,8 @@ The engine makes no outbound connections except these:
   ([`mcp/StdioBridge.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/StdioBridge.kt)). The opt-in Claude
   Code hooks (`svod-engine hook`) use the same bridge, with the token from `SVOD_TOKEN` or `SVOD_AGENT_TOKEN`:
   `session-end` sends the session's user prompts and assistant text to that MCP endpoint, after a secret check
-  on your machine that does not depend on the engine's `secretScanning`
+  on your machine that does not depend on the engine's `secretScanning`; `session-start` sends the project
+  folder's name, not the full path, to the same endpoint
   ([`mcp/ClaudeCodeHook.kt`](../engine/src/main/kotlin/dev/svod/engine/mcp/ClaudeCodeHook.kt)).
 - **Connection check (opt-in).** `svod-engine doctor --connect` sends one agent's token to the MCP address
   from the config to test the login. It refuses plain HTTP to a non-loopback address, follows no redirects

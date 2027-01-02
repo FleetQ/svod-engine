@@ -670,7 +670,8 @@ class SvodTools(
      *  - **Path A** ([enumerate]=true): the "rule book" — EVERY note matching the query's filters
      *    (type/tag/prefix + the default lifecycle hiding), in full, unranked, deterministic by path,
      *    ignoring the token budget (capped at [ENUMERATE_CAP] notes for safety). Use with a `type`
-     *    or `tags` filter to load all active policies/preferences verbatim every turn.
+     *    or `tags` filter to load all active policies/preferences verbatim every turn. A [project] puts the
+     *    notes about it first (see [MemoryReview.projectRelevance]), each group still by path; it filters nothing.
      * Each block carries PROVENANCE (the latest commit + author that touched the note). Token cost is a
      * char/4 heuristic — no tokenizer dependency.
      */
@@ -686,6 +687,8 @@ class SvodTools(
         folder: String? = null,
         /** Also list the matching notes that did not fit, as path and title, inside [tokenBudget]. */
         indexRest: Boolean = false,
+        /** With [enumerate]: the project whose notes come first. */
+        project: String? = null,
     ): ToolResult =
         guarded(agent, "context_pack", write = false) {
             val (scoped, badFolder) = withFolder(query, folder)
@@ -733,7 +736,13 @@ class SvodTools(
                     asOfCommit = commit
                     atCommit
                 }
-                val paths = matching.take(cap)
+                var paths = matching.take(cap)
+                if (!project.isNullOrBlank()) {
+                    val relevance = paths.associateWith { p ->
+                        contentOf(p)?.let { MemoryReview.projectRelevance(p, MarkdownChunker.parse(it), project) } ?: 0
+                    }
+                    paths = paths.sortedByDescending { relevance[it] }
+                }
                 candidates = paths
                 for (p in paths) {
                     if (blocks.size >= ENUMERATE_CAP || (indexRest && blocks.isNotEmpty() && total >= tokenBudget)) break

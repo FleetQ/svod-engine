@@ -99,6 +99,36 @@ class ContextPackIndexRestTest {
     }
 
     @Test
+    fun `enumerate with a project puts its notes first, in blocks and in the rest`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            val head = "---\ntype: policy\n---\n"
+            val files = mapOf(
+                "p/a.md" to "$head# A\n$filler",
+                "p/b.md" to "$head# B <private>zephyr</private>\n$filler",
+                "p/m.md" to "$head# M\nShip Zephyr on Tuesdays.\n$filler",
+                "p/z.md" to "---\ntype: policy\nsubject: Zephyr\n---\n# Z\n$filler",
+            )
+            fx.engine.writeGuarded(files, files.keys.associateWith { null }, author, "project")
+            fx.index.reconcileNow()
+            val query = SearchQuery("", SearchFilters(type = "policy"))
+            val expected = listOf("p/z.md", "p/m.md", "p/a.md", "p/b.md")
+
+            val all = fx.tools.contextPack(fx.read, query, 5000, enumerate = true, indexRest = true, project = "zephyr")
+            assertEquals(expected, paths(all, "blocks"))
+
+            val tiny = fx.tools.contextPack(fx.read, query, 1, enumerate = true, indexRest = true, project = "zephyr")
+            assertEquals(listOf("p/z.md"), paths(tiny, "blocks"))
+            assertEquals(4, paths(tiny, "blocks").size + paths(tiny, "index").size + int(tiny, "indexOmitted"))
+
+            val some = fx.tools.contextPack(fx.read, query, 150, enumerate = true, indexRest = true, project = "zephyr")
+            assertEquals(expected, (paths(some, "blocks") + paths(some, "index")))
+
+            val blank = fx.tools.contextPack(fx.read, query, 5000, enumerate = true, project = " ")
+            assertEquals(files.keys.sorted(), paths(blank, "blocks"))
+        }
+    }
+
+    @Test
     fun `the rest is capped and says so`(): Unit = runBlocking {
         McpFixture().use { fx ->
             fx.seed(2003) { "---\ntype: fact\n---\nwalrus $it" }

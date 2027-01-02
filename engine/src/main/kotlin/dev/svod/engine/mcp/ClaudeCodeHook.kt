@@ -2,6 +2,7 @@ package dev.svod.engine.mcp
 
 import dev.svod.engine.core.takeWhole
 import dev.svod.engine.index.MarkdownChunker
+import dev.svod.engine.memory.MemoryReview
 import dev.svod.engine.memory.TraceTranscripts
 import dev.svod.engine.security.SecretScanner
 import kotlinx.serialization.json.Json
@@ -23,12 +24,15 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.Duration
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * `svod-engine hook session-start|session-end`: the two Claude Code hooks, as an MCP client of a running
  * engine (through [StdioBridge]).
  *
- * [sessionStart] writes the vault's active rules to [out]. [sessionEnd] reads the hook JSON from [input]
+ * [sessionStart] writes the vault's active rules to [out], those about the project of the hook input's `cwd`
+ * first. [sessionEnd] reads the hook JSON from [input]
  * and hands the newest messages of that session to `extract_memories`, which stores every candidate
  * `provisional`. Neither throws: a failure is one line on [err], and nothing more is asked of the engine.
  */
@@ -46,19 +50,25 @@ class ClaudeCodeHook(
     private class Failure(message: String) : Exception(message)
 
     fun sessionStart() = guarded {
+        val project = projectName()
         val call = connect(timeout ?: START_TIMEOUT)
-        val rules = ArrayList<String>()
+        // Each rule's text with its relevance to the project.
+        val rules = ArrayList<Pair<Int, String>>()
         var omitted = 0
         var more = false
         for (type in RULE_TYPES) {
             val data = call("context_pack", buildJsonObject {
                 put("type", type); put("enumerate", true); put("indexRest", true); put("tokenBudget", RULE_TOKEN_BUDGET)
+                if (project != null) put("project", project)
             })
             for (block in (data["blocks"] as? JsonArray).orEmpty()) {
                 val o = block as? JsonObject ?: continue
                 val path = str(o, "path") ?: continue
-                val body = MarkdownChunker.parse(str(o, "content").orEmpty()).body.trim()
-                if (body.isNotEmpty()) rules += "\n## $type: $path\n$body\n"
+                val doc = MarkdownChunker.parse(str(o, "content").orEmpty())
+                val body = doc.body.trim()
+                if (body.isEmpty()) continue
+                val relevance = project?.let { MemoryReview.projectRelevance(path, doc, it) } ?: 0
+                rules += relevance to "\n## $type: $path\n$body\n"
             }
             omitted += (data["index"] as? JsonArray)?.size ?: 0
             omitted += str(data, "indexOmitted")?.toIntOrNull() ?: 0
@@ -69,7 +79,7 @@ class ClaudeCodeHook(
         val text = StringBuilder(HEADING)
         var cut = 0
         var shown = 0
-        for (rule in rules) {
+        for ((_, rule) in rules.sortedByDescending { it.first }) {
             val room = MAX_RULE_BOOK_CHARS - NOTICE_RESERVE - text.length
             when {
                 rule.length <= room -> { text.append(rule); shown++ }
@@ -169,16 +179,40 @@ class ClaudeCodeHook(
 
     // ---- the session file ----
 
-    private fun transcriptFile(): Path {
+    private fun hookInput(): JsonObject {
         val bytes = input.readNBytes(MAX_HOOK_INPUT_BYTES + 1)
         if (bytes.size > MAX_HOOK_INPUT_BYTES) throw Failure("the hook input is larger than 1 MiB")
-        val hook = runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull()
+        return runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull()
             ?: throw Failure("the hook input is not a JSON object")
+    }
+
+    private fun transcriptFile(): Path {
+        val hook = hookInput()
         val raw = str(hook, "transcript_path")?.takeIf { it.isNotBlank() }
             ?: throw Failure("the hook input has no transcript_path")
         val path = Paths.get(raw)
         if (!Files.isRegularFile(path)) throw Failure("transcript_path is not a file")
         return path
+    }
+
+    // ---- the project ----
+
+    /**
+     * The project of the session: the folder name of the repository around the hook input's `cwd`, else of
+     * `cwd` itself. Null, without a message, for any input that does not give one within [INPUT_WAIT_MS].
+     */
+    private fun projectName(): String? {
+        // A daemon thread: a read of an input that never ends cannot be interrupted.
+        val task = FutureTask {
+            val cwd = (hookInput()["cwd"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            cwd?.takeIf { it.isNotBlank() }?.let { raw ->
+                val dir = Paths.get(raw)
+                val root = generateSequence(dir) { it.parent }.firstOrNull { Files.exists(it.resolve(".git")) }
+                (root ?: dir).fileName?.toString()?.takeIf { name -> name.any(Char::isLetterOrDigit) }
+            }
+        }
+        Thread(task).apply { isDaemon = true }.start()
+        return runCatching { task.get(INPUT_WAIT_MS, TimeUnit.MILLISECONDS) }.getOrNull()
     }
 
     private class Session(val records: List<String>, val leftOut: Int)
@@ -288,6 +322,8 @@ class ClaudeCodeHook(
         private const val NOTICE_RESERVE = 250
         private const val HEADING = "# Svod rules\nActive policies, preferences and procedures from the Svod memory vault.\n"
         private const val MAX_HOOK_INPUT_BYTES = 1024 * 1024
+        /** How long session start waits for the hook input. */
+        private const val INPUT_WAIT_MS = 1000L
         private const val FORMAT = "claude-code"
         private val SKIP_FLAGS = listOf("isSidechain", "isMeta", "isCompactSummary", "isVisibleInTranscriptOnly")
         private val TEXT_PART_TYPES = setOf("text", "input_text", "output_text")

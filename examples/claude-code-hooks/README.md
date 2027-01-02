@@ -7,11 +7,22 @@ installing the Svod Claude Code plugin adds only the MCP server.
 
 - **Session start** (`svod-engine hook session-start`) prints the vault's active policies, preferences
   and procedures, which Claude Code adds to the session's context. The output is at most 6000 characters;
-  when rules are cut or left out it says so, and the agent can load them with `context_pack`.
+  when rules are cut or left out it says so, and the agent can load them with `context_pack`. The current
+  project's rules come first (see [The project's rules](#the-projects-rules)).
 - **Session end** (`session-end.sh`, which runs `svod-engine hook session-end` in the background) sends the
   newest user prompts and assistant text of the finished session to `extract_memories`. Tool input and tool
   output are not sent. A session that looks like it holds a secret is not sent at all. Every memory the model
   proposes is stored `provisional` and waits in the Memory review queue.
+
+## The project's rules
+
+Session start reads `cwd` from the hook input. The project name is the name of the nearest folder at or above
+`cwd` that contains `.git`, else the name of the `cwd` folder. A git worktree uses its own folder name.
+
+Rules that name the project in their `subject`, a tag or their title come first, then rules whose text mentions
+it, then the rest. To make a rule match, put the project name in its subject, tags or title. This only orders
+the rules: other projects' rules are not hidden. A common folder name such as `app` or `docs` also matches rules
+that merely mention the word.
 
 ## Setup
 
@@ -42,6 +53,12 @@ With the engine running and the token set:
 
 ```sh
 svod-engine hook session-start
+```
+
+To see the order for one project, pipe in a hook input with its folder:
+
+```sh
+echo '{"cwd":"/path/to/project"}' | svod-engine hook session-start
 ```
 
 For session end, give the script a sample hook input that points at a session file, then read the log:

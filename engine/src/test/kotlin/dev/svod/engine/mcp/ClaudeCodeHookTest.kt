@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.PrintStream
 import java.io.StringWriter
 import java.net.InetAddress
@@ -22,6 +23,7 @@ import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -55,8 +57,9 @@ class ClaudeCodeHookTest {
         private val server = SvodMcpServer(tools, registry, requireReview = false).start(0)
         val url = "http://127.0.0.1:${server.port}/mcp"
 
-        fun note(path: String, type: String, body: String, status: String = "active") = runBlocking {
-            engine.write(path, "---\ntype: $type\nstatus: $status\n---\n$body\n", null, Author("t", "t@example.test"))
+        fun note(path: String, type: String, body: String, status: String = "active", extra: String = "") = runBlocking {
+            val more = if (extra.isEmpty()) "" else "$extra\n"
+            engine.write(path, "---\ntype: $type\nstatus: $status\n$more---\n$body\n", null, Author("t", "t@example.test"))
             index.waitIdle()
         }
 
@@ -72,11 +75,12 @@ class ClaudeCodeHookTest {
         token: String = "write-token",
         input: String = "",
         timeout: Duration = Duration.ofSeconds(30),
+        stdin: InputStream = input.byteInputStream(),
         block: ClaudeCodeHook.() -> Unit,
     ): Output {
         val out = StringWriter()
         val err = ByteArrayOutputStream()
-        ClaudeCodeHook(url, token, input.byteInputStream(), out, PrintStream(err, true, "UTF-8"), timeout).block()
+        ClaudeCodeHook(url, token, stdin, out, PrintStream(err, true, "UTF-8"), timeout).block()
         return Output(out.toString(), err.toString("UTF-8"))
     }
 
@@ -140,6 +144,122 @@ class ClaudeCodeHookTest {
             val r = run(fx.url) { sessionStart() }
             assertTrue(r.out.length <= 6000, "${r.out.length}")
             assertTrue("BIG-START" in r.out && "cut" in r.out && "context_pack" in r.out, r.out)
+        }
+    }
+
+    private fun startInput(cwd: Path) =
+        """{"session_id":"s","cwd":${json(cwd.toString())},"hook_event_name":"SessionStart"}"""
+
+    private fun Output.headings() = out.lines().filter { it.startsWith("## ") }.map { it.substringAfter(": ") }
+
+    private val longBody = "word ".repeat(200)
+
+    /** A folder outside the test vault, which is itself a git repository. */
+    private fun projectDir(name: String): Path =
+        Files.createDirectory(Files.createTempDirectory("svod-cwd-").resolve(name))
+
+    @Test
+    fun `session-start puts the project's policy first although the type budget is exceeded`() {
+        Fixture().use { fx ->
+            for (i in 10..29) fx.note("memory/policy/n$i.md", "policy", "Rule number $i. $longBody")
+            val own = "ZEPHYR-START " + "detail ".repeat(100) + "ZEPHYR-END"
+            fx.note("memory/policy/z.md", "policy", own, extra = "subject: zephyr")
+            val project = projectDir("zephyr")
+            val r = run(fx.url, input = startInput(project)) { sessionStart() }
+            assertEquals("memory/policy/z.md", r.headings().firstOrNull(), r.out + r.err)
+            assertTrue(own.trim() in r.out, r.out)
+            assertTrue(r.out.length <= 6000, "${r.out.length}")
+            assertEquals("", r.err)
+        }
+    }
+
+    @Test
+    fun `session-start ranks the project's rules across types`() {
+        Fixture().use { fx ->
+            for (i in 10..29) fx.note("memory/policy/n$i.md", "policy", "Rule number $i. $longBody")
+            fx.note("memory/preference/tagged.md", "preference", "Prefer short answers.", extra = "tags: [zephyr]")
+            fx.note("memory/procedure/titled.md", "procedure", "Run the tests, then tag.", extra = "title: Releasing Zephyr")
+            val project = projectDir("zephyr")
+            val r = run(fx.url, input = startInput(project)) { sessionStart() }
+            assertEquals(
+                listOf("memory/preference/tagged.md", "memory/procedure/titled.md", "memory/policy/n10.md"),
+                r.headings().take(3), r.out + r.err,
+            )
+            assertTrue(r.out.length <= 6000, "${r.out.length}")
+        }
+    }
+
+    @Test
+    fun `session-start names the project after the repository folder, else the cwd folder`() {
+        val temp = Files.createTempDirectory("svod-cwd-")
+        Fixture().use { fx ->
+            fx.note("memory/policy/a.md", "policy", "Unrelated rule.")
+            fx.note("memory/policy/b.md", "policy", "Rule of the subfolder.", extra = "subject: server")
+            fx.note("memory/policy/c.md", "policy", "Rule of the repository.", extra = "subject: zephyr")
+            fun first(cwd: Path) = run(fx.url, input = startInput(cwd)) { sessionStart() }.headings().firstOrNull()
+
+            val repo = Files.createDirectories(temp.resolve("zephyr"))
+            Files.createDirectory(repo.resolve(".git"))
+            assertEquals("memory/policy/c.md", first(Files.createDirectories(repo.resolve("app").resolve("server"))))
+
+            // A worktree has a .git file, not a folder.
+            val worktree = Files.createDirectories(temp.resolve("server"))
+            Files.writeString(worktree.resolve(".git"), "gitdir: elsewhere\n")
+            assertEquals("memory/policy/b.md", first(Files.createDirectories(worktree.resolve("zephyr"))))
+
+            assertEquals("memory/policy/b.md", first(Files.createDirectories(temp.resolve("plain").resolve("server"))))
+        }
+    }
+
+    @Test
+    fun `session-start without a usable cwd or a matching rule prints what it prints without input`() {
+        Fixture().use { fx ->
+            fx.note("memory/policy/a.md", "policy", "Unrelated rule.")
+            fx.note("memory/policy/b.md", "policy", "Rule of the repository.", extra = "subject: zephyr")
+            val plain = run(fx.url) { sessionStart() }.out
+            val unknown = projectDir("quartz")
+            val inputs = listOf(
+                "not json",
+                "[]",
+                """{"cwd":"/tmp/zephyr","pad":"${"x".repeat(2 * 1024 * 1024)}"}""",
+                """{"session_id":"s"}""",
+                """{"cwd":7}""",
+                """{"cwd":null}""",
+                """{"cwd":{"path":"zephyr"}}""",
+                """{"cwd":"   "}""",
+                """{"cwd":"/"}""",
+                """{"cwd":"\u0000zephyr"}""",
+                startInput(unknown),
+            )
+            for (input in inputs) {
+                val r = run(fx.url, input = input) { sessionStart() }
+                assertEquals(plain, r.out, input.take(80))
+                assertEquals("", r.err, input.take(80))
+            }
+        }
+    }
+
+    @Test
+    fun `session-start does not wait for an input that never ends`() {
+        Fixture().use { fx ->
+            fx.note("memory/policy/a.md", "policy", "Deploy on Tuesdays only.")
+            val release = CountDownLatch(1)
+            val endless = object : InputStream() {
+                override fun read(): Int {
+                    release.await()
+                    return -1
+                }
+            }
+            try {
+                val started = System.nanoTime()
+                val r = run(fx.url, stdin = endless) { sessionStart() }
+                val seconds = (System.nanoTime() - started) / 1_000_000_000.0
+                assertTrue("Deploy on Tuesdays only." in r.out, r.out + r.err)
+                assertEquals("", r.err)
+                assertTrue(seconds < 20, "$seconds s")
+            } finally {
+                release.countDown()
+            }
         }
     }
 

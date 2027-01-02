@@ -23,6 +23,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine hook session-start` reads `cwd` from the hook input and prints that project's rules first, both within
+  each type's token budget and within the 6000-character cap. The MCP tool `context_pack` has a new optional `project`
+  argument that orders an `enumerate=true` answer the same way, without filtering. The App API contract does not change.
 - `svod-engine service <config.json> [--install]` prints a launchd user agent (macOS) or systemd user unit (Linux) with
   the absolute launcher and config paths. `--install` writes it to the user-level location, never over an existing file,
   and prints the commands that enable it. It needs a release app image or native binary. The App API contract does not
