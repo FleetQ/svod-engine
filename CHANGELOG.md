@@ -23,6 +23,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Web viewer: the Memory review pane can filter the loaded queue (up to 100 rows) by agent of the latest change,
+  memory type, folder and reason for waiting. **Select all shown** and the batch buttons act only on the rows shown.
+  The App API contract does not change.
 - `svod-engine import-rules <config.json> <project-dir|rules-file> [into] [--dry-run]` imports CLAUDE.md, AGENTS.md and
   Cursor rule files, one `type: policy`, `status: provisional` note per level 1-2 section, so each rule waits in the
   review queue. The `export-rules` managed section is left out, and a note that differs in the vault is never

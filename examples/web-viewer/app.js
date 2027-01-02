@@ -1089,6 +1089,125 @@
   let reviewEditView = null; // { path, focused, … } to give the editor once it is drawn
   let reviewDetailSeq = 0; // only the latest load may render
   let reviewNotice = ""; // shown in the open row after the memory changed under the reader
+  let reviewTotal = 0; // waiting memories in the queue, of which reviewItems holds the loaded ones
+
+  // Filters over the loaded rows. keys: the values a memory matches; "" stands for a missing one.
+  const REVIEW_FILTERS = {
+    agent: { id: "reviewFilterAgent", keys: (it) => [it.agent || it.author || ""], label: (k) => k || "no agent recorded" },
+    type: { id: "reviewFilterType", keys: (it) => [it.type || ""], label: (k) => k || "no type" },
+    folder: {
+      id: "reviewFilterFolder",
+      // Every ancestor, so a parent folder includes its subfolders.
+      keys: (it) => {
+        const parts = it.path.split("/").slice(0, -1);
+        return parts.length ? parts.map((_, i) => parts.slice(0, i + 1).join("/")) : [""];
+      },
+      label: (k) => k || "vault root",
+    },
+    cause: {
+      id: "reviewFilterCause",
+      keys: (it) => {
+        const codes = new Set((Array.isArray(it.reviewCauses) ? it.reviewCauses : []).map((c) => c.split(":")[0]));
+        return codes.size ? [...codes] : [""];
+      },
+      label: (k) => (k ? causeText(k) : "no reason recorded"),
+    },
+  };
+  const reviewFilter = { agent: null, type: null, folder: null, cause: null }; // null: any
+
+  function reviewShown(it) {
+    return Object.entries(REVIEW_FILTERS).every(([name, f]) =>
+      reviewFilter[name] === null || f.keys(it).includes(reviewFilter[name]));
+  }
+
+  function visibleReviewItems() {
+    return [...reviewItems.values()].filter((it) => !reviewed.has(it.path) && reviewShown(it));
+  }
+
+  function resetReviewFilter() {
+    for (const name of Object.keys(reviewFilter)) reviewFilter[name] = null;
+  }
+
+  // A hidden row is never left ticked: a batch decides only on what is on screen.
+  function untickHidden() {
+    let count = 0;
+    for (const path of [...reviewSelected.keys()]) {
+      const it = reviewItems.get(path);
+      if (it && !reviewShown(it)) { reviewSelected.delete(path); count++; }
+    }
+    return count;
+  }
+
+  function closeHiddenReviewRow() {
+    const it = openReview && reviewItems.get(openReview);
+    if (it && !reviewShown(it)) closeReviewRow();
+  }
+
+  // DOM calls and textContent only: agent names, types and folders are untrusted.
+  function syncReviewFilter() {
+    for (const [name, f] of Object.entries(REVIEW_FILTERS)) {
+      const chosen = reviewFilter[name];
+      const keys = new Set([...reviewItems.values()].flatMap(f.keys));
+      // A chosen value that left the queue stays, so the filter never widens by itself.
+      if (chosen !== null) keys.add(chosen);
+      // "=" keeps a missing value ("") apart from "any".
+      const options = [...keys].sort().map((k) => ["=" + k, f.label(k)]);
+      const select = $(f.id);
+      const drawn = JSON.stringify(options);
+      // Redrawn only on a change, so a live reload does not close an open dropdown.
+      if (select.dataset.options !== drawn) {
+        select.dataset.options = drawn;
+        select.length = 1; // the "any" option
+        for (const [value, text] of options) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = text;
+          select.append(option);
+        }
+      }
+      select.value = chosen === null ? "" : "=" + chosen;
+    }
+    const set = Object.values(reviewFilter).some((v) => v !== null);
+    $("reviewFilters").hidden = !reviewItems.size;
+    $("reviewFilterClear").hidden = !set;
+    let note = "";
+    if (set && reviewItems.size) {
+      note = `Showing ${visibleReviewItems().length} of ${reviewItems.size} loaded.`;
+      if (reviewTotal > reviewItems.size) {
+        note += ` The filters cover only the ${reviewItems.size} loaded of ${reviewTotal} waiting memories; ` +
+          "more load as these are decided.";
+      }
+    }
+    // Only on a change, so it is not announced again.
+    if ($("reviewFilterNote").textContent !== note) $("reviewFilterNote").textContent = note;
+  }
+
+  // A filter change: no new queue request.
+  function redrawReview() {
+    const view = reviewView();
+    closeHiddenReviewRow();
+    const unticked = untickHidden();
+    if (unticked) {
+      reviewMsg.textContent = `${unticked} selected ${unticked === 1 ? "memory is" : "memories are"} hidden by the filters and ${unticked === 1 ? "was" : "were"} unticked`;
+    }
+    syncReviewFilter();
+    syncReviewBulk();
+    drawReviewRows();
+    restoreReviewRow(view);
+    reviewList.scrollTop = 0;
+  }
+
+  for (const [name, f] of Object.entries(REVIEW_FILTERS)) {
+    $(f.id).addEventListener("change", (ev) => {
+      reviewFilter[name] = ev.target.value ? ev.target.value.slice(1) : null;
+      redrawReview();
+    });
+  }
+  $("reviewFilterClear").addEventListener("click", () => {
+    resetReviewFilter();
+    redrawReview();
+    $("reviewFilterAgent").focus(); // the Clear button is hidden now
+  });
 
   // The date "Later" sets a memory aside until, one for the rows and the batch. The engine counts UTC days.
   const laterDate = $("reviewLaterDate");
@@ -1131,6 +1250,10 @@
   function followReviewLink(total) {
     if (reviewTarget === null) return;
     const it = reviewItems.get(reviewTarget);
+    if (it && !reviewShown(it)) {
+      resetReviewFilter();
+      redrawReview();
+    }
     const li = it && reviewRowFor(reviewTarget);
     if (!li) {
       // Kept, so a later reload (the index catching up, a key entered, another vault picked) opens it.
@@ -1291,6 +1414,9 @@
     for (const [path, revision] of [...reviewSelected]) {
       if (reviewItems.get(path)?.revision !== revision) { reviewSelected.delete(path); unticked++; }
     }
+    unticked += untickHidden();
+    reviewTotal = total;
+    syncReviewFilter();
     syncReviewBulk();
     syncLaterDate();
 
@@ -1306,11 +1432,12 @@
       if (!reviewBusy.has(openReview)) reviewMsg.textContent = `${openReview} is no longer waiting for review`;
       closeReviewRow();
     }
+    closeHiddenReviewRow();
     if (unticked) {
       reviewMsg.textContent = `${unticked} selected ${unticked === 1 ? "memory" : "memories"} changed or left the queue and ${unticked === 1 ? "was" : "were"} unticked`;
     }
-    reviewList.innerHTML = "";
     if (!items.length && !reviewed.size) {
+      reviewList.innerHTML = "";
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "Nothing is waiting for review.";
@@ -1318,9 +1445,22 @@
       settleFocus(reviewList, view.mark, $("reviewRefresh"));
       return;
     }
-    for (const it of items) reviewList.append(reviewRow(it, null));
-    for (const [, done] of reviewed) reviewList.append(reviewRow(done.item, done));
+    drawReviewRows();
     restoreReviewRow(view);
+  }
+
+  function drawReviewRows() {
+    reviewList.innerHTML = "";
+    for (const it of visibleReviewItems()) reviewList.append(reviewRow(it, null));
+    for (const [, done] of reviewed) {
+      if (!reviewItems.size || reviewShown(done.item)) reviewList.append(reviewRow(done.item, done));
+    }
+    if (!reviewList.children.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "No loaded memory matches the filters.";
+      reviewList.append(li);
+    }
   }
 
   // The engine's `reviewCauses` codes in plain words; `code:rule` shows the rule name in brackets.
@@ -1419,7 +1559,7 @@
   function syncReviewBulk() {
     $("reviewBulk").hidden = !reviewItems.size;
     $("reviewSelected").textContent = `${reviewSelected.size} selected`;
-    const eligible = [...reviewItems.values()].filter(bulkEligible);
+    const eligible = visibleReviewItems().filter(bulkEligible);
     const ticked = eligible.filter((it) => reviewSelected.has(it.path)).length;
     const all = $("reviewSelectAll");
     all.checked = eligible.length > 0 && ticked === eligible.length;
@@ -1430,6 +1570,9 @@
     $("reviewDeclineSelected").disabled = off;
     $("reviewLaterSelected").disabled = off;
     laterDate.disabled = bulkRunning;
+    for (const id of [...Object.values(REVIEW_FILTERS).map((f) => f.id), "reviewFilterClear"]) {
+      $(id).disabled = bulkRunning || reviewBusy.size > 0;
+    }
   }
 
   // Bring the drawn rows' checkboxes and buttons up to date without a redraw.
@@ -1864,7 +2007,9 @@
     if (bulkRunning || reviewBusy.size || !reviewSelected.size) return;
     const until = action === "defer" ? laterUntil() : "";
     if (action === "defer" && !until) return;
-    const picked = new Map([...reviewSelected].map(([path, revision]) => [path, { revision, item: reviewItems.get(path) }]));
+    const picked = new Map([...reviewSelected].filter(([path]) => reviewShown(reviewItems.get(path)))
+      .map(([path, revision]) => [path, { revision, item: reviewItems.get(path) }]));
+    if (!picked.size) return;
     // Like a row's own Approve: never approve the uncorrected text while a correction is unsaved.
     const held = action === "approve" ? [...picked.keys()].filter((path) => reviewEdits.has(path))
       : action === "defer" ? [...picked.keys()].filter((path) => reviewEdits.has(path)) : [];
@@ -1914,7 +2059,8 @@
       // Approved now, it would not retire the refused version it supersedes, and both could end up active.
       // Declining retires nothing, so it never waits. Select all leaves out a version this caller cannot decide: wait for that one too.
       if (action === "approve" && relatedNotes(item).some((n) => n.kind === "supersedes" && (refused.includes(n.path) || waiting.includes(n.path) || barred.includes(n.path) ||
-          reviewItems.get(n.path)?.canReview === false || (reviewItems.get(n.path)?.deferredUntil && !picked.has(n.path))))) {
+          reviewItems.get(n.path)?.canReview === false || (reviewItems.get(n.path)?.deferredUntil && !picked.has(n.path)) ||
+          (reviewItems.has(n.path) && !reviewShown(reviewItems.get(n.path)))))) {
         waiting.push(path);
         reviewSelected.delete(path);
         continue;
@@ -2203,7 +2349,7 @@
   });
   $("reviewSelectAll").addEventListener("change", (ev) => {
     if (ev.target.checked) {
-      for (const it of reviewItems.values()) if (bulkEligible(it)) reviewSelected.set(it.path, it.revision);
+      for (const it of visibleReviewItems()) if (bulkEligible(it)) reviewSelected.set(it.path, it.revision);
     } else {
       reviewSelected.clear();
     }
@@ -3419,6 +3565,7 @@
       conflictDrafts.clear();
       openConflict = null;
       browseOpen.clear();
+      resetReviewFilter();
     }
     reviewMsg.textContent = "";
     conflictMsg.textContent = "";
@@ -3572,6 +3719,8 @@
     reviewSelected.clear();
     reviewReasons.clear();
     syncReviewBulk();
+    reviewTotal = 0;
+    syncReviewFilter(); // the chosen filter stays
     conflictItems.clear();
     $("reviewCount").textContent = "";
     document.title = reviewTitle(0);

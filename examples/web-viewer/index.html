@@ -122,6 +122,14 @@
         </span>
       </div>
       <p id="reviewMsg" class="muted review-msg" role="status"></p>
+      <div id="reviewFilters" class="review-filters" role="group" aria-label="Filter the review queue" hidden>
+        <select id="reviewFilterAgent" aria-label="Filter by who made the latest change"><option value="">any agent</option></select>
+        <select id="reviewFilterType" aria-label="Filter by memory type"><option value="">any type</option></select>
+        <select id="reviewFilterFolder" aria-label="Filter by folder"><option value="">any folder</option></select>
+        <select id="reviewFilterCause" aria-label="Filter by reason for waiting"><option value="">any reason</option></select>
+        <button type="button" id="reviewFilterClear" class="ghost" hidden>Clear filters</button>
+        <span id="reviewFilterNote" class="muted" role="status"></span>
+      </div>
       <div id="reviewBulk" class="review-bulk" role="group" aria-label="Decide on several memories" hidden>
         <label><input type="checkbox" id="reviewSelectAll" /> Select all shown</label>
         <span id="reviewSelected" class="muted"></span>
