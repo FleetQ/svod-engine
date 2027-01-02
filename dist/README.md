@@ -92,6 +92,14 @@ curated TLS/crypto/locale extras), then **jpackage** `--type app-image`. The emb
 libraries (ONNX/DJL/tokenizers) download on first run, so the image stays small. GraalVM
 `native-image` is the planned next iteration.
 
+## Install script
+
+`install.sh` (POSIX sh, macOS arm64 and Linux x64) installs a release app-image for one user: it verifies the
+archive against the release's `SHA256SUMS`, unpacks it into `~/.local/share/svod-engine/<version>` and writes the
+`~/.local/bin/svod-engine` launcher script, never over an existing one. `SVOD_VERSION` pins a release;
+`SVOD_INSTALL_BASE_URL` points it at a mirror (`https://`, or `http://127.0.0.1:<port>` for tests). The archive
+names must match the ones `.github/workflows/release.yml` publishes.
+
 ## Secrets
 
 Tokens and keystore passwords are **secret references** resolved by `Secrets`:

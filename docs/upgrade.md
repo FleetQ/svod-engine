@@ -62,6 +62,25 @@ the commands in this guide as that user (`sudo -u svod …`). Then:
 4. Start it with the same `config.json` as before. Under systemd, point `ExecStart` at the new launcher, then
    `sudo systemctl daemon-reload` and `sudo systemctl start svod`.
 
+### If you used the install script
+
+If you installed with the [one-command installer](../README.md#install-with-one-command-macos-and-linux), do this
+instead of steps 2 and 3. With the engine stopped and [backed up](#back-up), remove only the launcher script:
+
+```bash
+rm ~/.local/bin/svod-engine
+```
+
+Then run the installer again:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/FleetQ/svod-engine/main/dist/install.sh | sh
+```
+
+It puts the new release next to the old one in `~/.local/share/svod-engine`. Run the
+[checks](#check-after-the-upgrade), then start the engine. A service that names a version folder (as the file from
+the `service` command does) still starts the old release: point it at the launcher in the new folder.
+
 ## Check after the upgrade
 
 With the engine still stopped, run the new release's launcher (not the old one that may still be on your `PATH`):
@@ -101,6 +120,21 @@ If the release reindexes, the engine serves a fast text-only pass first and fill
    cannot open, and it is derived data, so the old engine rebuilds it from the notes (that costs the same
    reindex again).
 4. Run the checks above with the old launcher, then start it.
+
+With the install script, get the old launcher back in step 2 by removing `~/.local/bin/svod-engine` and running the
+installer with `SVOD_VERSION` set to the version you wrote down:
+
+```bash
+rm ~/.local/bin/svod-engine
+```
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/FleetQ/svod-engine/main/dist/install.sh | SVOD_VERSION=<old-version> sh
+```
+
+It reuses the old version folder if that still holds this version. A service that names a version folder must point
+at the old folder's launcher again. If the engine updated itself in place, a folder's name may no longer match the
+version inside it; the installer then refuses to reuse it and changes nothing.
 
 The vault needs no restore, because notes are plain git and the history is intact.
 

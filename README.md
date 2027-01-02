@@ -524,6 +524,33 @@ Prebuilt, self-contained app-images for every release are on the
 **[Releases page](https://github.com/FleetQ/svod-engine/releases/latest)** — a bundled trimmed JVM,
 no Java needed, every embedder including in-process `onnx-local` semantic search:
 
+#### Install with one command (macOS and Linux)
+
+On macOS (Apple Silicon) and Linux (x64):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/FleetQ/svod-engine/main/dist/install.sh | sh
+```
+
+Or download the script, read it, then run it:
+
+```sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/FleetQ/svod-engine/main/dist/install.sh
+sh install.sh
+```
+
+[`dist/install.sh`](dist/install.sh) downloads the latest release and checks the archive against the release's
+`SHA256SUMS` (this catches a corrupted or mismatched file; it is not a signature). It unpacks it into
+`~/.local/share/svod-engine/<version>` and creates the command `~/.local/bin/svod-engine`. It overwrites no existing
+install, command or config, starts nothing and edits no shell profile; if `~/.local/bin` is not on your `PATH`, it
+prints the line to add. To install a particular release, set `SVOD_VERSION` for the shell that runs the script
+(`curl … | SVOD_VERSION=<version> sh`).
+
+To uninstall, stop the engine and disable its service if you set one up, then delete `~/.local/bin/svod-engine`
+and `~/.local/share/svod-engine`. Your vault and config are not in either.
+
+Or download a release by hand:
+
 | OS | Download | Run |
 |---|---|---|
 | **macOS** (Apple Silicon) | `SvodEngine-macos-arm64.tar.gz` | `./SvodEngine.app/Contents/MacOS/SvodEngine config.json` |
