@@ -105,6 +105,17 @@ class WebViewerReviewFilterTest {
     }
 
     @Test
+    fun `a row that a reload hides is announced`() {
+        val js = served("/app.js")
+        assertContains(functionBody(js, "function renderReview(").substringAfter("closeHiddenReviewRow()"),
+            "changed and is now hidden by the filters", "reviewEdits.has(reading)", "your correction is kept")
+        assertContains(functionBody(js, "function sayHidden("), "!reviewShown(", "now hidden by the filters")
+        assertContains(functionBody(js, "async function act(").substringAfter("await loadReview()"), "sayHidden([path])")
+        assertContains(functionBody(js, "async function actOnSelected(").substringAfter("await loadReview()"),
+            "if (run === bulkSeq) sayHidden(order);")
+    }
+
+    @Test
     fun `partial coverage and an empty match are stated`() {
         val js = served("/app.js")
         assertContains(functionBody(js, "function syncReviewFilter("), "reviewTotal > reviewItems.size",

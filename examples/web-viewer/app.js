@@ -1143,6 +1143,12 @@
     if (it && !reviewShown(it)) closeReviewRow();
   }
 
+  // Later, Reopen and a saved correction are themselves the latest change, so an agent filter can hide the row.
+  function sayHidden(paths) {
+    const hidden = paths.filter((path) => reviewItems.has(path) && !reviewShown(reviewItems.get(path))).length;
+    if (hidden) reviewMsg.textContent += ` (${paths.length === 1 ? "" : hidden + " "}now hidden by the filters)`;
+  }
+
   // DOM calls and textContent only: agent names, types and folders are untrusted.
   function syncReviewFilter() {
     for (const [name, f] of Object.entries(REVIEW_FILTERS)) {
@@ -1432,7 +1438,12 @@
       if (!reviewBusy.has(openReview)) reviewMsg.textContent = `${openReview} is no longer waiting for review`;
       closeReviewRow();
     }
+    const reading = openReview;
     closeHiddenReviewRow();
+    if (reading && !openReview && !reviewBusy.has(reading)) { // a request in flight reports its own result
+      reviewMsg.textContent = `${reading} changed and is now hidden by the filters` +
+        (reviewEdits.has(reading) ? "; your correction is kept" : "");
+    }
     if (unticked) {
       reviewMsg.textContent = `${unticked} selected ${unticked === 1 ? "memory" : "memories"} changed or left the queue and ${unticked === 1 ? "was" : "were"} unticked`;
     }
@@ -2140,6 +2151,7 @@
     if (rest) summary += ` ${rest} not ${action === "defer" ? "set aside" : "decided"}. ${stopped}`;
     reviewMsg.textContent = summary;
     await loadReview();
+    if (run === bulkSeq) sayHidden(order);
     if (document.activeElement === document.body) $("reviewRefresh").focus();
   }
 
@@ -2198,8 +2210,10 @@
     }
     reviewBusy.delete(path);
     syncReviewBulk();
+    const reading = openReview === path; // the reload itself says when it closes an open row
     await loadReview();
     if (base !== engine || vaultId !== vault) return;
+    if (!reading) sayHidden([path]);
     // A failed list reload redraws nothing: unlock the editor here.
     const drawn = reviewRowFor(path);
     if (drawn) syncReviewButtons(drawn);
@@ -2266,6 +2280,7 @@
       sync();
       settleFocus(reviewList, mark, $("reviewRefresh"));
       reviewMsg.textContent = failure;
+      sayHidden([path]);
       return;
     }
     reviewEdits.delete(path);
