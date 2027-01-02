@@ -134,6 +134,19 @@ To test a token against the running engine, see [MCP client does not connect](#m
 path of your `config.json`. For a config or port message, run `svod-engine doctor <config.json>`, then fix the config
 or stop the process using the port. For a locked vault, stop the other engine.
 
+## Engine is not running after a reboot
+
+**What you see:** the engine worked before, but after a restart of the machine clients cannot connect.
+
+**Likely cause:** no service starts it. Or, on Linux, the user service only starts once you log in because linger is
+off. Or the config uses an `env:` secret ref: a service does not get your shell's variables.
+
+**Fix:** from a release build, run `svod-engine service <config.json> --install` and then the commands it prints. It
+never overwrites an existing service file. On Linux those include `loginctl enable-linger`, which starts the engine
+at boot without a login; on macOS the agent starts at login. The command warns about `env:` refs: use a `file:` ref with
+an absolute path instead. The service's output is in `journalctl --user -u svod` on Linux and in
+`~/Library/Logs/svod` on macOS.
+
 ## Vault is not a git repo
 
 **What you see:** doctor warns that a vault folder is not a git repo yet, or does not exist.

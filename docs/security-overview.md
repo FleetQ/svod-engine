@@ -82,7 +82,8 @@ sources, git remotes), so those are named here by the setting that holds them.
   `audit-api.log` and `user-activity.json`. A start without a config file uses `~/.svod` as that
   directory instead: secrets in `~/.svod/secrets`, plus `~/.svod/audit-api.log` and
   `~/.svod/user-activity.json`.
-- **Logs**: `$SVOD_LOG_DIR`, default `~/.svod/logs`.
+- **Logs**: `$SVOD_LOG_DIR`, default `~/.svod/logs`. The macOS service that `svod-engine service` writes also keeps
+  the engine's console output in `~/Library/Logs/svod`.
 - **Files under the service user's home**, mostly in `~/.config/svod`: the discovery file
   `~/.config/svod/engine.json` (or wherever `$SVOD_DISCOVERY_FILE` points), the
   host id `~/.config/svod/host-id`, the self-update log `~/.config/svod/self-update.log`, and the
@@ -312,7 +313,8 @@ not a running, unlocked host.
   still name an approved one in `supersedes`; a person's approval replaces it.
 - The App API, sync, import and a person's review are not limited.
 - A reviewer's optional reason is stored as `review_reason`, plain note text that every agent able to read the note
-  can see (the `denied` message repeats it), so it must not hold anything private. On an unprotected note an agent
+  can see (the `denied` message repeats it, and `recent_changes` returns it with the decision on the note's path),
+  so it must not hold anything private. On an unprotected note an agent
   with write access can edit it.
 - Limits: when an agent moves a note, a `[[wikilink]]` to it inside a reviewed note is still
   rewritten (a new path with a control character or line break is refused as `bad_request`). On a note

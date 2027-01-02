@@ -88,7 +88,11 @@ internal fun promptsFor(requireReview: Boolean, advertisedTools: Set<String>): L
             } else {
                 append("1. Call recent_changes with no since and read the first page. ")
             }
-            append("Keep the 'head' it returns and pass it as since at the start of your next session.\n")
+            append("Keep the 'head' it returns and pass it as since at the start of your next session. " +
+                "Then look for paths with a 'decision'; when a path has several, only the newest counts. An approved " +
+                "memory is in force unless a later change retired it; a reopened one waits for review again; for a " +
+                "declined one, take the 'reason' into account and do not propose the same thing again unchanged. " +
+                "'yourProposal' marks your own proposals.\n")
             append("2. Load the rule book: call context_pack with enumerate=true and type=policy, then with enumerate=true " +
                 "and type=preference. Follow those rules for the rest of the session.\n")
             if (topic != null) append("3. Call context_pack with query=\"$topic\" to load what the vault knows about it.\n")

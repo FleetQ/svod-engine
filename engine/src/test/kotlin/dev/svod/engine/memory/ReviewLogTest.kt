@@ -311,6 +311,28 @@ class ReviewLogTest {
     }
 
     @Test
+    fun `forNote gives the decisions build gives for the note, and none for a private or session note`() = runBlocking {
+        write("a.md", proposal, helper)
+        review("a.md", MemoryReview.Action.APPROVE)
+        review("a.md", MemoryReview.Action.DECLINE)
+        write("private.md", proposal, helper)
+        review("private.md", MemoryReview.Action.APPROVE)
+        edit("private.md", person) { it.replace("type: fact", "type: fact\nprivate: true") }
+        write("messy/sessions/s.md", proposal, helper)
+        edit("messy/sessions/s.md", person) { it.replace("status: provisional", "status: active\nreviewed_at: 2026-01-01") }
+
+        suspend fun forNote(path: String): List<ReviewLog.Decision> {
+            val text = engine.read(path)!!.text
+            return VaultReader.open(fx.root).use { ReviewLog.forNote(it, path, text, identify, shallow = false) }
+        }
+        val built = build().decisions.filter { it.path == "a.md" }
+        assertEquals(2, built.size)
+        assertEquals(built.toSet(), forNote("a.md").toSet())
+        assertEquals(emptyList(), forNote("private.md"))
+        assertEquals(emptyList(), forNote("messy/sessions/s.md"))
+    }
+
+    @Test
     fun `since keeps only decisions committed at or after it`() = runBlocking {
         write("a.md", proposal, helper)
         review("a.md", MemoryReview.Action.APPROVE)

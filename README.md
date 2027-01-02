@@ -151,8 +151,8 @@ enforced *before* the engine is touched.
 - `restore` undoes a soft delete: it takes the `.trash/` path that `delete` returned and moves the note back
   (or to `to` when its old path is taken) in one commit credited to the agent.
 - The MCP prompts are ready-made session texts; clients show them as e.g. `/mcp__svod__recall`.
-  `recall` starts a session: `recent_changes` from `since`, then the rule book (`context_pack`
-  enumerate=true for type=policy and type=preference), then `topic` if given. `save` wraps one up by
+  `recall` starts a session: `recent_changes` from `since` (acting on the review decisions in it), then the
+  rule book (`context_pack` enumerate=true for type=policy and type=preference), then `topic` if given. `save` wraps one up by
   turning what was learned into `remember` calls; its wording follows the agent's `requireReview`.
   Both take optional `since` and `topic`. A prompt is offered only when the agent may call every tool
   it names, so a READ_ONLY agent gets `recall` only, and a `tools` allowlist hides prompts the same way.
@@ -170,7 +170,12 @@ enforced *before* the engine is touched.
 - `recent_changes` is the vault-wide change feed for catching up at session start: commits newest
   first back to `since` (a commit id such as the `head` of your last call, or an ISO date), each with
   author, agent and changed paths marked add/modify/delete/rename/restore. Page with
-  `before` = `nextCursor`. It lists paths only; `diff`/`get_revision` give the content.
+  `before` = `nextCursor`. It does not include note content; `diff`/`get_revision` give it. A path a person reviewed
+  in that commit also has `decision` (approved, declined or reopened), the reviewer's `reason` when there is one, and
+  `yourProposal` when the calling agent proposed the memory. Only decisions by a person are marked, the note must still
+  be at the same path, and private notes and captured sessions get no mark. Nor does a decision in a commit of more
+  than two paths or one written by sync. The last agent that changed the note before the decision counts as its
+  proposer, also when it only moved the note or one it links to.
 - `blame` attributes each line of a note at HEAD to the commit that last changed it, with author,
   date and the `Svod-Agent` when present. Committed history only; renames are not followed.
 
@@ -601,17 +606,41 @@ memories waiting in each; search, history, review, conflicts, trash and audit fo
 
 #### Run it as a background service (always-on)
 
-So the engine survives logout/reboot and the UI's "Start Svod" can wake it:
+So the engine survives logout/reboot and the UI's "Start Svod" can wake it. On macOS and Linux, a release build
+writes the service file itself, with the absolute paths of its launcher and your config (keep both where they are):
 
-- **macOS — launchd.** Edit the sample `dev.svod.engine.plist` in [`dist/`](dist/) (set the binary +
+```sh
+./SvodEngine.app/Contents/MacOS/SvodEngine service ~/svod/config.json --install   # macOS
+./SvodEngine/bin/SvodEngine service ~/svod/config.json --install                  # Linux
+```
+
+Without `--install` it only prints the file. With it, it writes `~/Library/LaunchAgents/dev.svod.engine.plist` or
+`~/.config/systemd/user/svod.service`, never over an existing file, and prints the commands below. Stop an engine you
+started by hand first, then:
+
+- **macOS — launchd.** It starts at login.
+  ```sh
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.svod.engine.plist
+  ```
+- **Linux — `systemd --user`.**
+  ```sh
+  systemctl --user daemon-reload
+  systemctl --user enable --now svod
+  loginctl enable-linger        # start at boot, without a login
+  ```
+
+A source build (`installDist`, plain JVM) has to be set up by hand:
+
+- **macOS.** Edit the sample [`dist/launchd/dev.svod.engine.plist`](dist/launchd/dev.svod.engine.plist) (set the binary +
   config paths), then:
   ```sh
-  cp dist/dev.svod.engine.plist ~/Library/LaunchAgents/
+  cp dist/launchd/dev.svod.engine.plist ~/Library/LaunchAgents/
   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.svod.engine.plist
   launchctl kickstart -k gui/$(id -u)/dev.svod.engine     # start (or restart) now
   ```
-- **Linux — `systemd --user`.** Create `~/.config/systemd/user/svod.service` with
-  `ExecStart=/path/to/SvodEngine/bin/SvodEngine /path/to/config.json`, then
+- **Linux.** Create `~/.config/systemd/user/svod.service` with
+  `ExecStart=/path/to/bin/svod-engine /path/to/config.json` and `Environment=JAVA_HOME=/path/to/jdk-20` (a service
+  does not get your shell's `JAVA_HOME` or `PATH`), then
   `systemctl --user enable --now svod` (add `loginctl enable-linger $USER` to keep it running after logout).
 - **Windows — Task Scheduler.** Create a task triggered **At log on** running
   `SvodEngine.exe C:\svod\config.json`, or wrap the `.exe` as a Windows service with a tool like NSSM.
@@ -653,6 +682,7 @@ svod-engine add-agent ~/svod/config.json scribe # add another agent with its own
 svod-engine rotate-token ~/svod/config.json scribe # give that agent a new token and print its client setup (engine stopped)
 svod-engine ~/svod/config.json             # start the engine with it
 svod-engine doctor ~/svod/config.json      # check the setup without changing anything (exits 1 on a failure)
+svod-engine service ~/svod/config.json     # print a launchd/systemd service file; --install writes it (release builds)
 svod-engine eval ~/svod/config.json golden.jsonl # score search quality on your own notes (engine stopped)
 svod-engine digest ~/svod/config.json proj # write proj/index.md + proj/log.md from git history (engine stopped)
 svod-engine export-rules ~/svod/config.json AGENTS.md # copy active policies/preferences/procedures into a managed section (engine stopped)

@@ -17,6 +17,7 @@ import dev.svod.engine.lifecycle.DemoVault
 import dev.svod.engine.lifecycle.Doctor
 import dev.svod.engine.lifecycle.DoctorConnect
 import dev.svod.engine.lifecycle.EngineDiscovery
+import dev.svod.engine.lifecycle.ServiceFile
 import dev.svod.engine.lifecycle.SvodConfig
 import dev.svod.engine.lifecycle.SvodNode
 import dev.svod.engine.mcp.AuditChainReport
@@ -103,6 +104,10 @@ import kotlin.system.exitProcess
  * `{command, exitCode, summary, findings:[{check, level, path, message, fix}]}` instead of the text; exit codes stay
  * the same, and usage or read errors stay text on stderr (except an unreadable audit log, which audit-verify reports
  * as a `fail` finding in the JSON and exits 2).
+ *
+ * Background service: `svod-engine service <config.json> [--install]` prints a launchd user agent (macOS) or systemd
+ * user unit (Linux) with the absolute launcher and config paths; `--install` writes it without ever overwriting and
+ * prints the command that enables it (see [ServiceFile]).
  *
  * Retrieval eval: `svod-engine eval <config.json> <golden.jsonl>` scores search (recall@k, nDCG@10, MRR) on the
  * configured vault against a golden set, with the engine stopped and without writing notes (see [VaultEval]).
@@ -246,6 +251,7 @@ fun main(args: Array<String>) {
         is Command.RestoreCheck -> return runRestoreCheck(cmd.args)
         is Command.Stdio -> return runStdio(cmd.args)
         is Command.Hook -> return runHook(cmd.args)
+        is Command.Service -> return runService(cmd.args)
         is Command.Run -> cmd.configPath
     }
     var loaded: SvodConfig? = null
@@ -310,6 +316,7 @@ internal sealed interface Command {
     data class RestoreCheck(val args: List<String>) : Command
     data class Stdio(val args: List<String>) : Command
     data class Hook(val args: List<String>) : Command
+    data class Service(val args: List<String>) : Command
     data class Unknown(val flag: String) : Command
 }
 
@@ -349,6 +356,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "restore-check" -> Command.RestoreCheck(args.drop(1))
         first == "stdio" -> Command.Stdio(args.drop(1))
         first == "hook" -> Command.Hook(args.drop(1))
+        first == "service" -> Command.Service(args.drop(1))
         first.startsWith("-") -> Command.Unknown(first)
         else -> configPathOrUnknown(first)
     }
@@ -468,6 +476,9 @@ internal fun usageText(): String = """
     |      check the setup (config, secrets, vault, ports, model) without changing anything; exits 1 on any failure
     |      --connect logs in to the running engine (it must be running) with one agent's token and reports its tools, vaults and review setting
     |      --json prints one JSON object (check, level, path, message, fix) instead of text; same exit codes
+    |  svod-engine service <config.json> [--install]
+    |      print a launchd agent (macOS) or systemd user unit (Linux) that runs the engine with this config; release builds only
+    |      --install writes it to your user folder, never over an existing file, and prints how to enable it
     |  svod-engine eval <config.json> <golden.jsonl>
     |      score search quality (recall@k, nDCG@10, MRR) on your vault against a golden set, then exit (engine stopped; never writes notes)
     |  svod-engine digest <config.json> [folder...]
@@ -926,6 +937,77 @@ private fun runDoctor(argv: List<String>) {
     }
     if (args.json) println(Doctor.formatJson(checks)) else Doctor.format(checks).forEach(::println)
     exitProcess(Doctor.exitCode(checks))
+}
+
+/** The parsed arguments of `service`. */
+internal data class ServiceArgs(val configPath: String, val install: Boolean)
+
+/** One config path, `--install` before or after it; null on a usage error. */
+internal fun parseServiceArgs(argv: List<String>): ServiceArgs? {
+    val rest = argv.filter { it != "--install" }
+    if (rest.size != 1 || rest[0].startsWith("-")) return null
+    return ServiceArgs(rest[0], "--install" in argv)
+}
+
+/** What `service` prints, and its exit code. [stdout] is printed as it is. */
+internal data class ServiceReport(val stdout: String, val stderr: List<String>, val code: Int)
+
+/**
+ * The service file for [args]: printed (stdout holds only the file, so it can be redirected), or with `--install`
+ * written to the user-level location under [home]. Refusals are one line and exit code 2. Takes no vault lock.
+ */
+internal fun serviceReport(args: ServiceArgs, osName: String, home: Path, launcher: String): ServiceReport {
+    fun failed(message: String) = ServiceReport("", listOf("svod-engine service: $message"), 2)
+    return try {
+        val path = Paths.get(args.configPath).toAbsolutePath().normalize()
+        ServiceFile.refusal(osName, launcher, path.toString())?.let { return failed(it) }
+        val config = try {
+            SvodConfig.loadOrThrowValidated(path)
+        } catch (e: Exception) {
+            return failed(startErrorLine(e, null, path) ?: throw e)
+        }
+        val service = ServiceFile.prepare(config, path.toString(), Files.readString(path), osName, home, launcher)
+        val warnings = service.warnings.map { "warning: $it" }
+        val enable = listOf("stop an engine started by hand first: it holds the port and the vault lock") +
+            listOfNotNull(service.logDir?.takeIf { !args.install }?.let { "  mkdir -p ${ConfigInit.shellPath(it, windows = false)}" }) +
+            service.enableCommands.map { "  $it" } +
+            service.enableNote
+        if (args.install) {
+            ServiceFile.install(service)
+            val lines = listOf("service: wrote ${service.target}", "to enable it:") + enable
+            ServiceReport(lines.joinToString("\n", postfix = "\n"), warnings, 0)
+        } else {
+            val hints = listOf("service: save the output as ${service.target} (or run again with --install), then:") + enable
+            ServiceReport(service.content, warnings + hints, 0)
+        }
+    } catch (e: IllegalArgumentException) {
+        failed("${e.message}")
+    } catch (e: IllegalStateException) {
+        failed("${e.message}")
+    } catch (e: java.io.IOException) {
+        failed("cannot read or write ${e.message} (${e.javaClass.simpleName})")
+    }
+}
+
+/** `svod-engine service <config.json> [--install]`: a launchd or systemd user service for the engine. */
+private fun runService(argv: List<String>) {
+    val args = parseServiceArgs(argv)
+    if (args == null) {
+        System.err.println("usage: svod-engine service <config.json> [--install]")
+        exitProcess(2)
+    }
+    // UTF-8 whatever the locale says: the file declares it and holds paths.
+    val out = java.io.PrintStream(System.out, true, Charsets.UTF_8)
+    val err = java.io.PrintStream(System.err, true, Charsets.UTF_8)
+    // As in runAgents: logback's console appender writes to System.out, which would put log lines into the file.
+    System.setOut(System.err)
+    val report = serviceReport(
+        args, System.getProperty("os.name"), Paths.get(System.getProperty("user.home")), ConfigInit.resolveLauncher(),
+    )
+    report.stderr.forEach(err::println)
+    out.print(report.stdout)
+    out.flush()
+    exitProcess(report.code)
 }
 
 /** `svod-engine eval <config.json> <golden.jsonl>`: score search on the vault; engine stopped, no notes written. */

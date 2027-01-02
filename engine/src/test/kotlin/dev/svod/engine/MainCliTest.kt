@@ -2405,4 +2405,34 @@ class MainCliTest {
             tmp.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun `service is a command with a config path and an optional --install`() {
+        assertEquals(Command.Service(listOf("c.json", "--install")), parseCommand(arrayOf("service", "c.json", "--install")))
+        assertTrue("svod-engine service <config.json> [--install]" in usageText(), usageText())
+        assertEquals(ServiceArgs("c.json", false), parseServiceArgs(listOf("c.json")))
+        assertEquals(ServiceArgs("c.json", true), parseServiceArgs(listOf("c.json", "--install")))
+        assertEquals(ServiceArgs("c.json", true), parseServiceArgs(listOf("--install", "c.json")))
+        listOf(emptyList(), listOf("--install"), listOf("c.json", "--force"), listOf("a.json", "b.json"))
+            .forEach { assertNull(parseServiceArgs(it), "$it") }
+    }
+
+    @Test
+    fun `service refuses a missing or invalid config with one line and exit 2`() {
+        val tmp = Files.createTempDirectory("svod-service-cli-")
+        try {
+            val broken = tmp.resolve("broken.json")
+            Files.writeString(broken, "{ \"vaultPath\": ")
+            for (path in listOf(tmp.resolve("missing.json"), broken)) {
+                val report = serviceReport(ServiceArgs(path.toString(), true), "Linux", tmp.resolve("home"), tmp.resolve("svod").toString())
+                assertEquals(2, report.code, "${report.stderr}")
+                assertEquals("", report.stdout)
+                val line = report.stderr.single()
+                assertTrue(line.startsWith("svod-engine service: ") && '\n' !in line, line)
+            }
+            assertFalse(Files.exists(tmp.resolve("home")))
+        } finally {
+            tmp.toFile().deleteRecursively()
+        }
+    }
 }
