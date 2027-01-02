@@ -19,8 +19,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The reference viewer's read-only Rules pane (examples/web-viewer). There is no JS test runner by
- * design (ADR-0008), so this checks the served files and the endpoint the script calls.
+ * The reference viewer's Rules pane (examples/web-viewer): the list of active rules; its add form is
+ * covered by [WebViewerAddRuleTest]. There is no JS test runner by design (ADR-0008), so this checks
+ * the served files and the endpoint the script calls.
  */
 class WebViewerRulesTest {
 

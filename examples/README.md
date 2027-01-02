@@ -43,6 +43,12 @@ status, reviewer, time and reason (`GET /api/v1/memory/review/decided`, App API 
 A **Rules** pane lists the active policies, preferences and procedures of the vault, grouped by type
 (`GET /api/v1/memory/rulebook`, up to 200), and a row opens its note. A listed rule was not necessarily reviewed
 by a person.
+**Add a rule** in that pane writes a policy, preference or procedure, with an optional subject, as
+`memory/‹type›/rule-‹hash›.md`. It makes two commits: a create-only `PUT /api/v1/file` of a provisional note, then
+an approval of exactly that revision (`POST /api/v1/memory/review`). It never overwrites a note: the same type and
+text sent again is refused. Someone who is not one of the folder's approvers can save the rule, but it stays in
+**Memory review**, not active, until an approver decides. On a local engine without a key both commits are by
+`svod-ui`; with a personal key they are under that person's name.
 **Retire**, on an open active memory and on each Rules row, hides the memory from recall with an optional reason. It
 sends the decline action with the revision on screen, so the memory is listed under **Recently decided**, where it can
 be reopened. Private, expired and session notes are not offered. Someone who may not decide the memory (a reader, or

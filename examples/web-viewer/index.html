@@ -176,6 +176,30 @@
       </div>
       <p class="muted rules-intro">Active policies, preferences and procedures in this vault.</p>
       <p id="rulesMsg" class="muted review-msg" role="status"></p>
+      <details id="ruleAdd" class="rule-add">
+        <summary>Add a rule</summary>
+        <form id="ruleForm" class="rule-form" autocomplete="off">
+          <div>
+            <label for="ruleType">Type</label>
+            <select id="ruleType">
+              <option value="policy">policy</option>
+              <option value="preference">preference</option>
+              <option value="procedure">procedure</option>
+            </select>
+          </div>
+          <div>
+            <label for="ruleSubject">Subject (optional)</label>
+            <input id="ruleSubject" type="text" maxlength="200" />
+          </div>
+          <div class="rule-wide">
+            <label for="ruleText">Rule</label>
+            <textarea id="ruleText" rows="4" required></textarea>
+          </div>
+          <p class="muted rule-wide">Agents get the rule as soon as you save and approve it.</p>
+          <button type="submit" id="ruleSave">Save and approve</button>
+          <p id="ruleFormMsg" class="muted rule-wide" role="status"></p>
+        </form>
+      </details>
       <ol id="rulesList" class="rules" aria-busy="true">
         <li class="empty">Loading...</li>
       </ol>

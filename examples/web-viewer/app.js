@@ -2282,7 +2282,7 @@
     const backPath = back && rulesList.contains(back) ? back.dataset.path : undefined;
 
     if (!items.length) {
-      setPlaceholder(rulesList, "No active policies, preferences or procedures.");
+      setPlaceholder(rulesList, "No active policies, preferences or procedures.").append(" Use \u2018Add a rule\u2019 above to write one.");
       return;
     }
     rulesList.replaceChildren(...RULE_GROUPS.flatMap(([type, label]) => {
@@ -2326,6 +2326,120 @@
     group.append(heading, list);
     return group;
   }
+
+  // Add a rule: a create-only PUT of a provisional note, then an approval of exactly the revision it
+  // returned. Two requests, so two commits: `lint --require-approved` rejects a note that was created
+  // in its approval commit.
+  const ruleForm = $("ruleForm");
+  const ruleType = $("ruleType");
+  const ruleSubject = $("ruleSubject");
+  const ruleText = $("ruleText");
+  const ruleFormMsg = $("ruleFormMsg");
+  let ruleSaving = false;
+
+  function ruleNote(type, subject, text) {
+    // One line, without wikilinks or <private> tags, as the engine treats a review reason.
+    const line = subject.replace(/[\p{Cc}\s\u2028\u2029]+/gu, " ")
+      .replace(/<(\/?private)>/gi, "[$1]")
+      .replace(/\[{2,}([^\[\]]+)\]{2,}/g, "[$1]")
+      .trim();
+    return `---\ntype: ${type}\nstatus: provisional\n` + (line ? `subject: ${JSON.stringify(line)}\n` : "") +
+      `created: "${new Date().toISOString()}"\n---\n${text.trim()}\n`;
+  }
+
+  // A 53-bit string hash (cyrb53), so the same rule sent twice meets the same path. Not crypto.subtle:
+  // it is missing on plain-http pages other than localhost.
+  function ruleHash(s) {
+    let h1 = 0xdeadbeef;
+    let h2 = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 2654435761);
+      h2 = Math.imul(h2 ^ c, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
+  }
+
+  function setRuleBusy(busy) {
+    for (const control of ruleForm.elements) control.disabled = busy;
+  }
+
+  async function saveRule(e) {
+    e.preventDefault();
+    if (ruleSaving) return;
+    const type = ruleType.value;
+    const text = ruleText.value.trim();
+    if (!text) {
+      ruleFormMsg.textContent = "Write the rule first.";
+      return;
+    }
+    const engine = base, vault = vaultId, key = apiKey;
+    const moved = () => base !== engine || vaultId !== vault || apiKey !== key;
+    const path = `memory/${type}/rule-${ruleHash(type + "\n" + text)}.md`;
+    ruleSaving = true;
+    setRuleBusy(true);
+    ruleFormMsg.textContent = "Saving\u2026";
+    try {
+      let revision;
+      try {
+        const r = await api(`${base}/api/v1/file?path=${encodeURIComponent(path)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: ruleNote(type, ruleSubject.value, text) }),
+        });
+        if (r.ok) revision = (await r.json()).revision;
+        if (moved()) {
+          ruleFormMsg.textContent = r.ok
+            ? `The rule was saved to ${path} but not approved: the engine, vault or key changed meanwhile.`
+            : "The rule was not saved, and the engine, vault or key changed meanwhile.";
+          return;
+        }
+        if (r.status === 409) {
+          ruleFormMsg.textContent = `A note already exists at ${path}, so nothing was overwritten. `;
+          ruleFormMsg.append(linkButton("Open it", () => openLinkedNote(path)));
+          return;
+        }
+        if (r.status === 401 || r.status === 403) {
+          ruleFormMsg.textContent = "The rule was not saved: this engine needs an API key of a writer or admin.";
+          return;
+        }
+        if (!r.ok) { // a 422 names the secrets the engine found
+          ruleFormMsg.textContent = await errorText(r, "the rule was not saved");
+          return;
+        }
+      } catch (err) {
+        ruleFormMsg.textContent = "The save could not be confirmed: " + err;
+        return;
+      }
+
+      let why = "";
+      try {
+        const a = await postReview(path, "approve", revision);
+        if (!a.ok) why = await errorText(a, "approval failed");
+      } catch (err) {
+        why = "approval failed: " + err;
+      }
+      if (moved()) {
+        ruleFormMsg.textContent = "The engine, vault or key changed while the rule was being saved: check Memory review and Rules there.";
+        return;
+      }
+      ruleForm.reset(); // the text is stored
+      if (why) {
+        ruleFormMsg.textContent = `The rule is saved and waits in Memory review, but it is not active: ${why}`;
+        loadReview();
+        return;
+      }
+      ruleFormMsg.textContent = "The rule is saved and active.";
+      loadRules();
+      loadReview();
+    } finally {
+      ruleSaving = false;
+      setRuleBusy(false);
+    }
+  }
+  ruleForm.addEventListener("submit", saveRule);
 
   // ── sync conflicts ────────────────────────────────────────────────────
   // GET /api/v1/conflicts lists what sync could not merge, with base/ours/theirs for a 3-way view.
@@ -3419,6 +3533,8 @@
       conflictDrafts.clear();
       openConflict = null;
       browseOpen.clear();
+      ruleForm.reset();
+      ruleFormMsg.textContent = "";
     }
     reviewMsg.textContent = "";
     conflictMsg.textContent = "";
@@ -3469,14 +3585,15 @@
     return bulkRunning || conflictDrafts.size > 0 ||
       [...reviewEdits.values()].some((e) => e.text !== null) ||
       [...reviewReasons.values()].some((t) => t.trim()) ||
-      !!$("noteRetireReason").value.trim();
+      !!$("noteRetireReason").value.trim() ||
+      !!(ruleText.value.trim() || ruleSubject.value.trim());
   }
 
   $("vaultPicker").addEventListener("change", () => {
     const picker = $("vaultPicker");
     if (picker.value === vaultId) return;
     if (hasUnsavedWork() && !window.confirm(
-      "Switch vaults? Unsaved corrections, merges and typed reasons are discarded, and a running batch stops.")) {
+      "Switch vaults? Unsaved corrections, merges, typed reasons and an unsaved rule are discarded, and a running batch stops.")) {
       picker.value = vaultId;
       return;
     }

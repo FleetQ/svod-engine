@@ -15,6 +15,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -95,6 +97,14 @@ class FolderApproversTest {
             key,
         )
 
+        /** A create-only PUT: no expectedRevision. */
+        fun create(path: String, content: String, key: String?): HttpResponse<String> = send(
+            HttpRequest.newBuilder(uri("/api/v1/file?path=$path"))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(buildJsonObject { put("content", content) }.toString())),
+            key,
+        )
+
         fun queue(key: String?): Map<String, JsonObject> {
             val r = send(HttpRequest.newBuilder(uri("/api/v1/memory/review")).GET(), key)
             assertEquals(200, r.statusCode(), r.body())
@@ -142,6 +152,21 @@ class FolderApproversTest {
             fx.put(path, note())
             for (action in listOf("approve", "decline", "reopen")) assertRefused(fx.review(action, path, "k-ivan"), path)
             assertEquals(1, fx.engine.history(path).size, "no commit is written")
+        }
+    }
+
+    @Test
+    fun `an editor can write a rule in a covered folder but only an approver makes it active`(): Unit = runBlocking {
+        Fixture(mapOf("memory/policy" to listOf("maria"))).use { fx ->
+            val rule = "memory/policy/rule-0123456789abcd.md"
+            assertOk(fx.create(rule, note(type = "policy"), "k-ivan"))
+            val refused = fx.review("approve", rule, "k-ivan")
+            assertEquals(403, refused.statusCode(), refused.body())
+            assertEquals("not_approver", refused.field("error"))
+            assertTrue("maria" in refused.field("message"), refused.body())
+            assertEquals("provisional", fx.status(rule))
+            assertOk(fx.review("approve", rule, "k-maria"))
+            assertEquals("active", fx.status(rule))
         }
     }
 

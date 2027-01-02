@@ -390,6 +390,24 @@ button:disabled { opacity: 0.5; cursor: default; }
 .rule-item.active { background: var(--panel-2); border-color: var(--line); }
 .rule-title { font-weight: 600; }
 .rule-summary { color: var(--ink-dim); font-size: 12.5px; }
+/* Add a rule: on a short screen the pane scrolls, so the open form never squeezes the list away. */
+.rules-pane { overflow: auto; }
+.rules-pane .rules { min-height: 8em; }
+.rule-add { flex: 0 0 auto; padding: 0 16px 4px; }
+.rule-add summary { cursor: pointer; }
+.rule-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 720px; padding-top: 6px; }
+.rule-form div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rule-form .rule-wide { grid-column: 1 / -1; }
+.rule-form p { margin: 0; overflow-wrap: anywhere; }
+.rule-form input, .rule-form select, .rule-form textarea {
+  width: 100%; min-width: 0; padding: 6px 9px; border-radius: 7px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
+  font-family: var(--ui); font-size: 13px;
+}
+.rule-form textarea { resize: vertical; max-height: 30vh; }
+.rule-form input:focus, .rule-form select:focus, .rule-form textarea:focus { border-color: var(--accent); }
+.rule-form button { justify-self: start; margin: 0; }
+@media (max-width: 640px) { .rule-form { grid-template-columns: minmax(0, 1fr); } }
 
 /* browse pane (read-only folder tree) */
 .browse-hint { margin: 6px 16px 0; }
@@ -526,6 +544,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   .review-bulk { gap: 8px; }
   .review-decided summary { min-height: 44px; }
   .rule-item { min-height: 44px; }
+  .rule-add summary { min-height: 44px; }
+  .rule-form input, .rule-form select, .rule-form textarea, .rule-form button { min-height: 44px; font-size: 16px; }
   .browse-file { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
   /* Padding, not line-height, so a wrapped folder name keeps normal line spacing. */
   .browse-folder summary { min-height: 44px; padding-top: 11px; padding-bottom: 11px; }
