@@ -99,13 +99,23 @@ object RulesExport {
     /** [existing] with its managed section replaced by [section] (or [section] appended when there is none). */
     fun splice(existing: String?, section: String, file: String = "the target file"): String {
         if (existing.isNullOrBlank()) return section + "\n"
-        val begins = occurrences(existing, BEGIN)
-        val ends = occurrences(existing, END)
-        if (begins.isEmpty() && ends.isEmpty()) return existing.trimEnd('\n') + "\n\n" + section + "\n"
+        val span = managedSpan(existing, file) ?: return existing.trimEnd('\n') + "\n\n" + section + "\n"
+        return existing.substring(0, span.first) + section + existing.substring(span.last + 1)
+    }
+
+    /** [text] without its managed section, for `import-rules`: those rules came from the vault. */
+    internal fun withoutManagedSection(text: String, file: String): String =
+        managedSpan(text, file)?.let { text.removeRange(it) } ?: text
+
+    /** Where the managed section of [text] is, markers included; null without markers, refused when malformed. */
+    private fun managedSpan(text: String, file: String): IntRange? {
+        val begins = occurrences(text, BEGIN)
+        val ends = occurrences(text, END)
+        if (begins.isEmpty() && ends.isEmpty()) return null
         require(begins.size == 1 && ends.size == 1 && begins[0] < ends[0]) {
             "managed section markers are malformed in $file; fix or remove them"
         }
-        return existing.substring(0, begins[0]) + section + existing.substring(ends[0] + END.length)
+        return begins[0] until ends[0] + END.length
     }
 
     private fun occurrences(text: String, marker: String): List<Int> {

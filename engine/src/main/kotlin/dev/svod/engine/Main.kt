@@ -39,6 +39,7 @@ import dev.svod.engine.migrate.JsonlImport
 import dev.svod.engine.migrate.Mem0Import
 import dev.svod.engine.migrate.NotionImport
 import dev.svod.engine.migrate.ObsidianImport
+import dev.svod.engine.migrate.RulesImport
 import dev.svod.engine.security.SecretScanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +81,8 @@ import kotlin.system.exitProcess
  * ChatGPT or Claude.ai memories (a text list or simple JSON file), one note per memory (see [ChatMemoryImport]).
  * `svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review]` imports a JSON Lines file, one note per
  * line, under `into` (default `jsonl`) (see [JsonlImport]).
+ * `svod-engine import-rules <config.json> <project-dir|rules-file> [into]` imports CLAUDE.md, AGENTS.md and Cursor
+ * rule files, one `type: policy`, `status: provisional` note per section, under `into` (default `rules`) (see [RulesImport]).
  * Every import command also takes `--dry-run`: it prints what would be imported, unchanged, skipped and blocked by
  * secret scanning, takes no vault lock and writes nothing, so it works with the engine running (see [ImportPreview]).
  *
@@ -230,6 +233,7 @@ fun main(args: Array<String>) {
         is Command.ImportMem0 -> return runImportMem0(cmd.args)
         is Command.ImportChatMemory -> return runImportChatMemory(cmd.args)
         is Command.ImportJsonl -> return runImportJsonl(cmd.args)
+        is Command.ImportRules -> return runImportRules(cmd.args)
         is Command.Clone -> return runClone(cmd.args)
         is Command.Init -> return runInit(cmd.args)
         is Command.AddAgent -> return runAddAgent(cmd.args)
@@ -295,6 +299,7 @@ internal sealed interface Command {
     data class ImportMem0(val args: List<String>) : Command
     data class ImportChatMemory(val args: List<String>) : Command
     data class ImportJsonl(val args: List<String>) : Command
+    data class ImportRules(val args: List<String>) : Command
     data class Clone(val args: List<String>) : Command
     data class Init(val args: List<String>) : Command
     data class AddAgent(val args: List<String>) : Command
@@ -335,6 +340,7 @@ internal fun parseCommand(args: Array<String>): Command {
         first == "import-mem0" -> Command.ImportMem0(args.drop(1))
         first == "import-chat-memory" -> Command.ImportChatMemory(args.drop(1))
         first == "import-jsonl" -> Command.ImportJsonl(args.drop(1))
+        first == "import-rules" -> Command.ImportRules(args.drop(1))
         first == "clone" -> Command.Clone(args.drop(1))
         first == "init" -> Command.Init(args.drop(1))
         first == "add-agent" -> Command.AddAgent(args.drop(1))
@@ -539,6 +545,8 @@ internal fun usageText(): String = """
     |      import saved ChatGPT or Claude.ai memories (text list or simple JSON), one note per memory (default into: chatgpt-memory or claude-ai-memory); --review marks them type fact, status provisional, then exit (engine stopped)
     |  svod-engine import-jsonl <config.json> <file.jsonl> [into] [--review] [--dry-run]
     |      import a JSON Lines file, one note per line (text, optional id/title/tags/created/type; default into: jsonl); --review marks them provisional for the review queue, then exit (engine stopped)
+    |  svod-engine import-rules <config.json> <project-dir|rules-file> [into] [--dry-run]
+    |      import CLAUDE.md, AGENTS.md and Cursor rule files, one policy note per section (default into: rules); all wait for review, then exit (engine stopped)
     |  svod-engine clone <remote> <dest-dir> <vaultId> [local-branch] [--branch <sync-branch>]
     |      clone an existing synced vault onto this machine, then exit
     |  svod-engine --help | -h
@@ -2437,6 +2445,54 @@ private fun runImportJsonl(argv: List<String>) {
         exitProcess(2)
     } catch (e: IllegalArgumentException) {
         System.err.println("svod-engine import-jsonl: ${e.message}")
+        exitProcess(2)
+    }
+    lines.forEach(::println)
+    exitProcess(code)
+}
+
+/**
+ * Imports the rule files of [source] (a project folder or one file) into the config's default vault under [into]
+ * (default `rules`) and returns the report lines and exit code 0. Every note is `status: provisional`. Engine
+ * stopped, unless [dryRun], which only reports.
+ */
+internal fun importRulesReport(config: SvodConfig, source: Path, into: String, dryRun: Boolean = false): Pair<List<String>, Int> {
+    // SvodEngine.open creates a missing vault, so a bad source is refused before it.
+    RulesImport.discover(source)
+    if (dryRun) {
+        val preview = ImportPreview(config.vault(), config.secretScanning)
+        val r = runBlocking { RulesImport.import(source, preview, into = into.ifEmpty { "rules" }) }
+        return dryRunReport(r, preview, config.vault(), review = true) to 0
+    }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    return SvodEngine.open(config.vault(), scope, SecretScanner(config.secretScanning)).use { engine ->
+        val r = runBlocking { RulesImport.import(source, engine, into = into.ifEmpty { "rules" }) }
+        val lines = ArrayList<String>()
+        lines += "import: ${r.imported.size} imported, ${r.unchanged.size} unchanged, ${r.skipped.size} skipped"
+        if (r.skipped.isNotEmpty()) lines += "  skipped (present-but-differs / blocked / reason given): ${r.skipped.joinToString(", ")}"
+        if (r.imported.isNotEmpty()) {
+            lines += "  ${r.imported.size} memories await review: GET /api/v1/memory/review or the app's review queue"
+        }
+        lines.map(::onOneLine) to 0
+    }
+}
+
+/** `svod-engine import-rules <config.json> <project-dir|rules-file> [into] [--dry-run]`: engine stopped unless a dry run. */
+private fun runImportRules(argv: List<String>) {
+    val dryRun = "--dry-run" in argv
+    val args = parseFolderImportArgs(argv.filter { it != "--dry-run" })
+    if (args == null) {
+        System.err.println("usage: svod-engine import-rules <config.json> <project-dir|rules-file> [into] [--dry-run]")
+        exitProcess(2)
+    }
+    val (lines, code) = try {
+        val config = SvodConfig.loadOrThrowValidated(Paths.get(args[0]))
+        importRulesReport(config, Paths.get(args[1]), args.getOrNull(2) ?: "", dryRun)
+    } catch (e: VaultLockedException) {
+        System.err.println("svod-engine import-rules: ${e.message} — stop the engine first")
+        exitProcess(2)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("svod-engine import-rules: ${e.message}")
         exitProcess(2)
     }
     lines.forEach(::println)
