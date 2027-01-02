@@ -129,6 +129,30 @@ class ContextPackIndexRestTest {
     }
 
     @Test
+    fun `a project name with decomposed accents matches`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            fx.seed(2) { "---\ntype: policy\n${if (it == 2) "subject: caf\u00e9\n" else ""}---\nwalrus $it" }
+            val query = SearchQuery("", SearchFilters(type = "policy"))
+            val r = fx.tools.contextPack(fx.read, query, 5000, enumerate = true, project = "cafe\u0301")
+            assertEquals(listOf("n/0002.md", "n/0001.md"), paths(r, "blocks"))
+        }
+    }
+
+    @Test
+    fun `a project's note beyond the cap still comes first`(): Unit = runBlocking {
+        McpFixture().use { fx ->
+            // One past both caps: 500 notes, or 2501 with indexRest.
+            val last = 2502
+            fx.seed(last) { "---\ntype: fact\n${if (it == last) "subject: zephyr\n" else ""}---\nwalrus $it" }
+            val query = SearchQuery("", SearchFilters(type = "fact"))
+            for (indexRest in listOf(false, true)) {
+                val r = fx.tools.contextPack(fx.read, query, 1, enumerate = true, indexRest = indexRest, project = "zephyr")
+                assertEquals("n/$last.md", paths(r, "blocks").first(), "indexRest=$indexRest")
+            }
+        }
+    }
+
+    @Test
     fun `the rest is capped and says so`(): Unit = runBlocking {
         McpFixture().use { fx ->
             fx.seed(2003) { "---\ntype: fact\n---\nwalrus $it" }

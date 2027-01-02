@@ -728,7 +728,8 @@ class SvodTools(
                 val cap = if (indexRest) ENUMERATE_CAP + INDEX_REST_CAP + 1 else ENUMERATE_CAP
                 // The index reads a number of chunks that follows the limit, so notes with many chunks would be
                 // missing from the rest without a word; asking for the chunk count makes the list complete.
-                val reach = if (indexRest) maxOf(cap, index.docCount()) else cap
+                // A project ranks every match before the cap, so its notes are not the ones cut off.
+                val reach = if (indexRest || !project.isNullOrBlank()) maxOf(cap, index.docCount()) else cap
                 val matching = if (asOfEpoch == null) {
                     index.enumerate(q.filters, reach)
                 } else {
@@ -736,13 +737,13 @@ class SvodTools(
                     asOfCommit = commit
                     atCommit
                 }
-                var paths = matching.take(cap)
-                if (!project.isNullOrBlank()) {
-                    val relevance = paths.associateWith { p ->
+                val ordered = if (project.isNullOrBlank()) matching else {
+                    val relevance = matching.associateWith { p ->
                         contentOf(p)?.let { MemoryReview.projectRelevance(p, MarkdownChunker.parse(it), project) } ?: 0
                     }
-                    paths = paths.sortedByDescending { relevance[it] }
+                    matching.sortedByDescending { relevance[it] }
                 }
+                val paths = ordered.take(cap)
                 candidates = paths
                 for (p in paths) {
                     if (blocks.size >= ENUMERATE_CAP || (indexRest && blocks.isNotEmpty() && total >= tokenBudget)) break

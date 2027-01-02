@@ -438,7 +438,8 @@ object MemoryReview {
      * a prose line mentions it, else 0. A blank project matches nothing.
      */
     internal fun projectRelevance(path: String, doc: ParsedDoc, project: String): Int {
-        val name = words(project)
+        // A macOS folder name can hold its accents as separate characters, which [words] would split at.
+        val name = words(java.text.Normalizer.normalize(project, java.text.Normalizer.Form.NFC))
         if (name.isEmpty()) return 0
         val lines = proseLines(MarkdownChunker.stripPrivateSpans(doc.body))
         val about = listOfNotNull(subjectOf(doc), titleOf(path, doc, lines)) + doc.tags
