@@ -197,6 +197,91 @@ class RulesImportTest {
     }
 
     @Test
+    fun `a Cursor scope survives an unquoted glob list, a file named directly and a repeated text`() {
+        val src = tmp("scope")
+        val vault = tmp("scope-vault")
+        write(src, ".cursor/rules/a.md", "---\nglobs:\n  - *.ts\n  - \"*.tsx\"\nalwaysApply: false\n---\n## Style\nTabs.\n")
+        write(src, ".cursor/rules/b.mdc", "---\nglobs: *.kt\n---\n## Style\nTabs.\n")
+        val r = run(src, vault)
+        assertEquals(listOf("rules/a/style.md", "rules/b/style.md"), r.imported)
+        assertEquals("*.ts, *.tsx", doc(vault, "rules/a/style.md").frontmatter["cursor_globs"])
+        assertEquals("*.kt", doc(vault, "rules/b/style.md").frontmatter["cursor_globs"])
+
+        val named = tmp("scope-named-vault")
+        run(src.resolve(".cursor/rules/a.md"), named)
+        assertEquals("*.ts, *.tsx", doc(named, "rules/a/style.md").frontmatter["cursor_globs"])
+    }
+
+    @Test
+    fun `a new Cursor rule folder does not rename the notes of the others`() {
+        val src = tmp("folders")
+        val vault = tmp("folders-vault")
+        write(src, ".cursor/rules/lint/RULE.md", "## Use\nlint\n")
+        assertEquals(listOf("rules/lint-rule/use.md"), run(src, vault).imported)
+        write(src, ".cursor/rules/build/RULE.md", "## Use\nbuild\n")
+        val r = run(src, vault)
+        assertEquals(listOf("rules/build-rule/use.md"), r.imported)
+        assertEquals(listOf("rules/lint-rule/use.md"), r.unchanged)
+        assertEquals(emptyList(), r.skipped)
+    }
+
+    @Test
+    fun `headings in a comment block or in a fence on a list line do not split`() {
+        val src = tmp("nosplit")
+        val vault = tmp("nosplit-vault")
+        val a = "one\n\n<!-- off\n## Old rule\nold\n-->\n\n- ```sh\n  # a comment\n  ```"
+        write(src, "CLAUDE.md", "## A\n$a\n\n## B\ntwo\n")
+        assertEquals(listOf("rules/claude/a.md", "rules/claude/b.md"), run(src, vault).imported)
+        assertEquals(a, body(vault, "rules/claude/a.md"))
+    }
+
+    @Test
+    fun `adding CLAUDE_md later does not rename the notes of the other files`() {
+        val src = tmp("late")
+        val vault = tmp("late-vault")
+        write(src, ".claude/CLAUDE.md", "## Build\ninner\n")
+        write(src, ".cursor/rules/agents.mdc", "## Build\ncursor\n")
+        val first = run(src, vault).imported
+        write(src, "CLAUDE.md", "## Build\nouter\n")
+        write(src, "AGENTS.md", "## Build\nagents\n")
+        val r = run(src, vault)
+        assertEquals(listOf("rules/agents/build.md", "rules/claude/build.md"), r.imported)
+        assertEquals(first, r.unchanged)
+        assertEquals(emptyList(), r.skipped)
+    }
+
+    @Test
+    fun `a section with only a horizontal rule or a comment gives no note`() {
+        val src = tmp("blank")
+        val vault = tmp("blank-vault")
+        write(src, "CLAUDE.md", "<!-- made by a tool -->\n\n# Project\n\n---\n\n## A\none\n\n* * *\n\n## Code\n```\n---\n```\n")
+        val r = run(src, vault)
+        assertEquals(listOf("rules/claude/a.md", "rules/claude/code.md"), r.imported)
+        assertEquals(listOf("CLAUDE.md: section 'CLAUDE.md' is only a comment"), r.skipped)
+    }
+
+    @Test
+    fun `text taken for an unreadable header is reported`() {
+        val src = tmp("rule")
+        val vault = tmp("rule-vault")
+        write(src, "CLAUDE.md", "---\nAlways run the tests.\n\n---\n## B\ntwo\n")
+        val r = run(src, vault)
+        assertEquals(listOf("rules/claude/b.md"), r.imported)
+        assertTrue(r.skipped.single().startsWith("CLAUDE.md: text between the first ---"), r.skipped.toString())
+    }
+
+    @Test
+    fun `a private span over several header keys is in no note`() {
+        val src = tmp("private-header")
+        val vault = tmp("private-header-vault")
+        write(src, ".cursor/rules/p.mdc", "---\ndescription: <private>hidden one\nglobs: hidden/**</private>\nalwaysApply: true\n---\n## A\nshown\n")
+        val r = run(src, vault)
+        assertEquals(listOf("rules/p/a.md"), r.imported)
+        assertFalse("hidden" in allNotes(vault, r))
+        assertEquals("true", doc(vault, "rules/p/a.md").frontmatter["cursor_always_apply"])
+    }
+
+    @Test
     fun `private text that crosses a heading is in no note`() {
         val src = tmp("private")
         val vault = tmp("private-vault")

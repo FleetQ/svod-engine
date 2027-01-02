@@ -36,8 +36,11 @@ object RulesImport {
     private const val CHUNK = 512
 
     private val FENCE = Regex("^(`{3,}|~{3,})(.*)$")
+    private val LIST_MARKERS = Regex("^(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)+")
     private val HEADING = Regex("^ {0,3}#{1,2}(?:[ \\t]+(.*))?$")
     private val CLOSING_HASHES = Regex("(^|[ \\t]+)#+$")
+    private val COMMENT = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+    private val THEMATIC_BREAK = Regex("^([-*_])(?:[ \\t]*\\1){2,}$")
     private val PATH_IMPORT = Regex("^@\\S+$")
     private val HEADER = Regex("^---\\n(.*?)\\n---(?:\\n|$)", RegexOption.DOT_MATCHES_ALL)
     private val CURSOR_KEYS = listOf(
@@ -97,12 +100,19 @@ object RulesImport {
         val skipped = ArrayList(found.skipped)
         val entries = ArrayList<BatchEntry>()
         val folders = HashSet<String>()
-        val seen = HashSet<Pair<String, String>>()
+        val seen = HashSet<Triple<String, String, String?>>()
 
+        // In a project the fixed files keep their folders also while missing, so adding one renames no other notes.
+        val fixed = if (Files.isDirectory(source)) {
+            FIXED.associateWith { free(slug(it.substringAfterLast('/').removeSuffix(".md")), folders) }
+        } else emptyMap()
         for (file in found.files) {
             // Taken for every file, also one without notes, so editing one file does not rename another's notes.
             val fileName = file.path.fileName.toString()
-            val folder = free(slug(fileName.removeSuffix(".mdc").removeSuffix(".md")), folders)
+            // The path under .cursor/rules, not the file name: Cursor's `<rule>/RULE.md` files would all be `rule-N`,
+            // and a new rule would renumber the others.
+            val folder = fixed[file.name] ?: free(slug(file.name.removePrefix("$CURSOR_RULES/").let { if (it == file.name) fileName else it }
+                .removeSuffix(".mdc").removeSuffix(".md")), folders)
             val text = try {
                 read(file.path)
             } catch (_: CharacterCodingException) {
@@ -131,16 +141,29 @@ object RulesImport {
             val visible = MarkdownChunker.stripPrivateSpans(body)
             if (visible != body) skipped += "${file.name}: <private> text left out"
 
-            val isCursor = fileName.endsWith(".mdc") || fileName == ".cursorrules" || file.name.startsWith("$CURSOR_RULES/")
+            // By its real place, so a `.cursor/rules/x.md` named on the command line keeps its scope too.
+            val isCursor = fileName.endsWith(".mdc") || fileName == ".cursorrules" ||
+                "/$CURSOR_RULES/" in file.path.toAbsolutePath().normalize().toString().replace('\\', '/')
             val cursor = if (isCursor) cursorHeader(own) else emptyMap()
+            // A file that opens with a `---` rule loses the text up to the next one: say so.
+            if (body.length < own.length && cursor.isEmpty() && MarkdownChunker.frontmatterOf(own).isEmpty()) {
+                skipped += "${file.name}: text between the first --- lines is not a readable header, left out"
+            }
             val names = HashSet<String>()
             for (section in split(visible, fileName)) {
-                if (section.body.isEmpty()) continue
-                if (section.body.lines().all { it.isBlank() || PATH_IMPORT.matches(it.trim()) }) {
+                // Comments and `---` lines between sections are not a rule by themselves.
+                val said = section.body.replace(COMMENT, "").lines().map { it.trim() }
+                    .filterNot { it.isEmpty() || THEMATIC_BREAK.matches(it) }
+                if (said.isEmpty()) {
+                    if ("<!--" in section.body) skipped += "${file.name}: section '${section.title}' is only a comment"
+                    continue
+                }
+                if (said.all { PATH_IMPORT.matches(it) }) {
                     skipped += "${file.name}: section '${section.title}' is only @path imports"
                     continue
                 }
-                if (!seen.add(section.title to section.body)) {
+                // The same text for other globs is another rule.
+                if (!seen.add(Triple(section.title, section.body, cursor["cursor_globs"]))) {
                     skipped += "${file.name}: section '${section.title}' repeats an earlier one"
                     continue
                 }
@@ -166,7 +189,10 @@ object RulesImport {
         return text.removePrefix("\uFEFF").replace("\r\n", "\n")
     }
 
-    /** [body] cut at level 1 and 2 ATX headings outside fenced code; text before the first is titled [fileName]. */
+    /**
+     * [body] cut at level 1 and 2 ATX headings outside fenced code and HTML comment blocks; text before the first is
+     * titled [fileName].
+     */
     private fun split(body: String, fileName: String): List<Section> {
         val sections = ArrayList<Section>()
         var title = fileName
@@ -176,13 +202,19 @@ object RulesImport {
             lines.clear()
         }
         var fence: String? = null
+        var comment = false
         for (line in body.split('\n')) {
-            val marker = FENCE.find(line.trim())
             val open = fence
+            // A fence can open on a list item's own line (`- ```sh`), but never closes on one.
+            val marker = FENCE.find(line.trim().let { if (open == null) it.replace(LIST_MARKERS, "") else it })
             if (open != null) {
                 if (marker != null && marker.groupValues[1].startsWith(open) && marker.groupValues[2].isBlank()) fence = null
+            } else if (comment) {
+                if ("-->" in line) comment = false
             } else if (marker != null && !(marker.groupValues[1][0] == '`' && '`' in marker.groupValues[2])) {
                 fence = marker.groupValues[1]
+            } else if (line.trimStart().startsWith("<!--") && "-->" !in line) {
+                comment = true
             } else {
                 val heading = HEADING.find(line)
                 if (heading != null) {
@@ -197,8 +229,10 @@ object RulesImport {
         return sections
     }
 
-    /** Cursor's rule scope from the header of [text]; Cursor writes `globs: *.ts`, which is not valid YAML. */
-    private fun cursorHeader(text: String): Map<String, String> {
+    /** Cursor's rule scope from the header of [raw]; Cursor writes `globs: *.ts`, which is not valid YAML. */
+    private fun cursorHeader(raw: String): Map<String, String> {
+        // The whole text at once: a span over several keys has no opening tag in the later values.
+        val text = MarkdownChunker.stripPrivateSpans(raw)
         val yaml = MarkdownChunker.frontmatterOf(text)
         val header = HEADER.find(text)?.groupValues?.get(1) ?: return emptyMap()
         val out = LinkedHashMap<String, String>()
@@ -210,11 +244,14 @@ object RulesImport {
                     else -> v.toString()
                 }
             } else {
-                Regex("^$key:[ \\t]*(.*)$", RegexOption.MULTILINE).find(header)?.groupValues?.get(1)
-                    ?.trim()?.removeSurrounding("\"")?.removeSurrounding("'") ?: ""
-            }
-            val visible = MarkdownChunker.stripPrivateSpans(value).trim()
-            if (visible.isNotEmpty() && visible != "null") out[name] = visible
+                // The value on the key's line, or the `- item` lines below it (`- *.ts` is not valid YAML either).
+                Regex("^$key:[ \\t]*(.*(?:\\n[ \\t]*-[ \\t].*)*)$", RegexOption.MULTILINE).find(header)?.groupValues?.get(1)
+                    .orEmpty().split('\n')
+                    .mapIndexed { i, line -> if (i == 0) line.trim() else line.trim().removePrefix("-").trim() }
+                    .map { it.removeSurrounding("\"").removeSurrounding("'") }
+                    .filter { it.isNotEmpty() }.joinToString(", ")
+            }.trim()
+            if (value.isNotEmpty() && value != "null") out[name] = value
         }
         return out
     }
