@@ -52,7 +52,7 @@ class ImportDryRunDocsConsistencyTest {
     @Test
     fun `the README import rows mention --dry-run`() {
         val rows = read("README.md").lines().filter { Regex("""^\| \*\*[^|*]*import[^|*]*\*\*""").containsMatchIn(it) }
-        assertEquals(7, rows.size, rows.joinToString("\n"))
+        assertEquals(8, rows.size, rows.joinToString("\n"))
         rows.forEach { assertTrue("--dry-run" in it, "README row does not mention --dry-run: $it") }
         checkCommands("README.md", rows.joinToString("\n"))
     }

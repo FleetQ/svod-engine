@@ -141,6 +141,16 @@ class ImportPreviewTest {
     }
 
     @Test
+    fun `rules preview matches the real import`() {
+        val src = tmp("rules")
+        val rules = "## Alpha\na\n\n## Beta\nb\n\n## Gamma\ng\n"
+        write(src, "CLAUDE.md", rules)
+        parity("rules/claude/beta.md", "rules/claude/gamma.md", { write(src, "CLAUDE.md", "$rules\n## Secret\nkey $token\n") }) {
+            RulesImport.import(src, it)
+        }
+    }
+
+    @Test
     fun `reasons name differing and blocked notes and never the secret`() {
         val vault = tmp("reasons")
         write(vault, "old.md", "local\n")

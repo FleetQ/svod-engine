@@ -23,6 +23,10 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- `svod-engine import-rules <config.json> <project-dir|rules-file> [into] [--dry-run]` imports CLAUDE.md, AGENTS.md and
+  Cursor rule files, one `type: policy`, `status: provisional` note per level 1-2 section, so each rule waits in the
+  review queue. The `export-rules` managed section is left out, and a note that differs in the vault is never
+  overwritten. The App API contract does not change.
 - `svod-engine service <config.json> [--install]` prints a launchd user agent (macOS) or systemd user unit (Linux) with
   the absolute launcher and config paths. `--install` writes it to the user-level location, never over an existing file,
   and prints the commands that enable it. It needs a release app image or native binary. The App API contract does not

@@ -2017,19 +2017,54 @@ class MainCliTest {
         }
     }
 
+    @Test
+    fun `import-rules is parsed and listed in the usage`() {
+        assertEquals(Command.ImportRules(listOf("c", "d")), parseCommand(arrayOf("import-rules", "c", "d")))
+        val u = usageText()
+        assertTrue("svod-engine import-rules <config.json> <project-dir|rules-file> [into] [--dry-run]" in u, u)
+    }
+
+    @Test
+    fun `importRulesReport prints the counts and the notes awaiting review`() {
+        val dir = Files.createTempDirectory("svod-cli-rules-")
+        val vault = dir.resolve("vault")
+        val source = Files.createDirectories(dir.resolve("project"))
+        val config = SvodConfig(vaultPath = vault.toString())
+
+        // A bad source is refused before a missing vault is created.
+        for (bad in listOf(source, dir.resolve("nope"))) {
+            assertFailsWith<IllegalArgumentException> { importRulesReport(config, bad, "") }
+            assertFalse(Files.exists(vault))
+        }
+
+        Files.writeString(source.resolve("CLAUDE.md"), "## A\none\n\n## B\ntwo\n")
+        val (lines, code) = importRulesReport(config, source, "")
+        assertEquals(0, code)
+        assertEquals("import: 2 imported, 0 unchanged, 0 skipped", lines.first(), lines.joinToString("\n"))
+        assertTrue(lines.any { it.startsWith("  2 memories await review") }, lines.joinToString("\n"))
+        assertTrue(Files.isRegularFile(vault.resolve("rules/claude/a.md")))
+
+        val (again, _) = importRulesReport(config, source, "")
+        assertEquals(listOf("import: 0 imported, 2 unchanged, 0 skipped"), again)
+
+        val (dry, _) = importRulesReport(config, source, "other", dryRun = true)
+        assertTrue(dry.any { it.trim() == "2 memories would await review" }, dry.joinToString("\n"))
+    }
+
     private class DryRunSources(val folder: java.nio.file.Path, val mem0: java.nio.file.Path, val chat: java.nio.file.Path, val jsonl: java.nio.file.Path)
 
     private fun dryRunSources(): DryRunSources {
         val dir = Files.createTempDirectory("svod-cli-dry-src-")
         val folder = Files.createDirectories(dir.resolve("folder"))
         Files.writeString(folder.resolve("a.md"), "Likes tea\n")
+        Files.writeString(folder.resolve("CLAUDE.md"), "Likes tea\n")
         val mem0 = Files.writeString(dir.resolve("e.json"), """[{"id":"m1","memory":"Likes tea"}]""")
         val chat = Files.writeString(dir.resolve("m.txt"), "- Likes tea\n")
         val jsonl = Files.writeString(dir.resolve("m.jsonl"), "{\"id\":\"a1\",\"text\":\"Likes tea\"}\n")
         return DryRunSources(folder, mem0, chat, jsonl)
     }
 
-    /** The seven import reports, all as dry runs, by command name. */
+    /** The eight import reports, all as dry runs, by command name. */
     private fun dryRuns(config: SvodConfig, s: DryRunSources): Map<String, () -> Pair<List<String>, Int>> = mapOf(
         "import" to { importFolderReport(config, s.folder, "", true) { src, w, into -> ObsidianImport.import(src, w, into = into) } },
         "import-basic-memory" to { importFolderReport(config, s.folder, "", true) { src, w, into -> BasicMemoryImport.import(src, w, into = into) } },
@@ -2038,6 +2073,7 @@ class MainCliTest {
         "import-mem0" to { importMem0Report(config, s.mem0, "", review = false, dryRun = true) },
         "import-chat-memory" to { importChatMemoryReport(config, s.chat, ChatMemoryImport.Source.CLAUDE, "", review = false, dryRun = true) },
         "import-jsonl" to { importJsonlReport(config, s.jsonl, "", review = false, dryRun = true) },
+        "import-rules" to { importRulesReport(config, s.folder, "", dryRun = true) },
     )
 
     @Test
@@ -2183,6 +2219,9 @@ class MainCliTest {
             listOf("import-basic-memory", config, "--dry-run", folder),
             listOf("import-notion", config, folder, "--dry-run"),
             listOf("import-claude-memory", "--dry-run", config, folder),
+            listOf("import-rules", "--dry-run", config, folder),
+            listOf("import-rules", config, "--dry-run", folder),
+            listOf("import-rules", config, folder, "--dry-run"),
         )
         for (call in calls) {
             val (code, out, err) = runCli(dir, *call.toTypedArray())
@@ -2205,6 +2244,7 @@ class MainCliTest {
             listOf("import", config, folder, "--dry-rnu"),
             listOf("import-basic-memory", config, folder, "--review"),
             listOf("import-notion", config, folder, "into", "extra"),
+            listOf("import-rules", config, folder, "--review"),
         )) {
             val (code, out, err) = runCli(dir, *bad.toTypedArray())
             assertEquals(2, code, "$bad $out $err")
@@ -2214,9 +2254,9 @@ class MainCliTest {
     }
 
     @Test
-    fun `usage lists --dry-run on all seven import lines`() {
+    fun `usage lists --dry-run on all eight import lines`() {
         val lines = usageText().lines().map { it.trim() }.filter { it.startsWith("svod-engine import") }
-        assertEquals(7, lines.size, lines.joinToString("\n"))
+        assertEquals(8, lines.size, lines.joinToString("\n"))
         assertTrue(lines.all { it.endsWith(" [--dry-run]") }, lines.joinToString("\n"))
     }
 

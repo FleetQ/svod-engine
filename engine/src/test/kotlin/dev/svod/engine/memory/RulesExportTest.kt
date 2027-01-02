@@ -199,6 +199,20 @@ class RulesExportTest {
     }
 
     @Test
+    fun `withoutManagedSection removes exactly the block splice replaces`() {
+        val block = "${RulesExport.BEGIN}\nold\n${RulesExport.END}"
+        val marked = "head\r\n$block\r\ntail  \n"
+        assertEquals("head\r\n\r\ntail  \n", RulesExport.withoutManagedSection(marked, "f"))
+        assertEquals(RulesExport.splice(marked, ""), RulesExport.withoutManagedSection(marked, "f"))
+        val plain = "# My agents\n\nkeep me\n"
+        assertEquals(plain, RulesExport.withoutManagedSection(plain, "f"))
+        for (bad in listOf("a\n${RulesExport.BEGIN}\n", "${RulesExport.END}\n${RulesExport.BEGIN}\n", "$block\n$block\n")) {
+            val e = assertFailsWith<IllegalArgumentException> { RulesExport.withoutManagedSection(bad, "f") }
+            assertTrue("malformed in f" in e.message!!, e.message)
+        }
+    }
+
+    @Test
     fun `malformed markers are refused`() {
         val section = "${RulesExport.BEGIN}\nnew\n${RulesExport.END}"
         assertFailsWith<IllegalArgumentException> { RulesExport.splice("a\n${RulesExport.BEGIN}\nb\n", section) }

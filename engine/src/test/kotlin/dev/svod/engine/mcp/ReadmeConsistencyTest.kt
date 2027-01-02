@@ -67,6 +67,16 @@ class ReadmeConsistencyTest {
     }
 
     @Test
+    fun `the rules file import row names the CLI subcommand`() {
+        val row = readme.lines().firstOrNull { it.startsWith("| **Rules file import**") }
+        assertTrue(row != null, "README has no '**Rules file import**' table row")
+        assertTrue(
+            "svod-engine import-rules <config.json> <project-dir\\|rules-file> [into] [--dry-run]" in row,
+            "README '**Rules file import**' row does not name the import-rules subcommand: $row",
+        )
+    }
+
+    @Test
     fun `the Mem0 import row names the CLI subcommand`() {
         val row = readme.lines().firstOrNull { it.startsWith("| **Mem0 import**") }
         assertTrue(row != null, "README has no '**Mem0 import**' table row")
