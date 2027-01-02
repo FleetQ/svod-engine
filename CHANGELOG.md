@@ -23,6 +23,9 @@ independently of the engine; each entry notes the contract version it ships.
 
 ### Added
 
+- Web viewer: **Add a rule** in the Rules pane saves a policy, preference or procedure as a provisional note and then
+  approves that revision, in two commits. It never overwrites a note, and folder approvers and secret scanning apply.
+  The App API contract is unchanged.
 - `svod-engine service <config.json> [--install]` prints a launchd user agent (macOS) or systemd user unit (Linux) with
   the absolute launcher and config paths. `--install` writes it to the user-level location, never over an existing file,
   and prints the commands that enable it. It needs a release app image or native binary. The App API contract does not
