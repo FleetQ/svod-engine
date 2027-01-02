@@ -103,6 +103,15 @@ class WebViewerTouchTargetsTest {
     }
 
     @Test
+    fun `review filters get 44px tap targets on touch screens`() {
+        val (_, block, end) = touchBlock(css())
+        val filters = rule(block, ".review-filters select, .review-filters button")
+        assertTrue(filters.contains("min-height: 44px"), "the review filter selects and Clear button are at least 44px tall")
+        assertTrue(filters.contains("font-size: 16px"), "16px stops iOS Safari zooming in on focus")
+        assertTrue(css().substring(end + 1).isBlank(), "the touch block stays the last rule")
+    }
+
+    @Test
     fun `bulk review controls get 44px tap targets on touch screens`() {
         val (_, block) = touchBlock(css())
         for (selector in listOf(".review-bulk button", ".review-bulk label", ".review-pick")) {

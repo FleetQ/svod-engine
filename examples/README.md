@@ -25,6 +25,10 @@ with that row's Approve or Decline and stored in the note as `review_reason` (Ap
 Ticked rows (or **Select all shown**, which skips needs-review and contradicting ones) can be approved
 or declined together after one confirmation; each is still its own request and commit. A memory with an
 unsaved correction cannot be approved, alone or in a batch, until the correction is saved or cancelled.
+Four filters narrow the queue by agent (who made the latest change), memory type, folder (subfolders included)
+and reason for waiting. **Select all shown** and the batch buttons act only on the rows shown, and a ticked row
+that a filter hides is unticked. The filters cover only the loaded rows (up to 100); the pane says so when the
+queue is longer.
 **Later** (or **Later selected**) sets waiting memories aside until the **Later until** date, a week ahead unless
 changed: action `defer` with `until`. The row keeps its status, stays listed and counted, and moves to the end of
 the queue with its return date until that day (UTC). **Select all shown** skips such rows. Agents with write access

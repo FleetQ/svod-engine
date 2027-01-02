@@ -315,6 +315,15 @@ button {
   padding: 3px 8px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--line);
   color: var(--ink); font-family: var(--ui); font-size: 12px;
 }
+.review-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 4px; }
+.review-filters[hidden] { display: none; }
+.review-filters select {
+  flex: 0 1 auto; min-width: 0; max-width: 200px; padding: 6px 9px; border-radius: 7px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--ink-dim);
+  font-family: var(--ui); font-size: 13px;
+}
+.review-filters select:focus { border-color: var(--accent); }
+.review-filters button { margin: 0; padding: 4px 12px; font-size: 12px; }
 .review-pick { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .review { list-style: none; margin: 0; padding: 4px 8px 24px; overflow: auto; }
 .review .empty { color: var(--ink-faint); padding: 24px 8px; font-style: italic; }
@@ -524,6 +533,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   .review-pick { min-height: 44px; min-width: 44px; justify-content: center; }
   .review-reason { min-height: 44px; font-size: 16px; }
   .review-bulk { gap: 8px; }
+  .review-filters select, .review-filters button { min-height: 44px; font-size: 16px; }
+  .review-filters { gap: 8px; }
   .review-decided summary { min-height: 44px; }
   .rule-item { min-height: 44px; }
   .browse-file { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
