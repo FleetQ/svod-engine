@@ -8,18 +8,34 @@ installing the Svod Claude Code plugin adds only the MCP server.
 - **Session start** (`svod-engine hook session-start`) prints the vault's active policies, preferences
   and procedures, which Claude Code adds to the session's context. The output is at most 6000 characters;
   when rules are cut or left out it says so, and the agent can load them with `context_pack`.
-- **Session end** (`session-end.sh`, which runs `svod-engine hook session-end` in the background) sends the
-  newest user prompts and assistant text of the finished session to `extract_memories`. Tool input and tool
-  output are not sent. A session that looks like it holds a secret is not sent at all. Every memory the model
-  proposes is stored `provisional` and waits in the Memory review queue.
+- **Session end** (`svod-engine hook session-end --background`, which returns at once and does the work in a
+  second process) sends the newest user prompts and assistant text of the finished session to
+  `extract_memories`. Tool input and tool output are not sent. A session that looks like it holds a secret is
+  not sent at all. Every memory the model proposes is stored `provisional` and waits in the Memory review queue.
 
 ## Setup
 
-1. Put `svod-engine` on the `PATH` of the shell that starts Claude Code.
-2. Set the agent token in that shell: `SVOD_TOKEN`, or `SVOD_AGENT_TOKEN` (the one the plugin uses).
-3. Copy `session-end.sh` to a folder you keep.
-4. Merge [`settings.json`](settings.json) by hand into `~/.claude/settings.json`, or into a project's
-   `.claude/settings.json`, and replace `/ABSOLUTE/PATH/TO` with that folder. The snippet holds no token.
+1. Run your engine with `hook settings`, by its path (for example `/path/to/svod-engine hook settings`):
+
+   ```sh
+   svod-engine hook settings
+   ```
+
+   It prints the settings for both hooks, with the engine's path and `session-end --background`. Add
+   `--url <mcp-url>` to write a non-default MCP endpoint into the commands. It edits nothing and prints no token.
+2. Merge the output by hand into `~/.claude/settings.json`, or into a project's `.claude/settings.json`.
+3. Set the agent token in the shell that starts Claude Code: `SVOD_TOKEN`, or `SVOD_AGENT_TOKEN` (the one the
+   plugin uses).
+
+If you move the engine, run `hook settings` again and replace the old path. When the output names a bare
+`svod-engine` (a run on a plain JVM), put `svod-engine` on the `PATH` of that shell. Under PowerShell a quoted
+path with spaces does not run as a command: keep the engine in a folder without spaces, or use Git Bash.
+
+### Manual alternative
+
+An existing setup with `session-end.sh` keeps working. To set it up: put `svod-engine` on the `PATH`, copy
+`session-end.sh` to a folder you keep, merge [`settings.json`](settings.json) by hand and replace
+`/ABSOLUTE/PATH/TO` with that folder. The snippet holds no token.
 
 ## Environment variables
 
@@ -44,15 +60,17 @@ With the engine running and the token set:
 svod-engine hook session-start
 ```
 
-For session end, give the script a sample hook input that points at a session file, then read the log:
+For session end, give the command a sample hook input that points at a session file, wait for it to finish,
+then read the log:
 
 ```sh
-echo '{"transcript_path":"/path/to/session.jsonl"}' | sh session-end.sh
+echo '{"transcript_path":"/path/to/session.jsonl"}' | svod-engine hook session-end --background
 cat ~/.svod/claude-code-hook.log
 ```
 
-Then end a real Claude Code session and read the log again, to see that the background job was not stopped
-together with Claude Code.
+With the manual setup, pipe the same input to `sh session-end.sh`. Then end a real Claude Code session and read
+the log again, to see that the background process was not stopped together with Claude Code. That has not been
+tested.
 
 ## Turn it off
 
@@ -61,7 +79,9 @@ Remove the two entries from your `settings.json`.
 ## Limits
 
 - Only the newest turns of a long session are sent; older ones are left out.
-- `session-end.sh` is for macOS and Linux.
+- `session-end.sh` is for macOS and Linux. Use of `hook settings` and `--background` on Windows has not been
+  tested.
+- Whether the background process outlives Claude Code has not been tested.
 - Session end needs a configured extraction model (`memory.extractionProvider`); without one nothing is saved.
 - Session end needs a `WRITE` agent. Session start also works with a `READ_ONLY` one.
 - An "active" rule does not mean a person reviewed it, unless `requireReview` was on when it was written.

@@ -21,7 +21,11 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.Paths
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,11 +34,16 @@ import kotlin.test.assertTrue
 /** `svod-engine hook session-start|session-end`, against a real MCP server and a fake extraction model. */
 class ClaudeCodeHookTest {
 
-    private class FakeExtractor(override val isActive: Boolean = true) : MemoryExtractor {
+    private class FakeExtractor(
+        override val isActive: Boolean = true,
+        /** When set, [extract] answers only after it is counted down. */
+        private val release: CountDownLatch? = null,
+    ) : MemoryExtractor {
         var calls = 0
         var lastTranscript: String? = null
         override suspend fun extract(transcript: String, maxMemories: Int): List<ExtractedMemory> {
             calls++; lastTranscript = transcript
+            release?.await(120, TimeUnit.SECONDS)
             return listOf(ExtractedMemory("Deploys happen on Tuesdays only.", "policy", "deploy"))
         }
     }
@@ -159,6 +168,83 @@ class ClaudeCodeHookTest {
             assertTrue(fx.index.search(SearchQuery("Tuesdays")).hits.none { it.path == path })
             assertEquals("", run(fx.url) { sessionStart() }.out)
             assertTrue("1 memory" in r.err, r.err)
+        }
+    }
+
+    /**
+     * Runs `svod-engine` in its own JVM with [input] on stdin; the exit code, stdout and stderr. Both streams are
+     * read to their end, so a background process that kept one open would fail the bounded wait.
+     */
+    private fun runCli(dir: Path, input: String, env: Map<String, String>, vararg args: String): Triple<Int, String, String> {
+        val java = Paths.get(System.getProperty("java.home"), "bin", "java").toString()
+        val process = ProcessBuilder(listOf(java, "dev.svod.engine.MainKt") + args).apply {
+            environment()["CLASSPATH"] = System.getProperty("java.class.path")
+            environment()["SVOD_LOG_DIR"] = dir.resolve("logs").toString()
+            listOf("SVOD_TOKEN", "SVOD_AGENT_TOKEN", "SVOD_MCP_URL").forEach { environment().remove(it) }
+            environment().putAll(env)
+        }.start()
+        try {
+            val out = CompletableFuture.supplyAsync { process.inputStream.readBytes().decodeToString() }
+            val err = CompletableFuture.supplyAsync { process.errorStream.readBytes().decodeToString() }
+            process.outputStream.use { it.write(input.toByteArray()) }
+            assertTrue(process.waitFor(60, TimeUnit.SECONDS), "svod-engine ${args.joinToString(" ")} did not exit")
+            return Triple(process.exitValue(), out.get(30, TimeUnit.SECONDS), err.get(30, TimeUnit.SECONDS))
+        } finally {
+            process.destroyForcibly()
+        }
+    }
+
+    private fun waitForLog(log: Path, expected: String): String {
+        val deadline = System.currentTimeMillis() + 60_000
+        fun text() = if (Files.exists(log)) Files.readString(log) else ""
+        while (expected !in text() && System.currentTimeMillis() < deadline) Thread.sleep(100)
+        assertTrue(expected in text(), "expected '$expected' in the log: ${text()}")
+        return text()
+    }
+
+    @Test
+    fun `session-end --background returns while extraction runs and logs the result`() {
+        val release = CountDownLatch(1)
+        Fixture(FakeExtractor(release = release)).use { fx ->
+            try {
+                val dir = fx.root.resolve(".svod")
+                val log = dir.resolve("new-folder").resolve("hook.log")
+                val file = transcriptFile(dir, user("we deploy on Tuesdays only"), assistant("noted", "m1"))
+                val env = mapOf("SVOD_TOKEN" to "write-token", "SVOD_HOOK_LOG" to log.toString())
+                val (code, out, err) = runCli(dir, hookInput(file), env, "hook", "session-end", "--background", "--url", fx.url)
+                assertEquals(0, code, err)
+                assertEquals("", out)
+                assertTrue(fx.memoryNotes().isEmpty(), "extraction should still be blocked")
+                release.countDown()
+                waitForLog(log, "1 memory candidate(s), 1 written")
+                val path = fx.memoryNotes().single()
+                assertEquals("provisional", MarkdownChunker.parse(runBlocking { fx.engine.read(path) }!!.text).status)
+            } finally {
+                release.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun `session-end --background reports a missing token and a bad url in the log`() {
+        val dir = Files.createTempDirectory("svod-hook-bg-")
+        try {
+            val log = dir.resolve("hook.log")
+            val env = mapOf("SVOD_HOOK_LOG" to log.toString())
+            val (code, out, err) = runCli(dir, "{}", env, "hook", "session-end", "--background")
+            assertEquals(0, code, err)
+            assertEquals("", out)
+            waitForLog(log, "neither SVOD_TOKEN nor SVOD_AGENT_TOKEN is set")
+            val (badCode, badOut, badErr) = runCli(dir, "{}", env, "hook", "session-end", "--url", "ftp://x", "--background")
+            assertEquals(0, badCode, badErr)
+            assertEquals("", badOut)
+            waitForLog(log, "not an http(s) URL")
+            // A log that cannot be opened does not stop the hook.
+            val unwritable = mapOf("SVOD_HOOK_LOG" to "/dev/null/no/log")
+            assertEquals(0, runCli(dir, "{}", unwritable, "hook", "session-end", "--background").first)
+        } finally {
+            Thread.sleep(500) // let the background process finish before its folder goes away
+            dir.toFile().deleteRecursively()
         }
     }
 

@@ -370,7 +370,7 @@ which reads the token from `SVOD_AGENT_TOKEN`.
 
 The plugin enables no hooks. The opt-in [Claude Code hooks](examples/claude-code-hooks/README.md) print the
 vault's active rules at session start and send the finished session to `extract_memories`, where every
-result waits for review.
+result waits for review. `svod-engine hook settings` prints their settings for you to merge by hand.
 
 Codex CLI — add to `~/.codex/config.toml`:
 

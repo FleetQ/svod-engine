@@ -70,6 +70,7 @@ Neither the command above nor the plugin adds hooks. If you want Claude Code to 
 at session start (`svod-engine hook session-start`) and to send each finished session to `extract_memories`
 for review (`svod-engine hook session-end`), set them up from the
 [hooks example](../examples/claude-code-hooks/README.md).
+`svod-engine hook settings` prints the settings to merge by hand.
 
 ## Codex CLI
 

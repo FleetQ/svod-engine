@@ -2304,6 +2304,43 @@ class MainCliTest {
         )
         val u = usageText()
         assertTrue("svod-engine hook session-start|session-end [--url <mcp-url>]" in u, u)
+        assertTrue("svod-engine hook settings [--url <mcp-url>]" in u, u)
+        assertTrue("[--background]" in u, u)
+    }
+
+    @Test
+    fun `hook settings prints only JSON on stdout, needs no token and never prints one`() {
+        val dir = Files.createTempDirectory("svod-hook-settings-")
+        try {
+            fun settings(env: Map<String, String>, vararg args: String) = runCli(dir, "hook", "settings", *args, env = env)
+            val noToken = mapOf("SVOD_TOKEN" to "", "SVOD_AGENT_TOKEN" to "", "SVOD_MCP_URL" to "http://env-only:1/mcp")
+            val (code, out, err) = settings(noToken)
+            assertEquals(0, code, err)
+            val hooks = Json.parseToJsonElement(out).jsonObject["hooks"]!!.jsonObject
+            assertEquals(setOf("SessionStart", "SessionEnd"), hooks.keys)
+            assertFalse("env-only" in out, out)
+            assertTrue("settings.json" in err && "memory.extractionProvider" in err && "PATH" in err, err)
+
+            val tokens = mapOf("SVOD_TOKEN" to "secret-one-1234", "SVOD_AGENT_TOKEN" to "secret-two-5678")
+            val (withCode, withOut, withErr) = settings(tokens, "--url", "http://127.0.0.1:9000/mcp")
+            assertEquals(0, withCode, withErr)
+            assertTrue("--url http://127.0.0.1:9000/mcp" in withOut, withOut)
+            assertFalse(tokens.values.any { it in withOut + withErr }, withOut + withErr)
+
+            for (url in listOf("ftp://planted/mcp", "http://u:planted@h/mcp", "http://h/mcp?k=planted", "http://h/mcp#planted")) {
+                val (badCode, badOut, badErr) = settings(noToken, "--url", url)
+                assertEquals(1, badCode, badErr)
+                assertEquals("", badOut)
+                assertFalse("planted" in badErr, badErr)
+                assertEquals(1, badErr.trim().lines().size, badErr)
+            }
+            val (usage, usageOut, usageErr) = settings(noToken, "--background")
+            assertEquals(1, usage, usageErr)
+            assertEquals("", usageOut)
+            assertTrue(usageErr.startsWith("usage: svod-engine hook "), usageErr)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
     }
 
     @Test

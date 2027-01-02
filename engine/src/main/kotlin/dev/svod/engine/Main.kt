@@ -185,6 +185,8 @@ import kotlin.system.exitProcess
  * endpoint (URL as for stdio) with the token from `$SVOD_TOKEN`, else `$SVOD_AGENT_TOKEN`: session-start prints the
  * vault's active rules, session-end sends the finished session to `extract_memories`. A runtime failure is one line
  * on stderr and exit 0; wrong arguments exit 1 (see [dev.svod.engine.mcp.ClaudeCodeHook]).
+ * `session-end --background` starts that work in a second process and returns; `hook settings` prints the Claude Code
+ * settings for both hooks (see [dev.svod.engine.mcp.ClaudeCodeHookSetup]).
  *
  * `svod-engine --help` (`-h`) prints usage and `svod-engine --version` (`-V`) prints the engine
  * and App API contract versions; both exit before any config is read.
@@ -528,8 +530,11 @@ internal fun usageText(): String = """
     |      fetch each vault's backup ref into a temp folder, open and lint it there and compare it with the live vault; read-only, deletes the temp folder; exits 1 when a backup cannot be restored
     |  svod-engine stdio [--url <mcp-url>]
     |      bridge an MCP client that only starts local commands (Claude Desktop) to a running engine over stdin/stdout; token from SVOD_TOKEN
-    |  svod-engine hook session-start|session-end [--url <mcp-url>]
+    |  svod-engine hook session-start|session-end [--url <mcp-url>] [--background]
     |      Claude Code hooks (opt-in): print the vault's active rules, or send the finished session to extract_memories for review; token from SVOD_TOKEN or SVOD_AGENT_TOKEN
+    |      --background (session-end only) returns at once and sends in a second process, which logs to SVOD_HOOK_LOG
+    |  svod-engine hook settings [--url <mcp-url>]
+    |      print the Claude Code settings for both hooks, to merge into settings.json by hand; edits nothing and prints no token
     |  svod-engine import <config.json> <obsidian-dir> [into] [--dry-run]
     |      import an Obsidian vault into the configured vault, then exit (engine stopped)
     |      every import command takes --dry-run: it prints what would be imported and writes nothing, and works with the engine running
@@ -842,18 +847,36 @@ internal fun hookToken(env: (String) -> String?): String? =
     listOf("SVOD_TOKEN", "SVOD_AGENT_TOKEN").firstNotNullOfOrNull { env(it)?.trim()?.takeIf(String::isNotEmpty) }
 
 /**
- * `svod-engine hook session-start|session-end [--url <mcp-url>]`. Exit 1, never 2, for wrong arguments: Claude Code
- * reads exit 2 as "block". Everything else exits 0, so a hook cannot get in the way of a session.
+ * `svod-engine hook session-start|session-end [--url <mcp-url>] [--background]` and
+ * `svod-engine hook settings [--url <mcp-url>]`; `--background` is for session-end only. Exit 1, never 2, for wrong
+ * arguments: Claude Code reads exit 2 as "block". A hook that fails at run time exits 0, so it cannot get in the way
+ * of a session; `settings` exits 1 for a URL it will not print.
  */
 private fun runHook(argv: List<String>) {
     val event = argv.firstOrNull()
-    val options = argv.drop(1)
-    val validOptions = options.isEmpty() || (options.size == 2 && options[0] == "--url")
-    if (event !in setOf("session-start", "session-end") || !validOptions) {
-        System.err.println("usage: svod-engine hook session-start|session-end [--url <mcp-url>]  (token from SVOD_TOKEN or SVOD_AGENT_TOKEN)")
+    var urlFlag: String? = null
+    var background = false
+    var valid = event in setOf("session-start", "session-end", "settings")
+    var i = 1
+    while (valid && i < argv.size) {
+        when {
+            argv[i] == "--url" && urlFlag == null && i + 1 < argv.size -> urlFlag = argv[++i]
+            argv[i] == "--background" && event == "session-end" && !background -> background = true
+            else -> valid = false
+        }
+        i++
+    }
+    if (!valid) {
+        System.err.println(
+            "usage: svod-engine hook session-start|session-end [--url <mcp-url>] [--background]  (token from SVOD_TOKEN or SVOD_AGENT_TOKEN)\n" +
+                "       svod-engine hook settings [--url <mcp-url>]",
+        )
         exitProcess(1)
     }
-    val url = mcpEndpoint(options.getOrNull(1))
+    if (event == "settings") return printHookSettings(urlFlag)
+    // Before the URL and token checks, so that the background process reports them in the log.
+    if (background) return dev.svod.engine.mcp.ClaudeCodeHookSetup.startSessionEnd(urlFlag, System.`in`, System.err)
+    val url = mcpEndpoint(urlFlag)
     if (!isHttpUrl(url)) {
         System.err.println("svod-engine hook: the MCP URL is not an http(s) URL")
         return
@@ -874,6 +897,28 @@ private fun runHook(argv: List<String>) {
             ?: dev.svod.engine.mcp.ClaudeCodeHook.DEFAULT_MAX_TRANSCRIPT_CHARS,
     )
     if (event == "session-start") hook.sessionStart() else hook.sessionEnd()
+}
+
+/** `svod-engine hook settings`: the settings JSON alone on stdout, notes on stderr. Edits nothing. */
+private fun printHookSettings(urlFlag: String?) {
+    val url = urlFlag?.trim()
+    if (url != null) {
+        val plain = isHttpUrl(url) &&
+            java.net.URI(url).let { it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null }
+        if (!plain) {
+            System.err.println("svod-engine hook: --url must be an http(s) URL without user info, query or fragment")
+            exitProcess(1)
+        }
+    }
+    val launcher = ConfigInit.resolveLauncher()
+    val windows = System.getProperty("os.name").startsWith("windows", ignoreCase = true)
+    val json = dev.svod.engine.mcp.ClaudeCodeHookSetup.settingsJson(launcher, url, windows)
+    System.out.write((json + "\n").toByteArray(Charsets.UTF_8))
+    System.out.flush()
+    System.err.println("Merge this by hand into ~/.claude/settings.json or a project's .claude/settings.json.")
+    System.err.println("Set SVOD_TOKEN or SVOD_AGENT_TOKEN in the environment that starts Claude Code.")
+    System.err.println("Session end needs a WRITE agent and memory.extractionProvider.")
+    if (launcher == ConfigInit.DEFAULT_LAUNCHER) System.err.println("svod-engine must be on PATH.")
 }
 
 /** Removes every `--json` from [args]; the first value says whether one was present. */
